@@ -1,0 +1,5 @@
+alembic==1.16.5
+SQLAlchemy==2.0.43
+psycopg[binary]==3.2.10
+pybatfish==2025.7.7.2423
+requests==2.32.5

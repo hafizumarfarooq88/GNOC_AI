@@ -1,0 +1,41 @@
+{
+    "source": "fmc_api",
+    "domain_uuid": "e2f6430e-1a22-11eb-adc1-0242ac120002",
+    "vpn_topologies": [
+        {
+            "topology_uuid": "f3b6d214-7d52-4467-b8c2-3e28c464ef2b",
+            "topology_name": "S2S_VPN_TO_PARTNER",
+            "topology_type": "POINT_TO_POINT",
+            "ike_settings": {
+                "ikeVersion": "TWO",
+                "ikev2Policy": {
+                    "name": "IKEv2_AES256_SHA256_G14",
+                    "uuid": "a823e445-6677-8899-aabb-ccddeeff0011"
+                }
+            },
+            "ipsec_settings": {
+                "ipsecProposal": {
+                    "name": "IPsec_AES256_SHA256",
+                    "uuid": "b823e445-6677-8899-aabb-ccddeeff0022"
+                }
+            },
+            "endpoints": [
+                {
+                    "endpoint_uuid": "c3c3c3c3-3333-3333-3333-333333333333",
+                    "device_name": "HQ-FTD-01",
+                    "device_uuid": "d4d4d4d4-4444-4444-4444-444444444444",
+                    "peer_ip": "192.168.2.1",
+                    "interface": "outside",
+                    "protected_networks": [
+                        {
+                            "uuid": "e5e5e5e5-5555-5555-5555-555555555555",
+                            "name": "OBJ_INSIDE_SUBNET",
+                            "type": "Network",
+                            "value": "10.1.1.0/24"
+                        }
+                    ]
+                }
+            ]
+        }
+    ]
+}

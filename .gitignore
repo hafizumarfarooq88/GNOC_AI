@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
+
+# Never commit configuration, secrets or customer data
+gai.env
+*.env.local
+openbao-init.json
+fwexpert/input/
+fwexpert/output/
+**/output/
+*.pem
+*.key
+
+# Local
+.DS_Store
+.idea/
+.vscode/

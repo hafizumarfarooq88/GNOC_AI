@@ -1,0 +1,48 @@
+! Cisco ASA Running Configuration Backup
+! Generated for parser verification
+
+object network OBJ_INSIDE_SUBNET
+  subnet 10.1.1.0 255.255.255.0
+object network OBJ_REMOTE_VPN_SUBNET
+  subnet 192.168.10.0 255.255.255.0
+object network OBJ_APP_SERVER
+  host 10.1.1.10
+object network OBJ_API_GATEWAY
+  host 192.168.10.50
+
+object-group network OG_INSIDE_NETS
+  network-object object OBJ_INSIDE_SUBNET
+  network-object host 10.1.2.5
+
+crypto ikev2 policy 10
+  encryption aes-256
+  integrity sha256
+  group 14
+  lifetime 86400
+
+crypto ipsec ikev2 ipsec-proposal AES256-SHA256
+  protocol esp encryption aes-256
+  protocol esp integrity sha-256
+
+access-list VPN_ACL_1 extended permit ip object OBJ_INSIDE_SUBNET object OBJ_REMOTE_VPN_SUBNET
+
+crypto map outside_map 10 match address VPN_ACL_1
+crypto map outside_map 10 set peer 192.168.2.1
+crypto map outside_map 10 set ikev2 ipsec-proposal AES256-SHA256
+crypto map outside_map interface outside
+
+tunnel-group 192.168.2.1 type ipsec-l2l
+tunnel-group 192.168.2.1 ipsec-attributes
+  ikev2 local-key shared_secret_key_123
+  ikev2 remote-key shared_secret_key_123
+
+! Twice NAT (Identity NAT for VPN)
+nat (inside,outside) source static OBJ_INSIDE_SUBNET OBJ_INSIDE_SUBNET destination static OBJ_REMOTE_VPN_SUBNET OBJ_REMOTE_VPN_SUBNET no-proxy-arp route-lookup
+
+! Access Control List for inside traffic filtering (standard ACL)
+access-list inside_access_in extended permit tcp host 10.1.1.10 host 192.168.10.50 eq 443
+access-list inside_access_in extended deny ip any any
+
+! Routes
+route outside 0.0.0.0 0.0.0.0 192.168.1.1 1
+route outside 192.168.10.0 255.255.255.0 192.168.1.254 1

@@ -1,0 +1,15 @@
+# GAI repository — working rules
+
+- GAI automates Afiniti GNOC firewall change requests (Jira Cloud → plan → engineer
+  approval → deploy → verify) on Cisco ASA and FMC/FTD (6.6.4 and 7.0.x, single domain,
+  one access/NAT/prefilter/intrusion policy per FTD HA pair).
+- Firewall changes and validation are deterministic Python. Never add LLM calls to
+  `fwexpert/`, `fpa/`, `asa/`, `ftd/` or `collectors/`.
+- Hafiz owns the LangGraph agent layer (`agents/`). Claude owns the database (`db/`),
+  the scripts, FPA, the installer and the portal.
+- Every schema change is a new Alembic migration in `db/migrations/versions/`. Never edit a
+  released migration. Run `tests/db` against Postgres + pgvector before committing.
+- No secrets, customer configs or real IPs in the repo. Use RFC 5737 / private ranges in tests.
+- Keep `install.sh` idempotent and `shellcheck`-clean; pin every image in `deploy/versions.env`.
+- `fwexpert/` is imported from the Cisco Firewall Expert workspace; changes there must keep
+  its 203 tests passing (`cd fwexpert && pytest -q`).

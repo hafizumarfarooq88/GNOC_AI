@@ -1,0 +1,54 @@
+# GAI database
+
+PostgreSQL 16 with pgvector. GAI's own data lives in the `gai` schema of the `gai`
+database. NetBox has its own database, and LangGraph's checkpoint tables go in a
+`langgraph` schema, created by LangGraph itself.
+
+## Tables
+
+| Table | Holds |
+| --- | --- |
+| `managers` | FMCs (FMC 1600, FMCv): host, version, domain, OpenBao path of the API credential |
+| `devices` | Changeable firewalls: FTD HA pairs (with their ACP/NAT/prefilter policy UUIDs) and ASAs; links to NetBox |
+| `device_licenses` | Every license check (daily, per FCR, manual) with capabilities such as THREAT and URLFilter; the view `device_license_current` shows the latest check |
+| `snapshots` | Versioned config snapshots per device (FMC API export, ASA/FTD CLI) with hash and FMC/VDB/Talos versions |
+| `fcrs` | One row per Jira FCR and its lifecycle status |
+| `fcr_intents` | The structured request parsed from the ticket, versioned on each clarification |
+| `coverage_results` | Covered / partially covered / uncovered / blocked / conditional verdict per firewall, with the deciding rules |
+| `plans`, `plan_changes` | Proposed change set with every API body or CLI block, its inverse, dry-run output, risk score and rejected options |
+| `approvals` | The engineer's decision, tied to the exact plan hash they saw |
+| `executions`, `execution_checks`, `rollbacks` | What was pushed, which IDs were created, pre/post checks, rollbacks |
+| `audit_log` | Every action by people, agents and the system, including downloads |
+| `settings` | GNOC policy: naming prefix, batch size, edit rules, license re-check age, Jira mode |
+| `knowledge_chunks` | Past FCRs and runbooks with embeddings, for agent retrieval |
+
+## Rules enforced by the database
+
+These hold no matter which code writes to the database. Each has a test in `tests/db/`.
+
+- **A proposed plan can't be edited.** Changing its content raises an error; a new plan
+  version is required. Only its status can move forward.
+- **An approval must match the plan hash.** The approval's plan hash must equal the plan's
+  hash, so an engineer can't approve one plan while a different one runs.
+- **Execution requires an approval.** An execution row can't be inserted unless its
+  approval is "approved" and belongs to the same plan.
+- **The audit log is append-only.** UPDATE, DELETE and TRUNCATE are blocked.
+- **Every FTD has a manager.** An FTD device can't exist without its FMC.
+- **Seed data never overwrites GNOC's changes.** Re-running the seed keeps values GNOC
+  has edited.
+
+## Open items
+
+- **Embedding dimension:** `knowledge_chunks.embedding` has no fixed dimension yet. Once the
+  embedding model is chosen, a migration fixes the dimension and adds an HNSW index.
+- **Retention:** how long snapshots, audit rows and executions are kept is a GNOC policy
+  decision still to be made.
+
+## Making a change
+
+```
+cd db
+GAI_DATABASE_URL=postgresql+psycopg://... alembic revision -m "describe the change"
+# edit the new file in migrations/versions/, then:
+GAI_TEST_DATABASE_URL=postgresql+psycopg://... pytest -q ../tests/db
+```

@@ -1,0 +1,15 @@
+[Unit]
+Description=GAI (GNOC AI Agent) stack
+After=docker.service network-online.target
+Requires=docker.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=@GAI_ROOT@/bin/gaictl start
+ExecStop=@GAI_ROOT@/bin/gaictl stop
+TimeoutStartSec=900
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,129 @@
+# GAI foundation stack. Started by install.sh / gaictl, never by hand:
+# secrets come from /run/gai/stack.env, which gaictl renders from OpenBao at start-up.
+name: gai
+
+x-restart: &restart
+  restart: unless-stopped
+
+networks:
+  gai:
+    name: gai
+
+volumes:
+  postgres-data:
+  valkey-data:
+  openbao-data:
+  netbox-media:
+  netbox-reports:
+  netbox-scripts:
+
+services:
+  openbao:
+    <<: *restart
+    image: ${OPENBAO_IMAGE}
+    command: ["server", "-config=/openbao/config/openbao.hcl"]
+    environment:
+      BAO_ADDR: http://127.0.0.1:8200
+    volumes:
+      - ../openbao/openbao.hcl:/openbao/config/openbao.hcl:ro
+      - openbao-data:/openbao/file
+    networks: [gai]
+    # Bound to localhost only, so gaictl on the VM can unseal it.
+    ports: ["127.0.0.1:8200:8200"]
+
+  postgres:
+    <<: *restart
+    image: ${POSTGRES_IMAGE}
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:?run via gaictl}
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    networks: [gai]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  valkey:
+    <<: *restart
+    image: ${VALKEY_IMAGE}
+    command: ["sh", "-c", "exec valkey-server --appendonly yes --requirepass \"$$VALKEY_PASSWORD\""]
+    environment:
+      VALKEY_PASSWORD: ${VALKEY_PASSWORD:?run via gaictl}
+    volumes:
+      - valkey-data:/data
+    networks: [gai]
+    healthcheck:
+      test: ["CMD-SHELL", "valkey-cli -a \"$$VALKEY_PASSWORD\" --no-auth-warning ping | grep -q PONG"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  netbox: &netbox
+    <<: *restart
+    image: ${NETBOX_IMAGE}
+    depends_on:
+      postgres: {condition: service_healthy}
+      valkey: {condition: service_healthy}
+    environment: &netbox-env
+      DB_HOST: postgres
+      DB_NAME: netbox
+      DB_USER: netbox
+      DB_PASSWORD: ${NETBOX_DB_PASSWORD:?run via gaictl}
+      REDIS_HOST: valkey
+      REDIS_PASSWORD: ${VALKEY_PASSWORD}
+      REDIS_DATABASE: "0"
+      REDIS_CACHE_HOST: valkey
+      REDIS_CACHE_PASSWORD: ${VALKEY_PASSWORD}
+      REDIS_CACHE_DATABASE: "1"
+      SECRET_KEY: ${NETBOX_SECRET_KEY:?run via gaictl}
+      API_TOKEN_PEPPER_1: ${NETBOX_API_TOKEN_PEPPER:?run via gaictl}
+      SKIP_SUPERUSER: "false"
+      SUPERUSER_NAME: admin
+      SUPERUSER_EMAIL: admin@gai.local
+      SUPERUSER_PASSWORD: ${NETBOX_ADMIN_PASSWORD:?run via gaictl}
+      METRICS_ENABLED: "true"
+      WEBHOOKS_ENABLED: "true"
+    volumes:
+      - netbox-media:/opt/netbox/netbox/media
+      - netbox-reports:/opt/netbox/netbox/reports
+      - netbox-scripts:/opt/netbox/netbox/scripts
+    networks: [gai]
+    ports: ["${GAI_BIND_ADDR:-127.0.0.1}:${NETBOX_PORT:-8000}:8080"]
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/login/ >/dev/null || exit 1"]
+      start_period: 180s
+      interval: 15s
+      timeout: 5s
+      retries: 10
+
+  netbox-worker:
+    <<: *netbox
+    command: ["/opt/netbox/venv/bin/python", "/opt/netbox/netbox/manage.py", "rqworker"]
+    depends_on:
+      netbox: {condition: service_healthy}
+    ports: []
+    healthcheck:
+      disable: true
+
+  batfish:
+    <<: *restart
+    image: ${BATFISH_IMAGE}
+    environment:
+      # Batfish is Java; give it room for large ASA configs.
+      JAVA_TOOL_OPTIONS: -Xmx${BATFISH_HEAP:-6g}
+    networks: [gai]
+
+  # One-shot helper for migrations, seed data and health checks.
+  tools:
+    image: gai-tools:local
+    build: ../tools
+    profiles: [tools]
+    environment:
+      GAI_DATABASE_URL: postgresql+psycopg://gai:${GAI_DB_PASSWORD:?run via gaictl}@postgres:5432/gai
+      PGPASSWORD: ${GAI_DB_PASSWORD}
+    volumes:
+      - ../..:/gai:ro
+    networks: [gai]

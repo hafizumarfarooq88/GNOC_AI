@@ -1,0 +1,248 @@
+#!/usr/bin/env bash
+# GAI installer. Run on a fresh Ubuntu 24.04 VM:
+#   sudo ./install.sh --config gai.env       first install (safe to re-run: it repairs)
+#   sudo ./install.sh --upgrade              after `git pull`: back up, migrate, restart
+#   sudo ./install.sh --backup               database + OpenBao data to /var/lib/gai/backups
+#   sudo ./install.sh --uninstall [--purge]  stop and remove; --purge also deletes all data
+set -Eeuo pipefail
+
+# shellcheck source=deploy/lib.sh
+. "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/deploy/lib.sh"
+
+MODE=install
+CONFIG=""
+PURGE=0
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --config)    CONFIG="$2"; shift 2 ;;
+    --upgrade)   MODE=upgrade; shift ;;
+    --backup)    MODE=backup; shift ;;
+    --uninstall) MODE=uninstall; shift ;;
+    --purge)     PURGE=1; shift ;;
+    -h|--help)   sed -n '2,7p' "$0"; exit 0 ;;
+    *)           die "Unknown option: $1" ;;
+  esac
+done
+
+require_root
+install -d -m 755 "$GAI_LOG_DIR"
+LOG_FILE="$GAI_LOG_DIR/install-$(date +%Y%m%d-%H%M%S).log"
+exec > >(tee -a "$LOG_FILE") 2>&1
+trap 'die "Stopped at line $LINENO. Full log: $LOG_FILE"' ERR
+log "GAI installer ($MODE) from $GAI_ROOT, version $(git -C "$GAI_ROOT" describe --tags --always 2>/dev/null || echo unknown)"
+
+# ---------------------------------------------------------------- 1. preflight
+preflight() {
+  log "Preflight checks"
+  . /etc/os-release
+  [[ "$ID" == "ubuntu" && "$VERSION_ID" == "24.04" ]] || die "Ubuntu 24.04 required (found $PRETTY_NAME)."
+  local cpus mem_gb disk_gb
+  cpus=$(nproc); mem_gb=$(( $(awk '/MemTotal/ {print $2}' /proc/meminfo) / 1024 / 1024 ))
+  disk_gb=$(df -BG --output=avail /var/lib | tail -1 | tr -dc 0-9)
+  (( cpus >= 4 ))     || die "Need at least 4 vCPU (found $cpus; 8 recommended)."
+  (( mem_gb >= 15 ))  || die "Need at least 16 GB RAM (found ${mem_gb} GB; 32 recommended)."
+  (( disk_gb >= 50 )) || die "Need at least 50 GB free under /var/lib (found ${disk_gb} GB; 200 recommended)."
+  (( cpus >= 8 ))     || warn "8 vCPU recommended (found $cpus)."
+  (( mem_gb >= 30 ))  || warn "32 GB RAM recommended (found ${mem_gb} GB)."
+  getent hosts github.com >/dev/null || warn "DNS cannot resolve github.com; installs need registry access (or the offline bundle)."
+  timedatectl show -p NTPSynchronized --value 2>/dev/null | grep -q yes || warn "System clock is not NTP-synchronized; FMC tokens and logs depend on correct time."
+
+  # Reachability of the firewalls listed in gai.env (warnings only: the lab may be partly built).
+  local entry host port
+  for entry in ${GAI_REACH_CHECK:-}; do
+    host="${entry%:*}"; port="${entry##*:}"
+    if timeout 3 bash -c "exec 3<>/dev/tcp/$host/$port" 2>/dev/null; then ok "Reachable: $host:$port"
+    else warn "Not reachable: $host:$port"; fi
+  done
+  ok "Preflight passed"
+}
+
+# ---------------------------------------------------------------- 2. base packages
+install_base() {
+  log "Installing base packages and Docker"
+  export DEBIAN_FRONTEND=noninteractive
+  apt-get update -q
+  apt-get install -y -q ca-certificates curl gnupg jq git ufw openssl
+  if ! command -v docker >/dev/null || ! docker compose version >/dev/null 2>&1; then
+    install -m 0755 -d /etc/apt/keyrings
+    curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+    chmod a+r /etc/apt/keyrings/docker.asc
+    . /etc/os-release
+    echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $VERSION_CODENAME stable" \
+      > /etc/apt/sources.list.d/docker.list
+    apt-get update -q
+    apt-get install -y -q docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin
+  fi
+  systemctl enable --now docker
+  ok "Docker $(docker version --format '{{.Server.Version}}') with Compose $(docker compose version --short)"
+
+  ufw allow OpenSSH >/dev/null
+  if [[ "${GAI_BIND_ADDR:-127.0.0.1}" != "127.0.0.1" ]]; then
+    ufw allow "${NETBOX_PORT:-8000}/tcp" >/dev/null
+  fi
+  ufw --force enable >/dev/null
+  ok "Firewall (ufw) enabled: SSH$( [[ "${GAI_BIND_ADDR:-127.0.0.1}" != "127.0.0.1" ]] && echo " and NetBox port ${NETBOX_PORT:-8000}")"
+}
+
+# ---------------------------------------------------------------- 3. secrets
+setup_openbao() {
+  log "Starting OpenBao (secrets)"
+  install -d -m 700 "$GAI_ETC" "$GAI_RUN"
+  install -d -m 750 "$GAI_LIB"
+  compose up -d openbao
+  wait_for_bao
+  if ! bao_initialized; then
+    log "Initializing OpenBao"
+    ( umask 077; bao_exec operator init -key-shares=1 -key-threshold=1 -format=json > "$GAI_BAO_INIT" )
+    chmod 600 "$GAI_BAO_INIT"
+    warn "OpenBao unseal key and root token saved to $GAI_BAO_INIT (root-only)."
+    warn "GNOC decision pending: keep this file for automatic unseal, or move it offline and unseal by hand (gaictl unseal)."
+  fi
+  bao_unseal
+  bao_login_token
+  if ! bao_exec secrets list -format=json | jq -e '."secret/"' >/dev/null; then
+    bao_exec secrets enable -path=secret kv-v2 >/dev/null
+    ok "Enabled kv-v2 secrets engine at secret/"
+  fi
+  local name created=0
+  for name in "${GAI_SECRETS[@]}"; do
+    if ! secret_get "$name" >/dev/null; then
+      secret_put "$name" "$(gen_secret 40)"; created=$((created + 1))
+    fi
+  done
+  ok "Secrets ready in OpenBao ($created generated, $(( ${#GAI_SECRETS[@]} - created )) existing)"
+  render_stack_env
+}
+
+# ---------------------------------------------------------------- 4. databases
+setup_databases() {
+  log "Starting PostgreSQL and Valkey"
+  compose up -d postgres valkey
+  wait_healthy postgres 180
+  wait_healthy valkey 120
+  local gai_pw netbox_pw
+  gai_pw="$(secret_get GAI_DB_PASSWORD)"; netbox_pw="$(secret_get NETBOX_DB_PASSWORD)"
+  # Roles and databases; idempotent, and passwords are re-applied so OpenBao stays the source of truth.
+  docker exec -i gai-postgres-1 psql -v ON_ERROR_STOP=1 -U postgres -q \
+    -v gai_pw="$gai_pw" -v netbox_pw="$netbox_pw" <<'SQL'
+SELECT 'CREATE ROLE gai LOGIN'    WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'gai')    \gexec
+SELECT 'CREATE ROLE netbox LOGIN' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'netbox') \gexec
+ALTER ROLE gai    PASSWORD :'gai_pw';
+ALTER ROLE netbox PASSWORD :'netbox_pw';
+SELECT 'CREATE DATABASE gai OWNER gai'       WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'gai')    \gexec
+SELECT 'CREATE DATABASE netbox OWNER netbox' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'netbox') \gexec
+\c gai
+CREATE EXTENSION IF NOT EXISTS vector;
+CREATE EXTENSION IF NOT EXISTS pgcrypto;
+SQL
+  ok "Databases gai and netbox ready"
+
+  log "Building gai-tools and running database migrations"
+  compose --profile tools build tools
+  compose --profile tools run --rm tools alembic -c db/alembic.ini upgrade head
+  compose --profile tools run --rm tools \
+    sh -c 'psql -h postgres -U gai -d gai -v ON_ERROR_STOP=1 -q -f db/seed/settings.sql'
+  ok "GAI schema at $(compose --profile tools run --rm tools alembic -c db/alembic.ini current 2>/dev/null | tail -1)"
+}
+
+# ---------------------------------------------------------------- 5. NetBox and Batfish
+setup_services() {
+  log "Starting NetBox (first start runs its migrations; can take a few minutes)"
+  compose up -d netbox netbox-worker
+  wait_healthy netbox 600
+  ok "NetBox is up"
+  log "Starting Batfish"
+  compose up -d batfish
+  wait_healthy batfish 120
+  ok "Batfish is running"
+}
+
+# ---------------------------------------------------------------- 6. health check
+health_check() {
+  log "Health check"
+  "$GAI_ROOT/bin/gaictl" doctor
+}
+
+summary() {
+  local addr="${GAI_BIND_ADDR:-127.0.0.1}"
+  [[ "$addr" == "0.0.0.0" ]] && addr="$(hostname -I | awk '{print $1}')"
+  cat <<EOF
+
+GAI foundation is installed.
+  NetBox:        http://$addr:${NETBOX_PORT:-8000}   (user: admin, password: sudo gaictl secret NETBOX_ADMIN_PASSWORD)
+  Status:        sudo gaictl status
+  Health:        sudo gaictl doctor
+  Install log:   $LOG_FILE
+EOF
+}
+
+install_gaictl() {
+  ln -sf "$GAI_ROOT/bin/gaictl" /usr/local/bin/gaictl
+  install -m 644 "$GAI_ROOT/deploy/systemd/gai.service" /etc/systemd/system/gai.service
+  sed -i "s#@GAI_ROOT@#$GAI_ROOT#g" /etc/systemd/system/gai.service
+  systemctl daemon-reload
+  systemctl enable gai.service >/dev/null
+}
+
+do_backup() {
+  local dir
+  dir="$GAI_LIB/backups/$(date +%Y%m%d-%H%M%S)"
+  install -d -m 700 "$dir"
+  log "Backing up to $dir"
+  docker exec gai-postgres-1 pg_dumpall -U postgres --clean --if-exists | gzip > "$dir/postgres.sql.gz"
+  docker run --rm -v gai_openbao-data:/data:ro -v "$dir":/backup alpine:3.22 \
+    tar czf /backup/openbao-data.tgz -C /data .
+  cp "$GAI_ETC/gai.env" "$dir/" 2>/dev/null || true
+  git -C "$GAI_ROOT" rev-parse HEAD > "$dir/gai-version.txt" 2>/dev/null || true
+  chmod -R go-rwx "$dir"
+  ok "Backup complete: $dir (restore procedure: docs/operations.md)"
+}
+
+# ---------------------------------------------------------------- main
+case "$MODE" in
+  install)
+    if [[ -n "$CONFIG" ]]; then
+      install -d -m 700 "$GAI_ETC"
+      [[ "$(realpath "$CONFIG")" == "$GAI_ETC/gai.env" ]] || install -m 600 "$CONFIG" "$GAI_ETC/gai.env"
+    fi
+    load_config
+    preflight
+    install_base
+    setup_openbao
+    setup_databases
+    setup_services
+    install_gaictl
+    health_check
+    summary
+    ;;
+  upgrade)
+    load_config
+    log "Upgrading to $(git -C "$GAI_ROOT" describe --tags --always 2>/dev/null || echo unknown)"
+    "$GAI_ROOT/bin/gaictl" start-core
+    do_backup
+    setup_databases
+    compose pull --quiet
+    setup_services
+    install_gaictl
+    health_check
+    ok "Upgrade complete"
+    ;;
+  backup)
+    load_config
+    do_backup
+    ;;
+  uninstall)
+    load_config
+    if (( PURGE )); then
+      read -r -p "Delete ALL GAI data (databases, NetBox, secrets)? Type 'delete everything': " answer
+      [[ "$answer" == "delete everything" ]] || die "Aborted."
+      compose --profile tools down -v
+      rm -rf "$GAI_RUN" "$GAI_BAO_INIT"
+    else
+      compose --profile tools down
+    fi
+    systemctl disable --now gai.service 2>/dev/null || true
+    rm -f /usr/local/bin/gaictl /etc/systemd/system/gai.service
+    ok "GAI removed$( (( PURGE )) && echo ' with all data' || echo '; data volumes kept')"
+    ;;
+esac

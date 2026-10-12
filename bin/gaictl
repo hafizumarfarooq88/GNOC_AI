@@ -1,0 +1,123 @@
+#!/usr/bin/env bash
+# gaictl - day-to-day operations for a GAI installation.
+#   gaictl status                 services, health, version
+#   gaictl doctor                 run all health checks and explain failures
+#   gaictl logs <service> [-f]    service logs (postgres, openbao, netbox, batfish, ...)
+#   gaictl restart <service>      restart one service
+#   gaictl start | stop           start or stop the whole stack (data is kept)
+#   gaictl unseal                 unseal OpenBao after a reboot (manual-unseal mode)
+#   gaictl secret <NAME>          print one generated secret (e.g. NETBOX_ADMIN_PASSWORD)
+#   gaictl support-bundle         logs + versions + health, secrets removed, for troubleshooting
+set -Eeuo pipefail
+
+# shellcheck source=deploy/lib.sh
+. "$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)/deploy/lib.sh"
+
+SERVICES=(openbao postgres valkey netbox netbox-worker batfish)
+
+usage() { sed -n '2,10p' "$(readlink -f "$0")"; exit "${1:-0}"; }
+
+start_core() {
+  load_config
+  install -d -m 700 "$GAI_RUN"
+  compose up -d openbao
+  wait_for_bao
+  bao_unseal
+  render_stack_env
+}
+
+cmd_status() {
+  load_config
+  echo "GAI version: $(git -C "$GAI_ROOT" describe --tags --always 2>/dev/null || echo unknown)"
+  if bao_sealed; then echo "OpenBao: SEALED (run: gaictl unseal)"; else echo "OpenBao: unsealed"; fi
+  compose ps --format 'table {{.Service}}\t{{.State}}\t{{.Status}}'
+}
+
+cmd_doctor() {
+  load_config
+  local fails=0
+  check() { # check <description> <command...>
+    local desc="$1"; shift
+    if "$@" >/dev/null 2>&1; then ok "$desc"; else warn "$desc  <-- FAILED"; fails=$((fails + 1)); fi
+  }
+  bao_up()        { [[ -n "$(bao_status_json)" ]]; }
+  bao_open()      { ! bao_sealed; }
+  is_healthy()    { [[ "$(docker inspect -f '{{.State.Health.Status}}' "gai-$1-1")" == healthy ]]; }
+  is_running()    { [[ "$(docker inspect -f '{{.State.Status}}' "gai-$1-1")" == running ]]; }
+  db_at_head()    { compose --profile tools run --rm -T tools alembic -c db/alembic.ini current | grep -q "(head)"; }
+  batfish_ok()    {
+    compose --profile tools run --rm -T tools python - <<'PY'
+from pybatfish.client.session import Session
+bf = Session(host="batfish")
+bf.set_network("gai-healthcheck")
+print(bf.list_networks())
+PY
+  }
+  netbox_api_ok() { compose exec -T netbox curl -fsS http://localhost:8080/api/status/; }
+
+  check "Docker daemon running"            docker info
+  check "OpenBao reachable"                bao_up
+  check "OpenBao unsealed"                 bao_open
+  check "Stack secrets rendered"           test -s "$GAI_STACK_ENV"
+  for svc in postgres valkey netbox; do
+    check "$svc healthy"                   is_healthy "$svc"
+  done
+  check "netbox-worker running"            is_running netbox-worker
+  check "batfish running"                  is_running batfish
+  check "GAI database at latest migration" db_at_head
+  check "Batfish answers a test question"  batfish_ok
+  check "NetBox API responds"              netbox_api_ok
+  local disk; disk=$(df --output=pcent /var/lib/docker 2>/dev/null | tail -1 | tr -dc 0-9)
+  if (( ${disk:-0} < 85 )); then ok "Disk usage ${disk}%"; else warn "Disk usage ${disk}%  <-- above 85%"; fails=$((fails + 1)); fi
+  if (( fails )); then
+    warn "$fails check(s) failed. Next: gaictl logs <service>, or gaictl support-bundle and send the file."
+    return 1
+  fi
+  ok "All checks passed"
+}
+
+cmd_support_bundle() {
+  load_config
+  local out; out="$GAI_LIB/support-bundle-$(date +%Y%m%d-%H%M%S).tgz"
+  local tmp; tmp="$(mktemp -d)"
+  {
+    git -C "$GAI_ROOT" describe --tags --always 2>/dev/null
+    git -C "$GAI_ROOT" status --short 2>/dev/null
+    docker version; docker compose version
+    uname -a; df -h; free -g
+  } > "$tmp/system.txt" 2>&1 || true
+  cmd_status   > "$tmp/status.txt" 2>&1 || true
+  cmd_doctor   > "$tmp/doctor.txt" 2>&1 || true
+  for svc in "${SERVICES[@]}"; do
+    docker logs --tail 2000 "gai-$svc-1" > "$tmp/$svc.log" 2>&1 || true
+  done
+  cp "$GAI_LOG_DIR"/install-*.log "$tmp/" 2>/dev/null || true
+  # Remove every known secret value from everything collected.
+  if [[ -s "$GAI_STACK_ENV" ]]; then
+    local name val
+    while IFS='=' read -r name val; do
+      [[ " ${GAI_SECRETS[*]} " == *" $name "* && -n "$val" ]] || continue
+      grep -rlF -- "$val" "$tmp" | xargs -r sed -i "s|$val|<redacted:$name>|g"
+    done < "$GAI_STACK_ENV"
+  fi
+  tar czf "$out" -C "$tmp" . && rm -rf "$tmp"
+  chmod 600 "$out"
+  ok "Support bundle: $out (secrets removed). Attach it in the chat."
+}
+
+[[ $# -ge 1 ]] || usage 1
+cmd="$1"; shift
+case "$cmd" in
+  status)         require_root; cmd_status ;;
+  doctor)         require_root; cmd_doctor ;;
+  logs)           require_root; load_config; [[ $# -ge 1 ]] || usage 1; compose logs --tail 200 "$@" ;;
+  restart)        require_root; load_config; [[ $# -ge 1 ]] || usage 1; compose restart "$@" ;;
+  start)          require_root; start_core; compose up -d "${SERVICES[@]}"; ok "GAI started" ;;
+  start-core)     require_root; start_core ;;
+  stop)           require_root; load_config; compose --profile tools down; ok "GAI stopped (data kept)" ;;
+  unseal)         require_root; load_config; bao_unseal; render_stack_env ;;
+  secret)         require_root; load_config; [[ $# -eq 1 ]] || usage 1; bao_login_token; secret_get "$1"; echo ;;
+  support-bundle) require_root; cmd_support_bundle ;;
+  -h|--help|help) usage 0 ;;
+  *)              usage 1 ;;
+esac
