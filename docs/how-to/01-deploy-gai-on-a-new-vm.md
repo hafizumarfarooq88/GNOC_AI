@@ -1,0 +1,419 @@
+# How to deploy GAI on a new VM
+
+Follow this from top to bottom on a fresh VM, with no prior Linux or Docker knowledge
+needed. Every command is explained. Copy commands one block at a time. Lines starting
+with `#` are comments and don't need to be typed.
+
+| | |
+| --- | --- |
+| **Applies to** | GAI foundation release (build step 1) |
+| **Time needed** | About 45 minutes, most of it waiting for downloads |
+| **You need** | VM console or SSH access, a GitHub login to the GNOC_AI repo, internet access from the VM |
+| **Last updated** | 2026-10-12 |
+
+**Conventions in this guide**
+
+- `<something>` means "replace with your own value", without the angle brackets.
+- `sudo` runs a command as the administrator (root). Linux asks for your own password the
+  first time; nothing appears on screen while you type it. That's normal.
+- If a command prints `[FAIL]` or `error`, stop and go to [Troubleshooting](#troubleshooting).
+
+---
+
+## Part A: Prepare the VM
+
+### A1. Create the VM
+
+In your hypervisor (VMware, Hyper-V, Proxmox or a cloud console), create a VM with:
+
+| Setting | Recommended | Minimum |
+| --- | --- | --- |
+| Operating system | Ubuntu Server 24.04 LTS | same |
+| CPU | 8 vCPU | 4 vCPU |
+| Memory | 32 GB | 16 GB |
+| Disk | 200 GB | 50 GB |
+| Network | Reaches the FMCs/ASAs, the internet (for install) and GNOC desks | same |
+
+During Ubuntu setup:
+- Choose **Ubuntu Server (minimized)** or the standard Server option.
+- Tick **Install OpenSSH server**, so you can connect from your laptop.
+- Don't select any extra "snaps" (Docker etc.). The installer adds what's needed.
+- Create your user (e.g. `umar`) and note its password.
+
+### A2. Connect to the VM from your Windows laptop
+
+Open **PowerShell** on your laptop and run:
+
+```powershell
+ssh <your-user>@<vm-ip>
+```
+
+- **Purpose:** opens a remote terminal on the VM.
+- The first time, it asks `Are you sure you want to continue connecting?`. Type `yes`.
+- Then enter the VM user's password.
+- You're connected when the prompt changes to `<your-user>@<vm-name>:~$`.
+
+### A3. Update Ubuntu
+
+```bash
+sudo apt-get update
+sudo apt-get -y upgrade
+```
+
+- **Purpose:** `update` refreshes the list of available software, and `upgrade` installs
+  security fixes. Run this before installing anything.
+- If you see a purple screen asking which services to restart, press **Enter** to accept.
+
+```bash
+sudo reboot
+```
+
+- **Purpose:** restarts the VM so kernel updates take effect. Your SSH session closes.
+  Wait about a minute, then reconnect with the `ssh` command from A2.
+
+### A4. Set the time zone and check the clock
+
+```bash
+sudo timedatectl set-timezone Asia/Karachi
+timedatectl
+```
+
+- **Purpose:** sets the local time zone so logs show local time, then displays the clock
+  status.
+- Check that the output says `System clock synchronized: yes`. Correct time matters: FMC
+  login tokens and audit logs depend on it.
+- If it says `no`, the VM can't reach a time server. Ask the network team to allow NTP
+  (UDP 123), or set the hypervisor to sync VM time.
+
+### A5. Check the VM's resources
+
+```bash
+nproc
+free -g
+df -h /
+```
+
+- **Purpose:** shows CPU count (`nproc`), memory in GB (`free -g`, look at the `total`
+  column) and free disk space (`df -h`, look at `Avail`).
+- Compare with the table in A1. The installer also checks these and stops if they're too
+  low.
+
+---
+
+## Part B: Get the GAI code onto the VM
+
+GitHub doesn't accept passwords on the command line, and a Google login doesn't work
+there either. The VM uses a **deploy key**: an SSH key that can only read this one
+repository.
+
+### B1. Install git
+
+```bash
+sudo apt-get install -y git
+```
+
+- **Purpose:** installs `git`, the tool that downloads (clones) and updates the code.
+
+### B2. Create the deploy key
+
+```bash
+sudo ssh-keygen -t ed25519 -f /root/.ssh/gai_deploy -N "" -C "gai-<vm-name>"
+```
+
+- **Purpose:** creates a key pair. The private key `/root/.ssh/gai_deploy` stays on the VM.
+  The public key `/root/.ssh/gai_deploy.pub` goes to GitHub.
+- `-N ""` means no passphrase, so updates can run unattended.
+- It's created for `root` because the installer runs as root.
+
+```bash
+sudo cat /root/.ssh/gai_deploy.pub
+```
+
+- **Purpose:** prints the public key. Copy the whole line that starts with `ssh-ed25519`.
+
+### B3. Add the deploy key on GitHub (in your browser)
+
+1. Open https://github.com/hafizumarfarooq88/GNOC_AI.
+2. Go to **Settings → Deploy keys → Add deploy key**.
+3. **Title:** the VM name, e.g. `gai-lab-vm`. **Key:** paste the line from B2.
+4. Leave **Allow write access** unticked. The VM only reads.
+5. Click **Add key**.
+
+### B4. Tell git to use the key
+
+```bash
+sudo tee -a /root/.ssh/config >/dev/null <<'EOF'
+Host github.com
+  IdentityFile /root/.ssh/gai_deploy
+  IdentitiesOnly yes
+EOF
+sudo chmod 600 /root/.ssh/config
+```
+
+- **Purpose:** whenever root connects to github.com, it uses the deploy key.
+- `tee -a` appends the text between the two `EOF` lines to the file.
+- `chmod 600` makes the file readable only by root, which SSH requires.
+
+### B5. Clone the repository
+
+```bash
+sudo git clone git@github.com:hafizumarfarooq88/GNOC_AI.git /opt/gai
+```
+
+- **Purpose:** downloads the GAI code into `/opt/gai`, the standard place for add-on
+  software.
+- If asked `Are you sure you want to continue connecting?`, type `yes`. This is GitHub's
+  identity being confirmed the first time.
+- **If it hangs or says "Connection timed out":** the network blocks outbound SSH (port 22).
+  Use the HTTPS alternative in [Troubleshooting](#clone-hangs-or-times-out).
+
+```bash
+cd /opt/gai
+ls
+```
+
+- **Purpose:** moves into the code folder and lists it. You should see `install.sh`,
+  `gai.env.example`, `README.md` and folders such as `deploy`, `db` and `docs`.
+
+---
+
+## Part C: Configure and install
+
+### C1. Create your settings file
+
+```bash
+sudo cp gai.env.example gai.env
+sudo nano gai.env
+```
+
+- **Purpose:** copies the example settings, then opens them in `nano`, a simple text
+  editor.
+- **Using nano:** move with the arrow keys and type to edit. To save, press **Ctrl+O**, then
+  **Enter**. To exit, press **Ctrl+X**.
+
+What to set:
+
+| Setting | What it means | Lab value |
+| --- | --- | --- |
+| `GAI_BIND_ADDR` | `127.0.0.1` makes NetBox reachable only through an SSH tunnel (safest). `0.0.0.0` makes it reachable from the network | `127.0.0.1` to start |
+| `NETBOX_PORT` | Port for NetBox | `8000` |
+| `BATFISH_HEAP` | Memory for Batfish | `6g` with 32 GB RAM, `3g` with 16 GB |
+| `GAI_REACH_CHECK` | Firewall `ip:port` pairs the installer test-connects to (warnings only) | Your lab FMC `:443` and ASA `:22` |
+
+`gai.env` holds no passwords. GAI generates them during install and stores them in
+OpenBao.
+
+### C2. Run the installer
+
+```bash
+sudo ./install.sh --config gai.env
+```
+
+- **Purpose:** installs and starts everything. It runs these stages, printing
+  `[ OK ]` after each:
+  1. **Preflight:** checks Ubuntu version, CPU, RAM, disk, DNS, clock and firewall
+     reachability.
+  2. **Base packages and Docker:** installs Docker from Docker's official repository and
+     turns on the Ubuntu firewall (`ufw`), allowing SSH.
+  3. **OpenBao (secrets):** starts the vault, initializes it and generates every internal
+     password into it.
+  4. **Databases:** starts PostgreSQL and Valkey, creates the `gai` and `netbox` databases,
+     builds the `gai-tools` helper and creates GAI's tables.
+  5. **NetBox and Batfish:** starts them. NetBox's first start takes 2 to 5 minutes.
+  6. **`gaictl` and auto-start:** installs the `gaictl` command and a service that starts
+     GAI after every reboot.
+  7. **Health check:** runs `gaictl doctor`.
+- It ends with **"GAI foundation is installed."** and a summary.
+- Total time is usually 15 to 30 minutes, mostly downloading images. Don't close the SSH
+  window. If the connection drops, reconnect and run the same command again; it picks up
+  safely.
+- Everything is also logged to `/var/log/gai/install-<date-time>.log`.
+
+### C3. Back up the OpenBao key file (do this now)
+
+The installer created `/etc/gai/openbao-init.json`. It holds the **unseal key** and **root
+token** for the secrets vault. **If it's lost, every GAI password is lost.** Keep a copy
+off the VM.
+
+On the VM, make a temporary copy your user can download:
+
+```bash
+sudo cp /etc/gai/openbao-init.json ~/openbao-init.json
+sudo chown $USER ~/openbao-init.json
+```
+
+- **Purpose:** `cp` copies the root-only file to your home folder, and `chown` makes you its
+  owner so you can download it.
+
+On your **laptop**, in a new PowerShell window:
+
+```powershell
+scp <your-user>@<vm-ip>:~/openbao-init.json .
+```
+
+- **Purpose:** `scp` copies a file over SSH. The `.` at the end saves it in PowerShell's
+  current folder.
+- Move it to a safe place, such as a password manager or encrypted storage. **Don't** put it
+  in OneDrive, email, Git or chat.
+
+Back on the VM, delete the temporary copy:
+
+```bash
+shred -u ~/openbao-init.json
+```
+
+- **Purpose:** overwrites and deletes the copy, so the only copy on the VM is the root-only
+  original.
+
+---
+
+## Part D: Check it works
+
+### D1. Service status
+
+```bash
+sudo gaictl status
+```
+
+- **Purpose:** shows the GAI version, whether OpenBao is unsealed, and every service with
+  its state.
+- Expect: `OpenBao: unsealed`, and `running`/`healthy` for `openbao`, `postgres`, `valkey`,
+  `netbox`, `netbox-worker` and `batfish`.
+
+### D2. Health check
+
+```bash
+sudo gaictl doctor
+```
+
+- **Purpose:** runs every health check and prints `[ OK ]` or `FAILED` for each.
+- Expect: `All checks passed`.
+
+### D3. Open NetBox from your laptop
+
+With `GAI_BIND_ADDR=127.0.0.1`, NetBox is only reachable through an SSH tunnel.
+
+On the VM, get the NetBox admin password:
+
+```bash
+sudo gaictl secret NETBOX_ADMIN_PASSWORD
+```
+
+On your **laptop**, in PowerShell:
+
+```powershell
+ssh -L 8000:127.0.0.1:8000 <your-user>@<vm-ip>
+```
+
+- **Purpose:** opens a normal SSH session and also forwards port 8000 on your laptop to
+  NetBox on the VM. Keep this window open while you use NetBox.
+
+In your browser, go to **http://localhost:8000** and log in as `admin` with the
+password from above.
+
+### D4. Reboot test
+
+```bash
+sudo reboot
+```
+
+Reconnect after a minute, wait another 2 to 3 minutes for services to start, then run:
+
+```bash
+sudo gaictl doctor
+```
+
+- **Purpose:** proves GAI comes back by itself after a reboot.
+
+---
+
+## Part E: Updating to a new release
+
+When a new release is announced:
+
+```bash
+cd /opt/gai
+sudo git pull
+sudo ./install.sh --upgrade
+```
+
+- `git pull` downloads the new code.
+- `--upgrade` takes a backup first, then applies database changes, updates the
+  containers and runs the health check.
+
+---
+
+## Troubleshooting
+
+When something fails:
+
+1. Read the `[FAIL]` line. It usually says what to do.
+2. Run `sudo gaictl doctor` to see which part is broken.
+3. Run `sudo gaictl support-bundle` and attach the `.tgz` file it names in the chat.
+   Secrets are removed automatically. To get it onto your laptop, copy it to your home
+   folder on the VM first:
+   ```bash
+   sudo cp /var/lib/gai/support-bundle-*.tgz ~ && sudo chown $USER ~/support-bundle-*.tgz
+   ```
+   Then, on your laptop: `scp <your-user>@<vm-ip>:~/support-bundle-*.tgz .`
+
+### Clone hangs or times out
+
+The network blocks SSH to GitHub. Use a read-only token over HTTPS instead:
+
+1. In GitHub, go to **Settings → Developer settings → Personal access tokens →
+   Fine-grained tokens → Generate new token**.
+2. **Repository access:** only `GNOC_AI`. **Permissions → Contents:** `Read-only`. Set an
+   expiry date.
+3. Copy the token, which is shown only once.
+4. On the VM, run
+   `sudo git clone https://github.com/hafizumarfarooq88/GNOC_AI.git /opt/gai`.
+   - **Username:** `hafizumarfarooq88`
+   - **Password:** paste the token. Nothing appears while you paste.
+
+### "Run as root (sudo)"
+
+You forgot `sudo` at the start of the command. Run it again with `sudo`.
+
+### "Ubuntu 24.04 required"
+
+The VM runs a different Ubuntu version. Reinstall it with Ubuntu Server 24.04 LTS.
+
+### "Need at least … RAM / vCPU / disk"
+
+Shut down the VM, raise the resources in the hypervisor, start it, and run the installer
+again.
+
+### Installer stopped part-way
+
+Fix the reported problem and run `sudo ./install.sh --config gai.env` again. It repairs
+and continues; it never deletes data.
+
+### NetBox not healthy right after install
+
+Its first start runs database setup and can take up to 5 minutes. Wait, then run
+`sudo gaictl doctor` again. If it still fails: `sudo gaictl logs netbox`.
+
+### "OpenBao: SEALED"
+
+This only happens if `/etc/gai/openbao-init.json` was removed (manual-unseal mode). Run
+`sudo gaictl unseal`, paste the unseal key from your backup copy, then run
+`sudo gaictl start`.
+
+---
+
+## Glossary
+
+| Term | Meaning |
+| --- | --- |
+| **SSH** | Encrypted remote login to the VM. `ssh` connects; `scp` copies files over the same connection |
+| **sudo / root** | Root is the administrator account. `sudo` runs a single command as root |
+| **apt** | Ubuntu's package manager. It installs and updates software from Ubuntu's servers |
+| **Docker** | Runs each service (database, NetBox, …) in its own isolated **container**, built from an **image** (like booting a device from a firmware file) |
+| **Docker Compose** | Describes all GAI containers and how they connect, in one file (`deploy/compose/docker-compose.yml`) |
+| **Volume** | Where a container keeps its data. Data survives restarts and upgrades; only `--uninstall --purge` deletes it |
+| **OpenBao** | The secrets vault. It holds every password; "sealed" means locked |
+| **NetBox** | IPAM and inventory: subnets, devices, interfaces, VLANs |
+| **Batfish** | Analyzes ASA configs offline: is traffic allowed, which rule matches |
+| **ufw** | Ubuntu's built-in firewall on the VM |
+| **gaictl** | GAI's own command for status, health, logs and restarts |

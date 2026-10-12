@@ -13,3 +13,6 @@
 - Keep `install.sh` idempotent and `shellcheck`-clean; pin every image in `deploy/versions.env`.
 - `fwexpert/` is imported from the Cisco Firewall Expert workspace; changes there must keep
   its 203 tests passing (`cd fwexpert && pytest -q`).
+- Every change that affects installing, upgrading or operating GAI must update the matching guide in
+  `docs/how-to/` in the same commit: each command with its purpose and a plain explanation, written
+  for a reader new to Linux and Docker, plus the expected output and what to do if it fails.

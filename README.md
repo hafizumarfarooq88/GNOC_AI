@@ -11,13 +11,17 @@ Analyzer and web portal arrive in later steps.
 
 ## Install on a lab VM
 
+**New to Linux or Docker?** Follow the full step-by-step guide:
+[docs/how-to/01-deploy-gai-on-a-new-vm.md](docs/how-to/01-deploy-gai-on-a-new-vm.md).
+The short version:
+
 Use Ubuntu Server 24.04 with 8 vCPU, 32 GB RAM and 200 GB disk (minimum 4 vCPU,
 16 GB, 50 GB).
 
 ```bash
-git clone https://github.com/hafizumarfarooq88/GNOC_AI.git /opt/gai
+sudo git clone git@github.com:hafizumarfarooq88/GNOC_AI.git /opt/gai   # needs the deploy key, see the guide
 cd /opt/gai
-cp gai.env.example gai.env      # edit: bind address, NetBox port, firewalls to check
+sudo cp gai.env.example gai.env      # edit: bind address, NetBox port, firewalls to check
 sudo ./install.sh --config gai.env
 ```
 
