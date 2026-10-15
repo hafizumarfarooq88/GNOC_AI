@@ -78,6 +78,15 @@ sudo adduser gaidev
 - **Do not** run `usermod -aG sudo gaidev` or `usermod -aG docker gaidev`. Membership of the
   `docker` group is equivalent to root.
 
+Lock its password, so nobody can log in as `gaidev` directly (including over SSH):
+
+```bash
+sudo passwd -l gaidev
+```
+
+- **Purpose:** you never log in as `gaidev`; you switch to it from your own user (below), which
+  still works after locking. **Expected:** `passwd: password changed.`
+
 Switch to that user for everything that follows:
 
 ```bash
