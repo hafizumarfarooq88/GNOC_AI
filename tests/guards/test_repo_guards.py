@@ -18,7 +18,7 @@ import pytest
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 
 # Directories that make or validate firewall changes, or collect from firewalls.
-DETERMINISTIC_DIRS = ["fwexpert", "fpa", "asa", "ftd", "collectors",
+DETERMINISTIC_DIRS = ["fwexpert", "scripts", "fpa", "asa", "ftd", "collectors",
                       "gai/fmc", "gai/asa", "gai/collectors", "gai/ipam_sync", "gai/ftd", "gai/fpa"]
 LLM_MODULES = {"openai", "anthropic", "langchain", "langchain_core", "langchain_community",
                "langgraph", "litellm", "ollama", "transformers", "llama_index", "vertexai",

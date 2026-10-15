@@ -62,6 +62,7 @@ common faults.
 | `db/` | Alembic migrations and seed data for the `gai` schema ([docs/database.md](docs/database.md)) |
 | `fwexpert/` | Cisco Firewall Expert toolkit (FMC/ASA scripts), imported unchanged |
 | `tests/` | Database tests (real Postgres + pgvector) and repository guards (`tests/guards`) |
+| `scripts/` | Every GAI job as a self-explanatory script, runnable by hand without AI ([index](docs/scripts/README.md)) |
 | `tools/qa/check.sh` | The quality gate every change must pass |
 | `docs/workpackages/`, `docs/qa/` | Build work packages, QA and audit process |
 | `AGENTS.md` | Standing rules for coding agents (Antigravity CLI) |

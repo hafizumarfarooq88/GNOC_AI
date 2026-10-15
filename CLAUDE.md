@@ -19,3 +19,5 @@
 - Build workflow: Claude plans work packages in `docs/workpackages/`; Antigravity CLI builds them
   under `AGENTS.md`; Claude audits each PR with `docs/qa/QA_AUDIT.md`. `tools/qa/check.sh` is
   the gate for every change, and `tests/guards/` must never be weakened.
+- Every GAI job is a standalone script in `scripts/` named `<platform>-<subject>-<action>.py`,
+  runnable by hand without any AI; agents only call these scripts (rules in `AGENTS.md`).

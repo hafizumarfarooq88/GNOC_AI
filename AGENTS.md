@@ -57,12 +57,40 @@ and ask; do not pick one yourself.
 - **Don't change** `install.sh`, `bin/gaictl`, `deploy/`, `.github/`, `tools/qa/`, `tests/guards/`,
   `AGENTS.md` or `CLAUDE.md` unless the task names that file.
 
+## Scripts: runnable without AI, named so anyone understands them
+
+GAI must keep working if AI is ever not allowed in production. Every job GAI does — collect,
+check, plan, generate, apply, validate, roll back — is a standalone script in `scripts/` that
+an engineer can run by hand. The agents only call these scripts; they never hold logic the
+scripts don't have. `tests/guards/test_scripts.py` enforces the rules below.
+
+- **One job per script**, in `scripts/`, executable, `#!/usr/bin/env python3`. The script is a
+  thin wrapper: argument parsing and a call into the `gai/` library, where the logic and tests live.
+- **Name = `<platform>-<subject>-<action>.py`**, lowercase words joined by hyphens:
+  - *platform*: `fmc`, `ftd`, `asa`, `asa-to-fmc` (migration), `netbox`, `jira`, `fcr`
+    (the request itself), `gai` (the platform), or `run-all-…` for a script that runs others.
+  - *subject*: what it works on, in full words — `static-nat`, `network-objects`,
+    `network-object-groups`, `access-rules`, `running-config`, `license`.
+  - *action*, from this list only: `collect`, `check`, `snapshot`, `sync`, `poll`, `record`,
+    `register`, `plan`, `generate`, `validate`, `apply`, `rollback`, `migrate`, `export`, `import`.
+  - Good: `fmc-license-check.py`, `asa-to-fmc-static-nat-migrate.py`,
+    `fmc-access-rules-apply.py`. Bad: `step5a.py`, `collector.py`, `fmc_utils.py`, `do_it.py`.
+  - The name says whether it changes a firewall: only `apply`, `rollback` and `migrate` may, and
+    those scripts default to `--dry-run` and need `--execute` to make a change.
+- **`--help` is the manual.** The module docstring (shown by `--help`) has four parts:
+  what it does in one sentence, **Changes firewalls: yes/no**, **Before running** (what must
+  exist first), and **Examples** with at least one full command line.
+- **Inputs and outputs are files or the database, never a conversation.** Anything an agent would
+  normally pass in (for example an FCR's parsed intent) can be given as a JSON or YAML file with
+  `--input FILE`, and every result can be saved with `--output FILE`.
+- **Indexed.** Each script has a row in `docs/scripts/README.md` (same PR).
+
 ## Code standards
 
 - Python 3.12, package `gai/` (created in WP-01 T1). Type hints on every public function;
   `mypy gai` and `ruff check` must pass with the config in `pyproject.toml`.
 - Data crossing a module boundary is a Pydantic v2 model or a `TypedDict`, never a bare dict.
-- Every command-line entry point supports `--dry-run` and `--json` and returns exit code
+- Every script supports `--dry-run` and `--json` and returns exit code
   0 = success, 1 = failure, 2 = partial (some devices failed). `--json` prints exactly one JSON
   document on stdout; human messages go to stderr.
 - Network calls have timeouts and bounded retries. One failing device never stops a run over

@@ -62,6 +62,11 @@ time zones (all `timestamptz`, UTC), error paths and exit codes.
 limit respected; partial failures produce exit code 2; no unbounded memory (streams large
 configs); re-running after a crash is safe.
 
+**B5a. Runs without AI** — every job in the task is a script in `scripts/` named per
+`AGENTS.md`; its `--help` alone is enough for an engineer to run it; it works from files
+(`--input`/`--output`) with no agent involved; Claude runs each new script by hand from a
+clean shell during the audit.
+
 **B6. Maintainability** — types and models at module boundaries; no duplicated logic that
 fwexpert already provides; functions small enough to test; names match the spec; no dead code.
 

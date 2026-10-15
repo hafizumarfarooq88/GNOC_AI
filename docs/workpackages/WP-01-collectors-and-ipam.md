@@ -14,8 +14,12 @@ At the end of WP-01, one command reads every lab firewall and fills GAI with wha
 without changing anything on a firewall:
 
 ```
-gai collect all            # FMC inventory, licenses, snapshots, ASA, NetBox sync (Jira when enabled)
+scripts/run-all-collectors.py      # runs every collector script below, in order
 ```
+
+Each job is also its own script with a self-explanatory name, so an engineer can run any one
+of them by hand if GAI's automation or AI layer is unavailable (see `docs/scripts/README.md`).
+No script calls an LLM.
 
 - **Inventory:** every FMC and every FTD HA pair (with its access, NAT and prefilter policy
   UUIDs) and every ASA, in `gai.managers` and `gai.devices`.
@@ -31,6 +35,26 @@ gai collect all            # FMC inventory, licenses, snapshots, ASA, NetBox syn
 Out of scope (later work packages): FTD CLI / packet-tracer, coverage analysis, FPA, plans,
 any write to a firewall, the web portal, systemd timers and `gaictl` credential enrolment
 (Claude adds those to the installer after WP-01 is audited).
+
+## Scripts this work package creates
+
+Every script follows the naming and help rules in `AGENTS.md` ("Scripts") and gets a row in
+`docs/scripts/README.md`. None of them changes a firewall.
+
+| Script | Task | What it does |
+| --- | --- | --- |
+| `fmc-api-responses-record.py` | T2 | Saves sanitized FMC API responses as test fixtures |
+| `asa-command-outputs-record.py` | T2 | Saves sanitized ASA `show` outputs as test fixtures |
+| `fmc-manager-register.py` | T4 | Adds an FMC to GAI's inventory |
+| `fmc-inventory-collect.py` | T4 | Reads FTD HA pairs and their policy IDs from each FMC |
+| `fmc-license-check.py` | T5 | Records each FTD's licences and flags changes |
+| `fmc-policy-snapshot.py` | T6 | Saves each FTD's access, NAT and prefilter policy, versioned |
+| `asa-firewall-register.py` | T7 | Adds an ASA to GAI's inventory |
+| `asa-inventory-collect.py` | T7 | Reads an ASA's version, failover state and interfaces |
+| `asa-running-config-snapshot.py` | T7 | Saves an ASA's running-config with secrets masked, versioned |
+| `netbox-ipam-sync.py` | T8 | Puts every firewall, interface, IP, prefix and zone into NetBox |
+| `jira-fcr-poll.py` | T9 | Reads new FCR tickets from Jira into GAI |
+| `run-all-collectors.py` | T10 | Runs every collector above in order |
 
 ## Order and dependencies
 
@@ -69,6 +93,7 @@ Lab readiness for T11 (Hafiz): FMCv with one FTDv HA pair (or single FTDv) on 6.
 
 **Files**
 - `pyproject.toml` — package `gai`, Python `>=3.12`, console script `gai = gai.cli:main`.
+  No console-script entry point: the runnable interface is the `scripts/` folder (below).
   Runtime deps pinned with `==`: `pydantic`, `psycopg[binary]`, `requests`, `netmiko`,
   `pynetbox` (check its release notes support NetBox 4.7 with v2 tokens; if not, use plain
   `requests` for NetBox and say so), `pyyaml`. Extra `dev`: `pytest`, `ruff`, `mypy`,
@@ -90,9 +115,12 @@ Lab readiness for T11 (Hafiz): FMCv with one FTDv HA pair (or single FTDv) on 6.
   secret plus anything that looks like `password=…`, `X-auth-access-token: …`, `Bearer …`.
 - `gai/db.py` — `connect()` context manager (psycopg 3), `audit(conn, actor, action,
   object_type, object_id, detail)` helper writing `gai.audit_log` with `actor_type='system'`.
-- `gai/cli.py` — `argparse` CLI: `gai collect {fmc,licenses,snapshots,asa,netbox,jira,all}`,
-  `gai devices add-asa`, `gai record`, global `--dry-run`, `--json`, `--device NAME`
-  (repeatable), `-v`. Exit codes 0 / 1 / 2 as in `AGENTS.md`.
+- `gai/script_common.py` — what every script shares: `build_parser(description, epilog)`
+  adding `--dry-run`, `--json`, `--device NAME` (repeatable), `-v`; `run(main_fn)` that sets up
+  logging, prints the `RunResult` (JSON on stdout with `--json`, a readable table otherwise)
+  and exits 0 / 1 / 2 as in `AGENTS.md`.
+- `scripts/README.md` is **not** needed; the index lives in `docs/scripts/README.md` (create it
+  here with the table header and add one row per script in each later task).
 - `gai/results.py` — `DeviceResult(device, status: ok|failed|skipped, changes: list[str],
   error: str|None)` and `RunResult(collector, started_at, finished_at, results)`;
   `RunResult.exit_code()`.
@@ -104,7 +132,9 @@ Lab readiness for T11 (Hafiz): FMCv with one FTDv HA pair (or single FTDv) on 6.
 - `tests/unit/test_secrets.py`, `test_logging.py`, `test_cli.py`, `tests/db/test_collector_runs.py`.
 
 **Acceptance criteria**
-1. `pip install -e ".[dev]"` works in a fresh venv; `gai --help` lists every subcommand.
+1. `pip install -e ".[dev]"` works in a fresh venv; a sample script built on
+   `gai/script_common.py` shows `--help`, honours `--dry-run`/`--json` and returns the right
+   exit codes (test it, then delete the sample before the PR).
 2. `repr()`, `str()`, f-strings and log lines of a `Credential` never contain the password
    (test with a known password value and assert it is absent from captured logs).
 3. `OpenBaoProvider` is tested with `responses` mocks: success, missing secret (clear error
@@ -133,8 +163,8 @@ test runs offline against what the lab actually returns on 6.6.4 and 7.0.x.
     pre-shared keys → `REDACTED`.
   - Exits non-zero and refuses to write if, after sanitizing, any public IPv4 or anything
     matching the guard secret patterns remains.
-- `gai/record.py` + `gai record fmc --cred-ref REF --host HOST --out tests/fixtures/fmc/<ver>/`
-  and `gai record asa …` — GET each endpoint in `gai/fmc/endpoints.py` (T3 defines it; T2 can
+- `gai/record.py` with two scripts: `scripts/fmc-api-responses-record.py --cred-ref REF --host
+  HOST --out tests/fixtures/fmc/<ver>/` and `scripts/asa-command-outputs-record.py …` — GET each endpoint in `gai/fmc/endpoints.py` (T3 defines it; T2 can
   start with a list) / run each allowlisted ASA command, then sanitize before writing. Raw
   output never touches disk unsanitized.
 - `tests/unit/test_sanitize.py` with a synthetic input containing every category above.
@@ -209,11 +239,11 @@ test runs offline against what the lab actually returns on 6.6.4 and 7.0.x.
 
 ## T4 — FMC inventory collector
 
-**Goal:** `gai collect fmc` fills `gai.managers` and `gai.devices` from each FMC.
+**Goal:** `scripts/fmc-inventory-collect.py` fills `gai.managers` and `gai.devices` from each FMC.
 
 **Behaviour**
 - FMCs to read come from `gai.managers` rows with `enabled = true` (seeded by
-  `gai managers add --name --host --cred-ref`; add that subcommand here). `vault_path` holds the
+  `scripts/fmc-manager-register.py --name --host --cred-ref`; add that script here). `vault_path` holds the
   credential ref.
 - For each FMC: update `sw_version`, `model`, `domain_uuid`, `last_seen_at`.
 - One `gai.devices` row per **HA pair** (`ha_mode='ha_pair'`, `fmc_device_uuid` = HA pair id)
@@ -239,7 +269,7 @@ test runs offline against what the lab actually returns on 6.6.4 and 7.0.x.
 
 ## T5 — License collector
 
-**Goal:** `gai collect licenses [--trigger daily|per_fcr|manual]` records each device's
+**Goal:** `scripts/fmc-license-check.py [--trigger daily|per_fcr|manual]` records each device's
 licences, as the build plan requires daily and before every FCR.
 
 **Behaviour**
@@ -266,7 +296,7 @@ licences, as the build plan requires daily and before every FCR.
 
 ## T6 — FMC snapshot collector
 
-**Goal:** `gai collect snapshots` stores a canonical copy of each FTD's policy, so later steps
+**Goal:** `scripts/fmc-policy-snapshot.py` stores a canonical copy of each FTD's policy, so later steps
 (coverage, FPA, drift) analyse exactly what FMC holds, and so changes are visible over time.
 
 **Behaviour**
@@ -306,9 +336,11 @@ licences, as the build plan requires daily and before every FCR.
     `ReadOnlyViolation` before it is sent. Never `enable` unless the credential has an
     `enable_secret`; never `configure terminal`.
   - Multi-context ASAs: out of scope; detect and report `skipped` with reason `multi_context`.
-- `gai devices add-asa --name --host --role --cred-ref` registers an ASA row.
-- `gai collect asa`: version, failover state (`ha_mode`), nameif/interface/IP data for T8, and
-  a running-config snapshot into the same store as T6 (`asa_cli.txt`) with volatile lines
+- `scripts/asa-firewall-register.py --name --host --role --cred-ref` registers an ASA row.
+- `scripts/asa-inventory-collect.py`: version, failover state (`ha_mode`), nameif/interface/IP
+  data for T8.
+- `scripts/asa-running-config-snapshot.py`: a running-config snapshot into the same store as T6
+  (`asa_cli.txt`) with volatile lines
   removed (`: Saved`, `: Written by`, `Cryptochecksum:`, `ntp clock-period`, timestamps)
   and secrets masked **before** hashing and storing (`password … encrypted`, `pre-shared-key`,
   `snmp-server community`, `key` lines → `<masked>`).
@@ -325,7 +357,7 @@ licences, as the build plan requires daily and before every FCR.
 
 ## T8 — NetBox sync
 
-**Goal:** `gai collect netbox` makes NetBox the IPAM view of every firewall GAI knows, from the
+**Goal:** `scripts/netbox-ipam-sync.py` makes NetBox the IPAM view of every firewall GAI knows, from the
 data T4 and T7 collected — the foundation for coverage analysis and the Excel import later.
 
 **Behaviour**
@@ -365,7 +397,7 @@ confirms project, issue type and fields.
 **Behaviour**
 - Settings (seed with `ON CONFLICT DO NOTHING`): `jira.enabled` `false`, `jira.base_url` `""`,
   `jira.jql` `""`, `jira.cred_ref` `"jira"`. When `jira.enabled` is false,
-  `gai collect jira` exits 0 with status `skipped`.
+  `scripts/jira-fcr-poll.py` exits 0 with status `skipped`.
 - Jira Cloud REST v3 **enhanced search**: `GET /rest/api/3/search/jql` with `jql`,
   `fields`, `maxResults=100` and `nextPageToken` paging until no token is returned (the old
   `/rest/api/3/search` is deprecated — do not use it). Basic auth with email + API token from
@@ -383,9 +415,11 @@ confirms project, issue type and fields.
 
 ---
 
-## T10 — `gai collect all`, documentation
+## T10 — `scripts/run-all-collectors.py`, documentation
 
-- `gai collect all` runs fmc → licenses → snapshots → asa → netbox → jira, continues past a
+- `scripts/run-all-collectors.py` runs fmc-inventory-collect → fmc-license-check →
+  fmc-policy-snapshot → asa-inventory-collect → asa-running-config-snapshot → netbox-ipam-sync →
+  jira-fcr-poll as separate processes (so it proves each script works on its own), continues past a
   failing collector, and returns the worst exit code.
 - `--json` output: one document with each collector's `RunResult`.
 - `docs/collectors.md`: what each collector reads, writes and never does; how to register an
@@ -394,7 +428,7 @@ confirms project, issue type and fields.
   command with purpose, plain explanation, expected output and what to do if it fails. Covers
   creating the venv on the lab VM, setting `GAI_SECRETS_BACKEND=env` and the credential
   variables with `read -s` (so passwords never land in shell history), registering devices,
-  running `gai collect all --dry-run`, then for real, and checking NetBox.
+  running `scripts/run-all-collectors.py --dry-run`, then for real, and checking NetBox.
 - Add both guides to `docs/how-to/README.md`.
 
 **Acceptance criteria:** a dry run against fixtures prints a summary naming every collector;
@@ -406,9 +440,9 @@ the how-to follows the style of `docs/how-to/01-deploy-gai-on-a-new-vm.md`.
 
 Run on the lab VM, following `docs/how-to/02-run-collectors-in-the-lab.md`:
 
-1. `gai collect all --dry-run --json > wp01-dryrun.json`
-2. `gai collect all --json > wp01-run1.json`
-3. `gai collect all --json > wp01-run2.json` — must report zero changes and no new snapshots.
+1. `scripts/run-all-collectors.py --dry-run --json > wp01-dryrun.json`
+2. `scripts/run-all-collectors.py --json > wp01-run1.json`
+3. `scripts/run-all-collectors.py --json > wp01-run2.json` — must report zero changes and no new snapshots.
 4. Compare with the FMC and ASA UIs and fill `docs/qa/evidence/WP-01/acceptance.md` (template
    in `QA_AUDIT.md` §D2): every device, policy UUID, licence capability, interface, IP and zone,
    marked match / mismatch.
