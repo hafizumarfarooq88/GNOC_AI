@@ -9,7 +9,8 @@ database. NetBox has its own database, and LangGraph's checkpoint tables go in a
 | Table | Holds |
 | --- | --- |
 | `managers` | FMCs (FMC 1600, FMCv): host, version, domain, OpenBao path of the API credential |
-| `devices` | Changeable firewalls: FTD HA pairs (with their ACP/NAT/prefilter policy UUIDs) and ASAs; links to NetBox |
+| `devices` | Changeable firewalls: FTD HA pairs (with their ACP/NAT/prefilter policy UUIDs) and ASAs; links to NetBox; `last_collected_at` timestamp |
+| `collector_runs` | Execution history of each collector run (`collector`, `started_at`, `finished_at`, `status`, `dry_run`, `summary`, `results`) |
 | `device_licenses` | Every license check (daily, per FCR, manual) with capabilities such as THREAT and URLFilter; the view `device_license_current` shows the latest check |
 | `snapshots` | Versioned config snapshots per device (FMC API export, ASA/FTD CLI) with hash and FMC/VDB/Talos versions |
 | `fcrs` | One row per Jira FCR and its lifecycle status |

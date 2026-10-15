@@ -1,0 +1,58 @@
+"""Configuration settings for GAI."""
+import os
+from functools import lru_cache
+from pathlib import Path
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+
+def _parse_verify_tls(raw: str | None) -> bool | str:
+    if raw is None or raw == "":
+        return True
+    lowered = raw.strip().lower()
+    if lowered in ("true", "1", "yes"):
+        return True
+    if lowered in ("false", "0", "no"):
+        return False
+    return raw.strip()
+
+
+class Settings(BaseModel):
+    """GAI runtime settings populated from environment variables."""
+
+    gai_database_url: str | None = Field(default=None)
+    gai_snapshot_dir: Path = Field(default=Path("/var/lib/gai/snapshots"))
+    netbox_url: str | None = Field(default=None)
+    netbox_token_ref: str | None = Field(default=None)
+    gai_secrets_backend: Literal["openbao", "env"] = Field(default="env")
+    bao_addr: str = Field(default="http://127.0.0.1:8200")
+    bao_token_file: Path | None = Field(default=None)
+    gai_verify_tls: bool | str = Field(default=True)
+
+    @classmethod
+    def from_env(cls) -> "Settings":
+        """Load settings from os.environ."""
+        backend_raw = os.environ.get("GAI_SECRETS_BACKEND", "env").strip().lower()
+        backend: Literal["openbao", "env"] = "openbao" if backend_raw == "openbao" else "env"
+
+        snapshot_dir = Path(os.environ.get("GAI_SNAPSHOT_DIR", "/var/lib/gai/snapshots"))
+        bao_token_raw = os.environ.get("BAO_TOKEN_FILE")
+        bao_token_file = Path(bao_token_raw) if bao_token_raw else None
+
+        return cls(
+            gai_database_url=os.environ.get("GAI_DATABASE_URL"),
+            gai_snapshot_dir=snapshot_dir,
+            netbox_url=os.environ.get("NETBOX_URL"),
+            netbox_token_ref=os.environ.get("NETBOX_TOKEN_REF"),
+            gai_secrets_backend=backend,
+            bao_addr=os.environ.get("BAO_ADDR", "http://127.0.0.1:8200"),
+            bao_token_file=bao_token_file,
+            gai_verify_tls=_parse_verify_tls(os.environ.get("GAI_VERIFY_TLS")),
+        )
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    """Return cached Settings instance loaded from environment."""
+    return Settings.from_env()
