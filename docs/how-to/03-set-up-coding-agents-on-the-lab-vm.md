@@ -181,12 +181,29 @@ agy
   and add `export GEMINI_API_KEY=<key>` to `~/.bashrc`. The setting is required; the variable
   alone does nothing.
 
-### D4. Keep Antigravity asking before it acts
+### D4. Let Antigravity work on its own
 
-Open `~/.gemini/antigravity-cli/settings.json` (`nano ~/.gemini/antigravity-cli/settings.json`)
-and make sure the permission level is the default **`request-review`**, not a mode that runs
-commands unprompted. You then approve every file write and command. Save with **Ctrl+O**, Enter,
-exit with **Ctrl+X**.
+Antigravity has four permission modes. Use **`always-proceed`**, so it writes files and runs
+commands without stopping to ask, and you don't need to sit and watch it:
+
+| Mode | What it does | Use here? |
+| --- | --- | --- |
+| `request-review` (default) | Asks before every file write, command or network call | No: too many prompts |
+| `proceed-in-sandbox` | Runs commands in an isolated container with no access to the local network | No: it couldn't reach the lab FMC and ASA when recording fixtures (WP-01 T2) |
+| **`always-proceed`** | Fully autonomous on this VM | **Yes**, because of the limits below |
+| `strict` | Read-only unless you approve | No |
+
+Start `agy`, type `/config`, set **Tool Permission** to `always-proceed`, and exit the menu.
+
+**Why this is safe enough on the lab VM:** the limits are on the `gaidev` user, not on the agent's
+good behaviour. It has no `sudo`, no Docker and no access to `/opt/gai` or `/etc/gai`, so it
+can't touch the installed stack; its GitHub token reaches only GNOC_AI; the lab FMC and ASA
+accounts it uses are read-only; and every change still goes through a pull request, CI and
+Claude's audit before it merges. The worst it can do is damage its own working copy, which
+`git` restores.
+
+**Never** use `always-proceed` (or `--dangerously-skip-permissions`) on any machine that isn't
+set up like this, and never on the office VM.
 
 ---
 

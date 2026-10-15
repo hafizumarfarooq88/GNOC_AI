@@ -18,8 +18,10 @@ and ask; do not pick one yourself.
 ## Workflow (every task)
 
 1. Branch from `main`: `wp-NN/tNN-short-name` (for example `wp-01/t03-fmc-inventory`).
-2. **Plan first.** Write the implementation plan as an artifact and wait for Hafiz to approve it
-   before editing files.
+2. **Plan first.** Write the implementation plan to `docs/workpackages/plans/WP-NN-TNN.md` and
+   commit it as the branch's first commit. If the kickoff prompt says "wait for approval", stop
+   there until Hafiz approves; if it says "proceed", continue straight away (Claude reviews the
+   plan in the audit alongside the code).
 3. Write the tests first, from the acceptance criteria. Then the code.
 4. Run `tools/qa/check.sh`. Every gate must say PASS (or SKIP only for G7 when Docker is not
    running on your machine). Never weaken, skip, delete or mark-xfail a test or a guard to make

@@ -458,13 +458,19 @@ and Claude's final audit (QA_AUDIT §C) has no open S1 or S2 findings.
 
 ## Kickoff prompt for Antigravity
 
-Paste this to start each task (change the task number):
+Paste this to start each task, changing the task number and branch name. Antigravity runs
+unattended (how-to 03, Part D4): you come back to a pull request, or to a **Blocked** note.
 
 > Read `AGENTS.md`, `CLAUDE.md`, `docs/workpackages/WP-01-collectors-and-ipam.md` and
-> `docs/qa/QA_AUDIT.md`. Work on **WP-01 task T1 only**. First write an implementation plan as
-> an artifact: files you will create or change, the tests you will write from each acceptance
-> criterion, any decision the work package leaves open, and anything that looks wrong or
-> impossible. Wait for my approval before editing files. Then write the tests first, implement,
-> run `tools/qa/check.sh` until every gate passes, and open a pull request from branch
-> `wp-01/t01-package-skeleton` using `.github/pull_request_template.md`, filled in completely.
+> `docs/qa/QA_AUDIT.md`. Work on **WP-01 task T1 only**, on branch `wp-01/t01-package-skeleton`.
+> First write your implementation plan to `docs/workpackages/plans/WP-01-T01.md`: the files you
+> will create or change, the tests you will write for each acceptance criterion, any decision the
+> work package leaves open and what you chose, and anything that looks wrong or impossible.
+> Commit it, then **proceed** without waiting: write the tests first, implement, and run
+> `tools/qa/check.sh --quick` until it ends in `RESULT: PASS`. Push the branch and open a pull
+> request using `.github/pull_request_template.md`, filled in completely. If you get stuck on
+> something the work package can't resolve, record it under **Blocked** in the PR and stop.
 > Do not start T2.
+
+For a task you want to review before any code is written (T3, the FMC client, is the one worth
+it), replace **proceed** with **wait for my approval**.
