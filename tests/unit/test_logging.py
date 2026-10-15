@@ -1,9 +1,12 @@
 """Tests for gai.logging secret redaction and logging configuration."""
 import logging
+import subprocess
+import sys
+import textwrap
 
 import pytest
 
-from gai.logging import get_logger, register_secret
+from gai.logging import configure_logging, get_logger, redact_text, register_secret
 from gai.secrets import Credential
 
 
@@ -56,3 +59,66 @@ def test_logging_preserves_standard_messages(caplog):
         logger.info("Device check completed successfully with 0 errors")
 
     assert "Device check completed successfully with 0 errors" in caplog.text
+
+
+# --- Added in audit WP-01 T1 (findings F1, F2): redaction must hold on every path to stderr ---
+
+
+
+def _run_python(code: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run([sys.executable, "-c", textwrap.dedent(code)],
+                          capture_output=True, text=True, timeout=60)
+
+
+def test_third_party_and_child_loggers_are_redacted():
+    r = _run_python("""
+        import logging
+        from gai.logging import configure_logging, register_secret
+        configure_logging(logging.DEBUG)
+        register_secret("LibLeak999")
+        logging.getLogger("netmiko").debug("sending LibLeak999")
+        logging.getLogger("gai.child").info("child logger LibLeak999")
+    """)
+    assert "LibLeak999" not in r.stderr
+    assert r.stderr.count("[REDACTED]") == 2
+
+
+def test_exception_traceback_is_redacted():
+    r = _run_python("""
+        import logging
+        from gai.logging import configure_logging, get_logger, register_secret
+        configure_logging(logging.INFO)
+        register_secret("TraceSecret42")
+        try:
+            raise RuntimeError("login failed with TraceSecret42")
+        except RuntimeError:
+            get_logger("gai.x").exception("failed")
+    """)
+    assert "RuntimeError" in r.stderr
+    assert "TraceSecret42" not in r.stderr
+
+
+def test_configure_logging_shows_info_and_is_not_duplicated():
+    r = _run_python("""
+        import logging
+        from gai.logging import configure_logging, get_logger
+        configure_logging(logging.INFO)
+        configure_logging(logging.INFO)
+        get_logger("gai.x").info("visible-once")
+    """)
+    assert r.stderr.count("visible-once") == 1
+
+
+@pytest.mark.parametrize("line,secret", [
+    ('headers={"X-Vault-Token": "test-vault-token-123"}', "test-vault-token-123"),
+    ("X-auth-refresh-token: test-refresh-456", "test-refresh-456"),
+    ("Authorization: Basic dGVzdDp0ZXN0", "dGVzdDp0ZXN0"),
+    ("token=test-plain-token-789&x=1", "test-plain-token-789"),
+    ("sending password test-netmiko-pw", "test-netmiko-pw"),
+])
+def test_more_credential_patterns(line, secret):
+    assert secret not in redact_text(line)
+
+
+def test_configure_logging_callable_in_process():
+    configure_logging(logging.WARNING)  # must not raise

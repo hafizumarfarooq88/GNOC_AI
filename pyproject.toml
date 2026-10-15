@@ -27,9 +27,6 @@ dev = [
     "responses==0.26.3",
 ]
 
-[project.scripts]
-gai = "gai.cli:main"
-
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["gai*", "fwexpert*"]

@@ -125,3 +125,30 @@ def test_run_table_output(capsys):
     assert "dev1" in captured.out
     assert "dev2" in captured.out
     assert "unreachable" in captured.out
+
+
+# --- Added in audit WP-01 T1 (finding F4): --json always yields one JSON document ---
+
+def test_run_json_on_exception_prints_error_document(capsys):
+    from gai.logging import register_secret
+    register_secret("test_exc_pw_77")
+
+    def failing_main(args) -> RunResult:
+        raise RuntimeError("login failed with test_exc_pw_77")
+
+    exit_code = run(failing_main, argv=["--json"])
+    assert exit_code == 1
+    captured = capsys.readouterr()
+    doc = json.loads(captured.out)
+    assert doc["status"] == "error"
+    assert "RuntimeError" in doc["error"]
+    assert "test_exc_pw_77" not in captured.out
+    assert "test_exc_pw_77" not in captured.err
+
+
+def test_run_without_json_on_exception_prints_nothing_on_stdout(capsys):
+    def failing_main(args) -> RunResult:
+        raise RuntimeError("boom")
+
+    assert run(failing_main, argv=[]) == 1
+    assert capsys.readouterr().out == ""

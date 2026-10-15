@@ -34,6 +34,10 @@ class Settings(BaseModel):
     def from_env(cls) -> "Settings":
         """Load settings from os.environ."""
         backend_raw = os.environ.get("GAI_SECRETS_BACKEND", "env").strip().lower()
+        if backend_raw not in ("openbao", "env"):
+            raise ValueError(
+                f"GAI_SECRETS_BACKEND must be 'openbao' or 'env', not {backend_raw!r}"
+            )
         backend: Literal["openbao", "env"] = "openbao" if backend_raw == "openbao" else "env"
 
         snapshot_dir = Path(os.environ.get("GAI_SNAPSHOT_DIR", "/var/lib/gai/snapshots"))

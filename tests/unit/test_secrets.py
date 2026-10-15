@@ -1,16 +1,21 @@
 """Tests for gai.secrets credential handling and providers."""
+import dataclasses
 import pathlib
 
 import pytest
 import responses
 
+from gai.config import Settings
+from gai.logging import redact_text
 from gai.secrets import (
     Credential,
     EnvProvider,
     OpenBaoError,
     OpenBaoProvider,
+    SecretError,
     SecretNotFoundError,
     get,
+    validate_ref,
 )
 
 
@@ -190,3 +195,74 @@ def test_get_convenience_function(monkeypatch):
     cred = get("router-1")
     assert cred.username == "test_user_r1"
     assert cred.password == "test_pass_r1"
+
+
+# --- Added in audit WP-01 T1 (findings F3, F5, F6, F8) ---
+
+
+
+@pytest.mark.parametrize("ref", ["../../sys/health", "a/b", "FMC-LAB", "", "x" * 65, "fmc lab", "..", "-x"])
+def test_invalid_refs_are_rejected_before_any_request(ref, tmp_path):
+    token_file = tmp_path / "t"
+    token_file.write_text("test_bao_token")
+    with responses.RequestsMock() as rsps:  # any HTTP call would fail the test
+        with pytest.raises(SecretError):
+            OpenBaoProvider(token_file=token_file).get(ref)
+        assert len(rsps.calls) == 0
+    with pytest.raises(SecretError):
+        EnvProvider().get(ref)
+
+
+@pytest.mark.parametrize("ref", ["fmc-lab", "jira", "asa_01", "netbox"])
+def test_valid_refs_are_accepted(ref):
+    assert validate_ref(ref) == ref
+
+
+def test_env_provider_missing_password(monkeypatch):
+    monkeypatch.setenv("GAI_CRED_HALF_USERNAME", "test_user")
+    monkeypatch.delenv("GAI_CRED_HALF_PASSWORD", raising=False)
+    with pytest.raises(SecretNotFoundError):
+        EnvProvider().get("half")
+
+
+def test_credential_cannot_be_serialised_or_changed():
+    cred = Credential(username="test_admin", password="test_no_dict_pw")
+    with pytest.raises(TypeError):
+        dataclasses.asdict(cred)  # type: ignore[call-overload]
+    with pytest.raises(TypeError):
+        vars(cred)
+    with pytest.raises(AttributeError):
+        cred.password = "x"  # type: ignore[misc]
+    assert hash(cred) == hash(Credential("test_admin", "test_no_dict_pw"))
+
+
+def test_new_credentials_are_redacted_without_manual_registration():
+    Credential(username="test_admin", password="test_autoreg_pw_1")
+    assert "test_autoreg_pw_1" not in redact_text("connecting with test_autoreg_pw_1")
+
+
+@responses.activate
+def test_openbao_token_is_registered_for_redaction(tmp_path):
+    token_file = tmp_path / "t"
+    token_file.write_text("test_bao_token_reg")
+    responses.add(responses.GET, "http://127.0.0.1:8200/v1/secret/data/gai/creds/fmc-lab",
+                  json={"data": {"data": {"username": "u", "password": "test_pw_reg"}}})
+    OpenBaoProvider(token_file=token_file).get("fmc-lab")
+    assert "test_bao_token_reg" not in redact_text("token was test_bao_token_reg")
+
+
+@responses.activate
+def test_openbao_connection_error_message_has_no_url_details(tmp_path):
+    token_file = tmp_path / "t"
+    token_file.write_text("test_bao_token")
+    responses.add(responses.GET, "http://127.0.0.1:8200/v1/secret/data/gai/creds/fmc-lab",
+                  body=__import__("requests").ConnectionError("boom http://user:pw@host"))
+    with pytest.raises(OpenBaoError) as exc_info:
+        OpenBaoProvider(token_file=token_file).get("fmc-lab")
+    assert "user:pw" not in str(exc_info.value)
+
+
+def test_unknown_secrets_backend_is_an_error(monkeypatch):
+    monkeypatch.setenv("GAI_SECRETS_BACKEND", "opebao")
+    with pytest.raises(ValueError, match="GAI_SECRETS_BACKEND"):
+        Settings.from_env()

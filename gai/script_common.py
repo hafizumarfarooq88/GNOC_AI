@@ -1,10 +1,12 @@
 """Shared scaffolding for all standalone scripts in scripts/."""
 import argparse
+import datetime
+import json
 import logging
 import sys
 from collections.abc import Callable
 
-from gai.logging import get_logger
+from gai.logging import configure_logging, get_logger, redact_text
 from gai.results import RunResult
 
 
@@ -84,13 +86,21 @@ def run(
     elif args.verbose >= 2:
         log_level = logging.DEBUG
 
+    configure_logging(log_level)
     logger = get_logger("gai")
-    logger.setLevel(log_level)
 
     try:
         result = main_fn(args)
     except Exception as exc:
         logger.exception("Execution failed: %s", exc)
+        if args.json:
+            # --json promises exactly one JSON document on stdout, even on failure.
+            sys.stdout.write(json.dumps({
+                "collector": parser.prog,
+                "status": "error",
+                "error": redact_text(f"{type(exc).__name__}: {exc}"),
+                "finished_at": datetime.datetime.now(datetime.UTC).isoformat(),
+            }, indent=2) + "\n")
         return 1
 
     if args.json:
