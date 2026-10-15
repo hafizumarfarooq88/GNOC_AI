@@ -9,6 +9,22 @@ permissions:
   contents: read
 
 jobs:
+  quality:
+    name: QA gate (tools/qa/check.sh --quick)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: sudo apt-get install -y shellcheck
+      - run: pip install pytest ruff mypy -r fwexpert/requirements.txt -r deploy/tools/requirements.txt
+      - name: Install the gai package when it exists
+        run: if [ -f pyproject.toml ]; then pip install -e ".[dev]"; fi
+      - run: tools/qa/check.sh --quick
+
   fwexpert:
     name: Cisco Firewall Expert tests
     runs-on: ubuntu-24.04

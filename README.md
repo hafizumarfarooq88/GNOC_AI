@@ -61,7 +61,10 @@ common faults.
 | `install.sh`, `bin/gaictl`, `deploy/` | Installer, operations tool, Compose stack, pinned versions |
 | `db/` | Alembic migrations and seed data for the `gai` schema ([docs/database.md](docs/database.md)) |
 | `fwexpert/` | Cisco Firewall Expert toolkit (FMC/ASA scripts), imported unchanged |
-| `tests/` | Database tests (run against real Postgres + pgvector) |
+| `tests/` | Database tests (real Postgres + pgvector) and repository guards (`tests/guards`) |
+| `tools/qa/check.sh` | The quality gate every change must pass |
+| `docs/workpackages/`, `docs/qa/` | Build work packages, QA and audit process |
+| `AGENTS.md` | Standing rules for coding agents (Antigravity CLI) |
 | `.github/workflows/ci.yml` | CI: toolkit tests, migrations, installer lint |
 
 Planned next: `fpa/` (FTD Policy Analyzer), `asa/` and `ftd/` change paths,

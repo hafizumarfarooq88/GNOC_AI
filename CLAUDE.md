@@ -16,3 +16,6 @@
 - Every change that affects installing, upgrading or operating GAI must update the matching guide in
   `docs/how-to/` in the same commit: each command with its purpose and a plain explanation, written
   for a reader new to Linux and Docker, plus the expected output and what to do if it fails.
+- Build workflow: Claude plans work packages in `docs/workpackages/`; Antigravity CLI builds them
+  under `AGENTS.md`; Claude audits each PR with `docs/qa/QA_AUDIT.md`. `tools/qa/check.sh` is
+  the gate for every change, and `tests/guards/` must never be weakened.

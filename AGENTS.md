@@ -1,0 +1,85 @@
+# AGENTS.md — rules for coding agents (Antigravity CLI and others)
+
+You are working on **GAI (GNOC AI Agent)**. Read `CLAUDE.md` too: its rules apply to you in full.
+This file adds how *you* work in this repo. If anything here conflicts with a work package, stop
+and ask; do not pick one yourself.
+
+## How work reaches you
+
+- Claude writes each work package in `docs/workpackages/WP-NN-*.md`. Do **only** the tasks in the
+  work package you were given, in the order listed. Each task has: goal, files, interface,
+  tests and acceptance criteria. Acceptance criteria are the definition of done.
+- When the work package is silent on a detail, choose the simplest option that meets the
+  acceptance criteria and record the choice in the PR description under **Decisions I made**.
+- When the work package is wrong or impossible (an API does not behave as described, a test
+  cannot pass), **stop that task**, write what you found under **Blocked** in the PR
+  description, and continue with the next task that does not depend on it.
+
+## Workflow (every task)
+
+1. Branch from `main`: `wp-NN/tNN-short-name` (for example `wp-01/t03-fmc-inventory`).
+2. **Plan first.** Write the implementation plan as an artifact and wait for Hafiz to approve it
+   before editing files.
+3. Write the tests first, from the acceptance criteria. Then the code.
+4. Run `tools/qa/check.sh`. Every gate must say PASS (or SKIP only for G7 when Docker is not
+   running on your machine). Never weaken, skip, delete or mark-xfail a test or a guard to make
+   it pass.
+5. One task = one commit series = one pull request into `main`. Never push to `main` directly.
+   Never force-push a branch that has review comments.
+6. Fill in the PR template in `.github/pull_request_template.md` completely, including the pasted
+   `check.sh` summary.
+
+## Hard rules (a PR that breaks one is rejected without review)
+
+- **No LLM in the deterministic path.** Nothing under `fwexpert/`, `gai/fmc`, `gai/asa`,
+  `gai/ftd`, `gai/fpa`, `gai/collectors`, `gai/ipam_sync` may import or call any LLM library or
+  endpoint. `tests/guards` enforces this.
+- **Collectors are read-only.** Code under `gai/collectors`, `gai/fmc`, `gai/asa` must never
+  POST/PUT/PATCH/DELETE to a firewall or FMC, enter config mode, or deploy. The only exception is
+  the FMC token request inside `fwexpert`. A line that must write (none are expected in WP-01)
+  needs `# qa: allow-write <reason>` and is reviewed by Claude.
+- **`fwexpert/` is frozen.** Do not edit it. Wrap it from `gai/`. If a wrapper is impossible
+  without a change, stop and report it under **Blocked**.
+- **Never edit a released migration** (`db/migrations/versions/0001_*` and any merged one).
+  Schema changes are new Alembic revisions with a working `downgrade()`.
+- **No secrets, no customer data.** No passwords, tokens, real hostnames, real IPs or real
+  configs in code, tests, fixtures, docs, commit messages or logs. Use `192.0.2.0/24`,
+  `198.51.100.0/24`, `203.0.113.0/24` and `*.example.com`. Recorded FMC/ASA outputs must be
+  sanitized with `tools/qa/sanitize_fixture.py` (WP-01 T2 creates it) before committing.
+- **Credentials only through `gai.secrets`.** Never read OpenBao, `/run/gai` or `gai.env`
+  directly, never print or log a credential, never put one in a URL or exception message.
+- **Do not touch the installed stack.** Never run `install.sh`, `gaictl`, `docker compose`
+  against `/opt/gai`, or anything with `sudo`, unless the task says so. Develop in your own
+  clone (for example `~/dev/gnoc_ai`).
+- **No new dependency** without pinning it (`==`) in `pyproject.toml` and naming it in the PR
+  under **New dependencies** with its licence. Copyleft (GPL/AGPL) dependencies need Hafiz's
+  approval first.
+- **Don't change** `install.sh`, `bin/gaictl`, `deploy/`, `.github/`, `tools/qa/`, `tests/guards/`,
+  `AGENTS.md` or `CLAUDE.md` unless the task names that file.
+
+## Code standards
+
+- Python 3.12, package `gai/` (created in WP-01 T1). Type hints on every public function;
+  `mypy gai` and `ruff check` must pass with the config in `pyproject.toml`.
+- Data crossing a module boundary is a Pydantic v2 model or a `TypedDict`, never a bare dict.
+- Every command-line entry point supports `--dry-run` and `--json` and returns exit code
+  0 = success, 1 = failure, 2 = partial (some devices failed). `--json` prints exactly one JSON
+  document on stdout; human messages go to stderr.
+- Network calls have timeouts and bounded retries. One failing device never stops a run over
+  many devices; it is reported in the result.
+- Logging via `logging`, through `gai.logging.get_logger()`, which redacts secrets.
+- Database writes go through `gai.db` and run in one transaction per device; every collector
+  run writes one `audit_log` row (`actor_type='system'`).
+- Tests use recorded responses (fixtures) and must pass offline. Live tests against the lab are
+  marked `@pytest.mark.lab` and skipped unless `GAI_LAB=1`.
+
+## Commands
+
+```bash
+python3 -m venv .venv && . .venv/bin/activate
+pip install -e ".[dev]"            # after WP-01 T1
+tools/qa/check.sh                  # every gate; needs Docker for the database gate
+tools/qa/check.sh --quick          # without the database gate
+pytest -q tests/unit -k fmc        # one area
+GAI_LAB=1 pytest -q -m lab         # live lab tests (Hafiz's lab only)
+```
