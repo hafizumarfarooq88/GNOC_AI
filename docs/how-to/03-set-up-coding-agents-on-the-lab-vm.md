@@ -209,6 +209,21 @@ set up like this, and never on the office VM.
 
 ## Part E: Get the code and check the tools work (as `gaidev`)
 
+**Two copies of the code, on purpose.** The VM now holds the GNOC_AI code in two places, both
+cloned from the same GitHub repository:
+
+| Copy | Owner | What it's for | Which code it holds | How it changes |
+| --- | --- | --- | --- | --- |
+| `/opt/gai` (guide 01) | root | The **running** GAI stack | Only `main`: reviewed, merged code | You run `cd /opt/gai && sudo git pull && sudo ./install.sh --upgrade` after merges |
+| `~/dev/gnoc_ai` (this part) | gaidev | The agents' **workshop** | Work-in-progress branches | The agents edit, test and push branches |
+
+Like a candidate config and the running config: work happens on the candidate, and only reviewed
+changes reach the running copy. The agents never work in `/opt/gai`, because switching it to an
+unfinished branch would change the code the running stack uses, and `gaidev` has no permission
+there anyway. GitHub is what connects them: agents push branches, you merge the PR, then
+`/opt/gai` pulls `main`.
+
+
 ```bash
 mkdir -p ~/dev && cd ~/dev
 git clone https://github.com/hafizumarfarooq88/GNOC_AI.git gnoc_ai
