@@ -155,9 +155,11 @@ SQL
 
 # ---------------------------------------------------------------- 5. NetBox and Batfish
 setup_services() {
-  log "Starting NetBox (first start runs its migrations; can take a few minutes)"
-  compose up -d netbox netbox-worker
-  wait_healthy netbox 600
+  log "Starting NetBox (first start runs its migrations; can take up to 15 minutes)"
+  # NetBox alone first: `up` of the worker would give up as soon as NetBox reports unhealthy.
+  compose up -d netbox
+  wait_healthy netbox 900
+  compose up -d netbox-worker
   ok "NetBox is up"
   log "Starting Batfish"
   compose up -d batfish
