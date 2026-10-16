@@ -1,13 +1,38 @@
 """Shared scaffolding for all standalone scripts in scripts/."""
+
 import argparse
 import datetime
 import json
 import logging
+import signal
 import sys
+import threading
 from collections.abc import Callable
+from typing import Any
 
 from gai.logging import configure_logging, get_logger, redact_text
 from gai.results import RunResult
+
+_active_result: RunResult | None = None
+
+
+class JobCancelled(BaseException):
+    """Raised when execution is cancelled via SIGTERM or SIGINT."""
+
+    def __init__(self, message: str = "Job cancelled", result: RunResult | None = None) -> None:
+        super().__init__(message)
+        self.result = result
+
+
+def set_active_result(result: RunResult | None) -> None:
+    """Register the currently active RunResult for cancellation handling."""
+    global _active_result
+    _active_result = result
+
+
+def get_active_result() -> RunResult | None:
+    """Return the currently registered RunResult, if any."""
+    return _active_result
 
 
 def build_parser(description: str, epilog: str | None = None) -> argparse.ArgumentParser:
@@ -50,8 +75,9 @@ def build_parser(description: str, epilog: str | None = None) -> argparse.Argume
 def format_table(result: RunResult) -> str:
     """Format a RunResult into a readable text summary table."""
     duration = (result.finished_at - result.started_at).total_seconds()
+    status_tag = " (CANCELLED)" if result.cancelled else ""
     lines = [
-        f"Collector : {result.collector}",
+        f"Collector : {result.collector}{status_tag}",
         (
             f"Started   : {result.started_at.isoformat()}   "
             f"Finished: {result.finished_at.isoformat()} ({duration:.2f}s)"
@@ -88,20 +114,74 @@ def run(
 
     configure_logging(log_level)
     logger = get_logger("gai")
+    started_at = datetime.datetime.now(datetime.UTC)
+
+    old_sigint: Any = None
+    old_sigterm: Any = None
+
+    def _sig_handler(signum: int, frame: Any) -> None:
+        signame = signal.Signals(signum).name
+        raise JobCancelled(f"Process received {signame}")
+
+    try:
+        if threading.current_thread() is threading.main_thread():
+            old_sigint = signal.signal(signal.SIGINT, _sig_handler)
+            old_sigterm = signal.signal(signal.SIGTERM, _sig_handler)
+    except (ValueError, AttributeError):
+        pass
 
     try:
         result = main_fn(args)
+    except JobCancelled as exc:
+        logger.warning("Execution cancelled: %s", exc)
+        now = datetime.datetime.now(datetime.UTC)
+        res = exc.result or _active_result
+        if res is None:
+            res = RunResult(
+                collector=parser.prog,
+                started_at=started_at,
+                finished_at=now,
+                cancelled=True,
+                results=[],
+            )
+        else:
+            res.cancelled = True
+            res.finished_at = now
+
+        if args.json:
+            sys.stdout.write(res.model_dump_json(indent=2) + "\n")
+        else:
+            sys.stdout.write(format_table(res) + "\n")
+        return 1
     except Exception as exc:
         logger.exception("Execution failed: %s", exc)
         if args.json:
             # --json promises exactly one JSON document on stdout, even on failure.
-            sys.stdout.write(json.dumps({
-                "collector": parser.prog,
-                "status": "error",
-                "error": redact_text(f"{type(exc).__name__}: {exc}"),
-                "finished_at": datetime.datetime.now(datetime.UTC).isoformat(),
-            }, indent=2) + "\n")
+            sys.stdout.write(
+                json.dumps(
+                    {
+                        "collector": parser.prog,
+                        "status": "error",
+                        "error": redact_text(f"{type(exc).__name__}: {exc}"),
+                        "finished_at": datetime.datetime.now(datetime.UTC).isoformat(),
+                    },
+                    indent=2,
+                )
+                + "\n"
+            )
         return 1
+    finally:
+        if old_sigint is not None:
+            try:
+                signal.signal(signal.SIGINT, old_sigint)
+            except (ValueError, AttributeError):
+                pass
+        if old_sigterm is not None:
+            try:
+                signal.signal(signal.SIGTERM, old_sigterm)
+            except (ValueError, AttributeError):
+                pass
+        set_active_result(None)
 
     if args.json:
         sys.stdout.write(result.model_dump_json(indent=2) + "\n")

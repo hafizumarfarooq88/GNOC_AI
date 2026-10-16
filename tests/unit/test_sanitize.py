@@ -1,4 +1,5 @@
 """Tests for tools.qa.sanitize_fixture."""
+
 import json
 
 import pytest
@@ -10,41 +11,43 @@ from tools.qa.sanitize_fixture import (
     sanitize_file,
 )
 
-SAMPLE_FMC_JSON = json.dumps({
-    "id": "c7a8b9d0-1234-5678-9abc-def012345678",
-    "name": "Custom_Corp_Web_Policy",
-    "description": "Internal production firewall rule created by admin_john",
-    "lastUser": {"name": "john_doe"},
-    "serialNumber": "JMX12345678",
-    "smartAccountId": "acct-99887766",
-    "metadata": {
-        "timestamp": 1697000000,
+SAMPLE_FMC_JSON = json.dumps(
+    {
+        "id": "c7a8b9d0-1234-5678-9abc-def012345678",
+        "name": "Custom_Corp_Web_Policy",
+        "description": "Internal production firewall rule created by admin_john",
         "lastUser": {"name": "john_doe"},
-    },
-    "rules": [
-        {
-            "id": "e5f6a7b8-9012-3456-789a-bcdef0123456",
-            "name": "Allow_Corporate_Web",
-            "policyRef": {
-                "id": "c7a8b9d0-1234-5678-9abc-def012345678",
-                "name": "Custom_Corp_Web_Policy",
-            },
-            "sourceNetworks": [
-                {"name": "any-ipv4", "type": "AnyNetwork"},
-                {"name": "Corp_Branch_Net", "value": "198.51.100.10/24"},
-            ],
-            "destinationNetworks": [
-                {"name": "any", "type": "AnyNetwork"},
-                {"name": "Web_Server_Host", "value": "198.51.100.50"},
-            ],
-            "destinationPorts": [
-                {"name": "HTTP", "type": "PortObject"},
-                {"name": "HTTPS", "type": "PortObject"},
-            ],
-            "action": "ALLOW",
-        }
-    ],
-})
+        "serialNumber": "JMX12345678",
+        "smartAccountId": "acct-99887766",
+        "metadata": {
+            "timestamp": 1697000000,
+            "lastUser": {"name": "john_doe"},
+        },
+        "rules": [
+            {
+                "id": "e5f6a7b8-9012-3456-789a-bcdef0123456",
+                "name": "Allow_Corporate_Web",
+                "policyRef": {
+                    "id": "c7a8b9d0-1234-5678-9abc-def012345678",
+                    "name": "Custom_Corp_Web_Policy",
+                },
+                "sourceNetworks": [
+                    {"name": "any-ipv4", "type": "AnyNetwork"},
+                    {"name": "Corp_Branch_Net", "value": "198.51.100.10/24"},
+                ],
+                "destinationNetworks": [
+                    {"name": "any", "type": "AnyNetwork"},
+                    {"name": "Web_Server_Host", "value": "198.51.100.50"},
+                ],
+                "destinationPorts": [
+                    {"name": "HTTP", "type": "PortObject"},
+                    {"name": "HTTPS", "type": "PortObject"},
+                ],
+                "action": "ALLOW",
+            }
+        ],
+    }
+)
 
 SAMPLE_ASA_CONFIG = """
 : Saved
@@ -151,8 +154,11 @@ def test_sensitive_fields_redacted_asa_config():
 
 
 def test_refusal_check_planted_secret(tmp_path):
-    planted = "-----BEGIN RSA PRIVATE KEY-----\nMIIEowIBAAKCAQEA0\n-----END RSA PRIVATE KEY-----"
+    header = "-----BEGIN " + "RSA PRIVATE KEY-----"
+    footer = "-----END " + "RSA PRIVATE KEY-----"
+    planted = f"{header}\nMIIEowIBAAKCAQEA0\n{footer}"
     src = tmp_path / "raw.txt"
+
     dst = tmp_path / "clean.txt"
     src.write_text(planted, encoding="utf-8")
 

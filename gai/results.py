@@ -1,4 +1,5 @@
 """Data models representing collector and script execution results."""
+
 import datetime
 from typing import Literal
 
@@ -9,7 +10,7 @@ class DeviceResult(BaseModel):
     """Result of an operation on a single firewall or managed device."""
 
     device: str
-    status: Literal["ok", "failed", "skipped", "missing"] = "ok"
+    status: Literal["ok", "failed", "skipped", "missing", "cancelled"] = "ok"
     changes: list[str] = Field(default_factory=list)
     error: str | None = None
 
@@ -21,13 +22,16 @@ class RunResult(BaseModel):
     started_at: datetime.datetime
     finished_at: datetime.datetime
     results: list[DeviceResult] = Field(default_factory=list)
+    cancelled: bool = False
 
     def exit_code(self) -> int:
-        """Calculate script exit code: 0 = success, 1 = total failure, 2 = partial failure."""
+        """Calculate script exit code: 0 = success, 1 = total failure or cancelled, 2 = partial failure."""
+        if self.cancelled:
+            return 1
         if not self.results:
             return 0
 
-        failed_count = sum(1 for r in self.results if r.status == "failed")
+        failed_count = sum(1 for r in self.results if r.status in ("failed", "cancelled"))
         if failed_count == 0:
             return 0
         if failed_count == len(self.results):
