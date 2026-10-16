@@ -53,7 +53,17 @@ bf.set_network("gai-healthcheck")
 print(bf.list_networks())
 PY
   }
-  netbox_api_ok() { compose exec -T netbox curl -fsS http://localhost:8080/api/status/; }
+  netbox_api_ok() {
+    # NetBox 4 requires login for the API by default (LOGIN_REQUIRED). Without a token, the
+    # REST framework's "credentials not provided" answer still proves the API is serving.
+    local out
+    out="$(compose exec -T netbox curl -sS -w '\n%{http_code}' http://localhost:8080/api/status/)" || return 1
+    case "${out##*$'\n'}" in
+      200) return 0 ;;
+      401|403) grep -q 'Authentication credentials were not provided' <<<"$out" ;;
+      *) return 1 ;;
+    esac
+  }
 
   check "Docker daemon running"            docker info
   check "OpenBao reachable"                bao_up
