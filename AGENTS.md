@@ -97,7 +97,12 @@ scripts don't have. `tests/guards/test_scripts.py` enforces the rules below.
   document on stdout; human messages go to stderr.
 - Network calls have timeouts and bounded retries. One failing device never stops a run over
   many devices; it is reported in the result.
-- Logging via `logging`, through `gai.logging.get_logger()`, which redacts secrets.
+- Logging via `logging`, through `gai.logging.get_logger()`, which redacts secrets. Never call
+  `logging.basicConfig()` or add handlers yourself: scripts get logging set up by
+  `gai.script_common.run()` (`configure_logging`), which redacts every line on stderr, tracebacks
+  and third-party libraries included.
+- Credentials only as `gai.secrets.Credential` (created by a provider). Never copy a password
+  into a dict, model, result, JSON document or exception message; pass the `Credential` itself.
 - Database writes go through `gai.db` and run in one transaction per device; every collector
   run writes one `audit_log` row (`actor_type='system'`).
 - Tests use recorded responses (fixtures) and must pass offline. Live tests against the lab are
