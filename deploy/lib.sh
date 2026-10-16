@@ -36,7 +36,30 @@ load_config() {
 
 compose() {
   local args=(--project-directory "$GAI_ROOT/deploy/compose" -f "$COMPOSE_FILE")
-  [[ -f "$GAI_STACK_ENV" ]] && args+=(--env-file "$GAI_STACK_ENV")
+  if [[ -f "$GAI_STACK_ENV" ]]; then
+    args+=(--env-file "$GAI_STACK_ENV")
+  else
+    local boot_dir="$GAI_RUN"
+    install -d -m 700 "$boot_dir" 2>/dev/null || boot_dir="${TMPDIR:-/tmp}/gai-run"
+    install -d -m 700 "$boot_dir" 2>/dev/null || true
+    local boot_env="$boot_dir/.bootstrap.env"
+    if [[ ! -f "$boot_env" ]]; then
+      local tmp; tmp="$(mktemp "$boot_dir/.boot.XXXXXX" 2>/dev/null || mktemp)"
+      chmod 600 "$tmp"
+      {
+        grep -vE '^\s*(#|$)' "$GAI_ROOT/deploy/versions.env"
+        echo "GAI_BIND_ADDR=${GAI_BIND_ADDR:-127.0.0.1}"
+        echo "NETBOX_PORT=${NETBOX_PORT:-8000}"
+        echo "BATFISH_HEAP=${BATFISH_HEAP:-6g}"
+        local s
+        for s in "${GAI_SECRETS[@]}"; do
+          echo "$s=bootstrap"
+        done
+      } > "$tmp"
+      mv "$tmp" "$boot_env"
+    fi
+    args+=(--env-file "$boot_env")
+  fi
   docker compose "${args[@]}" "$@"
 }
 
@@ -103,6 +126,7 @@ render_stack_env() {
     done
   } > "$tmp"
   mv "$tmp" "$GAI_STACK_ENV"
+  rm -f "$GAI_RUN/.bootstrap.env" 2>/dev/null || true
 }
 
 wait_healthy() {

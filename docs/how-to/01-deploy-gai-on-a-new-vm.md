@@ -215,8 +215,9 @@ sudo ./install.sh --config gai.env
      reachability.
   2. **Base packages and Docker:** installs Docker from Docker's official repository and
      turns on the Ubuntu firewall (`ufw`), allowing SSH.
-  3. **OpenBao (secrets):** starts the vault, initializes it and generates every internal
-     password into it.
+  3. **OpenBao (secrets):** starts the vault under a bootstrap environment, initializes
+     it, generates every internal password into it, and renders `/run/gai/stack.env` with
+     live secrets.
   4. **Databases:** starts PostgreSQL and Valkey, creates the `gai` and `netbox` databases,
      builds the `gai-tools` helper and creates GAI's tables.
   5. **NetBox and Batfish:** starts them. NetBox's first start takes 2 to 5 minutes.
