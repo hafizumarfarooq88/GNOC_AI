@@ -108,13 +108,17 @@ setup_openbao() {
     bao_exec secrets enable -path=secret kv-v2 >/dev/null
     ok "Enabled kv-v2 secrets engine at secret/"
   fi
-  local name created=0
+  local name val created=0 replaced=0
   for name in "${GAI_SECRETS[@]}"; do
-    if ! secret_get "$name" >/dev/null; then
-      secret_put "$name" "$(gen_secret 40)"; created=$((created + 1))
+    if ! val="$(secret_get "$name")"; then
+      secret_put "$name" "$(gen_secret "$(secret_length "$name")")"; created=$((created + 1))
+    elif (( ${#val} < $(secret_min_length "$name") )); then
+      # Installers before 2026-10-16 made these 40 characters long; NetBox never started with them.
+      secret_put "$name" "$(gen_secret "$(secret_length "$name")")"; replaced=$((replaced + 1))
+      warn "Regenerated $name: it was shorter than NetBox's minimum of $(secret_min_length "$name") characters."
     fi
   done
-  ok "Secrets ready in OpenBao ($created generated, $(( ${#GAI_SECRETS[@]} - created )) existing)"
+  ok "Secrets ready in OpenBao ($created generated, $replaced regenerated, $(( ${#GAI_SECRETS[@]} - created - replaced )) existing)"
   render_stack_env
 }
 
