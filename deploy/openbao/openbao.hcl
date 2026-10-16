@@ -1,6 +1,7 @@
 # OpenBao server for GAI secrets. Reachable only on the internal Docker network.
-storage "file" {
-  path = "/openbao/file"
+storage "raft" {
+  path    = "/openbao/file"
+  node_id = "gai-openbao"
 }
 
 listener "tcp" {
@@ -9,6 +10,7 @@ listener "tcp" {
   tls_disable = 1
 }
 
-api_addr     = "http://openbao:8200"
+api_addr     = "http://127.0.0.1:8200"
+cluster_addr = "http://127.0.0.1:8201"
 ui           = false
 disable_mlock = true
