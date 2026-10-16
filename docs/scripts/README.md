@@ -28,6 +28,8 @@ or 2 (some devices failed).
 
 | Script | Changes firewalls | What it does | Run it when |
 | --- | --- | --- | --- |
+| `fmc-api-responses-record.py` | No | Saves sanitized FMC API responses as test fixtures | Recording offline test fixtures from an FMC |
+| `asa-command-outputs-record.py` | No | Saves sanitized ASA `show` outputs as test fixtures | Recording offline test fixtures from an ASA |
 
 ## Manual FCR runbook without AI (target, filled in as scripts are built)
 
