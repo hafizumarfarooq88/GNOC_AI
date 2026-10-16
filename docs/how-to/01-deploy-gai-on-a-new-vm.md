@@ -213,8 +213,9 @@ sudo ./install.sh --config gai.env
   `[ OK ]` after each:
   1. **Preflight:** checks Ubuntu version, CPU, RAM, disk, DNS, clock and firewall
      reachability.
-  2. **Base packages and Docker:** installs Docker from Docker's official repository and
-     turns on the Ubuntu firewall (`ufw`), allowing SSH.
+  2. **Base packages and Docker:** installs Docker from Docker's official repository,
+     adds the installer user to the `docker` group, and turns on the Ubuntu firewall (`ufw`),
+     allowing SSH.
   3. **OpenBao (secrets):** starts the vault under a bootstrap environment, initializes
      it, generates every internal password into it, and renders `/run/gai/stack.env` with
      live secrets.

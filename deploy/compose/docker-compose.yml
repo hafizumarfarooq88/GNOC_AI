@@ -21,9 +21,10 @@ services:
   openbao:
     <<: *restart
     image: ${OPENBAO_IMAGE}
-    command: ["server", "-config=/openbao/config/openbao.hcl"]
+    command: ["server"]
     environment:
       BAO_ADDR: http://127.0.0.1:8200
+      SKIP_CHOWN: "true"
     volumes:
       - ../openbao/openbao.hcl:/openbao/config/openbao.hcl:ro
       - openbao-data:/openbao/file

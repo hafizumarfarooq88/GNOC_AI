@@ -76,8 +76,12 @@ bao_initialized() { [[ "$(bao_status_json | jq -r '.initialized // false')" == "
 bao_sealed()      { [[ "$(bao_status_json | jq -r '.sealed // true')" == "true" ]]; }
 
 wait_for_bao() {
+  local state
   for _ in $(seq 1 60); do
-    [[ -n "$(bao_status_json)" ]] && return 0
+    state="$(docker inspect -f '{{.State.Status}}' gai-openbao-1 2>/dev/null || true)"
+    if [[ "$state" == "running" && -n "$(bao_status_json)" ]]; then
+      return 0
+    fi
     sleep 1
   done
   die "OpenBao did not start. Check: docker logs gai-openbao-1"

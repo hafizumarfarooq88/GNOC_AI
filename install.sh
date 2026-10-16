@@ -76,6 +76,10 @@ install_base() {
   systemctl enable --now docker
   ok "Docker $(docker version --format '{{.Server.Version}}') with Compose $(docker compose version --short)"
 
+  if [[ -n "${SUDO_USER:-}" && "${SUDO_USER}" != "root" ]]; then
+    usermod -aG docker "$SUDO_USER" 2>/dev/null || true
+  fi
+
   ufw allow OpenSSH >/dev/null
   if [[ "${GAI_BIND_ADDR:-127.0.0.1}" != "127.0.0.1" ]]; then
     ufw allow "${NETBOX_PORT:-8000}/tcp" >/dev/null
