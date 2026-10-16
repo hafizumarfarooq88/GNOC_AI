@@ -201,6 +201,30 @@ test runs offline against what the lab actually returns on 6.6.4 and 7.0.x.
   - `domain_uuid()` — single domain; error if more than one domain is returned.
   - Rate limiting: FMC allows 120 requests/minute; stay under 100 (token bucket) and honour
     HTTP 429 `Retry-After`.
+  - **Context manager with clean logout:** `with FmcClient(...) as fmc:` revokes its token on
+    exit, on an exception and on cancellation (`POST /api/fmc_platform/v1/auth/revokeaccess`;
+    verify the path in the lab API Explorer and allow exactly this one extra POST in the
+    read-only guard). A failed logout is logged, never raised.
+  - **Session lost mid-run:** FMC logs an API session out, without warning, when the same user
+    signs in to the FMC web interface. When a re-authentication follows a 401 more than twice in
+    one run, the device result says `api_session_lost` with the hint "Is someone using GAI's FMC
+    API user in the FMC web interface?".
+- `gai/locks.py` — **one job per firewall at a time.** `device_lock(conn, kind, key, wait_s)`
+  takes a PostgreSQL advisory lock on `kind:key` (for example `fmc:fmc-lab-01`,
+  `asa:asa-lab-01`) through the open database connection, waiting up to `wait_s` seconds
+  (default 300). The database releases it by itself if the process dies, so a crashed job can
+  never leave a device locked. A lock not obtained in time gives the device the result
+  `skipped`, reason `device_busy`, and the run continues with the next device. Scripts that run
+  without a database (the T2 fixture recorders) do not lock, and their `--help` says so. A
+  PostgreSQL lock is used rather than Valkey so that a script run by hand, with no portal or
+  worker running, is protected the same way.
+- `gai/script_common.py` (T1 file, extended here) — **clean cancel.** `run()` turns SIGTERM and
+  SIGINT into a `JobCancelled` exception raised in the main thread, so every `with` block (FMC
+  logout, ASA disconnect, database transaction rollback, device lock) unwinds normally. A
+  cancelled run prints its partial `RunResult` with `"cancelled": true`, marks unfinished
+  devices `cancelled`, and exits with code 1. Add `cancelled` to `DeviceResult.status` in
+  `gai/results.py`; it counts as failed in `exit_code()`. The job worker (portal, later) sends
+  SIGTERM, waits 10 seconds, then SIGKILL; the advisory lock still frees itself.
 - `gai/fmc/endpoints.py` — one table of the paths GAI reads, per supported version family
   (`6.6`, `7.0`). Start from the list below and **verify every path in the lab FMC's API
   Explorer for both versions**; correct the table where the lab differs and note it in the PR.
@@ -234,6 +258,13 @@ test runs offline against what the lab actually returns on 6.6.4 and 7.0.x.
    re-authentication using the stored credential (test with a mocked 401 then success).
 4. No credential appears in any log line at DEBUG level (captured-log test).
 5. `docs/fwexpert-reuse.md` covers every file in `fwexpert/scripts/`.
+6. Device lock (database tests): a second holder of the same `kind:key` waits; with `wait_s=0`
+   it gets `device_busy`; a different device is not blocked; a holder killed with SIGKILL frees
+   the lock within 5 seconds.
+7. Clean cancel: SIGTERM during a mocked slow GET makes the script send the revoke request,
+   exit within 10 seconds with code 1 and `"cancelled": true`, and print no traceback.
+8. The read-only guard still refuses every other POST, PUT, PATCH and DELETE (criterion 2), with
+   `revokeaccess` the only new exception.
 
 ---
 
@@ -245,7 +276,13 @@ test runs offline against what the lab actually returns on 6.6.4 and 7.0.x.
 - FMCs to read come from `gai.managers` rows with `enabled = true` (seeded by
   `scripts/fmc-manager-register.py --name --host --cred-ref`; add that script here). `vault_path` holds the
   credential ref.
-- For each FMC: update `sw_version`, `model`, `domain_uuid`, `last_seen_at`.
+- For each FMC: update `sw_version`, `model`, `domain_uuid`, `last_seen_at`. The whole
+  collection for one FMC runs inside `device_lock(conn, 'fmc', <manager name>)` and
+  `with FmcClient(...)` (T3).
+- **Dedicated API user.** `fmc-manager-register.py` tests the connection before saving and refuses
+  to save unless `--dedicated-api-user` is given, after printing: "This FMC user must be used
+  only by GAI. FMC ends its API session without warning whenever the same user signs in to the
+  FMC web interface." `--help` explains why.
 - One `gai.devices` row per **HA pair** (`ha_mode='ha_pair'`, `fmc_device_uuid` = HA pair id)
   and per standalone FTD (`ha_mode='standalone'`). Member devices of a pair are **not**
   separate rows; record member names/serial-free details in the run result instead.
@@ -264,6 +301,9 @@ test runs offline against what the lab actually returns on 6.6.4 and 7.0.x.
 3. A fixture with a device removed reports it as `missing` and leaves its row untouched.
 4. A fixture where one FMC is unreachable gives exit code 2 and still collects the others.
 5. `--dry-run` leaves every table's row count unchanged (test).
+6. `fmc-manager-register.py` without `--dedicated-api-user` saves nothing and exits 1 with the
+   message above; with it, a failing connection test also saves nothing.
+7. Two runs started together against the same FMC never overlap (lock test with fixtures).
 
 ---
 
@@ -336,6 +376,10 @@ licences, as the build plan requires daily and before every FCR.
     `ReadOnlyViolation` before it is sent. Never `enable` unless the credential has an
     `enable_secret`; never `configure terminal`.
   - Multi-context ASAs: out of scope; detect and report `skipped` with reason `multi_context`.
+  - Context manager: `with AsaClient(...) as asa:` always sends `exit` and closes the SSH
+    session (netmiko `disconnect()`), on an exception and on cancellation (`JobCancelled`, T3),
+    so no half-open session holds one of the ASA's few SSH slots.
+  - Every ASA script holds `device_lock(conn, 'asa', <name>)` (T3) for the whole session.
 - `scripts/asa-firewall-register.py --name --host --role --cred-ref` registers an ASA row.
 - `scripts/asa-inventory-collect.py`: version, failover state (`ha_mode`), nameif/interface/IP
   data for T8.
@@ -352,6 +396,9 @@ licences, as the build plan requires daily and before every FCR.
 2. Running-config fixture with secrets: stored file contains none of them; hash stable across
    two fixtures differing only in volatile lines.
 3. Failover fixture maps to `ha_mode='ha_pair'`; single unit to `standalone`.
+4. SIGTERM during a mocked slow `show running-config`: `disconnect()` is called, the script exits
+   within 10 seconds with code 1 and `"cancelled": true`.
+5. An exception inside the `with` block still calls `disconnect()` (mock assertion).
 
 ---
 

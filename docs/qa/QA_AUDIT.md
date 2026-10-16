@@ -58,7 +58,7 @@ removes the read-only guard, breaks canonicalisation) and confirms a test fails.
 handling, HA-pair handling, pagination end conditions, version differences (6.6.4 vs 7.0.x),
 time zones (all `timestamptz`, UTC), error paths and exit codes.
 
-**B5. Robustness** — timeouts on every network call; bounded retries with backoff; FMC rate
+**B5. Robustness** — one job per firewall (device lock held for the whole session); FMC token revoked and ASA SSH closed on success, error and SIGTERM; timeouts on every network call; bounded retries with backoff; FMC rate
 limit respected; partial failures produce exit code 2; no unbounded memory (streams large
 configs); re-running after a crash is safe.
 

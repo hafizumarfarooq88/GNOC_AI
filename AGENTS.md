@@ -97,6 +97,9 @@ scripts don't have. `tests/guards/test_scripts.py` enforces the rules below.
   document on stdout; human messages go to stderr.
 - Network calls have timeouts and bounded retries. One failing device never stops a run over
   many devices; it is reported in the result.
+- Every script that connects to an FMC or ASA holds that device's lock (`gai.locks.device_lock`)
+  for the whole session and opens the connection with `with`, so the FMC token is revoked and
+  the ASA SSH session closed on success, on error and on cancellation (SIGTERM).
 - Logging via `logging`, through `gai.logging.get_logger()`, which redacts secrets. Never call
   `logging.basicConfig()` or add handlers yourself: scripts get logging set up by
   `gai.script_common.run()` (`configure_logging`), which redacts every line on stderr, tracebacks
