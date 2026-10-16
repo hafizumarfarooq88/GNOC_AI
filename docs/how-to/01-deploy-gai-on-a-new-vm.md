@@ -217,7 +217,7 @@ sudo ./install.sh --config gai.env
      adds the installer user to the `docker` group, and turns on the Ubuntu firewall (`ufw`),
      allowing SSH.
   3. **OpenBao (secrets):** starts the vault with Raft integrated storage under a bootstrap
-     environment, initializes it, generates every internal password into it, and renders
+     environment, initializes and unseals it, generates every internal password into it, and renders
      `/run/gai/stack.env` with live secrets.
   4. **Databases:** starts PostgreSQL and Valkey, creates the `gai` and `netbox` databases,
      builds the `gai-tools` helper and creates GAI's tables.

@@ -72,8 +72,15 @@ bao_exec() {
 }
 
 bao_status_json() { bao_exec status -format=json 2>/dev/null || true; }
-bao_initialized() { [[ "$(bao_status_json | jq -r '.initialized // false')" == "true" ]]; }
-bao_sealed()      { [[ "$(bao_status_json | jq -r '.sealed // true')" == "true" ]]; }
+bao_initialized() {
+  local status; status="$(bao_status_json)"
+  [[ -n "$status" && "$(jq -r '.initialized' <<<"$status" 2>/dev/null)" == "true" ]]
+}
+bao_sealed() {
+  local status; status="$(bao_status_json)"
+  [[ -z "$status" ]] && return 0
+  [[ "$(jq -r '.sealed' <<<"$status" 2>/dev/null)" != "false" ]]
+}
 
 wait_for_bao() {
   local state
@@ -96,8 +103,11 @@ bao_unseal() {
     read -r -s -p "OpenBao unseal key: " key; echo
   fi
   bao_exec operator unseal "$key" >/dev/null || die "Unseal failed."
-  bao_sealed && die "OpenBao is still sealed."
-  ok "OpenBao unsealed"
+  for _ in $(seq 1 15); do
+    bao_sealed || { ok "OpenBao unsealed"; return 0; }
+    sleep 1
+  done
+  die "OpenBao is still sealed."
 }
 
 bao_login_token() {
