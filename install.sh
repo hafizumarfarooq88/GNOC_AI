@@ -228,7 +228,8 @@ case "$MODE" in
   upgrade)
     load_config
     log "Upgrading to $(git -C "$GAI_ROOT" describe --tags --always 2>/dev/null || echo unknown)"
-    "$GAI_ROOT/bin/gaictl" start-core
+    # In this process, so the OpenBao token it loads is still set for setup_databases.
+    start_core
     do_backup
     setup_databases
     compose pull --quiet

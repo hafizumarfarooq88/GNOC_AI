@@ -8,8 +8,10 @@ the secrets into `/run/gai` (memory only) and starts the stack.
 - **Automatic unseal** (current default): the unseal key is in `/etc/gai/openbao-init.json`,
   which only root can read. Nothing to do.
 - **Manual unseal** (if GNOC decides the key must not live on the VM): move
-  `openbao-init.json` to an offline safe. After each reboot, run `sudo gaictl unseal`,
-  paste the key, then run `sudo gaictl start`.
+  `openbao-init.json` to an offline safe. After each reboot the `gai` service stops with
+  "OpenBao is sealed": run `sudo gaictl unseal` and paste the unseal key, then the root token
+  (both are in the offline file; nothing shows while you paste). Then run `sudo gaictl start`
+  and paste the root token again. `sudo gaictl secret <NAME>` also asks for it.
 
 Choosing between the two is an open GNOC decision. Until it's made, keep a copy of
 `openbao-init.json` somewhere safe off the VM. Without it, the secrets can't be recovered.
@@ -56,7 +58,7 @@ Install and upgrade logs are in `/var/log/gai/`.
    docker run --rm -v gai_openbao-data:/data -v <backup>:/b alpine:3.22 \
      sh -c 'rm -rf /data/* && tar xzf /b/openbao-data.tgz -C /data'
    ```
-4. Start only OpenBao and PostgreSQL: `sudo gaictl start-core && sudo docker start gai-postgres-1`.
+4. Start only OpenBao and PostgreSQL: `sudo gaictl start postgres`.
 5. Restore the databases (the dump drops and recreates them):
    `gunzip -c <backup>/postgres.sql.gz | sudo docker exec -i gai-postgres-1 psql -U postgres`.
 6. Start everything and check: `sudo gaictl start && sudo gaictl doctor`.

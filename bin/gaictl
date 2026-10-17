@@ -4,7 +4,8 @@
 #   gaictl doctor                 run all health checks and explain failures
 #   gaictl logs <service> [-f]    service logs (postgres, openbao, netbox, batfish, ...)
 #   gaictl restart <service>      restart one service
-#   gaictl start | stop           start or stop the whole stack (data is kept)
+#   gaictl start [service...]     start the stack, or only the named services (data is kept)
+#   gaictl stop                   stop the whole stack (data is kept)
 #   gaictl unseal                 unseal OpenBao after a reboot (manual-unseal mode)
 #   gaictl secret <NAME>          print one generated secret (e.g. NETBOX_ADMIN_PASSWORD)
 #   gaictl support-bundle         logs + versions + health, secrets removed, for troubleshooting
@@ -15,16 +16,7 @@ set -Eeuo pipefail
 
 SERVICES=(openbao postgres valkey netbox netbox-worker batfish)
 
-usage() { sed -n '2,10p' "$(readlink -f "$0")"; exit "${1:-0}"; }
-
-start_core() {
-  load_config
-  install -d -m 700 "$GAI_RUN"
-  compose up -d openbao
-  wait_for_bao
-  bao_unseal
-  render_stack_env
-}
+usage() { sed -n '2,11p' "$(readlink -f "$0")"; exit "${1:-0}"; }
 
 cmd_status() {
   load_config
@@ -122,8 +114,8 @@ case "$cmd" in
   doctor)         require_root; cmd_doctor ;;
   logs)           require_root; load_config; [[ $# -ge 1 ]] || usage 1; compose logs --tail 200 "$@" ;;
   restart)        require_root; load_config; [[ $# -ge 1 ]] || usage 1; compose restart "$@" ;;
-  start)          require_root; start_core; compose up -d "${SERVICES[@]}"; ok "GAI started" ;;
-  start-core)     require_root; start_core ;;
+  start)          require_root; load_config; start_core; compose up -d "${@:-${SERVICES[@]}}"; ok "GAI started${*:+: $*}" ;;
+  start-core)     require_root; load_config; start_core ;;
   stop)           require_root; load_config; compose --profile tools down; ok "GAI stopped (data kept)" ;;
   unseal)         require_root; load_config; bao_unseal; render_stack_env ;;
   secret)         require_root; load_config; [[ $# -eq 1 ]] || usage 1; bao_login_token; secret_get "$1"; echo ;;

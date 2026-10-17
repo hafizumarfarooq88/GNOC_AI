@@ -9,7 +9,7 @@ with `#` are comments and don't need to be typed.
 | **Applies to** | GAI foundation release (build step 1) |
 | **Time needed** | About 45 minutes, most of it waiting for downloads |
 | **You need** | VM console or SSH access, a GitHub login to the GNOC_AI repo, internet access from the VM |
-| **Last updated** | 2026-10-16 |
+| **Last updated** | 2026-10-17 |
 
 **Conventions in this guide**
 
@@ -412,9 +412,15 @@ prints `Regenerated NETBOX_SECRET_KEY`.
 
 ### "OpenBao: SEALED"
 
-This only happens if `/etc/gai/openbao-init.json` was removed (manual-unseal mode). Run
-`sudo gaictl unseal`, paste the unseal key from your backup copy, then run
-`sudo gaictl start`.
+This only happens if `/etc/gai/openbao-init.json` was removed (manual-unseal mode). After a
+reboot, the auto-start service then stops with "OpenBao is sealed". From your backup copy of
+the file:
+
+1. Run `sudo gaictl unseal`. Paste the **unseal key** (`unseal_keys_b64`), then the **root
+   token** (`root_token`). Nothing appears while you paste.
+2. Run `sudo gaictl start` and paste the root token again.
+
+`sudo gaictl secret <NAME>` also asks for the root token in this mode.
 
 ### "OpenBao is still sealed" or "OpenBao did not start" during install
 

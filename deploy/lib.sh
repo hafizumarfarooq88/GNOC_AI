@@ -80,10 +80,17 @@ compose() {
 
 # ---------------------------------------------------------------- OpenBao
 bao_exec() {
-  # Run the bao CLI inside the openbao container. BAO_TOKEN is passed only when set.
-  local env=(-e BAO_ADDR=http://127.0.0.1:8200)
-  [[ -n "${BAO_TOKEN:-}" ]] && env+=(-e "BAO_TOKEN=$BAO_TOKEN")
-  docker exec "${env[@]}" -i gai-openbao-1 bao "$@"
+  # Run the bao CLI inside the openbao container. Stdin is attached only with --stdin, so a
+  # status check can't swallow input piped to gaictl (an unseal key, for example). BAO_TOKEN is
+  # passed by name, so its value never appears in a process list.
+  local io=() env=(-e BAO_ADDR=http://127.0.0.1:8200)
+  if [[ "${1:-}" == "--stdin" ]]; then io=(-i); shift; fi
+  [[ -n "${BAO_TOKEN:-}" ]] && env+=(-e BAO_TOKEN)
+  if (( ${#io[@]} )); then
+    docker exec "${env[@]}" "${io[@]}" gai-openbao-1 bao "$@"
+  else
+    docker exec "${env[@]}" gai-openbao-1 bao "$@" </dev/null
+  fi
 }
 
 bao_status_json() { bao_exec status -format=json 2>/dev/null || true; }
@@ -115,9 +122,16 @@ bao_unseal() {
   if [[ -f "$GAI_BAO_INIT" ]]; then
     key="$(jq -r '.unseal_keys_b64[0]' "$GAI_BAO_INIT")"
   else
-    read -r -s -p "OpenBao unseal key: " key; echo
+    # Manual-unseal mode: the key file is kept offline. Read from the terminal or from stdin.
+    read -r -s -p "OpenBao unseal key: " key \
+      || die "OpenBao is sealed and $GAI_BAO_INIT is not on this VM: run 'sudo gaictl unseal' and enter the unseal key."
+    echo >&2
   fi
-  bao_exec operator unseal "$key" >/dev/null || die "Unseal failed."
+  # Through OpenBao's HTTP API (published on 127.0.0.1 only) with the key on curl's stdin, so it
+  # never appears in a process list. printf is a shell builtin.
+  printf '{"key":"%s"}' "$key" \
+    | curl -sf -X PUT --data-binary @- http://127.0.0.1:8200/v1/sys/unseal >/dev/null \
+    || die "Unseal failed."
   for _ in $(seq 1 15); do
     bao_sealed || { ok "OpenBao unsealed"; return 0; }
     sleep 1
@@ -126,14 +140,22 @@ bao_unseal() {
 }
 
 bao_login_token() {
-  # Root token for install-time administration. Read from the init file when present.
-  [[ -f "$GAI_BAO_INIT" ]] || die "No $GAI_BAO_INIT; set BAO_TOKEN in the environment."
-  BAO_TOKEN="$(jq -r '.root_token' "$GAI_BAO_INIT")"
+  # Token for reading GAI's secrets: BAO_TOKEN when already set, else the root token from the
+  # init file (automatic-unseal mode), else asked for (manual-unseal mode, key file offline).
+  if [[ -z "${BAO_TOKEN:-}" ]]; then
+    if [[ -f "$GAI_BAO_INIT" ]]; then
+      BAO_TOKEN="$(jq -r '.root_token' "$GAI_BAO_INIT")"
+    else
+      read -r -s -p "OpenBao root token: " BAO_TOKEN \
+        || die "No $GAI_BAO_INIT on this VM: enter the root token from your offline copy, or set BAO_TOKEN."
+      echo >&2
+    fi
+  fi
   export BAO_TOKEN
 }
 
 secret_get() { bao_exec kv get -field=value "secret/gai/$1" 2>/dev/null; }
-secret_put() { printf '%s' "$2" | bao_exec kv put "secret/gai/$1" value=- >/dev/null; }
+secret_put() { printf '%s' "$2" | bao_exec --stdin kv put "secret/gai/$1" value=- >/dev/null; }
 
 # Twice as many random bytes as characters needed, so enough remain after removing + / =.
 gen_secret() { openssl rand -base64 $(( ${1:-40} * 2 )) | tr -dc 'A-Za-z0-9' | head -c "${1:-40}"; }
@@ -157,6 +179,15 @@ render_stack_env() {
   } > "$tmp"
   mv "$tmp" "$GAI_STACK_ENV"
   rm -f "$GAI_RUN/.bootstrap.env" 2>/dev/null || true
+}
+
+start_core() {
+  # OpenBao up and unsealed, and /run/gai/stack.env rendered. Leaves BAO_TOKEN set in this shell.
+  install -d -m 700 "$GAI_RUN"
+  compose up -d openbao
+  wait_for_bao
+  bao_unseal
+  render_stack_env
 }
 
 wait_healthy() {
