@@ -101,3 +101,80 @@ def test_record_asa_outputs_mocked(tmp_path):
     show_ver_file = out_dir / "show_version.txt"
     assert show_ver_file.exists()
     assert "Output for show version" in show_ver_file.read_text(encoding="utf-8")
+
+
+@responses.activate
+def test_record_fmc_api_logs_out_and_records_every_page(tmp_path):
+    cred = Credential(username="test_fmc_user", password="test_fmc_password_123")
+    base = "https://198.51.100.10"
+    domain = "e276abec-e0f2-11e3-8169-6d9ed49b625f"
+    responses.add(
+        responses.POST,
+        f"{base}/api/fmc_platform/v1/auth/generatetoken",
+        headers={"X-auth-access-token": "test_auth_token_xyz", "DOMAIN_UUID": domain},
+        status=204,
+    )
+    responses.add(
+        responses.GET,
+        f"{base}/api/fmc_config/v1/domain/{domain}/object/securityzones?expanded=true&limit=1000",
+        json={
+            "items": [{"id": "c7a8b9d0-0000-0000-0000-000000000001", "name": "inside"}],
+            "paging": {"next": [f"{base}/api/fmc_config/v1/domain/{domain}/object/securityzones?offset=1&limit=1"]},
+        },
+        status=200,
+    )
+    responses.add(
+        responses.GET,
+        f"{base}/api/fmc_config/v1/domain/{domain}/object/securityzones?offset=1&limit=1",
+        json={"items": [{"id": "c7a8b9d0-0000-0000-0000-000000000002", "name": "outside"}]},
+        status=200,
+    )
+    revoke = responses.add(
+        responses.POST, f"{base}/api/fmc_platform/v1/auth/revokeaccess", status=204
+    )
+
+    res = record_fmc_api(
+        host="198.51.100.10",
+        credential=cred,
+        out_dir=tmp_path,
+        endpoints=[
+            {
+                "name": "security_zones",
+                "path": "/api/fmc_config/v1/domain/{domain}/object/securityzones?expanded=true",
+            }
+        ],
+    )
+
+    assert res.exit_code() == 0
+    assert (tmp_path / "security_zones.json").exists()
+    assert (tmp_path / "security_zones_page2.json").exists()
+    assert revoke.call_count == 1
+
+
+@responses.activate
+def test_record_fmc_api_logs_out_when_a_page_fails(tmp_path):
+    cred = Credential(username="test_fmc_user", password="test_fmc_password_123")
+    base = "https://198.51.100.10"
+    responses.add(
+        responses.POST,
+        f"{base}/api/fmc_platform/v1/auth/generatetoken",
+        headers={"X-auth-access-token": "test_auth_token_xyz", "DOMAIN_UUID": "d1"},
+        status=204,
+    )
+    responses.add(
+        responses.GET, f"{base}/api/fmc_platform/v1/info/serverversion", status=500
+    )
+    revoke = responses.add(
+        responses.POST, f"{base}/api/fmc_platform/v1/auth/revokeaccess", status=204
+    )
+
+    res = record_fmc_api(
+        host="198.51.100.10",
+        credential=cred,
+        out_dir=tmp_path,
+        endpoints=[{"name": "server_version", "path": "/api/fmc_platform/v1/info/serverversion"}],
+    )
+
+    assert res.exit_code() == 1
+    assert not (tmp_path / "server_version.json").exists()
+    assert revoke.call_count == 1

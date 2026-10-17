@@ -1,15 +1,20 @@
 """Non-interactive, read-only FMC client wrapping FMCToolkit."""
 
 import builtins
+import functools
 import getpass
+import logging
 import threading
 import time
+from collections import deque
 from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any
+from urllib.parse import urlsplit
 
 import requests
 
+from fwexpert.scripts import fmc_toolkit
 from fwexpert.scripts.fmc_toolkit import FMCToolkit
 from gai.fmc.endpoints import (
     ENDPOINT_AUTH_GENERATE,
@@ -18,16 +23,34 @@ from gai.fmc.endpoints import (
     ENDPOINT_SERVER_VERSION,
 )
 from gai.fmc.models import FmcVersion
-from gai.logging import get_logger, register_secret
+from gai.logging import RedactingFilter, get_logger
 from gai.secrets import Credential
 
 logger = get_logger("gai.fmc")
 
-ALLOWED_WRITE_PATHS: tuple[str, ...] = (
-    ENDPOINT_AUTH_GENERATE,
-    ENDPOINT_AUTH_REFRESH,
-    ENDPOINT_AUTH_REVOKE,
+# fmc_toolkit attaches its own DEBUG handler on stdout, which bypasses GAI's redaction and breaks
+# --json output. Remove it so toolkit records reach only GAI's redacting stderr handler, at the
+# level the script configured.
+for _handler in list(fmc_toolkit.logger.handlers):
+    fmc_toolkit.logger.removeHandler(_handler)
+fmc_toolkit.logger.setLevel(logging.NOTSET)
+fmc_toolkit.logger.addFilter(RedactingFilter())
+
+# The only POSTs the read-only client may send, matched on the exact path of the client's own FMC.
+ALLOWED_WRITE_PATHS: frozenset[str] = frozenset(
+    {ENDPOINT_AUTH_GENERATE, ENDPOINT_AUTH_REFRESH, ENDPOINT_AUTH_REVOKE}
 )
+
+# FMCToolkit methods reachable through FmcClient.toolkit. Each was checked to send only GETs
+# (plus token refreshes). Every other toolkit method writes, deploys or locks policies.
+TOOLKIT_READ_METHODS: frozenset[str] = frozenset(
+    {"get_fmc_version", "get_all_items", "get_single_item"}
+)
+
+# FMC access tokens last 30 minutes, so normal expiry can't cause three re-authentications
+# inside this window; a web-interface login with GAI's API user can.
+SESSION_LOST_WINDOW_S = 30 * 60
+SESSION_LOST_REAUTHS = 3
 
 
 class FmcError(Exception):
@@ -99,72 +122,146 @@ def _non_interactive() -> Iterator[None]:
         getpass.getpass = orig_getpass
 
 
+def _host_port(url: str) -> tuple[str, int]:
+    """(host, port) of an https URL, so https://fmc and https://fmc:443 compare equal."""
+    parts = urlsplit(url)
+    return (parts.hostname or "", parts.port or 443)
+
+
+def _is_token_endpoint(url: str, fmc: tuple[str, int]) -> bool:
+    """True only for this FMC's own token paths, matched exactly (no query string)."""
+    parts = urlsplit(url)
+    return (
+        parts.scheme == "https"
+        and _host_port(url) == fmc
+        and parts.path.rstrip("/") in ALLOWED_WRITE_PATHS
+        and not parts.query
+    )
+
+
+class _ReadOnlyRequests:
+    """Stand-in for the `requests` module inside fmc_toolkit while the client calls into it.
+
+    The toolkit calls requests.post/delete directly in places (rollback, trigger_deployment),
+    bypassing _request_with_retry, so the guard sits on the module the toolkit uses. GETs and
+    this FMC's token endpoints pass through; every other write raises ReadOnlyViolation.
+    """
+
+    def __init__(self, fmc: tuple[str, int]) -> None:
+        self._fmc = fmc
+
+    def __getattr__(self, name: str) -> Any:
+        # Exceptions, status codes, utils and anything else the toolkit reads.
+        return getattr(requests, name)
+
+    def get(self, url: str, *args: Any, **kwargs: Any) -> requests.Response:
+        timeout = kwargs.pop("timeout", 30)
+        return requests.get(url, *args, timeout=timeout, **kwargs)
+
+    def post(self, url: str, *args: Any, **kwargs: Any) -> requests.Response:
+        if not _is_token_endpoint(url, self._fmc):
+            raise ReadOnlyViolation(f"Write operation refused through toolkit: POST {url}")
+        timeout = kwargs.pop("timeout", 30)
+        return requests.post(  # qa: allow-write: FMC token endpoints only
+            url, *args, timeout=timeout, **kwargs
+        )
+
+    def request(self, method: str, url: str, *args: Any, **kwargs: Any) -> requests.Response:
+        if method.upper() == "GET":
+            return self.get(url, *args, **kwargs)
+        if method.upper() == "POST":
+            return self.post(url, *args, **kwargs)  # qa: allow-write: guarded token-only post
+        raise ReadOnlyViolation(f"Write operation refused through toolkit: {method.upper()} {url}")
+
+    def put(self, url: str, *args: Any, **kwargs: Any) -> Any:
+        raise ReadOnlyViolation(f"Write operation refused through toolkit: PUT {url}")
+
+    def patch(self, url: str, *args: Any, **kwargs: Any) -> Any:
+        raise ReadOnlyViolation(f"Write operation refused through toolkit: PATCH {url}")
+
+    def delete(self, url: str, *args: Any, **kwargs: Any) -> Any:
+        raise ReadOnlyViolation(f"Write operation refused through toolkit: DELETE {url}")
+
+    def Session(self, *args: Any, **kwargs: Any) -> Any:  # mirrors requests.Session
+        raise ReadOnlyViolation("requests.Session is not available to the toolkit in read-only mode")
+
+
+class _ReadOnlyToolkit:
+    """What FmcClient.toolkit returns: only the toolkit's checked read methods, each run with
+    prompts disabled and the module-level write guard in place."""
+
+    def __init__(self, client: "FmcClient") -> None:
+        self._client = client
+
+    def __getattr__(self, name: str) -> Any:
+        if name not in TOOLKIT_READ_METHODS:
+            raise ReadOnlyViolation(
+                f"FMCToolkit.{name} is not available through the read-only FMC client"
+            )
+        method = getattr(self._client._toolkit, name)
+
+        @functools.wraps(method)
+        def guarded(*args: Any, **kwargs: Any) -> Any:
+            with _non_interactive(), self._client._toolkit_read_only():
+                return method(*args, **kwargs)
+
+        return guarded
+
+
 class FmcClient:
     """Read-only FMC client wrapping FMCToolkit with rate limiting and strict guards."""
 
     def __init__(
         self,
         host: str,
-        credential: Credential | Any,
+        credential: Credential,
         verify: bool | str = True,
         timeout: int = 30,
         port: int = 443,
     ) -> None:
+        if not isinstance(credential, Credential):
+            raise TypeError("FmcClient needs a gai.secrets.Credential")
         self.host = host
         self.port = port
         self.verify = verify
         self.timeout = timeout
         self.base_url = f"https://{host}" if port == 443 else f"https://{host}:{port}"
-
-        if hasattr(credential, "username") and hasattr(credential, "password"):
-            self.username = credential.username
-            self.password = credential.password
-        elif isinstance(credential, (tuple, list)) and len(credential) == 2:
-            self.username = credential[0]
-            self.password = credential[1]
-        else:
-            self.username = getattr(credential, "username", "admin")
-            self.password = str(credential)
-
-        register_secret(self.password)
+        self._fmc = _host_port(self.base_url)
+        # The password stays inside the Credential (which registers it for log redaction).
+        self._credential = credential
 
         self._token: str | None = None
         self._refresh_token: str | None = None
         self._domain_uuid: str | None = None
-        self._reauth_count: int = 0
+        self._reauth_times: deque[float] = deque()
         self._rate_limiter = TokenBucket(capacity=100.0, refill_rate=1.5)
 
-        # Initialize underlying FMCToolkit
-        self.toolkit = FMCToolkit(
+        # FMCToolkit's constructor takes the password itself; it is never stored on this client.
+        self._toolkit = FMCToolkit(
             host=self.host,
-            username=self.username,
-            password=self.password,
+            username=credential.username,
+            password=credential.password,
             port=self.port,
             verify=self.verify,
             dry_run=False,
             plan_mode=False,
-            reauth_password_fn=lambda _u, _h: self.password,
+            reauth_password_fn=lambda _u, _h: self._credential.password,
         )
 
-        # Enforce read-only guard on the wrapped toolkit
-        self._install_toolkit_guard()
+    @property
+    def toolkit(self) -> _ReadOnlyToolkit:
+        """The wrapped FMCToolkit, limited to its read methods."""
+        return _ReadOnlyToolkit(self)
 
-    def _install_toolkit_guard(self) -> None:
-        """Patch wrapped toolkit request mechanism to enforce read-only guard."""
-        orig_request_with_retry = self.toolkit._request_with_retry
-
-        def guarded_request_with_retry(method: Any, url: str, *args: Any, **kwargs: Any) -> Any:
-            m_name = getattr(method, "__name__", str(method)).lower()
-            if m_name != "get":
-                if m_name == "post" and any(p in url for p in ALLOWED_WRITE_PATHS):
-                    pass
-                else:
-                    raise ReadOnlyViolation(
-                        f"Write operation refused through toolkit: {m_name.upper()} {url}"
-                    )
-            return orig_request_with_retry(method, url, *args, **kwargs)
-
-        self.toolkit._request_with_retry = guarded_request_with_retry
+    @contextmanager
+    def _toolkit_read_only(self) -> Iterator[None]:
+        """Swap the toolkit module's `requests` for the read-only guard while it runs."""
+        original = fmc_toolkit.requests
+        fmc_toolkit.requests = _ReadOnlyRequests(self._fmc)
+        try:
+            yield
+        finally:
+            fmc_toolkit.requests = original
 
     def authenticate(self) -> bool:
         """Authenticate with FMC and store auth token and domain UUID."""
@@ -174,7 +271,7 @@ class FmcClient:
             try:
                 resp = requests.post(  # qa: allow-write: authenticate to FMC
                     url,
-                    auth=(self.username, self.password),
+                    auth=(self._credential.username, self._credential.password),
                     verify=self.verify,
                     timeout=self.timeout,
                 )
@@ -206,10 +303,10 @@ class FmcClient:
                     return False
 
                 # Sync with toolkit
-                self.toolkit.token = self._token
-                self.toolkit.refresh_token = self._refresh_token
-                self.toolkit.domain_uuid = self._domain_uuid
-                self.toolkit.headers = {
+                self._toolkit.token = self._token
+                self._toolkit.refresh_token = self._refresh_token
+                self._toolkit.domain_uuid = self._domain_uuid
+                self._toolkit.headers = {
                     "X-auth-access-token": self._token,
                     "Content-Type": "application/json",
                 }
@@ -248,12 +345,12 @@ class FmcClient:
                 new_token = resp.headers.get("X-auth-access-token")
                 if new_token:
                     self._token = new_token
-                    self.toolkit.token = new_token
-                    self.toolkit.headers["X-auth-access-token"] = new_token
+                    self._toolkit.token = new_token
+                    self._toolkit.headers["X-auth-access-token"] = new_token
                 new_refresh = resp.headers.get("X-auth-refresh-token")
                 if new_refresh:
                     self._refresh_token = new_refresh
-                    self.toolkit.refresh_token = new_refresh
+                    self._toolkit.refresh_token = new_refresh
 
     def revoke(self) -> None:
         """Revoke auth token on FMC platform upon exit."""
@@ -282,14 +379,28 @@ class FmcClient:
                 self._token = None
                 self._refresh_token = None
 
+    def _note_reauth(self) -> None:
+        """Record a 401-triggered re-authentication; too many in the window means session lost."""
+        now = time.monotonic()
+        self._reauth_times.append(now)
+        while self._reauth_times and now - self._reauth_times[0] > SESSION_LOST_WINDOW_S:
+            self._reauth_times.popleft()
+        if len(self._reauth_times) >= SESSION_LOST_REAUTHS:
+            raise FmcSessionLostError()
+
     def _request_get(self, url: str) -> requests.Response:
-        """Execute a GET request with rate limiting, 401 reauth, and retry."""
+        """Execute a GET request with rate limiting, 401 reauth, and retry.
+
+        Returns the response once FMC answers with anything other than 429 or 401; raises
+        FmcError if it still answers 429/401 after the last attempt.
+        """
         with _non_interactive():
             if not self._token:
                 if not self.authenticate():
                     raise FmcError("FMC authentication failed")
 
             max_retries = 3
+            status = 0
             for _attempt in range(max_retries):
                 self._rate_limiter.acquire()
                 headers = {
@@ -297,17 +408,16 @@ class FmcClient:
                     "Content-Type": "application/json",
                 }
                 resp = requests.get(url, headers=headers, verify=self.verify, timeout=self.timeout)
+                status = resp.status_code
 
-                if resp.status_code == 429:
+                if status == 429:
                     retry_after = int(resp.headers.get("Retry-After", 2))
                     logger.warning("FMC rate limited (429). Retrying in %ds...", retry_after)
                     time.sleep(retry_after)
                     continue
 
-                if resp.status_code == 401:
-                    self._reauth_count += 1
-                    if self._reauth_count > 2:
-                        raise FmcSessionLostError()
+                if status == 401:
+                    self._note_reauth()
                     logger.warning("FMC session expired (401). Attempting re-authentication...")
                     if not self.authenticate():
                         raise FmcError("Re-authentication after 401 failed")
@@ -315,7 +425,9 @@ class FmcClient:
 
                 return resp
 
-            return resp
+            raise FmcError(
+                f"GET {urlsplit(url).path} failed: HTTP {status} after {max_retries} attempts"
+            )
 
     def server_version(self) -> FmcVersion:
         """Fetch and parse FMC server version."""
@@ -324,68 +436,78 @@ class FmcClient:
         resp.raise_for_status()
         return FmcVersion.from_api(resp.json())
 
-    def get_all(self, path: str, expanded: bool = True) -> list[dict[str, Any]]:
-        """Fetch all items from a paginated FMC endpoint."""
+    def get_pages(
+        self, path: str, expanded: bool = True, limit: int | None = 1000
+    ) -> Iterator[dict[str, Any]]:
+        """Yield every page of an FMC endpoint as returned, following paging links.
+
+        Raises FmcError on any page that is not HTTP 200, so a caller never mistakes part of
+        a list for all of it.
+        """
         if not path.startswith("/api/"):
             clean_path = path if path.startswith("/") else f"/{path}"
             url = f"{self.base_url}/api/fmc_config/v1/domain/{self.domain_uuid()}{clean_path}"
         else:
-            url = f"{self.base_url}{path}" if not path.startswith("http") else path
+            url = f"{self.base_url}{path}"
 
-        # Add expanded and limit parameters
         separator = "&" if "?" in url else "?"
         if expanded and "expanded=" not in url:
             url += f"{separator}expanded=true"
             separator = "&"
-        if "limit=" not in url:
-            url += f"{separator}limit=1000"
+        if limit is not None and "limit=" not in url:
+            url += f"{separator}limit={limit}"
 
-        items: list[dict[str, Any]] = []
         current_url: str | None = url
-
+        seen: set[str] = set()
         while current_url:
+            if current_url in seen:
+                raise FmcError(f"FMC paging loops back to {urlsplit(current_url).path}")
+            seen.add(current_url)
             resp = self._request_get(current_url)
             if resp.status_code != 200:
-                logger.warning("GET %s returned HTTP %s", current_url, resp.status_code)
-                break
+                raise FmcError(
+                    f"GET {urlsplit(current_url).path} returned HTTP {resp.status_code}; "
+                    "stopping rather than returning a partial list"
+                )
             data = resp.json()
-            if isinstance(data, dict):
-                page_items = data.get("items", [])
-                items.extend(page_items)
+            if not isinstance(data, dict):
+                raise FmcError(f"GET {urlsplit(current_url).path} did not return a JSON object")
+            yield data
+            current_url = self._next_page_url(data)
 
-                # Resolve next page link from paging.next or links.next
-                next_url: str | None = None
-                paging = data.get("paging", {})
-                if isinstance(paging, dict) and paging.get("next"):
-                    next_val = paging["next"]
-                    if isinstance(next_val, list) and next_val:
-                        next_url = str(next_val[0])
-                    elif isinstance(next_val, str):
-                        next_url = next_val
+    def _next_page_url(self, data: dict[str, Any]) -> str | None:
+        """Next page from paging.next or links.next, kept on this FMC."""
+        next_url: str | None = None
+        paging = data.get("paging", {})
+        if isinstance(paging, dict) and paging.get("next"):
+            next_val = paging["next"]
+            if isinstance(next_val, list) and next_val:
+                next_url = str(next_val[0])
+            elif isinstance(next_val, str):
+                next_url = next_val
+        if not next_url and isinstance(data.get("links"), dict):
+            next_url = data["links"].get("next")
+        if not next_url:
+            return None
+        if not next_url.startswith("http"):
+            return f"{self.base_url}{next_url}"
+        if _host_port(next_url) != self._fmc:
+            raise FmcError("FMC paging link points to a different host")
+        return next_url
 
-                if not next_url and isinstance(data.get("links"), dict):
-                    next_url = data["links"].get("next")
-
-                if next_url:
-                    if next_url.startswith("http"):
-                        current_url = next_url
-                    else:
-                        current_url = f"{self.base_url}{next_url}"
-                else:
-                    current_url = None
-            else:
-                break
-
+    def get_all(self, path: str, expanded: bool = True) -> list[dict[str, Any]]:
+        """Fetch all items from a paginated FMC endpoint."""
+        items: list[dict[str, Any]] = []
+        for page in self.get_pages(path, expanded=expanded):
+            items.extend(page.get("items", []))
         return items
 
     # Explicit write guards on client
     def post(self, path: str, *args: Any, **kwargs: Any) -> Any:
-        full_path = path if path.startswith("/") else f"/{path}"
-        if not any(p in full_path for p in ALLOWED_WRITE_PATHS):
+        url = path if path.startswith("http") else f"{self.base_url}/{path.lstrip('/')}"
+        if not _is_token_endpoint(url, self._fmc):
             raise ReadOnlyViolation(f"Write operation refused: POST {path}")
-        # Allow internal token endpoints if called through post
         with _non_interactive():
-            url = f"{self.base_url}{full_path}" if not path.startswith("http") else path
             self._rate_limiter.acquire()
             return requests.post(  # qa: allow-write: token endpoints
                 url, *args, verify=self.verify, timeout=self.timeout, **kwargs
@@ -403,7 +525,13 @@ class FmcClient:
     def __enter__(self) -> "FmcClient":
         self._guard_ctx = _non_interactive()
         self._guard_ctx.__enter__()
-        self.authenticate()
+        try:
+            if not self.authenticate():
+                raise FmcError(f"FMC authentication to {self.host} failed")
+        except BaseException as exc:
+            # __exit__ won't run when __enter__ raises: restore input/getpass here.
+            self._guard_ctx.__exit__(type(exc), exc, exc.__traceback__)
+            raise
         return self
 
     def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> None:

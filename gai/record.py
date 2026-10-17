@@ -6,12 +6,13 @@ and writes sanitized fixtures to disk. Raw output never touches disk.
 from __future__ import annotations
 
 import datetime
+import json
 from pathlib import Path
 from typing import Any
 
 import netmiko
-import requests
 
+from gai.fmc.client import FmcClient
 from gai.logging import get_logger
 from gai.results import DeviceResult, RunResult
 from gai.sanitize import sanitize_content
@@ -82,40 +83,25 @@ def record_fmc_api(
         )
 
     try:
-        # 1. Authenticate to FMC
-        token_url = f"https://{host}/api/fmc_platform/v1/auth/generatetoken"
-        auth_resp = requests.post(
-            token_url,
-            auth=(credential.username, credential.password),
-            verify=verify,
-            timeout=timeout,
-        )
-        auth_resp.raise_for_status()
+        # FmcClient logs out (revokes its token) on exit, error and cancellation, and refuses
+        # anything but GETs and the token endpoints.
+        with FmcClient(host, credential, verify=verify, timeout=timeout) as fmc:
+            out_path.mkdir(parents=True, exist_ok=True)
+            recorded_changes: list[str] = []
+            for ep in endpoint_list:
+                ep_name = ep["name"]
+                path = ep["path"]
+                if "{domain}" in path:
+                    path = path.replace("{domain}", fmc.domain_uuid())
 
-        token = auth_resp.headers.get("X-auth-access-token")
-        domain_uuid = auth_resp.headers.get("DOMAIN_UUID", "")
-        if not token:
-            raise ValueError("FMC authentication succeeded but no X-auth-access-token header returned")
-
-        headers = {"X-auth-access-token": token, "Accept": "application/json"}
-        out_path.mkdir(parents=True, exist_ok=True)
-        recorded_changes: list[str] = []
-
-        # 2. Fetch, sanitize, and save each endpoint
-        for ep in endpoint_list:
-            ep_name = ep["name"]
-            path = ep["path"].replace("{domain}", domain_uuid)
-            url = f"https://{host}{path}"
-
-            logger.info("Fetching FMC endpoint: %s", ep_name)
-            resp = requests.get(url, headers=headers, verify=verify, timeout=timeout)
-            resp.raise_for_status()
-
-            # Sanitize in memory before writing
-            sanitized = sanitize_content(resp.text, is_json=True)
-            target_file = out_path / f"{ep_name}.json"
-            target_file.write_text(sanitized, encoding="utf-8")
-            recorded_changes.append(f"recorded {ep_name}.json")
+                logger.info("Fetching FMC endpoint: %s", ep_name)
+                # Every page is recorded, so a fixture is never a silently truncated list.
+                for page_no, page in enumerate(fmc.get_pages(path, expanded=False), start=1):
+                    name = ep_name if page_no == 1 else f"{ep_name}_page{page_no}"
+                    # Sanitize in memory before writing
+                    sanitized = sanitize_content(json.dumps(page, indent=2), is_json=True)
+                    (out_path / f"{name}.json").write_text(sanitized, encoding="utf-8")
+                    recorded_changes.append(f"recorded {name}.json")
 
         finished_at = datetime.datetime.now(datetime.UTC)
         return RunResult(

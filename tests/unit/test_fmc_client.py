@@ -375,3 +375,206 @@ def test_revokeaccess_failure_does_not_raise(test_cred):
         # Context manager exit must NOT raise on revoke failure
         with FmcClient("fmc.example.com", test_cred, verify=False):
             pass
+
+
+# --- Review fixes (2026-10-17) ------------------------------------------------------------
+
+BASE = "https://fmc.example.com"
+GENERATE = f"{BASE}/api/fmc_platform/v1/auth/generatetoken"
+REVOKE = f"{BASE}/api/fmc_platform/v1/auth/revokeaccess"
+
+
+def _auth_and_revoke(rsps):
+    rsps.add(
+        responses.POST,
+        GENERATE,
+        headers={"X-auth-access-token": "token-xyz", "DOMAIN_UUID": "domain-123"},
+        status=204,
+    )
+    rsps.add(responses.POST, REVOKE, status=204)
+
+
+@pytest.mark.parametrize(
+    "method",
+    ["rollback", "trigger_deployment", "deploy", "apply_push_batches", "lock_policy",
+     "unlock_policy", "post_objects_bulk", "get_or_create", "authenticate"],
+)
+def test_toolkit_write_methods_not_reachable(test_cred, method):
+    # rollback() and trigger_deployment() call requests directly, bypassing _request_with_retry.
+    with responses.RequestsMock() as rsps:
+        _auth_and_revoke(rsps)
+        with FmcClient("fmc.example.com", test_cred, verify=False) as client:
+            with pytest.raises(ReadOnlyViolation):
+                getattr(client.toolkit, method)
+
+
+def test_toolkit_direct_http_writes_refused_and_requests_restored(test_cred):
+    from fwexpert.scripts import fmc_toolkit
+
+    real_requests = fmc_toolkit.requests
+    with responses.RequestsMock() as rsps:
+        _auth_and_revoke(rsps)
+        with FmcClient("fmc.example.com", test_cred, verify=False) as client:
+            with client._toolkit_read_only():
+                for call in (
+                    lambda: fmc_toolkit.requests.delete(f"{BASE}/api/fmc_config/v1/x"),
+                    lambda: fmc_toolkit.requests.put(f"{BASE}/api/fmc_config/v1/x"),
+                    lambda: fmc_toolkit.requests.patch(f"{BASE}/api/fmc_config/v1/x"),
+                    lambda: fmc_toolkit.requests.post(f"{BASE}/api/fmc_config/v1/deployment"),
+                    lambda: fmc_toolkit.requests.request("DELETE", f"{BASE}/api/x"),
+                    lambda: fmc_toolkit.requests.Session(),
+                ):
+                    with pytest.raises(ReadOnlyViolation):
+                        call()
+                # Exceptions and other module attributes still resolve for the toolkit.
+                assert fmc_toolkit.requests.exceptions is real_requests.exceptions
+    assert fmc_toolkit.requests is real_requests
+
+
+def test_toolkit_read_method_works_through_guard(test_cred):
+    with responses.RequestsMock() as rsps:
+        _auth_and_revoke(rsps)
+        # The toolkit addresses the FMC as host:443; the guard must treat that as the same FMC.
+        rsps.add(
+            responses.GET,
+            "https://fmc.example.com:443/api/fmc_config/v1/domain/domain-123/object/networks/abc",
+            json={"id": "abc", "name": "net-a"},
+            status=200,
+        )
+        with FmcClient("fmc.example.com", test_cred, verify=False) as client:
+            item = client.toolkit.get_single_item(
+                "/api/fmc_config/v1/domain/domain-123/object/networks/abc"
+            )
+            assert item == {"id": "abc", "name": "net-a"}
+            # A token refresh addressed as host:443 is still allowed by the toolkit guard.
+            rsps.add(
+                responses.POST,
+                "https://fmc.example.com:443/api/fmc_platform/v1/auth/refreshtoken",
+                status=204,
+            )
+            from fwexpert.scripts import fmc_toolkit
+
+            with client._toolkit_read_only():
+                fmc_toolkit.requests.post(
+                    "https://fmc.example.com:443/api/fmc_platform/v1/auth/refreshtoken"
+                )
+
+
+@pytest.mark.parametrize(
+    "path",
+    [
+        "/api/fmc_config/v1/domain/d/object/networks?x=/api/fmc_platform/v1/auth/revokeaccess",
+        "/api/fmc_config/v1/domain/d/api/fmc_platform/v1/auth/generatetoken",
+        "/api/fmc_platform/v1/auth/generatetoken?then=delete",
+        "https://other.example.com/api/fmc_platform/v1/auth/generatetoken",
+        "http://fmc.example.com/api/fmc_platform/v1/auth/generatetoken",
+    ],
+)
+def test_write_guard_matches_token_paths_exactly(test_cred, path):
+    with responses.RequestsMock() as rsps:
+        _auth_and_revoke(rsps)
+        with FmcClient("fmc.example.com", test_cred, verify=False) as client:
+            with pytest.raises(ReadOnlyViolation):
+                client.post(path)
+
+
+def test_get_all_raises_instead_of_returning_partial_list(test_cred):
+    p1 = json.loads((FIXTURES_DIR / "pagination_page1.json").read_text(encoding="utf-8"))
+    with responses.RequestsMock() as rsps:
+        _auth_and_revoke(rsps)
+        rsps.add(
+            responses.GET,
+            f"{BASE}/api/fmc_config/v1/domain/domain-123/object/networkobjects?expanded=true&limit=1000",
+            json=p1,
+            status=200,
+        )
+        rsps.add(
+            responses.GET,
+            f"{BASE}/api/fmc_config/v1/domain/default/object/networkobjects?offset=2&limit=2",
+            status=500,
+        )
+        with FmcClient("fmc.example.com", test_cred, verify=False) as client:
+            with pytest.raises(FmcError, match="partial list"):
+                client.get_all("/object/networkobjects")
+
+
+def test_persistent_429_raises(test_cred, monkeypatch):
+    monkeypatch.setattr("gai.fmc.client.time.sleep", lambda _s: None)
+    with responses.RequestsMock() as rsps:
+        _auth_and_revoke(rsps)
+        for _ in range(3):
+            rsps.add(
+                responses.GET,
+                f"{BASE}/api/fmc_platform/v1/info/serverversion",
+                status=429,
+                headers={"Retry-After": "1"},
+            )
+        with FmcClient("fmc.example.com", test_cred, verify=False) as client:
+            with pytest.raises(FmcError, match="HTTP 429"):
+                client.server_version()
+
+
+def test_token_expiries_far_apart_are_not_session_lost(test_cred, monkeypatch):
+    # Three normal 30-minute token expiries in a long run must not look like a lost session.
+    clock = {"t": 1000.0}
+    monkeypatch.setattr("gai.fmc.client.time.monotonic", lambda: clock["t"])
+    data = json.loads((FIXTURES_DIR / "7.0" / "serverversion.json").read_text(encoding="utf-8"))
+    with responses.RequestsMock() as rsps:
+        _auth_and_revoke(rsps)
+        with FmcClient("fmc.example.com", test_cred, verify=False) as client:
+            for _ in range(4):
+                clock["t"] += 31 * 60
+                rsps.add(responses.GET, f"{BASE}/api/fmc_platform/v1/info/serverversion", status=401)
+                rsps.add(
+                    responses.POST,
+                    GENERATE,
+                    headers={"X-auth-access-token": "token-new", "DOMAIN_UUID": "domain-123"},
+                    status=204,
+                )
+                rsps.add(
+                    responses.GET,
+                    f"{BASE}/api/fmc_platform/v1/info/serverversion",
+                    json=data,
+                    status=200,
+                )
+                assert client.server_version().major == "7"
+
+
+def test_client_requires_credential_and_keeps_no_password(test_cred):
+    with pytest.raises(TypeError):
+        FmcClient("fmc.example.com", ("gai-api-user", "dummy-test-password-123"))  # type: ignore[arg-type]
+    client = FmcClient("fmc.example.com", test_cred, verify=False)
+    assert not hasattr(client, "password")
+    assert "dummy-test-password-123" not in repr(vars(client))
+
+
+def test_failed_login_raises_and_restores_prompts(test_cred):
+    import builtins
+    import getpass
+
+    orig_input, orig_getpass = builtins.input, getpass.getpass
+    with responses.RequestsMock() as rsps:
+        rsps.add(responses.POST, GENERATE, status=401)
+        with pytest.raises(FmcError, match="authentication"):
+            with FmcClient("fmc.example.com", test_cred, verify=False):
+                pass
+    assert builtins.input is orig_input
+    assert getpass.getpass is orig_getpass
+
+
+def test_toolkit_logs_go_to_redacted_stderr_not_stdout(test_cred, capsys):
+    import logging as _logging
+
+    from fwexpert.scripts import fmc_toolkit
+    from gai.logging import configure_logging
+
+    configure_logging(_logging.DEBUG)
+    try:
+        assert fmc_toolkit.logger.handlers == []
+        fmc_toolkit.logger.warning("toolkit says %s", test_cred.password)
+        captured = capsys.readouterr()
+        assert captured.out == ""
+        assert "toolkit says" in captured.err
+        assert test_cred.password not in captured.err
+    finally:
+        configure_logging(_logging.WARNING)
