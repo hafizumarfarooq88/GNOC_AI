@@ -27,12 +27,22 @@ database. NetBox has its own database, and LangGraph's checkpoint tables go in a
 
 These hold no matter which code writes to the database. Each has a test in `tests/db/`.
 
-- **A proposed plan can't be edited.** Changing its content raises an error; a new plan
-  version is required. Only its status can move forward.
+- **A proposed plan can't be edited.** Once a plan leaves draft, its JSON, hash, changes
+  (`plan_changes`), risk score and rejected options are frozen; a new plan version is
+  required. Only its status and reviewer pack path can change.
+- **Plan status only moves forward.** draft → proposed → approved or rejected; approved →
+  executed or failed; executed → failed or rolled back; failed → rolled back. Draft,
+  proposed and approved plans can also be superseded. A plan is created as draft or
+  proposed, never already approved.
+- **Approved means an engineer approved it.** A plan can only become approved (or
+  rejected) if its recorded decision says so.
 - **An approval must match the plan hash.** The approval's plan hash must equal the plan's
   hash, so an engineer can't approve one plan while a different one runs.
+- **Decisions are permanent.** A decision can only be recorded for a proposed plan, once,
+  and can't be changed or deleted (UPDATE, DELETE and TRUNCATE are blocked).
 - **Execution requires an approval.** An execution row can't be inserted unless its
-  approval is "approved" and belongs to the same plan.
+  approval is "approved" and belongs to the same plan, and its plan, approval and device
+  can't be changed afterwards.
 - **The audit log is append-only.** UPDATE, DELETE and TRUNCATE are blocked.
 - **Every FTD has a manager.** An FTD device can't exist without its FMC.
 - **Seed data never overwrites GNOC's changes.** Re-running the seed keeps values GNOC
