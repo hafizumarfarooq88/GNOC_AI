@@ -9,7 +9,7 @@ with `#` are comments and don't need to be typed.
 | **Applies to** | GAI foundation release (build step 1) |
 | **Time needed** | About 45 minutes, most of it waiting for downloads |
 | **You need** | VM console or SSH access, a GitHub login to the GNOC_AI repo, internet access from the VM |
-| **Last updated** | 2026-10-12 |
+| **Last updated** | 2026-10-16 |
 
 **Conventions in this guide**
 
@@ -195,7 +195,7 @@ What to set:
 
 | Setting | What it means | Lab value |
 | --- | --- | --- |
-| `GAI_BIND_ADDR` | `127.0.0.1` makes NetBox reachable only through an SSH tunnel (safest). `0.0.0.0` makes it reachable from the network | `127.0.0.1` to start |
+| `GAI_BIND_ADDR` | `127.0.0.1` makes NetBox reachable only through an SSH tunnel (safest). The VM's own LAN address (for example `10.0.0.253`, see `hostname -I`) makes it reachable from the LAN on that interface only. `0.0.0.0` makes it reachable on every interface | `127.0.0.1` to start, or the VM's LAN address |
 | `NETBOX_PORT` | Port for NetBox | `8000` |
 | `BATFISH_HEAP` | Memory for Batfish | `6g` with 32 GB RAM, `3g` with 16 GB |
 | `GAI_REACH_CHECK` | Firewall `ip:port` pairs the installer test-connects to (warnings only) | Your lab FMC `:443` and ASA `:22` |
@@ -221,7 +221,9 @@ sudo ./install.sh --config gai.env
      `/run/gai/stack.env` with live secrets.
   4. **Databases:** starts PostgreSQL and Valkey, creates the `gai` and `netbox` databases,
      builds the `gai-tools` helper and creates GAI's tables.
-  5. **NetBox and Batfish:** starts them. NetBox's first start takes 2 to 5 minutes.
+  5. **NetBox and Batfish:** starts them. NetBox's first start runs its database
+     migrations: about 5 minutes on 8 vCPU, up to 15 on the 4 vCPU minimum. The
+     installer waits up to 15 minutes.
   6. **`gaictl` and auto-start:** installs the `gaictl` command and a service that starts
      GAI after every reboot.
   7. **Health check:** runs `gaictl doctor`.
@@ -293,7 +295,13 @@ sudo gaictl doctor
 
 ### D3. Open NetBox from your laptop
 
-With `GAI_BIND_ADDR=127.0.0.1`, NetBox is only reachable through an SSH tunnel.
+With `GAI_BIND_ADDR=127.0.0.1`, NetBox is only reachable through an SSH tunnel (below).
+With the VM's LAN address (or `0.0.0.0`), open **http://\<vm-ip\>:8000** directly from
+any machine on the LAN and skip the tunnel.
+
+To switch later, change `GAI_BIND_ADDR` in `gai.env` and run
+`sudo ./install.sh --config gai.env` again. Don't edit the containers by hand: the
+installer recreates NetBox with the new address and opens the port in `ufw`.
 
 On the VM, get the NetBox admin password:
 
@@ -393,14 +401,37 @@ and continues; it never deletes data.
 
 ### NetBox not healthy right after install
 
-Its first start runs database setup and can take up to 5 minutes. Wait, then run
-`sudo gaictl doctor` again. If it still fails: `sudo gaictl logs netbox`.
+Its first start runs database setup and can take up to 15 minutes on a 4 vCPU VM. Wait,
+then run `sudo gaictl doctor` again. If it still fails: `sudo gaictl logs netbox`.
+
+If the log repeats `Waiting on DB...` and the installer stops with
+`container gai-netbox-1 is unhealthy`, the NetBox secret key is probably too short
+(installers before 2026-10-16 generated 40 characters; NetBox needs at least 50). Pull the
+latest code and run `sudo ./install.sh --config gai.env` again: it replaces the short key and
+prints `Regenerated NETBOX_SECRET_KEY`.
 
 ### "OpenBao: SEALED"
 
 This only happens if `/etc/gai/openbao-init.json` was removed (manual-unseal mode). Run
 `sudo gaictl unseal`, paste the unseal key from your backup copy, then run
 `sudo gaictl start`.
+
+### "OpenBao is still sealed" or "OpenBao did not start" during install
+
+Installers from before 2026-10-16 had three OpenBao bugs: a duplicated server command,
+the `file` storage backend (removed from OpenBao; GAI now uses Raft), and a seal check
+that always reported "sealed". Pull the latest code (`git pull`) and run
+`sudo ./install.sh --config gai.env` again.
+
+If the VM had a working install on the old `file` storage, its secrets are not carried over:
+the installer starts a new, empty Raft vault, writes a new `/etc/gai/openbao-init.json` and
+generates new passwords. Databases and NetBox data created with the old passwords then don't
+match. Check with `sudo docker volume ls | grep gai_`:
+
+- Only `gai_openbao-data`: nothing else was ever created. Re-running the installer is enough.
+- Other `gai_` volumes too, and NetBox or the database fail after the re-run: start clean with
+  `sudo ./install.sh --uninstall --purge`, then install again.
+  **`--purge` deletes all GAI data**, so ask first on anything but a lab.
 
 ---
 

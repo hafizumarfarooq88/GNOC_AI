@@ -95,7 +95,9 @@ services:
     ports: ["${GAI_BIND_ADDR:-127.0.0.1}:${NETBOX_PORT:-8000}:8080"]
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://localhost:8080/login/ >/dev/null || exit 1"]
-      start_period: 180s
+      # First start runs every NetBox migration: over 5 minutes on a 4 vCPU VM. A passing check
+      # ends the start period early, so this only stops failures counting while it migrates.
+      start_period: 900s
       interval: 15s
       timeout: 5s
       retries: 10

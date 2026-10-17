@@ -15,6 +15,21 @@ COMPOSE_FILE="$GAI_ROOT/deploy/compose/docker-compose.yml"
 GAI_SECRETS=(POSTGRES_SUPERUSER_PASSWORD GAI_DB_PASSWORD NETBOX_DB_PASSWORD VALKEY_PASSWORD
              NETBOX_SECRET_KEY NETBOX_API_TOKEN_PEPPER NETBOX_ADMIN_PASSWORD)
 
+# Minimum length of each generated secret. NetBox refuses to start when its SECRET_KEY or
+# API token pepper is shorter than 50 characters.
+secret_min_length() {
+  case "$1" in
+    NETBOX_SECRET_KEY|NETBOX_API_TOKEN_PEPPER) echo 50 ;;
+    *) echo 0 ;;
+  esac
+}
+secret_length() {
+  case "$1" in
+    NETBOX_SECRET_KEY|NETBOX_API_TOKEN_PEPPER) echo 64 ;;
+    *) echo 40 ;;
+  esac
+}
+
 c_red=$'\e[31m'; c_grn=$'\e[32m'; c_ylw=$'\e[33m'; c_off=$'\e[0m'
 log()  { printf '%s  %s\n' "$(date +%H:%M:%S)" "$*"; }
 ok()   { printf '%s  %s[ OK ]%s %s\n' "$(date +%H:%M:%S)" "$c_grn" "$c_off" "$*"; }
@@ -120,7 +135,8 @@ bao_login_token() {
 secret_get() { bao_exec kv get -field=value "secret/gai/$1" 2>/dev/null; }
 secret_put() { printf '%s' "$2" | bao_exec kv put "secret/gai/$1" value=- >/dev/null; }
 
-gen_secret() { openssl rand -base64 48 | tr -dc 'A-Za-z0-9' | head -c "${1:-40}"; }
+# Twice as many random bytes as characters needed, so enough remain after removing + / =.
+gen_secret() { openssl rand -base64 $(( ${1:-40} * 2 )) | tr -dc 'A-Za-z0-9' | head -c "${1:-40}"; }
 
 render_stack_env() {
   # Write the secrets compose needs to /run/gai (tmpfs: RAM only, gone on reboot).
