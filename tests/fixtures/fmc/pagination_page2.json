@@ -1,0 +1,19 @@
+{
+  "links": {
+    "self": "https://fmc.example.com/api/fmc_config/v1/domain/default/object/networkobjects?offset=2&limit=2"
+  },
+  "paging": {
+    "offset": 2,
+    "limit": 2,
+    "count": 1,
+    "total": 3,
+    "pages": 2
+  },
+  "items": [
+    {
+      "id": "33333333-3333-3333-3333-333333333333",
+      "name": "net-item-3",
+      "type": "Network"
+    }
+  ]
+}

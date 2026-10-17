@@ -1,0 +1,13 @@
+{
+  "items": [
+    {
+      "serverVersion": "6.6.4 (build 66)",
+      "major": "6",
+      "minor": "6",
+      "patch": "4",
+      "build": "66",
+      "vdb": "338",
+      "sru": "2021-04-14-001"
+    }
+  ]
+}
