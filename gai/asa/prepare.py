@@ -91,8 +91,37 @@ def own_addresses(disc: Discovery) -> set[str]:
     return {a for i in disc.config.interfaces for a in (i.ip, i.standby_ip) if a}
 
 
+# Verdicts of one ACL stage that a new permit in that ACL fixes.
+_FIXABLE = ("denied_implicit", "denied_explicit", "partial")
+
+
+class _Stage(BaseModel):
+    acl: str
+    kind: str  # "interface ACL", "global ACL", "outbound ACL on <nameif>"
+    verdict: str
+    insert_before_line: int | None
+
+
+def _stages(check: FlowCheck) -> list[_Stage]:
+    """The ACLs that block the flow and need a new permit: inbound, outbound, or both."""
+    stages: list[_Stage] = []
+    inbound = check.inbound_verdict or check.verdict
+    if inbound in _FIXABLE and check.acl:
+        stages.append(_Stage(acl=check.acl, kind=f"{check.acl_kind} ACL", verdict=inbound,
+                             insert_before_line=check.insert_before_line))
+    out = check.outbound
+    if out is not None and out.verdict in _FIXABLE:
+        stages.append(_Stage(acl=out.acl, kind=f"outbound ACL on {out.interface}", verdict=out.verdict,
+                             insert_before_line=out.insert_before_line))
+    return stages
+
+
 def prepare(disc: Discovery, check: FlowCheck, fcr_id: str, description: str = "") -> PreparedChange:
-    """ASA commands that add the smallest rule allowing the flow, with rollback and checks."""
+    """ASA commands that add the smallest rules allowing the flow, with rollback and checks.
+
+    One permit goes into every ACL on the path that blocks the flow: the inbound ACL of the
+    ingress interface and, if it has one, the outbound ACL of the egress interface.
+    """
     trace = trace_command(check, own_addresses(disc))
     if check.verdict == "permitted":
         return PreparedChange(status="no_change", reason=f"Nothing to configure. {check.reason}",
@@ -100,38 +129,45 @@ def prepare(disc: Discovery, check: FlowCheck, fcr_id: str, description: str = "
     if check.verdict in ("not_in_path", "no_route"):
         return PreparedChange(status="no_change",
                               reason=f"Nothing to configure on {disc.name}. {check.reason}")
-    if check.verdict == "needs_engineer" or not check.acl:
+    stages = _stages(check)
+    if check.verdict == "needs_engineer" or not stages:
         return PreparedChange(status="needs_engineer", reason=check.reason, warnings=check.warnings)
 
     warnings = list(check.warnings)
-    if check.verdict == "denied_explicit":
-        warnings.append(f"This overrides the explicit deny at {check.acl} line {check.insert_before_line}. "
-                        "Approve only if the requester's manager and security agree.")
-    if check.verdict == "partial":
-        warnings.append("Part of this flow is already allowed or denied by existing lines; "
-                        "check the lines listed under 'Related rules' before approving.")
+    for st in stages:
+        if st.verdict == "denied_explicit":
+            warnings.append(f"This overrides the explicit deny at {st.acl} line {st.insert_before_line}. "
+                            "Approve only if the requester's manager and security agree.")
+        if st.verdict == "partial":
+            warnings.append(f"Part of this flow is already allowed or denied by existing lines in {st.acl}; "
+                            "check the lines listed under 'Related rules' before approving.")
 
     commands: list[str] = []
-    rollback: list[str] = []
-    src_obj = _find_or_new_object(disc, check.flow.src_net(), commands, rollback)
-    dst_obj = _find_or_new_object(disc, check.flow.dst_net(), commands, rollback)
+    objects_rollback: list[str] = []
+    src_obj = _find_or_new_object(disc, check.flow.src_net(), commands, objects_rollback)
+    dst_obj = _find_or_new_object(disc, check.flow.dst_net(), commands, objects_rollback)
     proto, ports = _service(check.flow)
     remark_text = re.sub(r"\s+", " ", f"{fcr_id} {description}".strip())[:100]
     ace = f"extended permit {proto} object {src_obj} object {dst_obj}{ports}"
 
-    if check.insert_before_line is not None:
-        n = check.insert_before_line
-        commands += [f"access-list {check.acl} line {n} remark {remark_text}",
-                     f"access-list {check.acl} line {n + 1} {ace}"]
-    else:
-        commands += [f"access-list {check.acl} remark {remark_text}",
-                     f"access-list {check.acl} {ace}"]
-    # Rollback removes the rule first, then the objects it used (an object in use can't be removed).
-    rollback = [f"no access-list {check.acl} {ace}",
-                f"no access-list {check.acl} remark {remark_text}", *rollback]
-
-    pre = [f"show access-list {check.acl} | include {fcr_id}"]
-    post = [f"show access-list {check.acl} | include {src_obj}"]
+    rollback: list[str] = []
+    pre: list[str] = []
+    post: list[str] = []
+    where: list[str] = []
+    for st in stages:
+        if st.insert_before_line is not None:
+            n = st.insert_before_line
+            commands += [f"access-list {st.acl} line {n} remark {remark_text}",
+                         f"access-list {st.acl} line {n + 1} {ace}"]
+            where.append(f"{st.acl} ({st.kind}) above line {n}")
+        else:
+            commands += [f"access-list {st.acl} remark {remark_text}", f"access-list {st.acl} {ace}"]
+            where.append(f"{st.acl} ({st.kind}) at the end")
+        # Rollback removes the rules first, then the objects they used (an object in use can't go).
+        rollback += [f"no access-list {st.acl} {ace}", f"no access-list {st.acl} remark {remark_text}"]
+        pre.append(f"show access-list {st.acl} | include {fcr_id}")
+        post.append(f"show access-list {st.acl} | include {src_obj}")
+    rollback += objects_rollback
     if trace:
         pre.insert(0, trace)
         post.insert(0, trace)
@@ -139,7 +175,6 @@ def prepare(disc: Discovery, check: FlowCheck, fcr_id: str, description: str = "
     rollback.append("write memory")
     return PreparedChange(
         status="ready",
-        reason=(f"Add one permit to {check.acl} ({check.acl_kind} ACL) "
-                + (f"above line {check.insert_before_line}." if check.insert_before_line else "at the end.")),
+        reason=f"Add one permit to {' and one to '.join(where)}.",
         commands=commands, rollback=rollback, pre_checks=pre, post_checks=post, warnings=warnings,
     )

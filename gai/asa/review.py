@@ -43,6 +43,9 @@ def render_review(fcr: str, description: str, firewall: dict[str, Any], flows: l
         c, t, ch = f["check"], f.get("trace") or {}, f.get("change") or {}
         path = (f"{c.get('ingress_interface')} -> {c.get('egress_interface')}"
                 if c.get("ingress_interface") else "-")
+        pr = c.get("policy_route") or {}
+        if pr.get("applied"):
+            path += f" (policy route {pr['route_map']} {pr['seq']})"
         out.append(f"| {i} | `{f['label']}` | {path} | {VERDICT_TEXT.get(c['verdict'], c['verdict'])} | "
                    f"{(t.get('action') or 'not run')} | {ch.get('status', '-')} |")
     for i, f in enumerate(flows, 1):
@@ -55,19 +58,50 @@ def render_review(fcr: str, description: str, firewall: dict[str, Any], flows: l
             for loc in locs:
                 out.append(f"- `{loc['ip']}`: " + (loc.get("note") or "not found"))
             out.append("")
+        pr = c.get("policy_route") or {}
+        if pr:
+            if pr.get("applied"):
+                how = f"sends it out {pr.get('egress_interface')}"
+                how += f" via {pr['next_hop']}" if pr.get("next_hop") else ""
+            else:
+                how = "matches, but normal routing still decides"
+            out += [f"**Policy routing on {pr['interface']}:** route-map `{pr['route_map']}` entry "
+                    f"{pr['seq']} {how}.", "", _block(pr.get("lines") or []), ""]
+        ob = c.get("outbound") or {}
         if c.get("matched_rule"):
             r = c["matched_rule"]
-            out += [f"**Deciding rule:** `{r['acl']}` line {r['line']}", "", _block([r["text"]]), ""]
-        if c.get("partial_rules"):
+            out += [f"**Inbound deciding rule:** `{r['acl']}` line {r['line']}", "", _block([r["text"]]), ""]
+        elif c.get("acl"):
+            out += [f"**Inbound:** `{c['acl']}`, no line matches (implicit deny).", ""]
+        if ob:
+            if ob.get("matched_rule"):
+                r = ob["matched_rule"]
+                out += [f"**Outbound deciding rule on {ob['interface']}:** `{r['acl']}` line {r['line']}", "",
+                        _block([r["text"]]), ""]
+            else:
+                out += [f"**Outbound on {ob['interface']}:** `{ob['acl']}`: {ob.get('reason')}", ""]
+        else:
+            out += [f"**Outbound:** no outbound ACL on {c.get('egress_interface') or '-'}.", ""]
+        related = (c.get("partial_rules") or []) + (ob.get("partial_rules") or [])
+        if related:
             out += ["**Related rules (cover part of the flow):**", "",
-                    _block([f"{r['acl']} line {r['line']}: {r['text']}" for r in c["partial_rules"]]), ""]
+                    _block([f"{r['acl']} line {r['line']}: {r['text']}" for r in related]), ""]
         if t:
             agree = t.get("agrees")
             out += [f"**ASA packet-tracer:** `{t.get('command')}` -> **{t.get('action')}**"
                     + (f" ({t.get('drop_reason')})" if t.get("drop_reason") else ""),
                     "", "Agrees with GAI's rule check." if agree else
                     "**Disagrees with GAI's rule check - engineer must investigate before approval.**", ""]
-            if t.get("acl_config"):
+            out += [f"- same as GAI: {m}" for m in t.get("matches") or []]
+            out += [f"- **different:** {d}" for d in t.get("disagreements") or []]
+            out.append("")
+            applied = [f"access-group {a['acl']} {a['direction']}"
+                       + (f" interface {a['interface']}" if a.get("interface") else "") + f" -> {a['result']}"
+                       for a in t.get("acls") or []]
+            lines = [x for a in t.get("acls") or [] for x in a.get("lines", [])]
+            if applied:
+                out += [_block(applied + lines + (t.get("policy_route") or [])), ""]
+            elif t.get("acl_config"):
                 out += [_block(t["acl_config"]), ""]
         warnings = (c.get("warnings") or []) + (ch.get("warnings") or [])
         if warnings:

@@ -2,8 +2,10 @@
 """Ask the ASA itself (packet-tracer) whether a flow is allowed, and compare with GAI's rule check.
 
 Reads the check result from `asa-fcr-coverage-check.py`, runs `packet-tracer` on the ingress
-interface it found, and reports allow/drop, the ACL phase and whether the ASA agrees with GAI.
-A disagreement fails the run (exit 1) so the request goes to an engineer.
+interface it found, and compares three things with GAI's check: allow or drop, the egress
+interface (catches policy routing or NAT GAI didn't follow), and the inbound and outbound ACLs
+and lines the ASA applied. Any disagreement fails the run (exit 1) so the request goes to an
+engineer.
 
 Changes firewalls: no (packet-tracer simulates a packet; nothing is configured or sent)
 Database locks: none
@@ -27,11 +29,11 @@ from gai.asa.flow import FlowCheck
 from gai.asa.parse import parse_packet_tracer
 from gai.asa.prepare import own_addresses, trace_command
 from gai.asa.session import open_session
+from gai.asa.validate import compare
 from gai.results import RunResult
 from gai.script_common import build_parser, run
 
 NAME = "asa-packet-tracer-validate"
-EXPECTED = {"permitted": "allow", "denied_implicit": "drop", "denied_explicit": "drop"}
 
 
 def main(args: argparse.Namespace) -> RunResult:
@@ -46,20 +48,24 @@ def main(args: argparse.Namespace) -> RunResult:
         return result(NAME, args.host, started, [f"would run `{cmd}`"])
     with open_session(args.host, args.cred_ref, args.enable_ref, args.replay, args.port) as asa:
         trace = parse_packet_tracer(asa.run(cmd))
-    expected = EXPECTED.get(check.verdict)
-    agrees = expected is None or trace.action == expected
-    out = {"command": cmd, "expected": expected, "agrees": agrees, **trace.summary(),
+    cmp = compare(check, trace)
+    out = {"command": cmd, "expected": cmp.expected_action, "agrees": cmp.agrees,
+           "matches": cmp.matches, "disagreements": cmp.disagreements, **trace.summary(),
            "phases": [p.model_dump() for p in trace.phases]}
     if args.output:
         write_json(args.output, out)
     changes = [f"`{cmd}` -> {trace.action}" + (f" ({trace.drop_reason})" if trace.drop_reason else "")]
-    changes += [f"  {c}" for c in out["acl_config"]]
-    if agrees:
+    changes += [f"  {a.acl} ({a.direction} {a.interface or ''}): {a.result} {'; '.join(a.lines)}".rstrip()
+                for a in trace.acls]
+    changes += [f"  policy route: {line}" for line in out["policy_route"]]
+    changes += [f"  same as GAI: {m}" for m in cmp.matches]
+    if cmp.agrees:
         changes.append(f"ASA agrees with GAI's check ({check.verdict})")
         return result(NAME, args.host, started, changes)
+    changes += [f"  DIFFERENT: {d}" for d in cmp.disagreements]
     return result(NAME, args.host, started, changes, status="failed",
-                  error=f"ASA says {trace.action}, GAI's check said {check.verdict}: "
-                        "engineer must investigate")
+                  error="The ASA and GAI's check disagree: engineer must investigate. "
+                        + " ".join(cmp.disagreements))
 
 
 def make_parser() -> argparse.ArgumentParser:

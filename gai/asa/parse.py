@@ -8,7 +8,8 @@ GAI reads what the ASA itself reports instead of re-implementing ASA semantics:
 - ``packet-tracer`` is the ASA's own verdict on a flow.
 
 ``show running-config`` is only read for what those commands don't give: interfaces (nameif,
-security level, addresses), ``access-group`` bindings and existing network objects.
+security level, addresses, ``policy-route``), ``access-group`` bindings, route-maps and
+existing network objects.
 """
 from __future__ import annotations
 
@@ -91,12 +92,39 @@ class AsaInterface(BaseModel):
     description: str | None = None
     vlan: int | None = None
     shutdown: bool = False
+    policy_route: str | None = None  # route-map name from `policy-route route-map <name>` (PBR)
 
     @property
     def network(self) -> str | None:
         if self.ip is None or self.prefixlen is None:
             return None
         return str(ipaddress.ip_interface(f"{self.ip}/{self.prefixlen}").network)
+
+
+class RouteMapEntry(BaseModel):
+    """One `route-map <name> permit|deny <seq>` block, with the clauses PBR uses."""
+
+    name: str
+    action: str  # permit / deny
+    seq: int
+    match_acls: list[str] = Field(default_factory=list)  # `match ip address <acl> [<acl> ...]`
+    next_hops: list[str] = Field(default_factory=list)  # `set ip next-hop <ip> [<ip> ...]`
+    default_next_hops: list[str] = Field(default_factory=list)  # `set ip default next-hop ...`
+    interfaces: list[str] = Field(default_factory=list)  # `set interface <nameif> ...`
+    default_interfaces: list[str] = Field(default_factory=list)  # `set default interface ...`
+    other: list[str] = Field(default_factory=list)  # any other match/set clause, as written
+
+    def lines(self) -> list[str]:
+        out = [f"route-map {self.name} {self.action} {self.seq}"]
+        if self.match_acls:
+            out.append(f" match ip address {' '.join(self.match_acls)}")
+        for kw, values in (("set ip next-hop", self.next_hops),
+                           ("set ip default next-hop", self.default_next_hops),
+                           ("set interface", self.interfaces),
+                           ("set default interface", self.default_interfaces)):
+            if values:
+                out.append(f" {kw} {' '.join(values)}")
+        return out + [f" {o}" for o in self.other]
 
 
 class RunningConfig(BaseModel):
@@ -108,6 +136,11 @@ class RunningConfig(BaseModel):
     access_group_global: str | None = None
     # object name -> "host 10.0.0.1" / "subnet 10.0.0.0 255.255.255.0" / "range a b" / "fqdn x"
     network_objects: dict[str, str] = Field(default_factory=dict)
+    # route-map name -> entries in sequence order
+    route_maps: dict[str, list[RouteMapEntry]] = Field(default_factory=dict)
+    # route-map name -> where it is referenced, e.g. "interface GigabitEthernet0/2.210: policy-route"
+    # or "router ospf 1: redistribute static subnets route-map RM_X"
+    route_map_uses: dict[str, list[str]] = Field(default_factory=dict)
     same_security_inter_interface: bool = False
     multiple_context: bool = False
 
@@ -121,6 +154,8 @@ def parse_running_config(text: str) -> RunningConfig:
     cfg = RunningConfig()
     current_if: AsaInterface | None = None
     current_obj: str | None = None
+    current_rm: RouteMapEntry | None = None
+    parent = ""
     for raw in text.splitlines():
         line = raw.rstrip()
         stripped = line.strip()
@@ -128,7 +163,17 @@ def parse_running_config(text: str) -> RunningConfig:
         if top_level:
             current_if = None
             current_obj = None
-        if top_level and (m := re.match(r"^hostname\s+(\S+)", line)):
+            current_rm = None
+            parent = stripped
+        if (m := re.search(r"\broute-map\s+(\S+)", stripped)) and not stripped.startswith("route-map "):
+            use = "policy-route" if stripped.startswith("policy-route") else stripped
+            cfg.route_map_uses.setdefault(m.group(1), []).append(use if top_level else f"{parent}: {use}")
+        if top_level and (m := re.match(r"^route-map\s+(\S+)\s+(permit|deny)(?:\s+(\d+))?\s*$", line)):
+            current_rm = RouteMapEntry(name=m.group(1), action=m.group(2), seq=int(m.group(3) or 10))
+            entries = cfg.route_maps.setdefault(current_rm.name, [])
+            entries.append(current_rm)
+            entries.sort(key=lambda e: e.seq)
+        elif top_level and (m := re.match(r"^hostname\s+(\S+)", line)):
             cfg.hostname = m.group(1)
         elif top_level and (m := re.match(r"^interface\s+(\S+)", line)):
             current_if = AsaInterface(name=m.group(1))
@@ -144,6 +189,8 @@ def parse_running_config(text: str) -> RunningConfig:
             cfg.same_security_inter_interface = True
         elif top_level and re.match(r"^(context|admin-context)\s", line):
             cfg.multiple_context = True
+        elif current_rm is not None:
+            _route_map_line(current_rm, stripped)
         elif current_if is not None:
             _interface_line(current_if, stripped)
         elif current_obj is not None and re.match(r"^(host|subnet|range|fqdn)\s", stripped):
@@ -167,6 +214,28 @@ def _interface_line(intf: AsaInterface, line: str) -> None:
         intf.vlan = int(m.group(1))
     elif line == "shutdown":
         intf.shutdown = True
+    elif m := re.match(r"^policy-route\s+route-map\s+(\S+)", line):
+        intf.policy_route = m.group(1)
+
+
+_IPS = r"((?:\d+\.\d+\.\d+\.\d+\s*)+)"
+
+
+def _route_map_line(entry: RouteMapEntry, line: str) -> None:
+    if not line or line.startswith("!"):
+        return
+    if (m := re.match(r"^match ip address\s+(.+)$", line)) and not m.group(1).startswith("prefix-list"):
+        entry.match_acls += m.group(1).split()
+    elif m := re.match(rf"^set ip next-hop\s+{_IPS}$", line):
+        entry.next_hops += m.group(1).split()
+    elif m := re.match(rf"^set ip default next-hop\s+{_IPS}$", line):
+        entry.default_next_hops += m.group(1).split()
+    elif m := re.match(r"^set interface\s+(.+)$", line):
+        entry.interfaces += m.group(1).split()
+    elif m := re.match(r"^set default interface\s+(.+)$", line):
+        entry.default_interfaces += m.group(1).split()
+    else:
+        entry.other.append(line)
 
 
 # --------------------------------------------------------------------------------------------
@@ -424,6 +493,16 @@ class TracePhase(BaseModel):
     info: list[str] = Field(default_factory=list)
 
 
+class TraceAcl(BaseModel):
+    """One ACL the ASA applied during a trace: `access-group <acl> in|out interface <nameif>`."""
+
+    acl: str
+    direction: str  # in / out / global
+    interface: str | None = None
+    result: str  # ALLOW / DROP
+    lines: list[str] = Field(default_factory=list)  # the `access-list <acl> ...` line(s) that matched
+
+
 class TraceResult(BaseModel):
     action: str | None = None  # allow / drop
     drop_reason: str | None = None
@@ -444,6 +523,31 @@ class TraceResult(BaseModel):
                 return p
         return acl_phases[-1] if acl_phases else None
 
+    @property
+    def acls(self) -> list[TraceAcl]:
+        """Every access-group the ASA evaluated, in order (inbound, global, outbound)."""
+        out: list[TraceAcl] = []
+        for p in self.phases:
+            if p.type != "ACCESS-LIST":
+                continue
+            for c in p.config:
+                if m := re.match(r"^access-group\s+(\S+)\s+(?:(in|out)\s+interface\s+(\S+)|global)", c):
+                    acl = m.group(1)
+                    out.append(TraceAcl(acl=acl, direction=m.group(2) or "global", interface=m.group(3),
+                                        result=p.result.upper(),
+                                        lines=[x for x in p.config if x.startswith(f"access-list {acl} ")]))
+        return out
+
+    @property
+    def implicit_drop(self) -> bool:
+        """The packet was dropped by an ACL's implicit deny (no configured line matched)."""
+        return any(p.type == "ACCESS-LIST" and p.result.upper() == "DROP" and p.config == ["Implicit Rule"]
+                   for p in self.phases)
+
+    @property
+    def pbr_phases(self) -> list[TracePhase]:
+        return [p for p in self.phases if p.type.startswith("PBR")]
+
     def summary(self) -> dict[str, Any]:
         acl = self.acl_phase
         return {
@@ -453,6 +557,8 @@ class TraceResult(BaseModel):
             "output_interface": self.output_interface,
             "acl_result": acl.result if acl else None,
             "acl_config": acl.config if acl else [],
+            "acls": [a.model_dump() for a in self.acls],
+            "policy_route": [line for p in self.pbr_phases for line in p.config + p.info],
         }
 
 

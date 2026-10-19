@@ -32,9 +32,9 @@ or 2 (some devices failed).
 | `asa-command-outputs-record.py` | No | Saves sanitized ASA `show` outputs as test fixtures | Recording offline test fixtures from an ASA |
 | `asa-firewall-login-check.py` | No | Logs in over SSH and reports hostname, version, model, uptime | First contact with an ASA; checking GAI's credentials |
 | `asa-firewall-config-collect.py` | No | Reads interfaces, routes, ACLs (object-groups expanded) and objects into one discovery file | Before checking any FCR on that ASA |
-| `asa-fcr-coverage-check.py` | No | Says whether the ASA already allows a flow, which rule decides, and where a new rule goes (offline, on the discovery file) | For each flow in an FCR |
-| `asa-packet-tracer-validate.py` | No | Runs packet-tracer on the ASA and compares its verdict with GAI's check | After the coverage check, before preparing a change |
-| `asa-change-commands-generate.py` | No | Writes the ASA commands, rollback and before/after checks for an engineer to review | When a flow needs a new rule |
+| `asa-fcr-coverage-check.py` | No | Says whether the ASA already allows a flow (inbound and outbound ACLs, after policy routing), which rules decide, and where new rules go (offline, on the discovery file) | For each flow in an FCR |
+| `asa-packet-tracer-validate.py` | No | Runs packet-tracer on the ASA and compares allow/drop, egress interface and the ACL lines applied with GAI's check; any difference fails | After the coverage check, before preparing a change |
+| `asa-change-commands-generate.py` | No | Writes the ASA commands (a permit in every ACL that blocks the flow), rollback and before/after checks for an engineer to review | When a flow needs a new rule |
 | `netbox-ipam-sync.py` | No (writes NetBox) | Puts each firewall's interfaces, IPs, connected networks and zones (nameif) into NetBox; never deletes | After collecting a firewall; on a schedule to keep NetBox current |
 | `netbox-ip-address-check.py` | No | Says which DC, firewall and zone (DMZ) an IP lives in, from NetBox | Working out which firewall an FCR touches |
 | `run-all-asa-fcr-steps.py` | No | Runs all the ASA steps above for one FCR and writes a reviewer pack (`review.md`) | Handling an ASA FCR end to end |

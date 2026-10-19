@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """Check whether an ASA already allows a requested flow, and which rule decides it.
 
-Works offline on the discovery file: route lookup gives the ingress and egress interfaces, then
-the inbound ACL on the ingress interface (then the global ACL, then the implicit deny) is read
-top to bottom with every object-group already expanded by the ASA. The verdict is one of:
-permitted, denied_implicit, denied_explicit, partial, not_in_path, no_route, needs_engineer.
+Works offline on the discovery file: route lookup gives the ingress and egress interfaces, and
+a `policy-route` route-map on the ingress interface can override the egress (PBR). Then the
+inbound ACL on the ingress interface (then the global ACL, then the implicit deny) and the
+outbound ACL on the egress interface are each read top to bottom, with every object-group
+already expanded by the ASA. The verdict is the worse of the two: permitted, denied_implicit,
+denied_explicit, partial, not_in_path, no_route or needs_engineer.
 
 Changes firewalls: no (does not connect to the firewall at all)
 Database locks: none
@@ -41,9 +43,18 @@ def main(args: argparse.Namespace) -> RunResult:
     changes = [f"{flow.label()}: {check.verdict}", check.reason]
     if check.ingress_interface:
         changes.append(f"path {check.ingress_interface} -> {check.egress_interface}")
+    if (pr := check.policy_route) is not None:
+        how = f"sets egress {pr.egress_interface}" if pr.applied else "matches; normal routing decides"
+        changes.append(f"policy route {pr.route_map} {pr.seq} on {pr.interface}: {how}")
     if check.matched_rule:
         r = check.matched_rule
-        changes.append(f"rule {r.acl} line {r.line}: {r.text}")
+        changes.append(f"inbound rule {r.acl} line {r.line}: {r.text}")
+    if (ob := check.outbound) is not None:
+        m = ob.matched_rule
+        rule = f" line {m.line}: {m.text}" if m else ": no line matches"
+        changes.append(f"outbound {ob.acl} on {ob.interface} ({ob.verdict}){rule}")
+    elif check.ingress_interface and check.verdict not in ("not_in_path", "no_route"):
+        changes.append(f"outbound: no ACL on {check.egress_interface}")
     changes += [f"warning: {w}" for w in check.warnings]
     return result(NAME, disc.name, started, changes)
 

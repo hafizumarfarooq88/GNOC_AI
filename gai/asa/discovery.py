@@ -41,17 +41,32 @@ class Discovery(BaseModel):
     def summary(self) -> list[str]:
         named = [i for i in self.config.interfaces if i.nameif]
         rules = sum(1 for aces in self.acls.values() for a in aces if a.action in ("permit", "deny"))
-        return [
+        cfg = self.config
+        out = [
             f"hostname {self.name}",
             f"ASA {self.version.version or '?'} on {self.version.model or '?'}",
             f"{len(named)} named interfaces: "
             + ", ".join(f"{i.nameif}({i.security_level})" for i in named),
             f"{len(self.routes)} routes",
-            f"{len(self.config.access_groups_in)} interface ACLs bound"
-            + (f", global ACL {self.config.access_group_global}" if self.config.access_group_global else ""),
+            f"{len(cfg.access_groups_in)} inbound and {len(cfg.access_groups_out)} outbound interface ACLs "
+            "bound" + (f", global ACL {cfg.access_group_global}" if cfg.access_group_global else ""),
             f"{rules} expanded ACL lines in {len(self.acls)} ACLs",
-            f"{len(self.config.network_objects)} network objects",
+            f"{len(cfg.network_objects)} network objects",
         ]
+        # Per interface (each DMZ): what filters and steers its traffic.
+        for i in named:
+            nameif = i.nameif or ""
+            acl_in, acl_out = cfg.access_groups_in.get(nameif, "-"), cfg.access_groups_out.get(nameif, "-")
+            out.append(f"  {nameif} ({i.network or 'no address'}, security {i.security_level}): "
+                       f"in {acl_in}, out {acl_out}, policy-route {i.policy_route or '-'}")
+        for name in cfg.route_maps:
+            uses = cfg.route_map_uses.get(name, [])
+            if any(u.endswith("policy-route") for u in uses):
+                continue  # shown on its interface above
+            where = "; ".join(uses) or "not used"
+            out.append(f"  route-map {name} ({where}): not policy routing; its effect on routes is "
+                       "already in `show route`")
+        return out
 
 
 def collect(session: AsaCommandRunner, raw_dir: Path | None = None) -> Discovery:

@@ -34,6 +34,7 @@ interface GigabitEthernet0/2.210
  nameif dmz-web
  security-level 50
  ip address 10.20.10.1 255.255.255.0
+ policy-route route-map PBR_DMZ_WEB_BACKUP
 !
 interface GigabitEthernet0/2.220
  description DMZ application tier
@@ -76,6 +77,12 @@ access-list dmz-web_access_in remark Web tier to app tier
 access-list dmz-web_access_in extended permit tcp host 10.20.10.10 host 10.20.20.30 eq 8443
 access-list dmz-web_access_in extended deny ip any any
 access-list outside_access_in extended permit tcp any object DMZ_WEB_01 eq https
+access-list outside_access_in extended permit tcp host 203.0.113.10 host 10.20.20.30 eq 8443
+access-list dmz-app_access_out remark Only the web tier reaches the app servers
+access-list dmz-app_access_out extended permit tcp 10.20.10.0 255.255.255.0 host 10.20.20.30 eq 8443
+access-list dmz-app_access_out extended deny ip any any
+access-list PBR_BACKUP extended permit tcp 10.20.10.0 255.255.255.0 10.50.0.0 255.255.0.0 eq 873
+access-list OSPF_REDIST standard permit 10.50.0.0 255.255.0.0
 pager lines 24
 mtu outside 1500
 mtu inside 1500
@@ -85,6 +92,18 @@ mtu management 1500
 access-group outside_access_in in interface outside
 access-group inside_access_in in interface inside
 access-group dmz-web_access_in in interface dmz-web
+access-group dmz-app_access_out out interface dmz-app
+route-map PBR_DMZ_WEB_BACKUP permit 10
+ match ip address PBR_BACKUP
+ set ip next-hop 198.51.100.50
+!
+route-map RM_STATIC_TO_OSPF permit 10
+ match ip address OSPF_REDIST
+!
+router ospf 1
+ network 10.10.0.0 255.255.255.0 area 0
+ redistribute static subnets route-map RM_STATIC_TO_OSPF
+!
 route outside 0.0.0.0 0.0.0.0 198.51.100.1 1
 route inside 10.0.0.0 255.0.0.0 10.10.0.254 1
 username gai-ro password ***** pbkdf2 privilege 15

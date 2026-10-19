@@ -115,8 +115,10 @@ export GAI_CRED_NETBOX_PASSWORD
 ## Part C: Rehearse offline (also your fallback if the lab fails)
 
 GAI ships a synthetic ASA, `FW-DC1-EDGE01`, with inside, two DMZs (`dmz-web`, `dmz-app`),
-outside and management (`tests/fixtures/asa/demo/README.md`). `--replay` answers every command
-from recorded outputs instead of SSH.
+outside and management (`tests/fixtures/asa/demo/README.md`). `dmz-app` has an **outbound** ACL
+and `dmz-web` has a **policy route** (PBR) that sends backup traffic out a different interface
+than the routing table would. `--replay` answers every command from recorded outputs instead of
+SSH.
 
 ```bash
 scripts/run-all-asa-fcr-steps.py --fcr FCR-1001 --description "App tier access for web team" \
@@ -124,17 +126,26 @@ scripts/run-all-asa-fcr-steps.py --fcr FCR-1001 --description "App tier access f
   --flow 10.10.0.25,10.20.10.10,tcp,443 \
   --flow 10.10.0.25,10.20.20.30,tcp,8443 \
   --flow 10.10.0.25,10.20.20.50,tcp,1521 \
+  --flow 203.0.113.10,10.20.20.30,tcp,8443 \
+  --flow 10.20.10.10,10.50.1.10,tcp,873 \
   --flow 10.40.5.5,10.10.0.30,tcp,22
 ```
 
-- **Expected:** steps 1–2, the two NetBox steps, then three steps per flow, ending with a table:
+- **Expected:** step 2 lists every interface with its inbound ACL, outbound ACL and policy
+  route. Then the two NetBox steps, then three steps per flow, ending with a table:
   1. `10.10.0.25 -> 10.20.10.10 tcp/443`: **Already allowed** by `inside_access_in` line 2 (an
-     object-group rule); packet-tracer `allow`.
-  2. `-> 10.20.20.30 tcp/8443`: **Not allowed, new rule prepared** above the catch-all deny at
-     line 4; packet-tracer `drop`; config and rollback printed.
+     object-group rule); packet-tracer `allow`, same egress and same line.
+  2. `-> 10.20.20.30 tcp/8443`: **Not allowed, new rules prepared**: one in `inside_access_in`
+     above its catch-all deny (line 4) **and** one in `dmz-app_access_out`, the outbound ACL on
+     the DMZ, above its line 3. Without the second rule the change would not work.
   3. `-> 10.20.20.50 tcp/1521`: **Explicitly denied** at line 3; config prepared but flagged:
      overriding an intentional deny needs engineer approval.
-  4. `10.40.5.5 -> 10.10.0.30`: **Does not cross this firewall** (both reached via `inside`).
+  4. `203.0.113.10 -> 10.20.20.30 tcp/8443`: allowed **in** on `outside`, dropped **out** on
+     `dmz-app`. Only the outbound rule is prepared; packet-tracer shows both ACL phases.
+  5. `10.20.10.10 -> 10.50.1.10 tcp/873`: the routing table says `inside`, but route-map
+     `PBR_DMZ_WEB_BACKUP` sends it out `outside`. GAI follows the policy route, and
+     packet-tracer confirms the same egress.
+  6. `10.40.5.5 -> 10.10.0.30`: **Does not cross this firewall** (both reached via `inside`).
 - The NetBox steps write the synthetic firewall into your lab NetBox under site `DC1`. Add
   `--skip-netbox` if you don't want that.
 - **The reviewer pack** is in `output/fcr/FCR-1001/review.md`: open it to show what the
@@ -202,6 +213,36 @@ scripts/netbox-ip-address-check.py --ip <an IP in a DMZ> --ip <an IP behind a ro
 
 ---
 
+## How GAI checks each DMZ's ACLs and route-maps
+
+If you are asked how GAI checks the ACLs and route-maps on each DMZ:
+
+| Question | How GAI answers it | Where |
+| --- | --- | --- |
+| Which ACL filters traffic **into** a DMZ interface? | `access-group <acl> in interface <nameif>` in `show running-config` | Discovery summary, per interface |
+| Which ACL filters traffic **out of** it? | `access-group <acl> out interface <nameif>` | Same |
+| Is there a global ACL? | `access-group <acl> global` (read after the interface ACL, before the implicit deny) | Same |
+| Does a route-map steer the DMZ's traffic? | `policy-route route-map <name>` under the interface, then that `route-map` (its `match ip address` ACLs and `set ip next-hop` / `set interface` / `default` forms) | Same; each flow shows the entry that matched |
+| Other route-maps (OSPF/BGP redistribution)? | Listed as "not policy routing": they only change which routes exist, and GAI reads the resulting `show route` | Discovery summary |
+
+For each flow GAI:
+
+1. finds the ingress interface (route to the source) and the egress interface (route to the
+   destination, unless a policy route on the ingress interface overrides it);
+2. reads the ingress interface's inbound ACL (then the global ACL) **and** the egress
+   interface's outbound ACL, each top to bottom. The verdict is the worse of the two;
+3. prepares one permit in **each** ACL that blocks the flow.
+
+**The safety net:** packet-tracer on the real ASA must agree with GAI on **allow or drop**, on
+the **egress interface**, and on **which ACL and line** decided in each direction. Policy
+routing or NAT that GAI didn't follow shows up as a different egress interface; a rule GAI
+missed shows up as a different line. Any difference fails the step, and the reviewer pack says
+exactly what differs.
+
+**What GAI won't guess:** a route-map entry that matches only part of a flow (split the
+request), `match` clauses other than `match ip address <acl>`, `set` clauses other than next-hop
+and interface, and policy routes to `Null0`. All of these give `needs_engineer` with the reason.
+
 ## What to say about what's next (be accurate)
 
 - **Built and tested tonight:** the read-only ASA path above, on the `demo/asa-fcr` branch.
@@ -211,9 +252,10 @@ scripts/netbox-ip-address-check.py --ip <an IP in a DMZ> --ip <an IP behind a ro
   runs after an engineer approves the reviewer pack.
 - **Not yet:** reading the FCR from Jira (WP-01 T9), the LLM agent that reads a free-text FCR
   and calls these scripts (Hafiz's LangGraph layer), FMC/FTD (the read-only FMC client is
-  built; the checks come next), NAT analysis in GAI's own check (packet-tracer already shows the
-  NAT phases), and choosing the firewall automatically across many firewalls (today: NetBox
-  says where each endpoint lives; GAI runs the check on each firewall in the path).
+  built; the checks come next), NAT analysis in GAI's own check (if NAT changes the path,
+  packet-tracer's egress interface differs and the step fails safely), and choosing the
+  firewall automatically across many firewalls (today: NetBox says where each endpoint lives;
+  GAI runs the check on each firewall in the path).
 
 ## If something goes wrong during the demo
 
@@ -222,5 +264,7 @@ scripts/netbox-ip-address-check.py --ip <an IP in a DMZ> --ip <an IP behind a ro
 | Login fails or hangs | Switch to the offline run (Part C); explain it is the same code on recorded outputs. |
 | `NetBox refused the API token` | Redo B3 (token must be write-enabled), or add `--skip-netbox`. |
 | `NetBox not reachable` | Check `NETBOX_URL`; `sudo gaictl status` shows whether NetBox runs. |
-| `needs_engineer` verdict | GAI found something it won't guess about (no ACL on the interface, time-ranges, user rules). Read the reason aloud; that's the intended behaviour. |
+| `needs_engineer` verdict | GAI found something it won't guess about (no ACL on the interface, time-ranges, user rules, a policy route it can't follow). Read the reason aloud; that's the intended behaviour. |
+| Packet-tracer step `FAILED` with `DIFFERENT: The ASA sends it out X, GAI expected Y` | The ASA routed the flow differently: usually NAT or a policy route GAI doesn't model. Open the trace JSON (`output/fcr/<FCR>/flowN-trace.json`, `phases`) to see which phase did it. That's the safety net working; say so. |
+| `DIFFERENT: ... the ASA matched ..., GAI expected line N` | The ASA printed the rule differently from `show access-list` (or GAI chose a different line). Compare the two lines in the reviewer pack; an engineer decides. |
 | `This ASA runs multiple contexts` | Point `--host` at the context's own management address. |

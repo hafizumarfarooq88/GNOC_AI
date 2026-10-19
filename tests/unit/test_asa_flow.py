@@ -138,3 +138,158 @@ def test_route_parser_handles_wrapped_paths():
             "           [1/0] via 10.10.0.254, inside\n")
     routes = parse_show_route(text)
     assert routes and routes[0].prefix == "10.50.0.0/16" and routes[0].interface == "inside"
+
+
+# --------------------------------------------------------------------------------------------
+# Outbound ACLs, policy-based routing and the packet-tracer comparison
+# --------------------------------------------------------------------------------------------
+
+
+def test_discovery_reads_outbound_acls_and_route_maps(disc):
+    cfg = disc.config
+    assert cfg.access_groups_out == {"dmz-app": "dmz-app_access_out"}
+    named = {i.nameif: i for i in cfg.interfaces if i.nameif}
+    assert named["dmz-web"].policy_route == "PBR_DMZ_WEB_BACKUP"
+    pbr = cfg.route_maps["PBR_DMZ_WEB_BACKUP"][0]
+    assert (pbr.action, pbr.seq, pbr.match_acls, pbr.next_hops) == ("permit", 10, ["PBR_BACKUP"], ["198.51.100.50"])
+    assert cfg.route_map_uses["RM_STATIC_TO_OSPF"] == [
+        "router ospf 1: redistribute static subnets route-map RM_STATIC_TO_OSPF"]
+    assert any("dmz-app (10.20.20.0/24, security 60): in -, out dmz-app_access_out" in s for s in disc.summary())
+
+
+def test_outbound_acl_is_checked_even_when_inbound_denies(disc):
+    c = check(disc, "10.10.0.25", "10.20.20.30", port="8443")
+    assert c.inbound_verdict == "denied_implicit" and c.insert_before_line == 4
+    assert c.outbound is not None and c.outbound.acl == "dmz-app_access_out"
+    assert c.outbound.verdict == "denied_implicit" and c.outbound.insert_before_line == 3
+    ch = prepare(disc, c, "FCR-1", "app")
+    assert "access-list inside_access_in line 5 extended permit tcp object GAI_H_10.10.0.25 " \
+           "object GAI_H_10.20.20.30 eq 8443" in ch.commands
+    assert "access-list dmz-app_access_out line 4 extended permit tcp object GAI_H_10.10.0.25 " \
+           "object GAI_H_10.20.20.30 eq 8443" in ch.commands
+    assert ch.commands.count("object network GAI_H_10.20.20.30") == 1  # objects are shared
+    assert ch.rollback.index("no object network GAI_H_10.10.0.25") > \
+        max(i for i, r in enumerate(ch.rollback) if r.startswith("no access-list"))
+
+
+def test_inbound_permit_with_outbound_deny_needs_only_the_outbound_rule(disc):
+    c = check(disc, "203.0.113.10", "10.20.20.30", port="8443")
+    assert c.inbound_verdict == "permitted" and c.verdict == "denied_implicit"
+    ch = prepare(disc, c, "FCR-4")
+    assert [x for x in ch.commands if "permit" in x] == [
+        "access-list dmz-app_access_out line 4 extended permit tcp object GAI_H_203.0.113.10 "
+        "object GAI_H_10.20.20.30 eq 8443"]
+
+
+def test_permitted_needs_both_directions(disc):
+    c = check(disc, "10.20.10.10", "10.20.20.30", port="8443")
+    assert c.verdict == "permitted" and c.outbound and c.outbound.matched_rule
+    assert c.outbound.matched_rule.line == 2 and "dmz-app_access_out line 2" in c.reason
+
+
+def test_explicit_deny_inbound_and_implicit_outbound(disc):
+    c = check(disc, "10.10.0.25", "10.20.20.50", port="1521")
+    assert c.verdict == "denied_explicit"
+    assert c.outbound is not None and c.outbound.verdict == "denied_implicit"
+
+
+def test_policy_route_overrides_the_routing_table(disc):
+    c = check(disc, "10.20.10.10", "10.50.1.10", port="873")
+    assert (c.ingress_interface, c.egress_interface) == ("dmz-web", "outside")
+    assert c.policy_route and c.policy_route.applied and c.policy_route.next_hop == "198.51.100.50"
+    # Traffic the route-map's ACL doesn't select follows the routing table (10.0.0.0/8 via inside).
+    c = check(disc, "10.20.10.10", "10.50.1.10", port="22")
+    assert c.egress_interface == "inside" and c.policy_route is None
+
+
+def _with_route_map(disc, *entry_lines):
+    """The demo discovery with the dmz-web PBR route-map replaced by ``entry_lines``."""
+    from gai.asa.parse import parse_running_config
+    cfg = parse_running_config("\n".join(entry_lines) + "\n")
+    new = disc.model_copy(deep=True)
+    new.config.route_maps["PBR_DMZ_WEB_BACKUP"] = cfg.route_maps["PBR_DMZ_WEB_BACKUP"]
+    return new
+
+
+@pytest.mark.parametrize(("lines", "egress", "verdict"), [
+    # A deny entry keeps normal routing for the traffic it matches.
+    (["route-map PBR_DMZ_WEB_BACKUP deny 5", " match ip address PBR_BACKUP",
+      "route-map PBR_DMZ_WEB_BACKUP permit 10", " set ip next-hop 198.51.100.50"], "inside", "denied_implicit"),
+    # `default next-hop` loses to a specific route (10.0.0.0/8 via inside).
+    (["route-map PBR_DMZ_WEB_BACKUP permit 10", " match ip address PBR_BACKUP",
+      " set ip default next-hop 198.51.100.50"], "inside", "denied_implicit"),
+    (["route-map PBR_DMZ_WEB_BACKUP permit 10", " match ip address PBR_BACKUP", " set interface outside"],
+     "outside", "denied_implicit"),
+    (["route-map PBR_DMZ_WEB_BACKUP permit 10", " match ip address PBR_BACKUP", " set interface Null0"],
+     "Null0", "needs_engineer"),
+    (["route-map PBR_DMZ_WEB_BACKUP permit 10", " match ip address prefix-list PL_X",
+      " set ip next-hop 198.51.100.50"], "inside", "needs_engineer"),
+    (["route-map PBR_DMZ_WEB_BACKUP permit 10", " match ip address PBR_BACKUP", " set ip df 0"],
+     "inside", "needs_engineer"),
+])
+def test_policy_route_entries(disc, lines, egress, verdict):
+    d = _with_route_map(disc, *lines)
+    c = check(d, "10.20.10.10", "10.50.1.10", port="873")
+    assert (c.egress_interface, c.verdict) == (egress, verdict), c.reason
+
+
+def test_policy_route_matching_part_of_the_flow_needs_an_engineer(disc):
+    c = check(disc, "10.20.10.10", "10.50.1.10", port="any")
+    assert c.verdict == "needs_engineer" and "Only part of this flow" in c.reason
+
+
+# The flows that have recorded packet-tracer outputs in the demo lab.
+TRACED = [("10.10.0.25", "10.20.10.10", "443"), ("10.10.0.25", "10.20.20.30", "8443"),
+          ("10.10.0.25", "10.20.20.50", "1521"), ("10.20.10.10", "10.50.1.10", "873"),
+          ("10.20.10.10", "10.20.20.30", "8443"), ("203.0.113.10", "10.20.20.30", "8443")]
+
+
+def _trace(disc, c):
+    from gai.asa.session import command_filename
+    cmd = trace_command(c, own_addresses(disc))
+    return parse_packet_tracer((LAB / command_filename(cmd)).read_text())
+
+
+@pytest.mark.parametrize(("src", "dst", "port"), TRACED)
+def test_packet_tracer_agrees_on_action_path_and_rules(disc, src, dst, port):
+    from gai.asa.validate import compare
+    c = check(disc, src, dst, port=port)
+    cmp = compare(c, _trace(disc, c))
+    assert cmp.agrees, cmp.disagreements
+    assert f"egress interface {c.egress_interface}" in cmp.matches
+    assert any(m.startswith("inbound ACL") for m in cmp.matches)
+
+
+def test_packet_tracer_catches_policy_routing_gai_missed(disc):
+    from gai.asa.validate import compare
+    blind = disc.model_copy(deep=True)
+    for i in blind.config.interfaces:
+        i.policy_route = None
+    c = check(blind, "10.20.10.10", "10.50.1.10", port="873")
+    assert c.egress_interface == "inside"
+    cmp = compare(c, _trace(disc, c))
+    assert not cmp.agrees
+    assert any("out outside, GAI expected inside (the ASA applied policy routing)" in d for d in cmp.disagreements)
+
+
+def test_packet_tracer_catches_a_different_rule(disc):
+    from gai.asa.validate import compare
+    c = check(disc, "10.10.0.25", "10.20.20.50", port="1521")
+    assert c.matched_rule is not None
+    c.matched_rule.text = "deny tcp any any eq sqlnet"
+    cmp = compare(c, _trace(disc, c))
+    assert not cmp.agrees and "expected line 3" in cmp.disagreements[0]
+
+
+def test_packet_tracer_catches_a_missed_outbound_acl(disc):
+    from gai.asa.validate import compare
+    c = check(disc, "10.20.10.10", "10.20.20.30", port="8443")
+    c.outbound = None
+    cmp = compare(c, _trace(disc, c))
+    assert not cmp.agrees and "no outbound ACL" in cmp.disagreements[0]
+
+
+def test_ace_lines_compare_across_commands():
+    from gai.asa.validate import normalise_ace
+    assert normalise_ace("access-list A extended permit tcp any4 host 10.0.0.1 eq https log interval 300") == \
+        normalise_ace("permit tcp any host 10.0.0.1 eq https")
