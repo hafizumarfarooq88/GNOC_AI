@@ -1,0 +1,91 @@
+: Saved
+:
+: Serial Number: 9A0000DEMO1
+: Hardware:   ASAv, 8192 MB RAM, CPU Xeon 4100/6100/8100 series 2200 MHz, 1 CPU (2 cores)
+:
+ASA Version 9.16(4)
+!
+hostname FW-DC1-EDGE01
+domain-name example.com
+names
+no mac-address auto
+
+!
+interface GigabitEthernet0/0
+ description Uplink to DC1 edge routers
+ nameif outside
+ security-level 0
+ ip address 198.51.100.2 255.255.255.0
+!
+interface GigabitEthernet0/1
+ description DC1 core
+ nameif inside
+ security-level 100
+ ip address 10.10.0.1 255.255.255.0
+!
+interface GigabitEthernet0/2
+ no nameif
+ no security-level
+ no ip address
+!
+interface GigabitEthernet0/2.210
+ description DMZ web tier
+ vlan 210
+ nameif dmz-web
+ security-level 50
+ ip address 10.20.10.1 255.255.255.0
+!
+interface GigabitEthernet0/2.220
+ description DMZ application tier
+ vlan 220
+ nameif dmz-app
+ security-level 60
+ ip address 10.20.20.1 255.255.255.0
+!
+interface Management0/0
+ management-only
+ nameif management
+ security-level 100
+ ip address 192.168.255.10 255.255.255.0
+!
+ftp mode passive
+dns domain-lookup inside
+same-security-traffic permit intra-interface
+object network DMZ_WEB_01
+ host 10.20.10.10
+object network DMZ_WEB_02
+ host 10.20.10.11
+object network DMZ_APP_DB
+ host 10.20.20.50
+object network DC1_USERS
+ subnet 10.10.0.0 255.255.255.0
+object-group network WEB_CLIENTS
+ network-object object DC1_USERS
+ network-object host 10.40.1.20
+object-group network DMZ_WEB_SERVERS
+ network-object object DMZ_WEB_01
+ network-object object DMZ_WEB_02
+object-group service WEB_PORTS tcp
+ port-object eq www
+ port-object eq https
+access-list inside_access_in remark Web clients to DMZ web servers
+access-list inside_access_in extended permit tcp object-group WEB_CLIENTS object-group DMZ_WEB_SERVERS object-group WEB_PORTS
+access-list inside_access_in extended deny tcp any object DMZ_APP_DB eq sqlnet
+access-list inside_access_in extended deny ip any any
+access-list dmz-web_access_in remark Web tier to app tier
+access-list dmz-web_access_in extended permit tcp host 10.20.10.10 host 10.20.20.30 eq 8443
+access-list dmz-web_access_in extended deny ip any any
+access-list outside_access_in extended permit tcp any object DMZ_WEB_01 eq https
+pager lines 24
+mtu outside 1500
+mtu inside 1500
+mtu dmz-web 1500
+mtu dmz-app 1500
+mtu management 1500
+access-group outside_access_in in interface outside
+access-group inside_access_in in interface inside
+access-group dmz-web_access_in in interface dmz-web
+route outside 0.0.0.0 0.0.0.0 198.51.100.1 1
+route inside 10.0.0.0 255.0.0.0 10.10.0.254 1
+username gai-ro password ***** pbkdf2 privilege 15
+: end

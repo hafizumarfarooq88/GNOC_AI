@@ -30,6 +30,14 @@ or 2 (some devices failed).
 | --- | --- | --- | --- |
 | `fmc-api-responses-record.py` | No | Saves sanitized FMC API responses as test fixtures | Recording offline test fixtures from an FMC |
 | `asa-command-outputs-record.py` | No | Saves sanitized ASA `show` outputs as test fixtures | Recording offline test fixtures from an ASA |
+| `asa-firewall-login-check.py` | No | Logs in over SSH and reports hostname, version, model, uptime | First contact with an ASA; checking GAI's credentials |
+| `asa-firewall-config-collect.py` | No | Reads interfaces, routes, ACLs (object-groups expanded) and objects into one discovery file | Before checking any FCR on that ASA |
+| `asa-fcr-coverage-check.py` | No | Says whether the ASA already allows a flow, which rule decides, and where a new rule goes (offline, on the discovery file) | For each flow in an FCR |
+| `asa-packet-tracer-validate.py` | No | Runs packet-tracer on the ASA and compares its verdict with GAI's check | After the coverage check, before preparing a change |
+| `asa-change-commands-generate.py` | No | Writes the ASA commands, rollback and before/after checks for an engineer to review | When a flow needs a new rule |
+| `netbox-ipam-sync.py` | No (writes NetBox) | Puts each firewall's interfaces, IPs, connected networks and zones (nameif) into NetBox; never deletes | After collecting a firewall; on a schedule to keep NetBox current |
+| `netbox-ip-address-check.py` | No | Says which DC, firewall and zone (DMZ) an IP lives in, from NetBox | Working out which firewall an FCR touches |
+| `run-all-asa-fcr-steps.py` | No | Runs all the ASA steps above for one FCR and writes a reviewer pack (`review.md`) | Handling an ASA FCR end to end |
 
 ## Manual FCR runbook without AI (target, filled in as scripts are built)
 
@@ -42,8 +50,8 @@ don't change later.
 | 1 | `jira-fcr-poll.py` | No | Pull the ticket into GAI (WP-01) |
 | 2 | `fcr-intent-validate.py` *planned* | No | Check the request file: sources, destinations, ports, firewalls. Without AI, the engineer fills `fcr-intent-template.yaml` from the ticket, or GAI reads it from structured Jira fields |
 | 3 | `fmc-license-check.py` / `fmc-policy-snapshot.py` / `asa-running-config-snapshot.py` | No | Fresh licences and policy (WP-01) |
-| 4 | `asa-fcr-coverage-check.py`, `fmc-fcr-coverage-check.py` *planned* | No | Already allowed, partly allowed, or missing? |
-| 5 | `asa-change-commands-generate.py`, `fmc-change-plan-generate.py` *planned* | No | Build the exact change and its undo |
+| 4 | `asa-fcr-coverage-check.py` (built, with `asa-packet-tracer-validate.py`), `fmc-fcr-coverage-check.py` *planned* | No | Already allowed, partly allowed, or missing? |
+| 5 | `asa-change-commands-generate.py` (built), `fmc-change-plan-generate.py` *planned* | No | Build the exact change and its undo |
 | 6 | `fcr-reviewer-pack-export.py` *planned* | No | One file for the reviewing engineer |
 | 7 | `asa-change-commands-apply.py`, `fmc-change-plan-apply.py` *planned* | **Yes** (`--execute`) | Push after approval |
 | 8 | `asa-fcr-change-validate.py`, `fmc-fcr-change-validate.py` *planned* | No | Prove the traffic is now allowed and nothing else changed |

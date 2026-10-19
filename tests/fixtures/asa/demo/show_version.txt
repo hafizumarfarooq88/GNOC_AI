@@ -1,0 +1,24 @@
+Cisco Adaptive Security Appliance Software Version 9.16(4)
+SSP Operating System Version 2.10(1.162)
+Device Manager Version 7.18(1)
+
+Compiled on Thu 22-Jun-23 13:57 GMT by builders
+System image file is "boot:/asa9164-smp-k8.bin"
+Config file at boot was "startup-config"
+
+FW-DC1-EDGE01 up 41 days 3 hours
+
+Hardware:   ASAv, 8192 MB RAM, CPU Xeon 4100/6100/8100 series 2200 MHz, 1 CPU (2 cores)
+Model Id:   ASAv10
+Internal ATA Compact Flash, 8192MB
+Slot 1: ATA Compact Flash
+
+ 0: Ext: Management0/0       : address is 0050.56aa.0001, irq 11
+ 1: Ext: GigabitEthernet0/0  : address is 0050.56aa.0002, irq 11
+ 2: Ext: GigabitEthernet0/1  : address is 0050.56aa.0003, irq 10
+ 3: Ext: GigabitEthernet0/2  : address is 0050.56aa.0004, irq 10
+
+Licensed features for this platform:
+Firewall mode:   Router
+Serial Number: 9A0000DEMO1
+Configuration last modified by gai-ro at 08:12:44.120 UTC Mon Oct 19 2026
