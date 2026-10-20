@@ -22,3 +22,6 @@ fwexpert/output/
 .DS_Store
 .idea/
 .vscode/
+
+# Real FCR documents and their results (real IPs): never commit
+input/

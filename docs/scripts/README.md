@@ -37,7 +37,10 @@ or 2 (some devices failed).
 | `asa-change-commands-generate.py` | No | Writes the ASA commands (a permit in every ACL that blocks the flow), rollback and before/after checks for an engineer to review | When a flow needs a new rule |
 | `netbox-ipam-sync.py` | No (writes NetBox) | Puts each firewall's interfaces, IPs, connected networks and zones (nameif) into NetBox; never deletes | After collecting a firewall; on a schedule to keep NetBox current |
 | `netbox-ip-address-check.py` | No | Says which DC, firewall and zone (DMZ) an IP lives in, from NetBox | Working out which firewall an FCR touches |
-| `run-all-asa-fcr-steps.py` | No | Runs all the ASA steps above for one FCR and writes a reviewer pack (`review.md`) | Handling an ASA FCR end to end |
+| `fcr-word-intent-import.py` | No | Reads an FCR Word document (header fields and the flows table) into the intent file GAI works from; reports what it could not read or had to assume | When an FCR arrives as a .docx |
+| `fcr-intent-validate.py` | No | Checks an intent file (imported, or edited by a person or the AI agent): FCR number, addresses, protocols, ports | Before checking the firewall |
+| `fcr-reviewer-pack-export.py` | No | Writes the evidence report (`<FCR>-evidence.docx`) and `review.md` from a run folder, with one combined configuration for the whole FCR | After the last flow is prepared |
+| `run-all-asa-fcr-steps.py` | No | Runs all the steps above for one FCR (from `--fcr-file` or `--flow`) and writes the evidence report | Handling an ASA FCR end to end |
 
 ## Manual FCR runbook without AI (target, filled in as scripts are built)
 
@@ -48,11 +51,11 @@ don't change later.
 | # | Script | Changes firewalls | Step |
 | --- | --- | --- | --- |
 | 1 | `jira-fcr-poll.py` | No | Pull the ticket into GAI (WP-01) |
-| 2 | `fcr-intent-validate.py` *planned* | No | Check the request file: sources, destinations, ports, firewalls. Without AI, the engineer fills `fcr-intent-template.yaml` from the ticket, or GAI reads it from structured Jira fields |
+| 2 | `fcr-word-intent-import.py` and `fcr-intent-validate.py` (built) | No | Read the FCR (a Word document today, structured Jira fields later) into the intent file and check it: sources, destinations, protocols, ports. The AI agent may add flows from free text; a person or the agent can edit `intent-reviewed.json` |
 | 3 | `fmc-license-check.py` / `fmc-policy-snapshot.py` / `asa-running-config-snapshot.py` | No | Fresh licences and policy (WP-01) |
 | 4 | `asa-fcr-coverage-check.py` (built, with `asa-packet-tracer-validate.py`), `fmc-fcr-coverage-check.py` *planned* | No | Already allowed, partly allowed, or missing? |
 | 5 | `asa-change-commands-generate.py` (built), `fmc-change-plan-generate.py` *planned* | No | Build the exact change and its undo |
-| 6 | `fcr-reviewer-pack-export.py` *planned* | No | One file for the reviewing engineer |
+| 6 | `fcr-reviewer-pack-export.py` (built) | No | One file for the reviewing engineer |
 | 7 | `asa-change-commands-apply.py`, `fmc-change-plan-apply.py` *planned* | **Yes** (`--execute`) | Push after approval |
 | 8 | `asa-fcr-change-validate.py`, `fmc-fcr-change-validate.py` *planned* | No | Prove the traffic is now allowed and nothing else changed |
 | 9 | `asa-change-commands-rollback.py`, `fmc-change-plan-rollback.py` *planned* | **Yes** (`--execute`) | Undo if validation fails |

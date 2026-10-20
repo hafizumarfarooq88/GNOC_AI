@@ -1,0 +1,259 @@
+"""The structured request GAI works from: who asked, why, and the exact flows.
+
+An FCR as people write it ("10.1.1.5 (web01)", "HTTPS", "TCP 8000-8080, 8443") becomes a list
+of flows with one source network, one destination network, one protocol and one port or port
+range each. Anything GAI had to assume is recorded as a warning; anything it could not read is
+an error and the value is left out, never guessed.
+"""
+from __future__ import annotations
+
+import ipaddress
+import re
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+from gai.asa.parse import ASA_PORT_NAMES
+
+# Service names people write in FCRs, beyond the ASA's own port names: name -> (protocol, port).
+SERVICE_NAMES: dict[str, tuple[str, int]] = {
+    "rdp": ("tcp", 3389), "mssql": ("tcp", 1433), "sql server": ("tcp", 1433), "mysql": ("tcp", 3306),
+    "postgres": ("tcp", 5432), "postgresql": ("tcp", 5432), "oracle": ("tcp", 1521), "redis": ("tcp", 6379),
+    "smb": ("tcp", 445), "winrm": ("tcp", 5986), "rsync": ("tcp", 873), "dns": ("udp", 53),
+    "ntp": ("udp", 123), "snmp": ("udp", 161), "syslog": ("udp", 514), "radius": ("udp", 1812),
+    "tftp": ("udp", 69), "kafka": ("tcp", 9092),
+}
+UDP_NAMES = {"domain", "ntp", "snmp", "snmptrap", "syslog", "tftp", "bootpc", "bootps", "isakmp",
+             "radius", "radius-acct", "netbios-ns", "netbios-dgm", "rip", "vxlan", "secureid-udp"}
+PROTOCOLS = ("tcp", "udp", "icmp", "ip")
+
+
+class FcrIssue(BaseModel):
+    severity: Literal["error", "warning"]
+    row: int | None = None  # row in the flows table (1 = first row under the header)
+    field: str  # source, destination, service, document, ...
+    text: str  # the value as written
+    problem: str
+
+
+class FcrFlow(BaseModel):
+    row: int | None = None
+    source: str  # "10.10.0.25" or "10.10.0.0/24"
+    destination: str
+    protocol: str = "tcp"  # tcp, udp, icmp, ip
+    port: str = "any"  # "443", "8000-8080", "any"
+    description: str = ""
+    as_written: str = ""  # "source | destination | service" from the document
+
+    def flow_arg(self) -> str:
+        """The `--flow` value for run-all-asa-fcr-steps.py."""
+        return f"{self.source},{self.destination},{self.protocol},{self.port}"
+
+
+class FcrIntent(BaseModel):
+    fcr_id: str | None = None
+    title: str = ""
+    purpose: str = ""
+    requester: str = ""
+    fields: dict[str, str] = Field(default_factory=dict)  # every header field as written
+    flows: list[FcrFlow] = Field(default_factory=list)
+    issues: list[FcrIssue] = Field(default_factory=list)
+    notes: list[str] = Field(default_factory=list)  # free text outside the flows table
+    source_file: str = ""
+    read_by: str = "fcr-word-intent-import.py"  # or the agent that reviewed it
+
+    @property
+    def errors(self) -> list[FcrIssue]:
+        return [i for i in self.issues if i.severity == "error"]
+
+
+# --------------------------------------------------------------------------------------------
+# Addresses
+# --------------------------------------------------------------------------------------------
+
+_IP = r"\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}"
+
+
+def split_values(text: str) -> list[str]:
+    """One cell can hold several values: one per line, or separated by commas or semicolons.
+
+    Addresses separated only by spaces are split too, unless the second one is a netmask
+    ("10.1.1.0 255.255.255.0") or they form a range ("10.1.1.1 - 10.1.1.9").
+    """
+    out: list[str] = []
+    for v in re.split(r"[\n,;]+|\s+and\s+", text):
+        v = v.strip()
+        ips = re.findall(_IP, v)
+        if len(ips) > 1 and "-" not in v and not ips[1].startswith(("255.", "0.")):
+            out += [t for t in v.split() if re.match(_IP, t)]
+        elif v:
+            out.append(v)
+    return out
+
+
+def parse_address(value: str) -> tuple[str | None, str | None, bool]:
+    """(network, problem, is_assumption) for one address as written.
+
+    Accepts 10.1.1.5, 10.1.1.0/24, 10.1.1.0 255.255.255.0 and "10.1.1.5 (web01)". A range or
+    a name is reported, not guessed.
+    """
+    v = value.strip()
+    if v.lower() in ("any", "any4", "0.0.0.0/0", "all"):
+        return "0.0.0.0/0", "'any' allows every address; confirm the requester means it", True
+    if m := re.match(rf"^({_IP})\s*-\s*({_IP})$", v):
+        return None, f"address range {m.group(1)}-{m.group(2)}: give a subnet or list the hosts", False
+    if m := re.match(rf"^({_IP})\s+({_IP})\b", v):  # address and dotted mask
+        try:
+            return str(ipaddress.IPv4Network(f"{m.group(1)}/{m.group(2)}", strict=False)), None, False
+        except ValueError:
+            pass
+    if m := re.match(rf"^({_IP}(?:/\d{{1,2}})?)(?:\s*\(.*\))?(?:\s+.*)?$", v):
+        try:
+            net = ipaddress.IPv4Network(m.group(1), strict=False)
+        except ValueError:
+            return None, f"{m.group(1)!r} is not a valid IPv4 address or network", False
+        if "/" in m.group(1) and str(net.network_address) != m.group(1).split("/")[0]:
+            return str(net), f"{m.group(1)} is not a network boundary; using {net}", True
+        return (str(net.network_address) if net.prefixlen == 32 else str(net)), None, False
+    return None, f"{v!r} is not an IP address or network (a name must be given as its IP)", False
+
+
+# --------------------------------------------------------------------------------------------
+# Services
+# --------------------------------------------------------------------------------------------
+
+
+def _port_value(token: str) -> tuple[int | None, str | None]:
+    """(port, protocol implied by a name)."""
+    t = token.lower()
+    if t.isdigit():
+        n = int(t)
+        return (n, None) if 0 < n <= 65535 else (None, None)
+    if t in SERVICE_NAMES:
+        proto, port = SERVICE_NAMES[t]
+        return port, proto
+    if t in ASA_PORT_NAMES:
+        return ASA_PORT_NAMES[t], ("udp" if t in UDP_NAMES else "tcp")
+    return None, None
+
+
+Services = list[tuple[str, str]]
+Problems = list[tuple[str, bool]]
+
+
+def parse_service(value: str, protocol_hint: str = "") -> tuple[Services, Problems]:
+    """[(protocol, port)] and [(problem, is_assumption)] for one service as written.
+
+    Accepts "443", "TCP 443", "tcp/443", "443/tcp", "HTTPS", "TCP 8000-8080", "Oracle (1521)",
+    "ICMP" and "any". ``protocol_hint`` is the flows table's protocol column, if it has one.
+    """
+    v = value.strip().lower()
+    problems: list[tuple[str, bool]] = []
+    hint = protocol_hint.strip().lower()
+    hint = hint if hint in PROTOCOLS else ""
+    proto_m = re.search(r"\b(tcp|udp|icmp)\b", v)
+    proto = proto_m.group(1) if proto_m else hint
+    if v in ("", "any", "all", "ip", "any/any") and not proto_m:
+        problems.append(("every port and protocol: confirm the requester means it", True))
+        return [("ip", "any")], problems
+    if proto == "icmp":
+        return [("icmp", "any")], problems
+    if m := re.search(r"\b(\d{1,5})\s*-\s*(\d{1,5})\b", v):
+        lo, hi = int(m.group(1)), int(m.group(2))
+        if not (0 < lo <= hi <= 65535):
+            return [], [(f"{value!r}: invalid port range", False)]
+        if not proto:
+            problems.append((f"{value!r}: protocol not stated, assumed TCP", True))
+        return [(proto or "tcp", f"{lo}-{hi}")], problems
+    candidates = re.findall(r"[a-z][a-z0-9-]*(?:\s+server)?|\d{1,5}", v)
+    # A number wins over a name ("Oracle (1521)"), but a name alone ("HTTPS") is enough.
+    numbers = [c for c in candidates if c.isdigit()]
+    names = [c for c in candidates if not c.isdigit() and c not in ("tcp", "udp", "port", "ports", "db")]
+    named = [x for x in (_port_value(n)[1] for n in names) if x]
+    for token in numbers or names:
+        port, implied = _port_value(token)
+        if port is None:
+            continue
+        implied = implied or (named[0] if named else None)
+        p = proto or implied
+        if not p:
+            problems.append((f"{value!r}: protocol not stated, assumed TCP", True))
+        elif not proto and implied == "udp":
+            problems.append((f"{value!r}: taken as udp/{port}; add a TCP row if TCP is needed too", True))
+        return [(p or "tcp", str(port))], problems
+    if proto:
+        problems.append((f"{value!r}: no port given, so every {proto} port", True))
+        return [(proto, "any")], problems
+    return [], [(f"{value!r} is not a port, port range or known service name", False)]
+
+
+# --------------------------------------------------------------------------------------------
+# Rows to flows
+# --------------------------------------------------------------------------------------------
+
+
+def flows_from_row(row: int, source: str, destination: str, service: str, protocol: str = "",
+                   description: str = "") -> tuple[list[FcrFlow], list[FcrIssue]]:
+    """Every source x destination x service combination one table row asks for."""
+    issues: list[FcrIssue] = []
+
+    def addresses(field: str, text: str) -> list[str]:
+        out: list[str] = []
+        values = split_values(text)
+        if not values:
+            issues.append(FcrIssue(severity="error", row=row, field=field, text=text, problem="empty"))
+        for v in values:
+            net, problem, assumed = parse_address(v)
+            if problem:
+                issues.append(FcrIssue(severity="warning" if assumed else "error", row=row, field=field,
+                                       text=v, problem=problem))
+            if net:
+                out.append(net)
+        return out
+
+    srcs = addresses("source", source)
+    dsts = addresses("destination", destination)
+    services: list[tuple[str, str]] = []
+    hint = protocol
+    for v in split_values(service) or [""]:
+        found, problems = parse_service(v, hint)
+        if m := re.search(r"\b(tcp|udp)\b", v, re.I):
+            hint = m.group(1)  # "TCP 443, 8443": the second port is TCP too
+        for problem, assumed in problems:
+            issues.append(FcrIssue(severity="warning" if assumed else "error", row=row, field="service",
+                                   text=v, problem=problem))
+        services += [s for s in found if s not in services]
+    as_written = " | ".join(" ".join(x.split()) for x in (source, destination, service))
+    flows = [FcrFlow(row=row, source=s, destination=d, protocol=p, port=port, description=description,
+                     as_written=as_written)
+             for s in srcs for d in dsts for p, port in services]
+    return flows, issues
+
+
+def validate(intent: FcrIntent) -> list[FcrIssue]:
+    """Problems with an intent file (from the import, or edited by a person or the agent)."""
+    issues: list[FcrIssue] = []
+    if not intent.fcr_id:
+        issues.append(FcrIssue(severity="error", field="fcr_id", text="", problem="no FCR number"))
+    if not intent.flows:
+        issues.append(FcrIssue(severity="error", field="flows", text="", problem="no flows to check"))
+    seen: set[tuple[str, str, str, str]] = set()
+    for f in intent.flows:
+        for field, value in (("source", f.source), ("destination", f.destination)):
+            try:
+                ipaddress.IPv4Network(value, strict=True)
+            except ValueError:
+                issues.append(FcrIssue(severity="error", row=f.row, field=field, text=value,
+                                       problem="not an IPv4 address or network boundary"))
+        if f.protocol not in PROTOCOLS:
+            issues.append(FcrIssue(severity="error", row=f.row, field="protocol", text=f.protocol,
+                                   problem=f"protocol must be one of {', '.join(PROTOCOLS)}"))
+        if f.port != "any" and not re.fullmatch(r"\d{1,5}(-\d{1,5})?", f.port):
+            issues.append(FcrIssue(severity="error", row=f.row, field="port", text=f.port,
+                                   problem="port must be a number, a range like 8000-8080, or any"))
+        key = (f.source, f.destination, f.protocol, f.port)
+        if key in seen:
+            issues.append(FcrIssue(severity="warning", row=f.row, field="flows", text=f.flow_arg(),
+                                   problem="duplicate flow"))
+        seen.add(key)
+    return issues

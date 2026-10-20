@@ -9,5 +9,6 @@ and Docker. They are updated with every release that changes how GAI is installe
 | 02 – Run the collectors in the lab | *Written in WP-01 task T10* |
 | [03 – Set up the coding agents on the lab VM](03-set-up-coding-agents-on-the-lab-vm.md) | Install Antigravity CLI, Claude Code and their tools under a restricted user, lab VM only |
 | [05 – Run the ASA FCR demo](05-run-the-asa-fcr-demo.md) | Show GAI logging in to an ASA, discovering it, updating NetBox, checking FCR flows, validating with packet-tracer and preparing the configuration |
+| [06 – Run the FCR demos from a Word document](06-run-the-fcr-demos-from-word.md) | Read an FCR .docx and run GAI's scripts by hand (no AI), or let the GAI agent (Claude Code) do it, ending with the Word evidence report |
 
 Also see [../operations.md](../operations.md) for day-to-day operations, backups and restore.
