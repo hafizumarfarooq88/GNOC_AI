@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
-# Install (or update) GAI's timers for the current user: the FCR inbox every minute and the
-# NetBox sync every 30 minutes. Safe to run again. No sudo needed; to keep the timers running
-# after you log out, run once:  sudo loginctl enable-linger "$USER"
+# Install (or update) GAI's timers for the current user (lab VM, working from a checkout with its
+# own .venv): the FCR inbox every minute and the NetBox sync every 30 minutes. Safe to run again.
+# No sudo needed; to keep the timers running after you log out, run once:
+#   sudo loginctl enable-linger "$USER"
+# On a server installed with install.sh, the system timers do this instead (how-to 07).
 #   deploy/systemd/user/install-timers.sh [--env ~/.config/gai/lab.env]
 #   deploy/systemd/user/install-timers.sh --remove
 set -Eeuo pipefail
@@ -30,9 +32,9 @@ esac
 [[ -x "$repo/.venv/bin/python" ]] || { echo "No virtual environment at $repo/.venv" >&2; exit 2; }
 mkdir -p "$units_dir"
 for t in "${timers[@]}"; do
-  for kind in service timer; do
-    sed -e "s|@GAI_REPO@|$repo|g" -e "s|@GAI_ENV@|$env_file|g" "$here/$t.$kind" > "$units_dir/$t.$kind"
-  done
+  # The service is this user's own; the timer (when it runs) is the one the system install uses.
+  sed -e "s|@GAI_REPO@|$repo|g" -e "s|@GAI_ENV@|$env_file|g" "$here/$t.service" > "$units_dir/$t.service"
+  cp "$here/../$t.timer" "$units_dir/$t.timer"
 done
 systemctl --user daemon-reload
 for t in "${timers[@]}"; do

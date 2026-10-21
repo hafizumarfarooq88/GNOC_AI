@@ -9,7 +9,7 @@ with `#` are comments and don't need to be typed.
 | **Applies to** | GAI foundation release (build step 1) |
 | **Time needed** | About 45 minutes, most of it waiting for downloads |
 | **You need** | VM console or SSH access, a GitHub login to the GNOC_AI repo, internet access from the VM |
-| **Last updated** | 2026-10-17 |
+| **Last updated** | 2026-10-21 |
 
 **Conventions in this guide**
 
@@ -199,6 +199,7 @@ What to set:
 | `NETBOX_PORT` | Port for NetBox | `8000` |
 | `BATFISH_HEAP` | Memory for Batfish | `6g` with 32 GB RAM, `3g` with 16 GB |
 | `GAI_REACH_CHECK` | Firewall `ip:port` pairs the installer test-connects to (warnings only) | Your lab FMC `:443` and ASA `:22` |
+| `GAI_JOBS_USER` | The user the scheduled FCR jobs run as. `gai` is created for you. It must be able to read the GAI folder: keep `gai` when GAI is in `/opt/gai`; if GAI is in your home folder (some lab VMs), put your own user name | `gai` |
 
 `gai.env` holds no passwords. GAI generates them during install and stores them in
 OpenBao.
@@ -226,7 +227,14 @@ sudo ./install.sh --config gai.env
      installer waits up to 15 minutes.
   6. **`gaictl` and auto-start:** installs the `gaictl` command and a service that starts
      GAI after every reboot.
-  7. **Health check:** runs `gaictl doctor`.
+  7. **Scheduled FCR jobs:** creates the `gai` user and group (and adds you to the group),
+     a Python environment for GAI's scripts in `/var/lib/gai-jobs/venv`, the FCR inbox
+     `/var/lib/gai-jobs/input/fcr`, and the settings folder `/etc/gai-jobs` with
+     `devices.toml` (your devices) and `jobs.env` (their credentials, root only). Both are
+     created once and never overwritten. It then turns on two timers: the inbox every minute
+     and the NetBox sync every 30 minutes. They do nothing useful until you fill in the two
+     files: how-to 07, Part A.
+  8. **Health check:** runs `gaictl doctor`.
 - It ends with **"GAI foundation is installed."** and a summary.
 - Total time is usually 15 to 30 minutes, mostly downloading images. Don't close the SSH
   window. If the connection drops, reconnect and run the same command again; it picks up
@@ -349,7 +357,8 @@ sudo ./install.sh --upgrade
 
 - `git pull` downloads the new code.
 - `--upgrade` takes a backup first, then applies database changes, updates the
-  containers and runs the health check.
+  containers, updates the scripts' Python packages and the FCR job timers, and runs the health
+  check. Your `devices.toml` and `jobs.env` are kept as they are.
 
 ---
 
@@ -384,6 +393,18 @@ The network blocks SSH to GitHub. Use a read-only token over HTTPS instead:
 ### "Run as root (sudo)"
 
 You forgot `sudo` at the start of the command. Run it again with `sudo`.
+
+### "User gai cannot read /…"
+
+The scheduled FCR jobs run as `GAI_JOBS_USER` (default `gai`), and that user can't open the GAI
+folder, usually because GAI was cloned into a home folder. Either clone it to `/opt/gai` (B5),
+or set `GAI_JOBS_USER=<your user name>` in `gai.env` and run the installer again.
+
+### "Installing the Python packages failed"
+
+The installer downloads the scripts' Python packages from pypi.org. Check the VM reaches the
+internet (`curl -sI https://pypi.org | head -1` should print `HTTP/2 200`). Behind a proxy, set
+`export https_proxy=http://<proxy>:<port>` and run `sudo -E ./install.sh --upgrade`.
 
 ### "Ubuntu 24.04 required"
 

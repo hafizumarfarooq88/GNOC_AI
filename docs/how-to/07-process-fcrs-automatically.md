@@ -20,24 +20,24 @@ for the on-shift engineer, not applied.
 
 | | |
 | --- | --- |
-| **Applies to** | Lab VM |
+| **Applies to** | A GAI server installed with `install.sh` (office VM), or the lab VM (Part B) |
 | **Time needed** | 20 minutes to set up; 3–4 minutes per FCR per firewall |
-| **You need** | Everything from how-to 05 Part B (virtual environment, ASA login, NetBox token) |
+| **You need** | GAI installed (how-to 01); the device logins and the NetBox API token |
 | **Changes firewalls** | No |
 | **Last updated** | 2026-10-21 |
 
 **Conventions:** `<something>` means "replace with your own value". Lines starting with `#` are
-comments. Run every command from the repository folder (`cd ~/dev/gnoc_ai`).
+comments.
 
 ## How the pieces fit
 
 ```
-input/fcr/*.docx ──(every minute)──> fcr-inbox-poll.py
-                                       ├─ fcr-word-intent-import.py, fcr-intent-validate.py
-                                       ├─ netbox-ip-address-check.py   which device, which DMZ
-                                       └─ run-all-asa-fcr-steps.py     once per ASA on the path
-                                     output/fcr/<FCR>/<FCR>_<date>_<time>UTC_summary.md
-                                     output/fcr/<FCR>/<device>/..._evidence.docx, _config.txt ...
+<inbox>/*.docx ──(every minute)──> fcr-inbox-poll.py
+                                     ├─ fcr-word-intent-import.py, fcr-intent-validate.py
+                                     ├─ netbox-ip-address-check.py   which device, which DMZ
+                                     └─ run-all-asa-fcr-steps.py     once per ASA on the path
+                                   output/fcr/<FCR>/<FCR>_<date>_<time>UTC_summary.md
+                                   output/fcr/<FCR>/<device>/..._evidence.docx, _config.txt ...
 
 devices.toml ──(every 30 minutes)──> netbox-devices-sync.py
                                        ├─ asa-firewall-config-collect.py   per device
@@ -48,12 +48,106 @@ Both jobs are scripts you can run by hand; two systemd **timers** (Linux's built
 run them on their own. Only one runs at a time (a lock file, `output/.gai-jobs.lock`), so a
 device never gets two GAI logins at once.
 
-## Part A. List your devices (the inventory)
+| | GAI server (`install.sh`) | Lab VM (your own user) |
+| --- | --- | --- |
+| Inbox | `/var/lib/gai-jobs/input/fcr/` | `input/fcr/` in the repository |
+| Results | `/var/lib/gai-jobs/output/fcr/` | `output/fcr/` in the repository |
+| Devices | `/etc/gai-jobs/devices.toml` | `~/.config/gai/devices.toml` |
+| Credentials | `/etc/gai-jobs/jobs.env` (root only), later OpenBao (Part E) | `~/.config/gai/lab.env` |
+| Timers | `systemctl ... gai-fcr-inbox` (installed by `install.sh`) | `systemctl --user ...` (Part B) |
+| Job logs | `journalctl -u gai-fcr-inbox -f` | `journalctl --user -u gai-fcr-inbox -f` |
 
-GAI needs to know which devices to log in to. That list is a small text file kept **outside
-git**, because it holds real management addresses.
+## Part A. On a GAI server installed with install.sh
 
-### A1. Create the inventory
+`install.sh` already created everything and turned the timers on (how-to 01, stage 7). Fill in
+two files, then check it works.
+
+### A1. List your devices
+
+```bash
+sudo nano /etc/gai-jobs/devices.toml
+```
+
+- **What it does:** opens the device list in the `nano` editor (save with Ctrl+O, Enter; exit
+  with Ctrl+X). Replace the example's placeholder blocks with one `[[device]]` block per device:
+
+  ```toml
+  [[device]]
+  host = "192.0.2.10"        # the address GAI logs in to
+  platform = "cisco-asa"
+  site = "DC1"               # the NetBox site (data centre), exactly as in NetBox
+  cred_ref = "asa-lab"       # the credential's name (A2)
+  enable_ref = "asa-enable"  # the enable secret's name; omit if not needed
+  ```
+- **No passwords in this file.** `cred_ref` only names the credential.
+- `platform` can also be `cisco-ftd`, `cisco-ios` or `cisco-nxos`. GAI has no FCR scripts for
+  those yet: it lists them, and an FCR NetBox places on one is reported for an engineer.
+
+### A2. Give the credentials
+
+```bash
+sudo nano /etc/gai-jobs/jobs.env
+```
+
+- **What it does:** opens the jobs' settings. Only root can read this file; systemd hands it to
+  the jobs.
+- For each `cred_ref` in `devices.toml`, fill in `GAI_CRED_<REF>_USERNAME=` and
+  `GAI_CRED_<REF>_PASSWORD=` (the reference in capitals, `-` becomes `_`: `asa-lab` is
+  `GAI_CRED_ASA_LAB_...`), and the NetBox API token in `GAI_CRED_NETBOX_PASSWORD=`.
+- If a password contains spaces, quotes, `$`, `#` or `\`, put it in single quotes:
+  `GAI_CRED_ASA_LAB_PASSWORD='p@ss w#rd'`.
+- **Nothing to restart:** the next run reads the file.
+
+### A3. Fill NetBox from every device now
+
+```bash
+sudo systemctl start gai-netbox-sync
+journalctl -u gai-netbox-sync -n 40 --no-pager
+```
+
+- **What it does:** runs the NetBox sync at once instead of waiting up to 30 minutes, then shows
+  its last 40 lines. It logs in to each device, reads its interfaces, routes and ACLs, and
+  writes its interfaces, addresses, connected networks (the DMZs) and VLANs into NetBox. It also
+  records each device's name, which is how GAI matches the device NetBox names to its login.
+- **Expected:** `systemctl start` waits until the sync finishes (1–2 minutes per device). The
+  log shows a block per device ending `-> OK`, then a table with `ok` per device.
+- **If a device shows `failed`:** `could not read the device` is a login problem (check `host`
+  and the credentials in A2); `NetBox update failed` is NetBox (check `NETBOX_URL` and the token
+  in `jobs.env`).
+- **If it shows `NEEDS APPROVAL`:** another device already uses that network in NetBox. The sync
+  never approves it; a person does (how-to 05 D5).
+
+### A4. Drop an FCR in the inbox
+
+```bash
+cp <your FCR>.docx /var/lib/gai-jobs/input/fcr/
+journalctl -u gai-fcr-inbox -f
+```
+
+- **What it does:** puts the FCR in the inbox, then follows the inbox job's log (Ctrl+C stops
+  watching, not the job).
+- **If `cp` says "Permission denied":** `install.sh` added you to the `gai` group, which takes
+  effect at your next login. Log out and in again (or run `newgrp gai`), then copy again.
+- **Expected:** within a minute and 15 seconds, `########## <file>` and the steps (Part C), and
+  the document moves to `/var/lib/gai-jobs/input/fcr/processed/`. The results are in
+  `/var/lib/gai-jobs/output/fcr/<FCR>/`.
+
+### A5. Run a job now, or pause the timers
+
+```bash
+sudo systemctl start gai-fcr-inbox                # look at the inbox now
+systemctl list-timers 'gai-*'                     # when each job runs next
+sudo systemctl disable --now gai-fcr-inbox.timer  # pause the inbox (enable --now to resume)
+```
+
+## Part B. On the lab VM, as your own user
+
+On a lab VM where you work from a checkout with its own `.venv` (how-to 05 Part B), the same
+jobs can run as your own user, with `~/.config/gai/lab.env` for the credentials. Run these from
+the repository folder (`cd ~/dev/gnoc_ai`). If the VM was also installed with `install.sh`, use
+**either** Part A or this part, not both (two inboxes would log in to the devices separately).
+
+### B1. List your devices
 
 ```bash
 cp deploy/devices.example.toml ~/.config/gai/devices.toml
@@ -61,142 +155,150 @@ chmod 600 ~/.config/gai/devices.toml
 nano ~/.config/gai/devices.toml
 ```
 
-- **What it does:** copies the example, makes it readable by you only, and opens it in the
-  `nano` editor (save with Ctrl+O, Enter; exit with Ctrl+X).
-- Keep one `[[device]]` block per device and delete the example's second block if you have one
-  device:
+- **What it does:** copies the example, makes it readable by you only, and opens it. Fill it in
+  as in A1. The credentials stay in `~/.config/gai/lab.env` (how-to 05 Part B).
 
-  ```toml
-  [[device]]
-  host = "192.0.2.10"        # the address GAI logs in to
-  platform = "cisco-asa"
-  site = "DC1"               # the NetBox site (data centre), exactly as in NetBox
-  cred_ref = "asa-lab"       # reads GAI_CRED_ASA_LAB_USERNAME / _PASSWORD
-  enable_ref = "asa-enable"  # reads GAI_CRED_ASA_ENABLE_PASSWORD (the enable secret)
-  ```
-- **Passwords never go in this file.** `cred_ref` only names the credential; the values stay in
-  `~/.config/gai/lab.env` (how-to 05 Part B).
-- `platform` can also be `cisco-ftd`, `cisco-ios` or `cisco-nxos`. GAI has no FCR scripts for
-  those yet: it lists them, and an FCR NetBox places on one is reported for an engineer.
-
-### A2. Load the credentials
+### B2. Fill NetBox and try the inbox by hand
 
 ```bash
 source .venv/bin/activate
 set -a; source ~/.config/gai/lab.env; set +a
-```
-
-- **What it does:** activates GAI's Python environment, then loads the device and NetBox
-  credentials into this terminal (`set -a` exports every variable the file sets).
-- **Expected:** no output.
-
-## Part B. Fill NetBox from every device
-
-```bash
 scripts/netbox-devices-sync.py
-```
-
-- **What it does:** logs in to each device in the inventory, reads its interfaces, routes and
-  ACLs, and writes its interfaces, addresses, connected networks (the DMZs) and VLANs into
-  NetBox. It also records each device's name (its hostname) in `output/inventory/devices.json`;
-  that is how GAI matches the device NetBox names to the login in the inventory.
-- **Expected:** a block per device (`##### <name> (Cisco ASA, <site>)`, the discovery summary,
-  then `Update NetBox from <name>` with `no changes` or the `created ...`/`updated ...` lines),
-  then a table with `ok` per device. 1–2 minutes per device.
-- **If a device shows `failed`:** the error says why. `could not read the device` is a login
-  problem: check `host` and the credentials, then try `scripts/asa-firewall-login-check.py
-  --host <host> --cred-ref <ref> --enable-ref <ref>`. `NetBox update failed` is NetBox: check
-  `NETBOX_URL` and the token.
-- **If it shows `NEEDS APPROVAL`:** another device already uses that network in NetBox. The sync
-  never approves it; a person does, in a normal terminal (how-to 05 D5).
-
-## Part C. Process an FCR by hand once
-
-Before turning the timers on, run the inbox job yourself and watch every step.
-
-```bash
 cp <your FCR>.docx input/fcr/
 scripts/fcr-inbox-poll.py --settle 0
 ```
 
-- **What it does:** processes every .docx in `input/fcr/`. `--settle 0` reads a file at once;
-  without it, a file must be unchanged for 15 seconds first, so a document still being copied is
-  never read half-written. Word's lock files (`~$...`) are always left alone.
-- **Expected:** the steps `Read the FCR Word document`, `Check the request`, `Where NetBox places
-  each address`, then one `Check and prepare the FCR on <device>` per device, and a table with
-  `ok` and the decision per device. The document is now in `input/fcr/processed/`.
-- **The results**, in `output/fcr/<FCR>/`:
-  - `<FCR>_<date>_<time>UTC_summary.md`: every device checked, the flows on its path, its
-    decision and its evidence report; why each device was picked; anything for an engineer.
-  - `<device>/`: that device's evidence report, reviewer pack, configuration and rollback
-    (exactly as in how-to 06), and `<date>_<time>UTC_steps.log` with every step of its run.
-- **If it shows `failed`:** the document is in `input/fcr/failed/` with a `.reason.txt` next to
-  it. Fix the cause and copy the document into `input/fcr/` again.
+- **What it does:** loads the Python environment and the credentials (`set -a` exports every
+  variable the file sets), syncs NetBox from every device (as A3), then processes the inbox at
+  once (`--settle 0`; normally a file must be unchanged for 15 seconds first, so a document still
+  being copied is never read half-written). Word's lock files (`~$...`) are always left alone.
+- **Expected:** as A3, then the steps in Part C and the document in `input/fcr/processed/`.
 
-## Part D. Turn the timers on
+### B3. Turn the timers on
 
 ```bash
 deploy/systemd/user/install-timers.sh
 ```
 
-- **What it does:** installs two timers for your user (no sudo needed): the inbox every minute
-  and the NetBox sync every 30 minutes, and starts them. Each run loads
-  `~/.config/gai/lab.env` itself (another file: `--env <file>`). Safe to run again.
-- **Expected:** a table listing `gai-fcr-inbox.timer` and `gai-netbox-sync.timer` with their
-  next run time.
-- **If it says the timers stop when you log out:** run this once (it needs your sudo password):
+- **What it does:** installs the two timers for your user (no sudo needed) and starts them. Each
+  run loads `~/.config/gai/lab.env` itself (another file: `--env <file>`). Safe to run again.
+- **Expected:** a table listing `gai-fcr-inbox.timer` and `gai-netbox-sync.timer`.
+- **If it says the timers stop when you log out:** run once `sudo loginctl enable-linger "$USER"`.
+  `loginctl show-user "$USER" -p Linger` then prints `Linger=yes`.
+- Watch: `journalctl --user -u gai-fcr-inbox -f`. Run now: `systemctl --user start
+  gai-netbox-sync`. Remove: `deploy/systemd/user/install-timers.sh --remove`.
 
-  ```bash
-  sudo loginctl enable-linger "$USER"
-  ```
-  - **What it does:** lets your user's services keep running when you are not logged in.
-  - **Expected:** no output. `loginctl show-user "$USER" -p Linger` now prints `Linger=yes`.
+## Part C. What each FCR produces
 
-### D1. Watch the jobs
+- **The steps** (in the job log): `Read the FCR Word document`, `Check the request`, `Where
+  NetBox places each address`, then one `Check and prepare the FCR on <device>` per device, and a
+  table with `ok` and the decision per device.
+- **`output/fcr/<FCR>/<FCR>_<date>_<time>UTC_summary.md`:** every device checked, the flows on its
+  path, its decision and its evidence report; why each device was picked; anything for an
+  engineer (a device with no login details, a platform GAI has no scripts for, a flow NetBox
+  can't place).
+- **`output/fcr/<FCR>/<device>/`:** that device's evidence report, reviewer pack, configuration
+  and rollback (exactly as in how-to 06), and `<date>_<time>UTC_steps.log` with every step.
+- **If the job reports `failed`:** the document is in `failed/` with a `.reason.txt` next to
+  it. Fix the cause and copy the document into the inbox again.
 
-```bash
-journalctl --user -u gai-fcr-inbox -f
-```
+## Part D. Add a device (e.g. a second ASA)
 
-- **What it does:** shows the inbox job's output as it happens (`-f` follows; Ctrl+C stops
-  watching, not the job). For the NetBox sync: `-u gai-netbox-sync`.
-- **Expected:** every minute either `no new FCR`, or the steps of an FCR being processed.
-
-### D2. Run a job now, or stop the timers
-
-```bash
-systemctl --user start gai-netbox-sync      # sync NetBox now (e.g. after adding a device)
-systemctl --user list-timers 'gai-*'        # when each job runs next
-deploy/systemd/user/install-timers.sh --remove
-```
-
-- `--remove` stops and removes both timers. Nothing else is touched.
-
-## Part E. Add a device (e.g. a second ASA)
-
-1. Add a `[[device]]` block for it to `~/.config/gai/devices.toml` (Part A1). If it uses other
-   credentials, give it its own `cred_ref` and add `GAI_CRED_<REF>_USERNAME` and
-   `GAI_CRED_<REF>_PASSWORD` to `~/.config/gai/lab.env`.
-2. Sync NetBox now instead of waiting up to 30 minutes:
-
-   ```bash
-   scripts/netbox-devices-sync.py --device <host>
-   ```
+1. Add a `[[device]]` block for it to `devices.toml` (A1 or B1). If it uses other credentials,
+   give it its own `cred_ref` and add `GAI_CRED_<REF>_USERNAME` / `_PASSWORD` (A2, or lab.env),
+   or store it in OpenBao (Part E).
+2. Sync NetBox now: `sudo systemctl start gai-netbox-sync` (lab: `scripts/netbox-devices-sync.py
+   --device <host>`).
    - **Expected:** its block ends `-> OK`, and NetBox shows the new device with its DMZs.
 3. From now on, an FCR with an address in one of its DMZs is checked on it; an FCR between its
-   DMZs and the first firewall's is checked on both.
+   DMZs and another firewall's is checked on both.
+
+## Part E. Keep the credentials in OpenBao instead of jobs.env
+
+OpenBao is the vault `install.sh` already runs for GAI's own passwords. Keeping the device
+credentials there means no file holds them in plain text, and one command changes a password.
+
+### How the scripts get a credential from OpenBao
+
+- `devices.toml` and every command only ever name a credential (`--cred-ref asa-lab`). The
+  script that logs in asks `gai/secrets.py` for it.
+- With `GAI_SECRETS_BACKEND=openbao`, `gai/secrets.py` reads
+  `secret/gai/creds/<ref>` (the fields `username` and `password`) from OpenBao's API on
+  `http://127.0.0.1:8200`, using the token in `BAO_TOKEN_FILE`.
+- That token (`/etc/gai-jobs/bao-jobs.token`, created by `install.sh`, readable only by the job
+  user) may **only read** `secret/gai/creds/*`: it can't read GAI's own passwords or change
+  anything. Every job run renews it, so it stays valid while the timers run (if the VM was off
+  for over 30 days, `sudo ./install.sh --upgrade` makes a new one).
+- The password stays in the script's memory: it is never printed, written to a file or put in a
+  result, and the logs blank it out wherever it would appear.
+- **The AI agent never sees a password.** Agents only run the scripts and pass the reference
+  name; the script fetches the credential itself. That is the same with `jobs.env` and OpenBao.
+
+### E1. Store each credential
+
+```bash
+sudo gaictl cred-put asa-lab
+```
+
+- **What it does:** asks for the username and the password (twice; nothing is shown as you type)
+  and stores them in OpenBao as `secret/gai/creds/asa-lab`. Do it for every `cred_ref` and
+  `enable_ref` in `devices.toml` (for the enable secret, any username, e.g. `enable`) and for
+  `netbox` (any username, e.g. `api`; the password is the NetBox API token).
+- **Expected:** `[ OK ] Stored asa-lab in OpenBao (secret/gai/creds/asa-lab) ...`
+- **If it says OpenBao is sealed:** `sudo gaictl unseal` first.
+- To change a password later: run the same command again.
+
+```bash
+sudo gaictl cred-list
+```
+
+- **Expected:** the stored names, one per line (`asa-enable`, `asa-lab`, `netbox`). Never the
+  passwords.
+
+### E2. Switch the jobs to OpenBao
+
+```bash
+sudo nano /etc/gai-jobs/jobs.env
+```
+
+- Uncomment the three lines at the end (remove the leading `# `):
+
+  ```bash
+  GAI_SECRETS_BACKEND=openbao
+  BAO_ADDR=http://127.0.0.1:8200
+  BAO_TOKEN_FILE=/etc/gai-jobs/bao-jobs.token
+  ```
+- Delete the `GAI_SECRETS_BACKEND=env` line and every `GAI_CRED_...` line, so no password is
+  left in the file.
+
+### E3. Check it
+
+```bash
+sudo systemctl start gai-netbox-sync
+journalctl -u gai-netbox-sync -n 20 --no-pager
+```
+
+- **Expected:** the table with `ok` per device, as in A3: the logins now came from OpenBao.
+- **If a device shows `Credential '<ref>' not found in OpenBao`:** store it (E1) under exactly
+  the name `devices.toml` uses.
+- **If it shows `OpenBao is sealed or down`:** after a reboot in manual-unseal mode, OpenBao
+  stays sealed until `sudo gaictl unseal`; the jobs fail until then.
+- **If it shows `Permission denied (status 403)`:** the token lapsed: `sudo ./install.sh
+  --upgrade` makes a new one.
 
 ## Troubleshooting
 
 | What you see | What to do |
 | --- | --- |
-| `... devices.toml does not exist` | Part A1. Or point to another file: `GAI_DEVICES=<file>` or `--inventory <file>`. |
-| `NetBox places FCR addresses on <name>, but it is not in the device inventory` | NetBox knows that device but GAI has no login for it. Add it to the inventory (Part E). If it is in the inventory, run the sync once so GAI learns its name. |
+| `... devices.toml does not exist` | A1 (server) or B1 (lab). Or point to another file: `GAI_DEVICES=<file>` or `--inventory <file>`. |
+| `NetBox places FCR addresses on <name>, but it is not in the device inventory` | NetBox knows that device but GAI has no login for it. Add it to the inventory (Part D). If it is in the inventory, run the sync once so GAI learns its name. |
 | `<name> is a Cisco Nexus (NX-OS): GAI has no FCR scripts for it yet` | Expected: an engineer checks that device by hand. The other devices are still checked. |
-| `NetBox places neither address on a network connected to a device it knows` | Both ends are behind routers, or NetBox is missing a device. Sync every device (Part B); if it still happens, an engineer says which firewall to check and runs how-to 06 B8 with `--host`. |
+| `NetBox places neither address on a network connected to a device it knows` | Both ends are behind routers, or NetBox is missing a device. Sync every device (A3); if it still happens, an engineer says which firewall to check and runs how-to 06 B8 with `--host`. |
 | `... is running; the next run picks the FCRs up` | The other job (usually the NetBox sync) is running. Nothing to do: the FCR waits a minute or two. |
-| A document stays in `input/fcr/` | It changed in the last 15 seconds (still copying), or it is a Word lock file `~$...`. Wait a minute. |
-| `GAI reads Word .docx only` (in `failed/`) | Open it in Word, Save As > Word Document (.docx), copy it to `input/fcr/` again. |
+| A document stays in the inbox | It changed in the last 15 seconds (still copying), or it is a Word lock file `~$...`. Wait a minute. |
+| `GAI reads Word .docx only` (in `failed/`) | Open it in Word, Save As > Word Document (.docx), copy it to the inbox again. |
 | `no device could be checked` | Read the summary's "For an engineer" section: it lists why for each device. |
 | NetBox is down | Run `scripts/fcr-inbox-poll.py --all-devices` by hand: every inventory device is checked; a firewall the flows don't cross reports "does not cross this firewall". |
 | `gai-job: cannot read ...lab.env` in the journal | The credentials file moved or lost its permissions: `ls -l ~/.config/gai/`, then `deploy/systemd/user/install-timers.sh --env <file>`. |
+| `Credential '<ref>' not found in environment` | `jobs.env` (A2) or `lab.env` has no `GAI_CRED_<REF>_USERNAME` / `_PASSWORD` for that `cred_ref`. |
+| Nothing happens after `install.sh` | The timers run but `devices.toml` still has the example's placeholder devices: do A1 and A2. |

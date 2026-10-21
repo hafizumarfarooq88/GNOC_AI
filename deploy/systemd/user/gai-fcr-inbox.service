@@ -3,5 +3,5 @@ Description=GAI: process new FCRs in the inbox folder (no AI; nothing is applied
 
 [Service]
 Type=oneshot
-ExecStart=@GAI_REPO@/deploy/systemd/user/gai-job @GAI_REPO@ @GAI_ENV@ fcr-inbox-poll.py
+ExecStart=@GAI_REPO@/deploy/systemd/gai-job @GAI_REPO@/.venv/bin/python @GAI_REPO@ @GAI_REPO@ @GAI_ENV@ fcr-inbox-poll.py
 TimeoutStartSec=3h
