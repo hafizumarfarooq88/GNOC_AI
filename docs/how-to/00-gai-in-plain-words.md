@@ -8,6 +8,7 @@ every job GAI can do today. No networking or programming background is needed to
 | **For** | Anyone who runs GAI, or wants to understand what it does |
 | **Changes firewalls** | No. Nothing in GAI changes a firewall today |
 | **Last updated** | 2026-10-21 |
+| **Word copy** | `00-gai-in-plain-words.docx` in this folder. After editing this guide, rebuild it: `.venv/bin/python tools/docs/md_to_docx.py docs/how-to/00-gai-in-plain-words.md docs/how-to/00-gai-in-plain-words.docx` |
 
 ## 1. What GAI is
 
