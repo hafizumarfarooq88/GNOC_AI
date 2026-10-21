@@ -35,7 +35,7 @@ from gai.asa.flow import FlowCheck
 from gai.asa.objects import Catalog
 from gai.asa.prepare import FcrPlan, plan_fcr
 from gai.asa.proof import flow_proof
-from gai.asa.review import VERDICT_TEXT, flow_path, outcome, render_review
+from gai.asa.review import VERDICT_TEXT, flow_path, outcome, render_review, trace_label
 from gai.fcr.intent import FcrIntent
 
 
@@ -265,7 +265,7 @@ def render_docx(b: RunBundle, path: str | Path) -> Path:
     rows = []
     for i, f in enumerate(b.flows, 1):
         c, t = f["check"], f.get("trace") or {}
-        pt = (t.get("action") or "not run") + ("" if not t or t.get("agrees") else " (DISAGREES)")
+        pt = trace_label(t)
         rows.append([str(i), f["label"], flow_path(c), VERDICT_TEXT.get(c["verdict"], c["verdict"]), pt,
                      outcome(f, rules)])
     _table(doc, ["#", "Flow", "Path", "GAI rule check", "Packet-tracer", "Outcome"], rows)

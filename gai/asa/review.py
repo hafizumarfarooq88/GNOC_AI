@@ -36,6 +36,23 @@ def flow_path(check: dict[str, Any]) -> str:
     return path
 
 
+def trace_label(t: dict[str, Any]) -> str:
+    """packet-tracer's result for the summary table.
+
+    A drop only at delivery (no ARP answer from the host, after every policy phase allowed the
+    packet) is shown as what it is, so "drop" isn't read as "the firewall blocks it".
+    """
+    if not t:
+        return "not run"
+    text = t.get("action") or "not run"
+    reason = (t.get("drop_reason") or "").lower()
+    if text == "drop" and "adjacency" in reason and not any(
+            str(p.get("result", "")).upper() == "DROP" for p in t.get("phases") or []
+            if p.get("type") != "ROUTE-LOOKUP"):
+        text = "policy allows; dropped only because the host does not answer ARP (down or not built yet)"
+    return text + ("" if t.get("agrees") else " (DISAGREES)")
+
+
 def outcome(f: dict[str, Any], rules: list[dict[str, Any]]) -> str:
     plan = f.get("plan") or {}
     text = OUTCOME_TEXT.get(plan.get("status", ""), "-")
@@ -73,7 +90,7 @@ def render_review(fcr: str, description: str, firewall: dict[str, Any], flows: l
     ]
     for i, f in enumerate(flows, 1):
         c, t = f["check"], f.get("trace") or {}
-        pt = (t.get("action") or "not run") + ("" if not t or t.get("agrees") else " (DISAGREES)")
+        pt = trace_label(t)
         verdict = VERDICT_TEXT.get(c["verdict"], c["verdict"])
         out.append(f"| {i} | `{f['label']}` | {flow_path(c)} | {verdict} | {pt} | {outcome(f, rules)} |")
     for i, f in enumerate(flows, 1):

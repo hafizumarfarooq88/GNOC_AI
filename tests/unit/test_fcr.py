@@ -207,3 +207,13 @@ def test_the_blank_form_and_a_temporary_change(tmp_path):
                                header=("FCR-2003", "Ops", "", "", "", "Delete", "Temporary", "-/-/2026-12-31")))
     assert not temp.flows and any(i.field == "rule" and i.severity == "error" for i in temp.issues)
     assert any("2026-12-31" in i.problem for i in temp.issues if i.field == "change category")
+
+
+def test_a_drop_only_at_delivery_is_labelled_as_such():
+    from gai.asa.review import trace_label
+    phases = [{"type": "ACCESS-LIST", "result": "ALLOW"}, {"type": "ROUTE-LOOKUP", "result": "ALLOW"}]
+    t = {"action": "drop", "drop_reason": "(no-adjacency) No valid adjacency", "agrees": True, "phases": phases}
+    assert trace_label(t).startswith("policy allows; dropped only because the host does not answer ARP")
+    denied = {**t, "phases": [*phases, {"type": "ACCESS-LIST", "result": "DROP"}]}
+    assert trace_label(denied) == "drop"
+    assert trace_label({**t, "agrees": False}).endswith("(DISAGREES)") and trace_label({}) == "not run"
