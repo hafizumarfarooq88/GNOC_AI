@@ -41,6 +41,8 @@ or 2 (some devices failed).
 | `fcr-intent-validate.py` | No | Checks an intent file (imported, or edited by a person or the AI agent): FCR number, addresses, protocols, ports | Before checking the firewall |
 | `fcr-reviewer-pack-export.py` | No | Writes the evidence report (`<FCR>_<date>_<time>UTC_evidence.docx`), `..._review.md` and, when a change is needed, `..._config.txt` and `..._rollback.txt` from a run folder: the decision; per flow the proof (interfaces, route, ACL bindings, the deciding lines with hit counts, the objects they use, the full packet-tracer output); the configuration to approve | After the configuration is prepared |
 | `run-all-asa-fcr-steps.py` | No | Runs all the steps above for one FCR (from `--fcr-file` or `--flow`) and writes the evidence report | Handling an ASA FCR end to end |
+| `netbox-devices-sync.py` | No (writes NetBox) | Logs in to every device in the inventory (`~/.config/gai/devices.toml`), reads it and updates NetBox from it (interfaces, addresses, DMZs, VLANs); records each device's name; never approves shared networks | On a timer every 30 minutes, and after adding a device (how-to 07) |
+| `fcr-inbox-poll.py` | No | Processes each new FCR .docx in the inbox folder: reads and checks it, asks NetBox which devices its addresses are on, runs `run-all-asa-fcr-steps.py` on each ASA on the path, writes a summary per FCR, files the document in `processed/` or `failed/` | On a timer every minute (how-to 07) |
 
 ## Manual FCR runbook without AI (target, filled in as scripts are built)
 

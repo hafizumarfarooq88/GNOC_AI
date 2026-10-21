@@ -125,8 +125,10 @@ def decision(b: RunBundle) -> tuple[str, bool]:
         return "No configuration was prepared (no discovery in the run folder).", False
     allowed = sum(1 for f in b.flows if f["check"].get("verdict") == "permitted")
     if plan.status == "no_change":
+        rest = len(b.flows) - allowed
         return (f"Nothing to configure: {allowed} of {len(b.flows)} flow(s) are already allowed on "
-                f"{b.firewall.get('name')} (proof per flow below) and the rest do not cross it.", True)
+                f"{b.firewall.get('name')} (proof per flow below)"
+                + (f" and {rest} do not cross it." if rest else "."), True)
     if plan.status == "ready":
         return (f"Configuration prepared for the on-shift engineer's approval. {plan.reason} Already allowed "
                 "flows are proved below.", True)

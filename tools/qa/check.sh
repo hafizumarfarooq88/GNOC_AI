@@ -46,7 +46,8 @@ fi
 
 # G5. Shell scripts.
 if have shellcheck; then
-  gate "G5 shellcheck" shellcheck -x -P . -s bash install.sh bin/gaictl deploy/lib.sh tools/qa/check.sh
+  gate "G5 shellcheck" shellcheck -x -P . -s bash install.sh bin/gaictl deploy/lib.sh tools/qa/check.sh \
+    deploy/systemd/user/install-timers.sh deploy/systemd/user/gai-job
 else
   FAIL+=("G5 shellcheck (not installed: sudo apt-get install -y shellcheck)")
 fi

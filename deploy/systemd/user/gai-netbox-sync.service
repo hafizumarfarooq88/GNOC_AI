@@ -1,0 +1,7 @@
+[Unit]
+Description=GAI: update NetBox from every device in the inventory (read-only on the devices)
+
+[Service]
+Type=oneshot
+ExecStart=@GAI_REPO@/deploy/systemd/user/gai-job @GAI_REPO@ @GAI_ENV@ netbox-devices-sync.py
+TimeoutStartSec=2h

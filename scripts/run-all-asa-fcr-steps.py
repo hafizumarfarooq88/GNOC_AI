@@ -42,10 +42,7 @@ from __future__ import annotations
 
 import argparse
 import ipaddress
-import json
 import re
-import shlex
-import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -55,43 +52,7 @@ from gai.asa.review import VERDICT_TEXT
 from gai.fcr.intent import FcrIntent
 from gai.results import DeviceResult, RunResult
 from gai.script_common import build_parser, run
-
-SCRIPTS = Path(__file__).resolve().parent
-
-
-def say(text: str = "") -> None:
-    sys.stderr.write(text + "\n")
-    sys.stderr.flush()
-
-
-class Steps:
-    def __init__(self, dry_run: bool) -> None:
-        self.n = 0
-        self.dry_run = dry_run
-
-    def run(self, title: str, script: str, args: list[str]) -> tuple[bool, dict[str, Any]]:
-        self.n += 1
-        cmd = [sys.executable, str(SCRIPTS / script), *args, "--json"]
-        shown = " ".join(shlex.quote(a) for a in [f"scripts/{script}", *args])
-        say(f"\n=== Step {self.n}: {title}")
-        say(f"    $ {shown}")
-        if self.dry_run:
-            return True, {}
-        proc = subprocess.run(cmd, capture_output=True, text=True, check=False)  # noqa: S603
-        try:
-            doc: dict[str, Any] = json.loads(proc.stdout)
-        except json.JSONDecodeError:
-            doc = {"status": "error", "error": (proc.stderr or proc.stdout).strip()[-500:]}
-        for r in doc.get("results", []):
-            for c in r.get("changes", []):
-                say(f"    {c}")
-            if r.get("error"):
-                say(f"    ERROR: {r['error']}")
-        if doc.get("status") == "error":
-            say(f"    ERROR: {doc.get('error')}")
-        ok = proc.returncode == 0
-        say(f"    -> {'OK' if ok else 'FAILED'}")
-        return ok, doc
+from gai.steps import Steps, say
 
 
 def parse_flow(text: str) -> dict[str, str]:

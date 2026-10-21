@@ -1,0 +1,28 @@
+# GAI device inventory: the devices GAI logs in to. Copy it to ~/.config/gai/devices.toml
+# (outside git: it holds real management addresses) and list your devices.
+#   cp deploy/devices.example.toml ~/.config/gai/devices.toml && chmod 600 ~/.config/gai/devices.toml
+#
+# One [[device]] block per device. Credentials are never written here: cred_ref names them, and
+# GAI reads GAI_CRED_<REF>_USERNAME and GAI_CRED_<REF>_PASSWORD (ref in capitals, - becomes _),
+# e.g. cred_ref = "asa-lab" reads GAI_CRED_ASA_LAB_USERNAME / GAI_CRED_ASA_LAB_PASSWORD.
+#
+# platform: cisco-asa (GAI checks and prepares FCRs on it), or cisco-ftd, cisco-ios, cisco-nxos
+# (listed so FCRs placed on them are reported for an engineer; no GAI scripts for them yet).
+
+[netbox]
+# url = "http://192.0.2.50:8000"   # default: NETBOX_URL
+token_ref = "netbox"               # GAI_CRED_NETBOX_PASSWORD holds the API token
+
+[[device]]
+host = "192.0.2.10"                # management address GAI logs in to
+platform = "cisco-asa"
+site = "DC1"                       # NetBox site (data centre)
+cred_ref = "asa-lab"
+enable_ref = "asa-enable"          # omit if the user lands in privileged mode
+
+[[device]]
+host = "192.0.2.20"
+platform = "cisco-asa"
+site = "DC2"
+cred_ref = "asa-lab"
+enable_ref = "asa-enable"
