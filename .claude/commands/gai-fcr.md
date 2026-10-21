@@ -85,17 +85,28 @@ endpoint is in, and which ones are reached through a router.
 ```
 scripts/asa-fcr-coverage-check.py --input RUN/discovery-<host>.json --src <source> --dst <destination> --proto <protocol> --port <port> --output RUN/flow<N>-check.json
 scripts/asa-packet-tracer-validate.py <device options> --input RUN/flow<N>-check.json --discovery RUN/discovery-<host>.json --output RUN/flow<N>-trace.json
-scripts/asa-change-commands-generate.py --discovery RUN/discovery-<host>.json --input RUN/flow<N>-check.json --fcr <fcr_id> --description "<title>" --output RUN/flow<N>-change.json
 ```
 
 After each flow, say in plain words: already allowed (by which ACL and line) or not; the path
-(ingress -> egress, and any policy route); whether packet-tracer on the ASA agreed (a `note:` about
-`no-adjacency` means the policy allows it but the destination host is down: say so); and what was
-prepared (one rule, rules in two ACLs, or nothing). If the change overrides an explicit deny, say
-clearly that it needs separate approval.
+(ingress -> egress, and any policy route); and whether packet-tracer on the ASA agreed (a `note:`
+about `no-adjacency` means the policy allows it but the destination host is down: say so).
+
+**7b. One configuration for the whole FCR**, with every flow's check file:
+
+```
+scripts/asa-change-commands-generate.py --discovery RUN/discovery-<host>.json --input RUN/flow1-check.json --input RUN/flow2-check.json ... --fcr <fcr_id> --description "<title>" --output RUN/change.json
+```
+
+Say how many new rules it prepared and in which ACLs, which flows share a rule, and quote each
+`object:` line (which existing object or object-group it reused, or which new one it defined and
+why). Never suggest editing an existing object-group yourself: adding members changes every rule
+that uses it, which is an engineer's decision. If a flow overrides an explicit deny, say clearly
+that it is kept apart and needs separate approval.
 
 **8. Write the evidence report.** `scripts/fcr-reviewer-pack-export.py --run-dir RUN`
 
 **9. Final answer.** A short table: flow, verdict, packet-tracer, action. Then: what needs the
-requester; the files (`RUN/<fcr_id>-evidence.docx` and `RUN/review.md`); and the sentence "Nothing
-has been changed on any firewall; the configuration waits for engineer approval."
+requester; the files (`RUN/<fcr_id>-evidence.docx` and `RUN/review.md`). If every flow is already
+allowed or does not cross the firewall, say "Nothing to configure: the report holds the proof for
+each flow." Otherwise end with "Nothing has been changed on any firewall; the configuration waits
+for engineer approval."

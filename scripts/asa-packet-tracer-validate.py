@@ -47,12 +47,14 @@ def main(args: argparse.Namespace) -> RunResult:
     if args.dry_run:
         return result(NAME, args.host, started, [f"would run `{cmd}`"])
     with open_session(args.host, args.cred_ref, args.enable_ref, args.replay, args.port) as asa:
-        trace = parse_packet_tracer(asa.run(cmd))
+        raw = asa.run(cmd)
+    trace = parse_packet_tracer(raw)
     cmp = compare(check, trace)
     out = {"command": cmd, "expected": cmp.expected_action, "agrees": cmp.agrees,
            "matches": cmp.matches, "disagreements": cmp.disagreements, "notes": cmp.notes,
            **trace.summary(),
-           "phases": [p.model_dump() for p in trace.phases]}
+           "phases": [p.model_dump() for p in trace.phases],
+           "output": raw}  # the full packet-tracer output, as evidence
     if args.output:
         write_json(args.output, out)
     changes = [f"`{cmd}` -> {trace.action}" + (f" ({trace.drop_reason})" if trace.drop_reason else "")]

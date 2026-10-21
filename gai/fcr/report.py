@@ -7,9 +7,14 @@ the same whether an engineer ran the scripts by hand, the runner ran them, or th
     discovery-<host>.json   the firewall (asa-firewall-config-collect.py)
     locations.json          where each endpoint lives (netbox-ip-address-check.py)
     flow<N>-check.json      verdict per flow (asa-fcr-coverage-check.py)
-    flow<N>-trace.json      packet-tracer evidence (asa-packet-tracer-validate.py)
-    flow<N>-change.json     configuration, rollback and checks (asa-change-commands-generate.py)
+    flow<N>-trace.json      packet-tracer evidence, with its full output (asa-packet-tracer-validate.py)
+    change.json             the configuration for the whole FCR (asa-change-commands-generate.py);
+                            worked out from the discovery and the checks if it is missing
     agent-notes.md          how the AI agent read the request (only when the agent ran)
+
+For each flow that is already allowed, the report is the proof: the configuration that allows
+it (interfaces, route, ACL bindings, the deciding lines with hit counts, the objects they use)
+and the ASA's own packet-tracer output. For the rest it is the configuration to approve.
 """
 from __future__ import annotations
 
@@ -25,7 +30,12 @@ from docx.document import Document as DocxDocument
 from docx.shared import Pt, RGBColor
 from pydantic import BaseModel, Field
 
-from gai.asa.review import VERDICT_TEXT, render_review
+from gai.asa.discovery import Discovery
+from gai.asa.flow import FlowCheck
+from gai.asa.objects import Catalog
+from gai.asa.prepare import FcrPlan, plan_fcr
+from gai.asa.proof import flow_proof
+from gai.asa.review import VERDICT_TEXT, flow_path, outcome, render_review
 from gai.fcr.intent import FcrIntent
 
 
@@ -34,7 +44,8 @@ class RunBundle(BaseModel):
     description: str = ""
     intent: FcrIntent | None = None
     firewall: dict[str, Any] = Field(default_factory=dict)
-    flows: list[dict[str, Any]] = Field(default_factory=list)  # label, check, trace, change, locations
+    flows: list[dict[str, Any]] = Field(default_factory=list)  # label, check, trace, plan, proof, locations
+    plan: FcrPlan | None = None
     agent_notes: str = ""
 
 
@@ -47,117 +58,68 @@ def _endpoint_key(value: str) -> str:
     return str(net.network_address)
 
 
+def _check_model(check: dict[str, Any]) -> FlowCheck:
+    return FlowCheck.model_validate({k: v for k, v in check.items() if k not in ("firewall", "host")})
+
+
 def load_run(run_dir: str | Path, fcr_id: str | None = None, description: str = "") -> RunBundle:
-    """Everything the scripts wrote for one FCR."""
+    """Everything the scripts wrote for one FCR, with the proof per flow and the FCR plan."""
     d = Path(run_dir)
     raw = _read(d / "intent-reviewed.json") or _read(d / "intent.json")
     intent = FcrIntent.model_validate(raw) if raw else None
     fcr = fcr_id or (intent.fcr_id if intent else None) or d.name
     desc = description or (intent.title or intent.purpose if intent else "")
     discoveries = sorted(d.glob("discovery-*.json"))
-    disc = _read(discoveries[0]) if discoveries else {}
-    version = (disc or {}).get("version") or {}
-    firewall = {"name": ((disc or {}).get("config") or {}).get("hostname") or (disc or {}).get("host"),
-                "host": (disc or {}).get("host"), "version": version.get("version"),
-                "model": version.get("model")} if disc else {}
+    disc = Discovery.model_validate(_read(discoveries[0])) if discoveries else None
+    firewall = {"name": disc.name, "host": disc.host, "version": disc.version.version,
+                "model": disc.version.model} if disc else {}
+    catalog = Catalog(disc) if disc else None
     locations = {loc["ip"]: loc for loc in (_read(d / "locations.json") or [])}
     flows: list[dict[str, Any]] = []
+    numbers: list[int] = []
     checks = sorted(d.glob("flow*-check.json"), key=lambda p: int(re.sub(r"\D", "", p.stem) or 0))
     for check_path in checks:
         n = re.sub(r"\D", "", check_path.stem)
+        numbers.append(int(n or 0))
         check = _read(check_path)
         f = check["flow"]
         port = "" if f["protocol"] in ("ip", "icmp") else f"/{f['port']}"
         keys = [_endpoint_key(f["source"]), _endpoint_key(f["destination"])]
+        proof = flow_proof(disc, _check_model(check), catalog) if disc else []
         flows.append({"label": f"{f['source']} -> {f['destination']} {f['protocol']}{port}", "check": check,
-                      "trace": _read(d / f"flow{n}-trace.json"), "change": _read(d / f"flow{n}-change.json"),
+                      "trace": _read(d / f"flow{n}-trace.json"), "proof": proof,
                       "locations": [locations[k] for k in keys if k in locations]})
+    plan: FcrPlan | None = None
+    if (saved := _read(d / "change.json")) and "flows" in saved:
+        plan = FcrPlan.model_validate(saved)
+    elif disc and flows:
+        plan = plan_fcr(disc, [_check_model(f["check"]) for f in flows], fcr, desc, catalog, numbers)
+    if plan:
+        by_number = {fp.flow: fp.model_dump() for fp in plan.flows}
+        for number, f in zip(numbers, flows, strict=True):
+            f["plan"] = by_number.get(number)
     notes = (d / "agent-notes.md").read_text(encoding="utf-8") if (d / "agent-notes.md").exists() else ""
-    return RunBundle(fcr_id=fcr, description=desc, intent=intent, firewall=firewall, flows=flows,
+    return RunBundle(fcr_id=fcr, description=desc, intent=intent, firewall=firewall, flows=flows, plan=plan,
                      agent_notes=notes)
 
 
-# --------------------------------------------------------------------------------------------
-# One configuration for the whole FCR
-# --------------------------------------------------------------------------------------------
-
-_NUMBERED = re.compile(r"^access-list\s+(\S+)\s+line\s+(\d+)\s+remark\b")
-
-
-def combine_changes(changes: list[dict[str, Any]]) -> tuple[list[str], list[str]]:
-    """(commands, rollback) for every prepared flow, safe to paste in one go.
-
-    Each flow's change was computed against the unchanged firewall. Objects are defined once.
-    Within each ACL, insertions run from the highest line number down, so one insertion never
-    shifts the line another one was computed for; rules appended at the end come last.
-    """
-    objects: dict[str, list[str]] = {}
-    numbered: dict[str, list[tuple[int, list[str]]]] = {}
-    appended: dict[str, list[str]] = {}
-    order: list[str] = []
-    undo_rules: list[str] = []
-    undo_remarks: list[str] = []
-    undo_objects: list[str] = []
-    for ch in changes:
-        if not ch or ch.get("status") != "ready":
-            continue
-        cmds: list[str] = ch.get("commands") or []
-        i = 0
-        while i < len(cmds):
-            c = cmds[i]
-            if c.startswith("object network "):
-                block = [c]
-                while i + 1 < len(cmds) and cmds[i + 1].startswith(" "):
-                    i += 1
-                    block.append(cmds[i])
-                objects.setdefault(c.split()[2], block)
-            elif m := _NUMBERED.match(c):
-                acl = m.group(1)
-                pair = [c] + ([cmds[i + 1]] if i + 1 < len(cmds) else [])
-                i += 1
-                numbered.setdefault(acl, []).append((int(m.group(2)), pair))
-                order += [acl] if acl not in order else []
-            elif c.startswith("access-list "):
-                acl = c.split()[1]
-                appended.setdefault(acl, []).append(c)
-                order += [acl] if acl not in order else []
-            i += 1
-        for r in ch.get("rollback") or []:
-            if r.startswith("no access-list") and " remark " in r:
-                undo_remarks.append(r)
-            elif r.startswith("no access-list"):
-                undo_rules.append(r)
-            elif r.startswith("no object") and r not in undo_objects:
-                undo_objects.append(r)
-    commands = [line for block in objects.values() for line in block]
-    for acl in order:
-        for _, pair in sorted(numbered.get(acl, []), key=lambda x: -x[0]):
-            commands += pair
-        commands += appended.get(acl, [])
-    if commands:
-        commands.append("write memory")
-    rollback = undo_rules + undo_remarks + undo_objects + (["write memory"] if undo_rules else [])
-    return commands, rollback
-
-
-def is_override(change: dict[str, Any]) -> bool:
-    """A prepared change that overrides someone's explicit deny: approved separately, never bundled."""
-    return any("overrides the explicit deny" in w for w in change.get("warnings") or [])
-
-
-def split_changes(b: RunBundle) -> tuple[list[dict[str, Any]], list[tuple[int, dict[str, Any]]]]:
-    """(changes for the combined block, [(flow number, change)] that override an explicit deny)."""
-    normal: list[dict[str, Any]] = []
-    overrides: list[tuple[int, dict[str, Any]]] = []
-    for i, f in enumerate(b.flows, 1):
-        ch = f.get("change") or {}
-        if ch.get("status") != "ready":
-            continue
-        if is_override(ch):
-            overrides.append((i, ch))
-        else:
-            normal.append(ch)
-    return normal, overrides
+def decision(b: RunBundle) -> tuple[str, bool]:
+    """(one sentence for the top of the report, whether it is good news)."""
+    plan = b.plan
+    disagree = [f for f in b.flows if (f.get("trace") or {}).get("agrees") is False]
+    if disagree:
+        return (f"Packet-tracer on the firewall disagrees with GAI on {len(disagree)} flow(s): an engineer "
+                "must investigate before anything is approved.", False)
+    if plan is None:
+        return "No configuration was prepared (no discovery in the run folder).", False
+    allowed = sum(1 for f in b.flows if f["check"].get("verdict") == "permitted")
+    if plan.status == "no_change":
+        return (f"Nothing to configure: {allowed} of {len(b.flows)} flow(s) are already allowed on "
+                f"{b.firewall.get('name')} (proof per flow below) and the rest do not cross it.", True)
+    if plan.status == "ready":
+        return (f"Configuration prepared for engineer approval. {plan.reason} Already allowed flows are "
+                "proved below.", True)
+    return f"An engineer must decide: {plan.reason}", False
 
 
 _OVERRIDE_NOTE = ("Each block below overrides a deny someone configured on purpose. Apply it only with "
@@ -175,9 +137,19 @@ def _fence(lines: list[str]) -> str:
     return "```\n" + "\n".join(lines) + "\n```" if lines else "_none_"
 
 
+def _rule_rows(plan: FcrPlan) -> list[list[str]]:
+    def where(line: int | None) -> str:
+        return "at the end" if line is None else f"above line {line}"
+    return [[str(i), r.acl, where(r.insert_before_line), r.ace, ", ".join(str(n) for n in r.flows)]
+            for i, r in enumerate(plan.rules, 1)]
+
+
 def render_markdown(b: RunBundle) -> str:
-    """The reviewer pack: per-flow evidence, then the request as read and the combined change."""
-    out = [render_review(b.fcr_id, b.description, b.firewall, b.flows).rstrip()]
+    """The reviewer pack: decision, per-flow proof and evidence, then the configuration to approve."""
+    text, _ = decision(b)
+    rules = [r.model_dump() for r in b.plan.rules] if b.plan else []
+    out = [render_review(b.fcr_id, b.description, b.firewall, b.flows, rules).rstrip()]
+    out[0] = out[0].replace("## Summary", f"**Decision:** {text}\n\n## Summary", 1)
     if b.intent:
         intent = b.intent
         out += ["", "## The request as read", "",
@@ -189,17 +161,24 @@ def render_markdown(b: RunBundle) -> str:
                     for x in intent.issues]
     if b.agent_notes:
         out += ["", "## How the AI agent read the request", "", b.agent_notes.strip()]
-    normal, overrides = split_changes(b)
-    commands, rollback = combine_changes(normal)
-    out += ["", "## Combined configuration to apply (all flows)", "",
-            "Apply this block, not the per-flow blocks above: objects are defined once and insertions are "
-            "ordered so line numbers stay correct.", "", _fence(commands), "", "### Combined rollback", "",
-            _fence(rollback), ""]
-    if overrides:
+    plan = b.plan
+    if plan is None or (not plan.commands and not plan.overrides):
+        out += ["", "## Configuration", "", "Nothing to configure.", ""]
+        return "\n".join(out)
+    if plan.commands:
+        out += ["", "## Configuration to approve (all flows)", "", plan.reason, "",
+                "| # | ACL | Where | New rule | Flows |", "| --- | --- | --- | --- | --- |"]
+        out += [f"| {' | '.join(row[:3])} | `{row[3]}` | {row[4]} |" for row in _rule_rows(plan)]
+        out += ["", "**Objects:**", ""] + [f"- {o}" for o in plan.objects]
+        out += ["", "Apply this block as it is: objects are defined once and insertions are ordered so line "
+                "numbers stay correct.", "", _fence(plan.commands), "", "### Rollback", "",
+                _fence(plan.rollback), "", "### Checks before (expect drop, and no FCR lines)", "",
+                _fence(plan.pre_checks), "", "### Checks after (expect packet-tracer `Action: allow`)", "",
+                _fence(plan.post_checks), ""]
+    if plan.overrides:
         out += ["## Only with separate approval: overriding an explicit deny", "", _OVERRIDE_NOTE, ""]
-        for n, ch in overrides:
-            out += [f"### Flow {n}", "", _fence(ch["commands"]), "", "Rollback:", "",
-                    _fence(ch["rollback"]), ""]
+        for n, ch in plan.overrides.items():
+            out += [f"### Flow {n}", "", _fence(ch.commands), "", "Rollback:", "", _fence(ch.rollback), ""]
     return "\n".join(out)
 
 
@@ -245,33 +224,31 @@ def render_docx(b: RunBundle, path: str | Path) -> Path:
     if b.description:
         doc.add_paragraph(b.description)
     fw = b.firewall
+    plan = b.plan
     by = "GAI scripts, driven by the GAI AI agent" if b.agent_notes else "GAI scripts (deterministic, no AI)"
+    to_approve = plan is not None and bool(plan.commands or plan.overrides)
+    status = ("Pending engineer approval. Nothing has been changed on any firewall." if to_approve else
+              "No change needed. Nothing has been changed on any firewall.")
     _table(doc, ["Item", "Value"], [
         ["FCR", b.fcr_id],
         ["Requested by", b.intent.requester if b.intent and b.intent.requester else "-"],
         ["Firewall", f"{fw.get('name')} ({fw.get('host')}), ASA {fw.get('version')} on {fw.get('model')}"],
         ["Prepared", datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%d %H:%M UTC")],
         ["Prepared by", by],
-        ["Status", "Pending engineer approval. Nothing has been changed on any firewall."],
+        ["Status", status],
     ])
+    text, ok = decision(b)
+    _status_line(doc, text, ok)
 
     doc.add_heading("1. Summary", level=1)
+    rules = [r.model_dump() for r in plan.rules] if plan else []
     rows = []
     for i, f in enumerate(b.flows, 1):
-        c, t, ch = f["check"], f.get("trace") or {}, f.get("change") or {}
-        path_txt = (f"{c.get('ingress_interface')} -> {c.get('egress_interface')}"
-                    if c.get("ingress_interface") else "-")
+        c, t = f["check"], f.get("trace") or {}
         pt = (t.get("action") or "not run") + ("" if not t or t.get("agrees") else " (DISAGREES)")
-        action = {"ready": "Configuration prepared", "no_change": "No change"}.get(ch.get("status", ""),
-                                                                                  "Engineer")
-        if ch.get("status") == "ready" and is_override(ch):
-            action = "Prepared, needs override approval"
-        rows.append([str(i), f["label"], path_txt, VERDICT_TEXT.get(c["verdict"], c["verdict"]), pt, action])
-    _table(doc, ["#", "Flow", "Path", "GAI rule check", "Packet-tracer", "Action"], rows)
-    disagree = [f["label"] for f in b.flows if (f.get("trace") or {}).get("agrees") is False]
-    verdict = ("Packet-tracer on the firewall agrees with GAI on every traced flow." if not disagree else
-               f"Packet-tracer disagrees on {len(disagree)} flow(s): an engineer must investigate.")
-    _status_line(doc, verdict, not disagree)
+        rows.append([str(i), f["label"], flow_path(c), VERDICT_TEXT.get(c["verdict"], c["verdict"]), pt,
+                     outcome(f, rules)])
+    _table(doc, ["#", "Flow", "Path", "GAI rule check", "Packet-tracer", "Outcome"], rows)
 
     if b.intent:
         doc.add_heading("2. The request as read", level=1)
@@ -291,30 +268,24 @@ def render_docx(b: RunBundle, path: str | Path) -> Path:
                 doc.add_paragraph(line.strip().lstrip("-* ").strip(),
                                   style="List Bullet" if line.lstrip().startswith(("-", "*")) else None)
 
-    doc.add_heading("3. Evidence per flow", level=1)
+    doc.add_heading("3. Evidence and proof per flow", level=1)
     for i, f in enumerate(b.flows, 1):
-        c, t, ch = f["check"], f.get("trace") or {}, f.get("change") or {}
+        c, t, fp = f["check"], f.get("trace") or {}, f.get("plan") or {}
         doc.add_heading(f"Flow {i}: {f['label']}", level=2)
         doc.add_paragraph(f"Verdict: {VERDICT_TEXT.get(c['verdict'], c['verdict'])}. {c['reason']}")
         for loc in f.get("locations") or []:
             doc.add_paragraph(f"{loc['ip']}: {loc.get('note') or 'not found in NetBox'}", style="List Bullet")
-        if pr := c.get("policy_route"):
-            how = f" sends it out {pr.get('egress_interface')}." if pr.get("applied") else \
-                " matches; normal routing decides."
-            doc.add_paragraph(f"Policy routing on {pr['interface']}: route-map {pr['route_map']} entry "
-                              f"{pr['seq']}{how}")
-        if r := c.get("matched_rule"):
-            doc.add_paragraph(f"Inbound deciding rule: {r['acl']} line {r['line']}")
-            _code(doc, [r["text"]])
-        if ob := c.get("outbound"):
-            r = ob.get("matched_rule")
-            doc.add_paragraph(f"Outbound ACL on {ob['interface']}: {ob['acl']}"
-                              + (f" line {r['line']}" if r else ", no line matches"))
-            if r:
-                _code(doc, [r["text"]])
+        if f.get("proof"):
+            doc.add_paragraph("Configuration on the firewall that decides this flow:")
+            _code(doc, f["proof"])
+        related = (c.get("partial_rules") or []) + ((c.get("outbound") or {}).get("partial_rules") or [])
+        if related:
+            doc.add_paragraph("Related rules (cover part of the flow):")
+            _code(doc, [f"{r['acl']} line {r['line']}: {r['text']}" for r in related])
         if t:
             doc.add_paragraph(f"Packet-tracer on the firewall: {t.get('command')} -> {t.get('action')}"
-                              + (f" ({t['drop_reason']})" if t.get("drop_reason") else ""))
+                              + (f" ({t['drop_reason']})" if t.get("drop_reason") else "")
+                              + (f". Full output: appendix A, flow {i}." if t.get("output") else ""))
             _status_line(doc, "Agrees with GAI's rule check." if t.get("agrees") else
                          "DISAGREES with GAI's rule check: engineer must investigate.", bool(t.get("agrees")))
             for m in t.get("matches") or []:
@@ -323,43 +294,54 @@ def render_docx(b: RunBundle, path: str | Path) -> Path:
                 doc.add_paragraph(f"Different: {d}", style="List Bullet")
             for n in t.get("notes") or []:
                 doc.add_paragraph(f"Note: {n}", style="List Bullet")
-            acls = t.get("acls") or []
-            applied = [f"access-group {a['acl']} {a['direction']}"
-                       + (f" interface {a['interface']}" if a.get("interface") else "") + f" -> {a['result']}"
-                       for a in acls]
-            _code(doc, applied + [x for a in acls for x in a.get("lines", [])])
-        if ch.get("status") == "ready":
-            for w in ch.get("warnings") or []:
-                doc.add_paragraph(f"Warning: {w}", style="List Bullet")
-            doc.add_paragraph("Configuration for this flow:")
-            _code(doc, ch["commands"])
-        elif ch:
-            doc.add_paragraph(f"No configuration: {ch.get('reason')}")
+        for w in fp.get("warnings") or []:
+            doc.add_paragraph(f"Warning: {w}", style="List Bullet")
+        if fp.get("status") == "ready":
+            doc.add_paragraph("Allowed by new rule(s) " + ", ".join(str(n + 1) for n in fp.get("rules") or [])
+                              + " in section 4.")
+        elif fp:
+            doc.add_paragraph(f"{outcome(f, rules)}: {fp.get('reason')}")
 
-    normal, overrides = split_changes(b)
-    commands, rollback = combine_changes(normal)
-    doc.add_heading("4. Configuration to apply (all flows)", level=1)
-    doc.add_paragraph("Apply this block, not the per-flow blocks: objects are defined once and insertions "
-                      "are ordered so line numbers stay correct. Run the 'before' checks first and the "
-                      "'after' checks once applied.")
-    _code(doc, commands)
-    if overrides:
+    doc.add_heading("4. Configuration to approve", level=1)
+    if plan is None or not (plan.commands or plan.overrides):
+        doc.add_paragraph("Nothing to configure.")
+    if plan is not None and plan.commands:
+        doc.add_paragraph(plan.reason)
+        _table(doc, ["#", "ACL", "Where", "New rule", "Flows"], _rule_rows(plan))
+        doc.add_paragraph("Objects:")
+        for o in plan.objects:
+            doc.add_paragraph(o, style="List Bullet")
+        doc.add_paragraph("Apply this block as it is: objects are defined once and insertions are ordered so "
+                          "line numbers stay correct. Run the 'before' checks first and the 'after' checks "
+                          "once applied.")
+        _code(doc, plan.commands)
+    if plan is not None and plan.overrides:
         doc.add_heading("Only with separate approval: overriding an explicit deny", level=2)
         _status_line(doc, _OVERRIDE_NOTE, False)
-        for n, ch in overrides:
+        for n, ch in plan.overrides.items():
             doc.add_paragraph(f"Flow {n}:")
-            _code(doc, ch["commands"])
-    doc.add_heading("5. Rollback", level=1)
-    _code(doc, rollback)
-    for n, ch in overrides:
-        doc.add_paragraph(f"Rollback of the override in flow {n} (first, if it was applied):")
-        _code(doc, ch["rollback"])
-    doc.add_heading("6. Checks before and after", level=1)
-    checks = [x for f in b.flows for x in (f.get("change") or {}).get("post_checks") or []]
-    _code(doc, list(dict.fromkeys(checks)))
-    doc.add_heading("7. Approval", level=1)
-    _table(doc, ["Role", "Name", "Decision", "Date"], [["Approving engineer", "", "", ""],
-                                                      ["Security", "", "", ""]])
+            _code(doc, ch.commands)
+    if plan is not None and (plan.commands or plan.overrides):
+        doc.add_heading("5. Rollback", level=1)
+        _code(doc, plan.rollback)
+        for n, ch in plan.overrides.items():
+            doc.add_paragraph(f"Rollback of the override in flow {n} (first, if it was applied):")
+            _code(doc, ch.rollback)
+        doc.add_heading("6. Checks before and after", level=1)
+        doc.add_paragraph("Before: packet-tracer drops each flow and the ACLs hold no line for this FCR.")
+        _code(doc, plan.pre_checks)
+        doc.add_paragraph("After: packet-tracer allows each flow and the FCR remark is in place.")
+        _code(doc, plan.post_checks)
+        doc.add_heading("7. Approval", level=1)
+        _table(doc, ["Role", "Name", "Decision", "Date"], [["Approving engineer", "", "", ""],
+                                                          ["Security", "", "", ""]])
+
+    traced = [(i, f["trace"]) for i, f in enumerate(b.flows, 1) if (f.get("trace") or {}).get("output")]
+    if traced:
+        doc.add_heading("Appendix A. Packet-tracer output from the firewall", level=1)
+        for i, t in traced:
+            doc.add_heading(f"Flow {i}: {t.get('command')}", level=2)
+            _code(doc, t["output"].strip().splitlines())
     out = Path(path)
     out.parent.mkdir(parents=True, exist_ok=True)
     doc.save(str(out))

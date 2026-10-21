@@ -138,6 +138,9 @@ class RunningConfig(BaseModel):
     access_group_global: str | None = None
     # object name -> "host 10.0.0.1" / "subnet 10.0.0.0 255.255.255.0" / "range a b" / "fqdn x"
     network_objects: dict[str, str] = Field(default_factory=dict)
+    # Every `object network|service` and `object-group ...` as configured: name -> lines, the header
+    # first (e.g. ["object-group service WEB tcp", " port-object eq https"]). See gai/asa/objects.py.
+    objects: dict[str, list[str]] = Field(default_factory=dict)
     # route-map name -> entries in sequence order
     route_maps: dict[str, list[RouteMapEntry]] = Field(default_factory=dict)
     # route-map name -> where it is referenced, e.g. "interface GigabitEthernet0/2.210: policy-route"
@@ -158,6 +161,7 @@ def parse_running_config(text: str) -> RunningConfig:
     cfg = RunningConfig()
     current_if: AsaInterface | None = None
     current_obj: str | None = None
+    current_block: list[str] | None = None  # the object or object-group being read
     current_rm: RouteMapEntry | None = None
     parent = ""
     for raw in text.splitlines():
@@ -167,8 +171,14 @@ def parse_running_config(text: str) -> RunningConfig:
         if top_level:
             current_if = None
             current_obj = None
+            current_block = None
             current_rm = None
             parent = stripped
+            if m := re.match(r"^(object(?:-group)?)\s+(network|service|protocol|icmp-type)\s+(\S+)", line):
+                # An object shows up twice when it also carries object NAT: keep one block.
+                current_block = cfg.objects.setdefault(m.group(3), [line])
+        elif current_block is not None and stripped:
+            current_block.append(f" {stripped}")
         if (m := re.search(r"\broute-map\s+(\S+)", stripped)) and not stripped.startswith("route-map "):
             use = "policy-route" if stripped.startswith("policy-route") else stripped
             cfg.route_map_uses.setdefault(m.group(1), []).append(use if top_level else f"{parent}: {use}")

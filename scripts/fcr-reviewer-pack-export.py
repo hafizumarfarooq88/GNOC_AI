@@ -5,9 +5,10 @@ Reads the files the other GAI scripts left in one run folder (the request as rea
 discovery, NetBox locations, and per flow the check, the packet-tracer evidence and the prepared
 change) and writes:
 
-- <FCR>-evidence.docx: summary, the request as read, evidence per flow, the configuration for
-  the whole FCR (objects once, insertions ordered so line numbers stay correct), rollback,
-  checks and an approval table;
+- <FCR>-evidence.docx: the decision, a summary, the request as read, per flow the proof (the
+  configuration that decides it and the full packet-tracer output), the configuration for the
+  whole FCR (existing objects reused, insertions ordered so line numbers stay correct),
+  rollback, checks and an approval table;
 - review.md: the same in Markdown.
 
 Changes firewalls: no (reads and writes files only)
@@ -28,7 +29,7 @@ import sys
 from pathlib import Path
 
 from gai.asa.cli import now, result
-from gai.fcr.report import combine_changes, load_run, render_docx, render_markdown, split_changes
+from gai.fcr.report import decision, load_run, render_docx, render_markdown
 from gai.results import RunResult
 from gai.script_common import build_parser, run
 
@@ -44,11 +45,13 @@ def main(args: argparse.Namespace) -> RunResult:
                       error=f"no flow<N>-check.json files in {run_dir}: run the coverage check first")
     docx = Path(args.output or run_dir / f"{bundle.fcr_id}-evidence.docx")
     md = run_dir / "review.md"
-    normal, overrides = split_changes(bundle)
-    commands, _ = combine_changes(normal)
-    changes = [f"{len(bundle.flows)} flow(s); {max(len(commands) - 1, 0)} configuration line(s) for the FCR"]
-    if overrides:
-        changes.append(f"{len(overrides)} flow(s) override an explicit deny: kept apart, separate approval")
+    text, _ = decision(bundle)
+    plan = bundle.plan
+    changes = [text, f"{len(bundle.flows)} flow(s); {len(plan.rules) if plan else 0} new rule(s), "
+                     f"{max(len(plan.commands) - 1, 0) if plan else 0} configuration line(s) for the FCR"]
+    if plan and plan.overrides:
+        changes.append(f"{len(plan.overrides)} flow(s) override an explicit deny: kept apart, "
+                       "separate approval")
     if args.dry_run:
         return result(NAME, bundle.fcr_id, started, [*changes, f"would write {docx} and {md}"])
     md.write_text(render_markdown(bundle), encoding="utf-8")

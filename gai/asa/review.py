@@ -14,13 +14,46 @@ VERDICT_TEXT = {
     "needs_engineer": "Engineer must review",
 }
 
+# What happens to each flow, from the FCR plan (gai/asa/prepare.py FlowPlan.status).
+OUTCOME_TEXT = {
+    "no_change": "Nothing to configure",
+    "ready": "New rule prepared",
+    "override": "Override: separate approval",
+    "needs_engineer": "Engineer must decide",
+}
+
 
 def _block(lines: list[str]) -> str:
     return "```\n" + "\n".join(lines) + "\n```" if lines else "_none_"
 
 
-def render_review(fcr: str, description: str, firewall: dict[str, Any], flows: list[dict[str, Any]]) -> str:
-    """Markdown reviewer pack. Each flow dict holds: check, trace, change, locations (optional)."""
+def flow_path(check: dict[str, Any]) -> str:
+    path = (f"{check.get('ingress_interface')} -> {check.get('egress_interface')}"
+            if check.get("ingress_interface") else "-")
+    pr = check.get("policy_route") or {}
+    if pr.get("applied"):
+        path += f" (policy route {pr['route_map']} {pr['seq']})"
+    return path
+
+
+def outcome(f: dict[str, Any], rules: list[dict[str, Any]]) -> str:
+    plan = f.get("plan") or {}
+    text = OUTCOME_TEXT.get(plan.get("status", ""), "-")
+    if plan.get("status") == "ready" and plan.get("rules"):
+        text += " (rule " + ", ".join(str(i + 1) for i in plan["rules"]) + ")"
+    if plan.get("status") == "no_change" and f["check"].get("verdict") == "permitted":
+        text = "Already allowed (proof below)"
+    return text
+
+
+def render_review(fcr: str, description: str, firewall: dict[str, Any], flows: list[dict[str, Any]],
+                  rules: list[dict[str, Any]] | None = None) -> str:
+    """Markdown reviewer pack, per flow.
+
+    Each flow dict holds: label, check, trace, plan (its FlowPlan), proof (configuration lines)
+    and locations; ``rules`` are the FCR plan's new rules.
+    """
+    rules = rules or []
     now = datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%d %H:%M UTC")
     out = [
         f"# {fcr} - reviewer pack",
@@ -32,87 +65,54 @@ def render_review(fcr: str, description: str, firewall: dict[str, Any], flows: l
         f"| Firewall | {firewall.get('name')} ({firewall.get('host')}), ASA {firewall.get('version')} "
         f"on {firewall.get('model')} |",
         f"| Prepared | {now} by GAI (deterministic scripts, no change made to any firewall) |",
-        "| Approval | Pending engineer review |",
         "",
         "## Summary",
         "",
-        "| # | Flow | Path on this firewall | GAI rule check | ASA packet-tracer | Action |",
+        "| # | Flow | Path on this firewall | GAI rule check | ASA packet-tracer | Outcome |",
         "| --- | --- | --- | --- | --- | --- |",
     ]
     for i, f in enumerate(flows, 1):
-        c, t, ch = f["check"], f.get("trace") or {}, f.get("change") or {}
-        path = (f"{c.get('ingress_interface')} -> {c.get('egress_interface')}"
-                if c.get("ingress_interface") else "-")
-        pr = c.get("policy_route") or {}
-        if pr.get("applied"):
-            path += f" (policy route {pr['route_map']} {pr['seq']})"
-        out.append(f"| {i} | `{f['label']}` | {path} | {VERDICT_TEXT.get(c['verdict'], c['verdict'])} | "
-                   f"{(t.get('action') or 'not run')} | {ch.get('status', '-')} |")
+        c, t = f["check"], f.get("trace") or {}
+        pt = (t.get("action") or "not run") + ("" if not t or t.get("agrees") else " (DISAGREES)")
+        verdict = VERDICT_TEXT.get(c["verdict"], c["verdict"])
+        out.append(f"| {i} | `{f['label']}` | {flow_path(c)} | {verdict} | {pt} | {outcome(f, rules)} |")
     for i, f in enumerate(flows, 1):
-        c, t, ch = f["check"], f.get("trace") or {}, f.get("change") or {}
+        c, t, plan = f["check"], f.get("trace") or {}, f.get("plan") or {}
         out += ["", f"## Flow {i}: `{f['label']}`", "", f"**Verdict:** {VERDICT_TEXT.get(c['verdict'])}. "
                 f"{c['reason']}", ""]
         locs = f.get("locations") or []
         if locs:
             out += ["**Where the endpoints live (NetBox):**", ""]
-            for loc in locs:
-                out.append(f"- `{loc['ip']}`: " + (loc.get("note") or "not found"))
+            out += [f"- `{loc['ip']}`: " + (loc.get("note") or "not found") for loc in locs]
             out.append("")
-        pr = c.get("policy_route") or {}
-        if pr:
-            if pr.get("applied"):
-                how = f"sends it out {pr.get('egress_interface')}"
-                how += f" via {pr['next_hop']}" if pr.get("next_hop") else ""
-            else:
-                how = "matches, but normal routing still decides"
-            out += [f"**Policy routing on {pr['interface']}:** route-map `{pr['route_map']}` entry "
-                    f"{pr['seq']} {how}.", "", _block(pr.get("lines") or []), ""]
-        ob = c.get("outbound") or {}
-        if c.get("matched_rule"):
-            r = c["matched_rule"]
-            out += [f"**Inbound deciding rule:** `{r['acl']}` line {r['line']}", "", _block([r["text"]]), ""]
-        elif c.get("acl"):
-            out += [f"**Inbound:** `{c['acl']}`, no line matches (implicit deny).", ""]
-        if ob:
-            if ob.get("matched_rule"):
-                r = ob["matched_rule"]
-                out += [f"**Outbound deciding rule on {ob['interface']}:** `{r['acl']}` line {r['line']}", "",
-                        _block([r["text"]]), ""]
-            else:
-                out += [f"**Outbound on {ob['interface']}:** `{ob['acl']}`: {ob.get('reason')}", ""]
-        else:
-            out += [f"**Outbound:** no outbound ACL on {c.get('egress_interface') or '-'}.", ""]
-        related = (c.get("partial_rules") or []) + (ob.get("partial_rules") or [])
+        if f.get("proof"):
+            out += ["**Proof from the firewall configuration:**", "", _block(f["proof"]), ""]
+        related = (c.get("partial_rules") or []) + ((c.get("outbound") or {}).get("partial_rules") or [])
         if related:
             out += ["**Related rules (cover part of the flow):**", "",
                     _block([f"{r['acl']} line {r['line']}: {r['text']}" for r in related]), ""]
         if t:
-            agree = t.get("agrees")
             out += [f"**ASA packet-tracer:** `{t.get('command')}` -> **{t.get('action')}**"
                     + (f" ({t.get('drop_reason')})" if t.get("drop_reason") else ""),
-                    "", "Agrees with GAI's rule check." if agree else
+                    "", "Agrees with GAI's rule check." if t.get("agrees") else
                     "**Disagrees with GAI's rule check - engineer must investigate before approval.**", ""]
             out += [f"- same as GAI: {m}" for m in t.get("matches") or []]
             out += [f"- **different:** {d}" for d in t.get("disagreements") or []]
             out += [f"- note: {n}" for n in t.get("notes") or []]
+            if t.get("output"):
+                out += ["", "<details><summary>Full packet-tracer output</summary>", "",
+                        _block(t["output"].strip().splitlines()), "", "</details>"]
             out.append("")
-            applied = [f"access-group {a['acl']} {a['direction']}"
-                       + (f" interface {a['interface']}" if a.get("interface") else "") + f" -> {a['result']}"
-                       for a in t.get("acls") or []]
-            lines = [x for a in t.get("acls") or [] for x in a.get("lines", [])]
-            if applied:
-                out += [_block(applied + lines + (t.get("policy_route") or [])), ""]
-            elif t.get("acl_config"):
-                out += [_block(t["acl_config"]), ""]
-        warnings = (c.get("warnings") or []) + (ch.get("warnings") or [])
+        warnings = (c.get("warnings") or []) + [w for w in plan.get("warnings") or [] if w not in
+                                                (c.get("warnings") or [])]
         if warnings:
             out += ["**Warnings:**", ""] + [f"- {w}" for w in warnings] + [""]
-        if ch.get("status") == "ready":
-            out += ["### Configuration to apply", "", _block(ch["commands"]), "",
-                    "### Rollback", "", _block(ch["rollback"]), "",
-                    "### Checks before", "", _block(ch["pre_checks"]), "",
-                    "### Checks after (expect packet-tracer `Action: allow`)", "", _block(ch["post_checks"])]
-        elif ch:
-            out += [f"_No configuration: {ch.get('reason')}_"]
+        status = plan.get("status")
+        if status == "ready":
+            mine = [f"{n + 1}. `access-list {rules[n]['acl']} ... {rules[n]['ace']}`"
+                    for n in plan.get("rules") or [] if n < len(rules)]
+            out += ["**Allowed by the new rule(s) in the configuration below:**", "", *mine]
+        elif status:
+            out += [f"_{OUTCOME_TEXT.get(status, status)}: {plan.get('reason')}_"]
     out.append("")
     return "\n".join(out)

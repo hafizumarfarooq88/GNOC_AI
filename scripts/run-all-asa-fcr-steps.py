@@ -11,7 +11,8 @@ This is exactly what the GAI agent does for an ASA firewall change request, with
      netbox-ip-address-check.py       which DC, firewall and DMZ each endpoint lives in
   4. asa-fcr-coverage-check.py        already allowed? which rule? or where a new rule goes
   5. asa-packet-tracer-validate.py    the ASA's own verdict, compared with GAI's
-  6. asa-change-commands-generate.py  configuration, rollback and checks for the engineer
+  6. asa-change-commands-generate.py  one configuration for the whole FCR, reusing existing objects,
+                                      with rollback and checks, for the engineer to approve
   7. fcr-reviewer-pack-export.py      the evidence report (<FCR>-evidence.docx and review.md)
 
 Flows come from --fcr-file (the FCR .docx, or an intent JSON a person or the AI agent
@@ -143,7 +144,7 @@ def main(args: argparse.Namespace) -> RunResult:
     description = args.description or (intent.title or intent.purpose if intent else "")
     out = Path(args.out_dir or f"output/fcr/{fcr}")
     out.mkdir(parents=True, exist_ok=True)
-    for old in [*out.glob("flow*-*.*"), out / "locations.json"]:  # from an earlier run of this FCR
+    for old in [*out.glob("flow*-*.*"), *out.glob("change.*"), out / "locations.json"]:  # an earlier run
         old.unlink(missing_ok=True)
     disc_path = out / f"discovery-{args.host}.json"
     dev = ["--host", args.host, "--port", str(args.port)]
@@ -179,16 +180,13 @@ def main(args: argparse.Namespace) -> RunResult:
     for i, f in enumerate(flows, 1):
         label = f"{f['src']} -> {f['dst']} {f['proto']}/{f['port']}"
         say(f"\n##### Flow {i}: {label}")
-        check_p, trace_p, change_p = (out / f"flow{i}-{kind}.json" for kind in ("check", "trace", "change"))
+        check_p, trace_p = (out / f"flow{i}-{kind}.json" for kind in ("check", "trace"))
         ok_c, _ = steps.run("Is it already allowed? Which rule?", "asa-fcr-coverage-check.py",
                             ["--input", str(disc_path), "--src", f["src"], "--dst", f["dst"],
                              "--proto", f["proto"], "--port", f["port"], "--output", str(check_p)])
         ok_t, _ = steps.run("Validate with packet-tracer on the ASA", "asa-packet-tracer-validate.py",
                             [*dev, "--input", str(check_p), "--discovery", str(disc_path),
                              "--output", str(trace_p)])
-        steps.run("Prepare the configuration", "asa-change-commands-generate.py",
-                  ["--discovery", str(disc_path), "--input", str(check_p), "--fcr", fcr,
-                   "--description", description, "--output", str(change_p)])
         if args.dry_run or not check_p.exists():
             continue
         check = read_json(check_p)
@@ -196,6 +194,12 @@ def main(args: argparse.Namespace) -> RunResult:
                                     changes=[VERDICT_TEXT.get(check["verdict"], check["verdict"])]))
 
     say("\n#####")
+    checks = [str(p) for i in range(1, len(flows) + 1)
+              if (p := out / f"flow{i}-check.json").exists() or args.dry_run]
+    steps.run("Prepare the configuration for the whole FCR (reusing existing objects)",
+              "asa-change-commands-generate.py",
+              ["--discovery", str(disc_path), *[a for c in checks for a in ("--input", c)], "--fcr", fcr,
+               "--description", description, "--output", str(out / "change.json")])
     ok, _ = steps.run("Write the evidence report", "fcr-reviewer-pack-export.py",
                       ["--run-dir", str(out), "--fcr", fcr, "--description", description])
     if ok:

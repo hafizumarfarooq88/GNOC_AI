@@ -1,16 +1,35 @@
-"""Prepare the ASA configuration for a flow that isn't allowed yet: change, rollback, checks.
+"""Prepare the ASA configuration for flows that aren't allowed yet: change, rollback, checks.
 
 Nothing here talks to a firewall. The output is text for an engineer to review and approve.
+
+- ``prepare`` handles one flow (``asa-change-commands-generate.py`` with one check file).
+- ``plan_fcr`` handles a whole FCR: the permits all its flows need, merged into as few rules as
+  possible without allowing anything that wasn't asked for, in one block that is safe to paste.
+
+Objects, in order of preference (see gai/asa/objects.py):
+
+- an existing object or object-group with exactly the requested addresses or services, preferring
+  one the ACL already uses;
+- one address: a new ``object network GAI_H_<ip>`` or ``GAI_N_<net>_<len>`` (``any`` is ``any4``);
+- several addresses: a new ``object-group network GAI_<FCR>_SRC`` (or ``_DST``), whose members
+  point at existing objects where one exists for that address;
+- one service: written in the rule (``tcp ... eq 443``);
+- several services: a new ``object-group service GAI_<FCR>_SVC``.
 """
 from __future__ import annotations
 
 import ipaddress
 import re
+from collections import defaultdict
+from collections.abc import Iterable
 
 from pydantic import BaseModel, Field
 
 from gai.asa.discovery import Discovery
 from gai.asa.flow import Flow, FlowCheck
+from gai.asa.objects import ANY_PORTS, Catalog, Service, norm_networks, norm_services
+
+Net = ipaddress.IPv4Network
 
 
 class PreparedChange(BaseModel):
@@ -21,45 +40,142 @@ class PreparedChange(BaseModel):
     pre_checks: list[str] = Field(default_factory=list)
     post_checks: list[str] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
+    objects: list[str] = Field(default_factory=list)  # which objects are reused, which are new, and why
+    override: bool = False  # overrides an explicit deny: approved separately, never bundled
 
 
-def _object_body(net: ipaddress.IPv4Network) -> str:
+def _object_body(net: Net) -> str:
     if net.prefixlen == 32:
         return f"host {net.network_address}"
     return f"subnet {net.network_address} {net.netmask}"
 
 
-def _object_name(net: ipaddress.IPv4Network) -> str:
+def _object_name(net: Net) -> str:
     if net.prefixlen == 32:
         return f"GAI_H_{net.network_address}"
     return f"GAI_N_{net.network_address}_{net.prefixlen}"
 
 
-def _find_or_new_object(disc: Discovery, net: ipaddress.IPv4Network,
-                        commands: list[str], rollback: list[str]) -> str:
-    body = _object_body(net)
-    for name, existing in disc.config.network_objects.items():
-        if existing == body:
-            return name
-    name = _object_name(net)
-    if name in disc.config.network_objects:  # same name, different content: don't touch it
-        name = f"{name}_2"
-    commands += [f"object network {name}", f" {body}"]
-    rollback.append(f"no object network {name}")
-    return name
-
-
-def _service(flow: Flow) -> tuple[str, str]:
-    """(protocol keyword, destination port clause) for the ACL line."""
+def _flow_service(flow: Flow) -> Service:
     if flow.protocol in ("ip", "icmp"):
-        return flow.protocol, ""
-    lo, hi = flow.port_range()
-    if (lo, hi) == (0, 65535):
-        return flow.protocol, ""
-    return flow.protocol, (f" eq {lo}" if lo == hi else f" range {lo} {hi}")
+        return (flow.protocol, *ANY_PORTS)
+    return (flow.protocol, *flow.port_range())
 
 
-def _sample_host(net: ipaddress.IPv4Network, avoid: set[str]) -> ipaddress.IPv4Address:
+def _service_words(svc: Service) -> str:
+    """`tcp destination eq 443` style, for a `service-object` line."""
+    proto, lo, hi = svc
+    if proto in ("ip", "icmp") or (lo, hi) == ANY_PORTS:
+        return proto
+    return f"{proto} destination " + (f"eq {lo}" if lo == hi else f"range {lo} {hi}")
+
+
+class _Objects:
+    """Turns address and service sets into ACL fields: reused objects, or new ones defined once."""
+
+    def __init__(self, catalog: Catalog, fcr_id: str) -> None:
+        self.cat = catalog
+        self.fcr = re.sub(r"[^A-Za-z0-9_-]", "_", fcr_id)[:40] or "FCR"
+        self.new: dict[str, list[str]] = {}  # name -> definition, in the order created
+        self.notes: list[str] = []
+        self._memo: dict[tuple[object, ...], tuple[str, str]] = {}
+
+    def _free(self, base: str) -> str:
+        name, n = base, 2
+        while self.cat.taken(name) or name in self.new:  # same name, other content: never touch it
+            name, n = f"{base}_{n}", n + 1
+        return name
+
+    def _reused(self, kind: str, found: list[str], what: str, acl: str) -> None:
+        name, used = found[0], self.cat.used_in.get(found[0], set())
+        where = (f"already used in {acl}" + (f" and {len(used) - 1} other ACL(s)" if len(used) > 1 else "")
+                 if acl in used else f"already used in {len(used)} other ACL(s)" if used else
+                 "not used by any rule yet")
+        same = ""
+        if found[1:]:
+            same = f"; identical: {', '.join(found[1:4])}" + (" ..." if len(found) > 4 else "")
+        self.notes.append(f"reuse {kind} {name} for {what}: same contents; {where}{same}")
+
+    def network(self, nets: Iterable[Net], acl: str, role: str) -> str:
+        canon = norm_networks(nets)
+        if ("net", canon) in self._memo:
+            return self._memo["net", canon][0]
+        nets_ = [ipaddress.IPv4Network(n) for n in canon]
+        what = ", ".join(canon)
+        if canon == ("0.0.0.0/0",):
+            field = "any4"
+        elif candidates := self.cat.find_networks(nets_, acl):
+            kind = "object-group" if self.cat.is_group(candidates[0]) else "object"
+            field = f"{kind} {candidates[0]}"
+            self._reused(kind, candidates, what, acl)
+        elif len(nets_) == 1:
+            name = self._free(_object_name(nets_[0]))
+            self.new[name] = [f"object network {name}", f" {_object_body(nets_[0])}"]
+            field = f"object {name}"
+            self.notes.append(f"new object network {name} for {what}: no existing object holds exactly that")
+        else:
+            name = self._free(f"GAI_{self.fcr}_{role}")
+            members = []
+            for n in nets_:
+                obj = self.cat.find_network([n], acl)
+                if obj and not self.cat.is_group(obj):
+                    members.append(f" network-object object {obj}")
+                elif n.prefixlen == 32:
+                    members.append(f" network-object host {n.network_address}")
+                else:
+                    members.append(f" network-object {n.network_address} {n.netmask}")
+            self.new[name] = [f"object-group network {name}", *members]
+            field = f"object-group {name}"
+            self.notes.append(f"new object-group network {name} for {what}: no existing group holds exactly "
+                              "these addresses")
+        self._memo["net", canon] = (field, "")
+        return field
+
+    def service(self, services: Iterable[Service], acl: str) -> tuple[str, str]:
+        """(protocol field, port field) of the ACL line: `tcp`, ` eq 443`; or `object-group X`, ``."""
+        canon = norm_services(services)
+        if ("svc", canon) in self._memo:
+            return self._memo["svc", canon]
+        what = ", ".join(_service_words(s).replace(" destination", "") for s in canon)
+        if candidates := self.cat.find_services(canon, acl):
+            found = candidates[0]
+            typed = self.cat.typed_protocol(found)
+            kind = "object-group" if self.cat.is_group(found) else "object"
+            fields = (typed, f" object-group {found}") if typed else (f"{kind} {found}", "")
+            self._reused(f"service {kind}", candidates, what, acl)
+        elif len(canon) == 1:
+            proto, lo, hi = canon[0]
+            ports = "" if proto in ("ip", "icmp") or (lo, hi) == ANY_PORTS else \
+                (f" eq {lo}" if lo == hi else f" range {lo} {hi}")
+            fields = (proto, ports)
+        else:
+            name = self._free(f"GAI_{self.fcr}_SVC")
+            self.new[name] = [f"object-group service {name}", *(f" service-object {_service_words(s)}"
+                                                                  for s in canon)]
+            fields = (f"object-group {name}", "")
+            self.notes.append(f"new object-group service {name} for {what}: no existing group holds exactly "
+                              "these services")
+        self._memo["svc", canon] = fields
+        return fields
+
+    def ace(self, srcs: Iterable[Net], dsts: Iterable[Net], services: Iterable[Service], acl: str) -> str:
+        src = self.network(srcs, acl, "SRC")
+        dst = self.network(dsts, acl, "DST")
+        proto, ports = self.service(services, acl)
+        return f"extended permit {proto} {src} {dst}{ports}"
+
+    def definitions(self) -> list[str]:
+        return [line for lines in self.new.values() for line in lines]
+
+    def removals(self) -> list[str]:
+        """Remove what was created: groups first (they may point at objects), newest first."""
+        names = list(reversed(self.new))
+        groups = [n for n in names if self.new[n][0].startswith("object-group")]
+        return [" ".join(["no", *self.new[n][0].split()[:3]]) for n in groups] + \
+               [f"no object network {n}" for n in names if n not in groups]
+
+
+def _sample_host(net: Net, avoid: set[str]) -> ipaddress.IPv4Address:
     """One address of ``net`` to trace with: the host itself, or the first host that isn't the ASA."""
     if net.prefixlen >= 31:
         return net.network_address
@@ -116,7 +232,53 @@ def _stages(check: FlowCheck) -> list[_Stage]:
     return stages
 
 
-def prepare(disc: Discovery, check: FlowCheck, fcr_id: str, description: str = "") -> PreparedChange:
+class _Block(BaseModel):
+    """New rules that go into one ACL at one place, under one remark."""
+
+    acl: str
+    kind: str
+    insert_before_line: int | None
+    aces: list[str]
+
+
+def _remark(fcr_id: str, description: str) -> str:
+    return re.sub(r"\s+", " ", f"{fcr_id} {description}".strip())[:100]
+
+
+def _render(objs: _Objects, blocks: list[_Block], remark: str) -> tuple[list[str], list[str]]:
+    """(commands, rollback) for the new objects and rules, safe to paste in one go.
+
+    Within an ACL, insertions run from the highest line number down, so one insertion never
+    shifts the line another was computed for; rules appended at the end come last.
+    """
+    commands = objs.definitions()
+    undo_rules: list[str] = []
+    undo_remarks: list[str] = []
+    for acl in dict.fromkeys(b.acl for b in blocks):
+        mine = [b for b in blocks if b.acl == acl]
+        numbered = sorted((b for b in mine if b.insert_before_line is not None),
+                          key=lambda b: -(b.insert_before_line or 0))
+        for b in numbered:
+            n = b.insert_before_line or 0
+            commands.append(f"access-list {acl} line {n} remark {remark}")
+            commands += [f"access-list {acl} line {n + k} {ace}" for k, ace in enumerate(b.aces, 1)]
+        for b in (b for b in mine if b.insert_before_line is None):
+            commands.append(f"access-list {acl} remark {remark}")
+            commands += [f"access-list {acl} {ace}" for ace in b.aces]
+        for b in mine:
+            undo_rules += [f"no access-list {acl} {ace}" for ace in b.aces]
+            undo_remarks.append(f"no access-list {acl} remark {remark}")
+    # Rollback removes the rules first, then the objects they used (an object in use can't go).
+    return [*commands, "write memory"], [*undo_rules, *undo_remarks, *objs.removals(), "write memory"]
+
+
+def _where(b: _Block) -> str:
+    at = f"above line {b.insert_before_line}" if b.insert_before_line is not None else "at the end"
+    return f"{b.acl} ({b.kind}) {at}"
+
+
+def prepare(disc: Discovery, check: FlowCheck, fcr_id: str, description: str = "",
+            catalog: Catalog | None = None) -> PreparedChange:
     """ASA commands that add the smallest rules allowing the flow, with rollback and checks.
 
     One permit goes into every ACL on the path that blocks the flow: the inbound ACL of the
@@ -153,39 +315,149 @@ def prepare(disc: Discovery, check: FlowCheck, fcr_id: str, description: str = "
             warnings.append(f"Part of this flow is already allowed or denied by existing lines in {st.acl}; "
                             "check the lines listed under 'Related rules' before approving.")
 
-    commands: list[str] = []
-    objects_rollback: list[str] = []
-    src_obj = _find_or_new_object(disc, check.flow.src_net(), commands, objects_rollback)
-    dst_obj = _find_or_new_object(disc, check.flow.dst_net(), commands, objects_rollback)
-    proto, ports = _service(check.flow)
-    remark_text = re.sub(r"\s+", " ", f"{fcr_id} {description}".strip())[:100]
-    ace = f"extended permit {proto} object {src_obj} object {dst_obj}{ports}"
-
-    rollback: list[str] = []
-    pre: list[str] = []
-    post: list[str] = []
-    where: list[str] = []
-    for st in stages:
-        if st.insert_before_line is not None:
-            n = st.insert_before_line
-            commands += [f"access-list {st.acl} line {n} remark {remark_text}",
-                         f"access-list {st.acl} line {n + 1} {ace}"]
-            where.append(f"{st.acl} ({st.kind}) above line {n}")
-        else:
-            commands += [f"access-list {st.acl} remark {remark_text}", f"access-list {st.acl} {ace}"]
-            where.append(f"{st.acl} ({st.kind}) at the end")
-        # Rollback removes the rules first, then the objects they used (an object in use can't go).
-        rollback += [f"no access-list {st.acl} {ace}", f"no access-list {st.acl} remark {remark_text}"]
-        pre.append(f"show access-list {st.acl} | include {fcr_id}")
-        post.append(f"show access-list {st.acl} | include {src_obj}")
-    rollback += objects_rollback
+    objs = _Objects(catalog or Catalog(disc), fcr_id)
+    flow = check.flow
+    blocks = [_Block(acl=st.acl, kind=st.kind, insert_before_line=st.insert_before_line,
+                     aces=[objs.ace([flow.src_net()], [flow.dst_net()], [_flow_service(flow)], st.acl)])
+              for st in stages]
+    commands, rollback = _render(objs, blocks, _remark(fcr_id, description))
+    pre = [f"show access-list {b.acl} | include {fcr_id}" for b in blocks]
+    post = list(pre)
     if trace:
         pre.insert(0, trace)
         post.insert(0, trace)
-    commands.append("write memory")
-    rollback.append("write memory")
     return PreparedChange(
-        status="ready",
-        reason=f"Add one permit to {' and one to '.join(where)}.",
+        status="ready", reason=f"Add one permit to {' and one to '.join(_where(b) for b in blocks)}.",
         commands=commands, rollback=rollback, pre_checks=pre, post_checks=post, warnings=warnings,
+        objects=objs.notes, override=any(st.verdict == "denied_explicit" for st in stages),
     )
+
+
+# --------------------------------------------------------------------------------------------
+# A whole FCR
+# --------------------------------------------------------------------------------------------
+
+
+class PlannedRule(BaseModel):
+    acl: str
+    where: str  # "interface ACL", "outbound ACL on <nameif>"
+    insert_before_line: int | None
+    ace: str  # "extended permit ..."
+    flows: list[int]  # the FCR flows (1-based) this rule allows
+
+
+class FlowPlan(BaseModel):
+    flow: int  # 1-based, in FCR order
+    label: str
+    status: str  # ready, no_change, needs_engineer, override
+    reason: str
+    warnings: list[str] = Field(default_factory=list)
+    rules: list[int] = Field(default_factory=list)  # indexes into FcrPlan.rules
+    trace: str | None = None
+
+
+class FcrPlan(BaseModel):
+    fcr: str
+    status: str  # ready (configuration to approve), no_change, needs_engineer
+    reason: str
+    flows: list[FlowPlan] = Field(default_factory=list)
+    rules: list[PlannedRule] = Field(default_factory=list)
+    objects: list[str] = Field(default_factory=list)
+    commands: list[str] = Field(default_factory=list)
+    rollback: list[str] = Field(default_factory=list)
+    pre_checks: list[str] = Field(default_factory=list)
+    post_checks: list[str] = Field(default_factory=list)
+    overrides: dict[int, PreparedChange] = Field(default_factory=dict)  # flow -> its separate change
+
+
+_Atom = tuple[Net, Net, Service]
+
+
+def consolidate(atoms: dict[_Atom, set[int]]) -> list[tuple[list[Net], list[Net], list[Service], set[int]]]:
+    """Merge single-flow permits into as few rules as possible, each allowing exactly its flows.
+
+    1. Same source and destination: one rule with several services.
+    2. Then same source and the same services: several destinations.
+    3. Then the same destinations and services: several sources.
+
+    Each step only joins rules whose combination (every source x destination x service) is
+    exactly what their flows asked for, so a merged rule never opens anything extra.
+    """
+    pairs: dict[tuple[Net, Net], set[Service]] = defaultdict(set)
+    flows: dict[tuple[Net, Net], set[int]] = defaultdict(set)
+    for (s, d, svc), fl in atoms.items():
+        pairs[s, d].add(svc)
+        flows[s, d] |= fl
+    by_src: dict[tuple[Net, tuple[Service, ...]], list[Net]] = defaultdict(list)
+    for (s, d), wanted in pairs.items():
+        by_src[s, norm_services(wanted)].append(d)
+    rules: dict[tuple[tuple[str, ...], tuple[Service, ...]], tuple[list[Net], list[Net], set[int]]] = {}
+    for (s, services), dsts in by_src.items():
+        srcs, _, fl = rules.setdefault((norm_networks(dsts), services), ([], dsts, set()))
+        srcs.append(s)
+        for d in dsts:
+            fl |= flows[s, d]
+    out = [(sorted(srcs), sorted(dsts), list(services), fl)
+           for (_, services), (srcs, dsts, fl) in rules.items()]
+    return sorted(out, key=lambda r: min(r[3]))
+
+
+def plan_fcr(disc: Discovery, checks: list[FlowCheck], fcr_id: str, description: str = "",
+             catalog: Catalog | None = None, numbers: list[int] | None = None) -> FcrPlan:
+    """The configuration for every flow of one FCR, merged, with rollback and checks.
+
+    A flow that overrides an explicit deny is never merged: it gets its own change, approved
+    separately (``overrides``). ``numbers`` are the flows' numbers in the FCR (default 1, 2, ...).
+    """
+    cat = catalog or Catalog(disc)
+    objs = _Objects(cat, fcr_id)
+    own = own_addresses(disc)
+    plan = FcrPlan(fcr=fcr_id, status="no_change", reason="")
+    atoms: dict[tuple[str, str, int | None], dict[_Atom, set[int]]] = {}
+    for n, check in zip(numbers or range(1, len(checks) + 1), checks, strict=True):
+        ch = prepare(disc, check, fcr_id, description, cat)
+        fp = FlowPlan(flow=n, label=check.flow.label(), status=ch.status, reason=ch.reason,
+                      warnings=ch.warnings, trace=trace_command(check, own))
+        if ch.status == "ready" and ch.override:
+            fp.status = "override"
+            plan.overrides[n] = ch
+        elif ch.status == "ready":
+            f = check.flow
+            for st in _stages(check):
+                stage = atoms.setdefault((st.acl, st.kind, st.insert_before_line), {})
+                stage.setdefault((f.src_net(), f.dst_net(), _flow_service(f)), set()).add(n)
+        plan.flows.append(fp)
+
+    blocks: list[_Block] = []
+    for (acl, kind, line), stage in atoms.items():
+        block = _Block(acl=acl, kind=kind, insert_before_line=line, aces=[])
+        for srcs, dsts, svcs, fl in consolidate(stage):
+            block.aces.append(objs.ace(srcs, dsts, svcs, acl))
+            plan.rules.append(PlannedRule(acl=acl, where=kind, insert_before_line=line, ace=block.aces[-1],
+                                          flows=sorted(fl)))
+        blocks.append(block)
+    for fp in plan.flows:
+        fp.rules = [i for i, r in enumerate(plan.rules) if fp.flow in r.flows]
+
+    ready = [fp for fp in plan.flows if fp.status == "ready"]
+    counts = {s: sum(1 for fp in plan.flows if fp.status == s)
+              for s in ("no_change", "ready", "override", "needs_engineer")}
+    parts = [f"{counts['no_change']} of {len(plan.flows)} flow(s) need nothing on {disc.name}"]
+    if blocks:
+        plan.status = "ready"
+        plan.commands, plan.rollback = _render(objs, blocks, _remark(fcr_id, description))
+        plan.objects = objs.notes
+        acls = dict.fromkeys(b.acl for b in blocks)
+        checks_acl = [f"show access-list {acl} | include {fcr_id}" for acl in acls]
+        traces = list(dict.fromkeys(fp.trace for fp in ready if fp.trace))
+        plan.pre_checks = traces + checks_acl
+        plan.post_checks = traces + checks_acl
+        parts.append(f"{counts['ready']} need {len(plan.rules)} new rule(s) in " + ", ".join(acls))
+    if counts["override"]:
+        parts.append(f"{counts['override']} would override an explicit deny (separate approval)")
+    if counts["needs_engineer"]:
+        parts.append(f"{counts['needs_engineer']} need an engineer")
+    if plan.status != "ready" and (counts["override"] or counts["needs_engineer"]):
+        plan.status = "needs_engineer"
+    plan.reason = "; ".join(parts) + "."
+    return plan

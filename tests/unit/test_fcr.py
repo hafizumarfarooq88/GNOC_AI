@@ -7,7 +7,7 @@ import pytest
 from docx import Document
 
 from gai.fcr.intent import FcrFlow, FcrIntent, parse_address, parse_service, split_values, validate
-from gai.fcr.report import combine_changes, load_run, render_docx, render_markdown, split_changes
+from gai.fcr.report import load_run, render_docx, render_markdown
 from gai.fcr.word import read_word_fcr
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -105,28 +105,6 @@ def test_validate_catches_hand_edits():
             ("protocol", "sctp")} <= problems
 
 
-def test_combined_config_orders_insertions_and_defines_objects_once():
-    a = {"status": "ready", "commands": [
-        "object network GAI_H_10.0.0.1", " host 10.0.0.1",
-        "access-list A line 3 remark FCR-1", "access-list A line 4 extended permit tcp object GAI_H_10.0.0.1 any",
-        "write memory"], "rollback": ["no access-list A extended permit tcp object GAI_H_10.0.0.1 any",
-                                      "no access-list A remark FCR-1", "no object network GAI_H_10.0.0.1",
-                                      "write memory"]}
-    b = {"status": "ready", "commands": [
-        "object network GAI_H_10.0.0.1", " host 10.0.0.1",
-        "access-list A line 7 remark FCR-1", "access-list A line 8 extended permit udp object GAI_H_10.0.0.1 any",
-        "access-list B remark FCR-1", "access-list B extended permit udp object GAI_H_10.0.0.1 any",
-        "write memory"], "rollback": ["no object network GAI_H_10.0.0.1", "write memory"]}
-    commands, rollback = combine_changes([a, b, {"status": "no_change"}])
-    assert commands.count("object network GAI_H_10.0.0.1") == 1
-    lines = [c for c in commands if c.startswith("access-list A line")]
-    assert [c.split()[3] for c in lines] == ["7", "8", "3", "4"]  # highest insertion first
-    assert commands[-3:] == ["access-list B remark FCR-1", "access-list B extended permit udp object "
-                             "GAI_H_10.0.0.1 any", "write memory"]
-    assert rollback == ["no access-list A extended permit tcp object GAI_H_10.0.0.1 any",
-                        "no access-list A remark FCR-1", "no object network GAI_H_10.0.0.1", "write memory"]
-
-
 def test_whole_fcr_from_word_to_evidence_report(tmp_path):
     run = tmp_path / "FCR-2001"
     r = subprocess.run([sys.executable, str(ROOT / "scripts" / "run-all-asa-fcr-steps.py"), "--fcr-file", str(SAMPLE),
@@ -137,13 +115,17 @@ def test_whole_fcr_from_word_to_evidence_report(tmp_path):
     bundle = load_run(run)
     assert bundle.fcr_id == "FCR-2001" and len(bundle.flows) == 5
     assert all((f["trace"] or {}).get("agrees") for f in bundle.flows)
-    normal, overrides = split_changes(bundle)
-    assert [n for n, _ in overrides] == [5] and len(normal) == 3  # flow 2 is already allowed
+    plan = bundle.plan
+    assert plan is not None and plan.status == "ready" and (run / "change.json").exists()
+    assert list(plan.overrides) == [5]  # the explicit-deny override is never bundled
+    assert [f["plan"]["status"] for f in bundle.flows].count("no_change") >= 1  # flow 2 is already allowed
+    assert not any("DMZ_APP_DB" in c for c in plan.commands)
     md = render_markdown(bundle)
-    assert "Only with separate approval" in md and "jump-host01" in md
-    combined = md.split("## Combined configuration")[1].split("### Combined rollback")[0]
-    assert "DMZ_APP_DB" not in combined  # the explicit-deny override is never bundled
+    assert "Only with separate approval" in md and "jump-host01" in md and "**Decision:**" in md
+    allowed = next(f for f in bundle.flows if f["check"]["verdict"] == "permitted")
+    assert any(line.startswith("access-group ") for line in allowed["proof"])
+    assert allowed["trace"]["output"].count("Phase:") >= 3  # the full packet-tracer output is kept
     doc = Document(str(render_docx(bundle, tmp_path / "report.docx")))
     text = "\n".join(p.text for p in doc.paragraphs)
-    assert "4. Configuration to apply (all flows)" in text and "Nothing has been changed" in "\n".join(
-        c.text for t in doc.tables for row in t.rows for c in row.cells)
+    assert "4. Configuration to approve" in text and "Appendix A. Packet-tracer output" in text
+    assert "Nothing has been changed" in "\n".join(c.text for t in doc.tables for row in t.rows for c in row.cells)

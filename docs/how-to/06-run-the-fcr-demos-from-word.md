@@ -8,10 +8,18 @@ Two demos of the same work, for management:
   reads the request, including free text the scripts can't use, runs the same scripts in order,
   explains each result, and writes the same evidence report.
 
-Both end with **`<FCR>-evidence.docx`**: the request as read, per flow whether it is already
-allowed (by which rule) or what must be added, the packet-tracer evidence from the firewall, one
-configuration for the whole FCR, the rollback, the checks and an approval table. **Nothing is
-changed on any firewall.**
+Both end with **`<FCR>-evidence.docx`**, which opens with the decision:
+
+- **Already allowed:** for each such flow, the proof. That is the configuration that allows it (the
+  interfaces, the route, the `access-group` binding, the deciding ACL line as configured with its
+  hit count and the expanded line that matched, and the definition of every object and
+  object-group it uses), plus the ASA's own packet-tracer output in full (appendix A).
+- **Needs a change:** one configuration for the whole FCR, for your approval. It reuses existing
+  objects and object-groups wherever one holds exactly the requested addresses or services, and
+  merges flows into as few rules as possible without allowing anything that wasn't asked for. It
+  comes with the rollback, the before and after checks, and an approval table.
+
+**Nothing is changed on any firewall.**
 
 | | |
 | --- | --- |
@@ -76,7 +84,7 @@ mkdir -p ~/dev/gnoc_ai/input/fcr
 ## Part B: Demo 1, the scripts step by step (no AI)
 
 Prepare the terminal as in how-to 05 Part B (B1, B2 and B3), then set the names used below.
-The commands use the sample FCR and the offline firewall; for the live lab ASA, see B9.
+The commands use the sample FCR and the offline firewall; for the live lab ASA, see B10.
 
 ```bash
 cd ~/dev/gnoc_ai && source .venv/bin/activate
@@ -124,7 +132,7 @@ scripts/netbox-ip-address-check.py --ip 10.10.0.25 --ip 10.20.20.30 --output $RU
 
 - Skip both if NetBox is not set up (how-to 05 B3).
 
-### B5. Check one flow, validate it, prepare it
+### B5. Check each flow and validate it
 
 Flow 1 of the FCR (`10.10.0.25 -> 10.20.20.30 tcp/8443`):
 
@@ -133,17 +141,41 @@ scripts/asa-fcr-coverage-check.py --input $RUN/discovery-fw-dc1-edge01.json \
   --src 10.10.0.25 --dst 10.20.20.30 --proto tcp --port 8443 --output $RUN/flow1-check.json
 scripts/asa-packet-tracer-validate.py $DEV --input $RUN/flow1-check.json \
   --discovery $RUN/discovery-fw-dc1-edge01.json --output $RUN/flow1-trace.json
-scripts/asa-change-commands-generate.py --discovery $RUN/discovery-fw-dc1-edge01.json \
-  --input $RUN/flow1-check.json --fcr FCR-2001 --description "DMZ application access" \
-  --output $RUN/flow1-change.json
 ```
 
 - **Expected:** not allowed inbound (`inside_access_in` line 4) **or** outbound
-  (`dmz-app_access_out` line 3); packet-tracer agrees (`drop`, egress `dmz-app`, same line); two
-  rules prepared, one in each ACL.
-- Repeat for the other flows with `flow2-…`, `flow3-…` and so on, or let B7 do them all.
+  (`dmz-app_access_out` line 3); packet-tracer agrees (`drop`, egress `dmz-app`, same line).
+- Repeat for the other flows with `flow2-…`, `flow3-…` and so on, or let B8 do them all.
 
-### B6. Write the evidence report
+### B6. Prepare one configuration for the whole FCR
+
+Give the script every flow's check file:
+
+```bash
+scripts/asa-change-commands-generate.py --discovery $RUN/discovery-fw-dc1-edge01.json \
+  $(for f in $RUN/flow*-check.json; do echo --input $f; done) \
+  --fcr FCR-2001 --description "DMZ application access" --output $RUN/change.json
+```
+
+- **What it does:** for every flow that isn't allowed, a permit in each ACL that blocks it, placed
+  above the deny that would drop it. Flows that share the same ACL position are merged: one rule
+  for several ports between the same hosts, then for several destinations, then for several
+  sources. A merged rule only ever allows exactly what its flows asked for.
+- **Objects:** an existing object or object-group is reused when it holds **exactly** the
+  addresses (or services) needed, never more: one the ACL already uses comes first, then the most
+  widely used. Otherwise GAI defines a new one: `GAI_H_<ip>` for one host, `GAI_N_<net>_<len>` for
+  one network, `GAI_<FCR>_SRC` / `_DST` / `_SVC` for a group. A new group's members point at
+  existing objects where those exist. One service is written in the rule (`eq 443`).
+- **Expected:** `ready: 1 of 5 flow(s) need nothing ...; 3 need 3 new rule(s) ...; 1 would override
+  an explicit deny`, then one line per flow, one `object:` line per object (`reuse ...` or
+  `new ...`, with the reason), and the commands. It writes `change.json`, `change.config.txt`
+  (what to paste after approval) and `change.rollback.txt`.
+- A flow that overrides an explicit deny is never merged: it is listed separately, to be approved
+  on its own.
+- If a name GAI wants is already taken by an object with other contents, it adds `_2` and never
+  touches the existing object.
+
+### B7. Write the evidence report
 
 ```bash
 scripts/fcr-reviewer-pack-export.py --run-dir $RUN
@@ -151,18 +183,21 @@ scripts/fcr-reviewer-pack-export.py --run-dir $RUN
 
 - **Expected:** `wrote output/fcr/FCR-2001/FCR-2001-evidence.docx` and `review.md`.
 
-### B7. Or everything in one command
+### B8. Or everything in one command
 
 ```bash
 scripts/run-all-asa-fcr-steps.py --fcr-file $FCR $DEV --skip-netbox
 ```
 
-- **Expected:** 20 numbered steps, each showing the exact command it ran, then a table:
-  flow 1 new rules in two ACLs, flow 2 already allowed, flow 3 outbound rule only, flow 4
-  policy-routed out `outside` with a new rule, flow 5 explicitly denied (override kept apart for
-  separate approval). Then `Evidence report: output/fcr/FCR-2001/FCR-2001-evidence.docx`.
+- **Expected:** 16 numbered steps, each showing the exact command it ran: reading and checking
+  the request, login, discovery, two steps per flow, the configuration for the whole FCR, and the
+  report. Then a table: flow 1 new rules in two ACLs, flow 2 already allowed, flow 3 outbound
+  rule only (shared with flow 1 in `dmz-app_access_out`, through a new group of both sources),
+  flow 4 policy-routed out `outside` with a new rule that reuses the object `DMZ_WEB_01`, flow 5
+  explicitly denied (override kept apart for separate approval). Then
+  `Evidence report: output/fcr/FCR-2001/FCR-2001-evidence.docx`.
 
-### B8. Open the report
+### B9. Open the report
 
 Copy it to your laptop (run this **on the laptop**) and open it in Word:
 
@@ -170,18 +205,29 @@ Copy it to your laptop (run this **on the laptop**) and open it in Word:
 scp <user>@<LAB_VM_IP>:~/dev/gnoc_ai/output/fcr/FCR-2001/FCR-2001-evidence.docx .
 ```
 
-Show: **1. Summary** (one line per flow), **2. The request as read** (what GAI took from the
-document and what needs the requester), **3. Evidence per flow** (deciding rules,
-packet-tracer agreeing), **4. Configuration to apply**, with the explicit-deny override kept apart.
+Show:
 
-### B9. The same against the live lab ASA
+- **The decision**, in bold under the first table: nothing to configure (every flow already
+  allowed, or not crossing this firewall), or a configuration waiting for approval.
+- **1. Summary:** one line per flow, with its outcome.
+- **2. The request as read:** what GAI took from the document and what needs the requester.
+- **3. Evidence and proof per flow:** for an allowed flow, the configuration that allows it and
+  packet-tracer agreeing; for the others, what drops them.
+- **4. Configuration to approve:** the new rules (which flows each covers), the objects reused or
+  created and why, and the commands, with the explicit-deny override kept apart. Then 5. Rollback,
+  6. Checks and 7. Approval.
+- **Appendix A:** the full packet-tracer output for every flow.
+
+If every flow is already allowed, sections 5 to 7 are left out: the report is the proof.
+
+### B10. The same against the live lab ASA
 
 Replace the device options and use your FCR from `input/fcr/`:
 
 ```bash
 FCR=input/fcr/<FCR-file>.docx
 DEV="--host <ASA_IP> --cred-ref asa-lab"
-scripts/run-all-asa-fcr-steps.py --fcr-file $FCR $DEV --site DC1
+scripts/run-all-asa-fcr-steps.py --fcr-file $FCR $DEV --site "Ashburn DC"
 ```
 
 - The flows must be ones that cross the lab ASA (how-to 05 D2 helps you choose them).
@@ -216,7 +262,7 @@ Offline (sample FCR, synthetic firewall):
 Live lab ASA, with NetBox:
 
 ```
-/gai-fcr input/fcr/<FCR-file>.docx --host <ASA_IP> --cred-ref asa-lab --site DC1
+/gai-fcr input/fcr/<FCR-file>.docx --host <ASA_IP> --cred-ref asa-lab --site "Ashburn DC"
 ```
 
 - **What happens:** the agent announces each step, runs the script, and explains the result in
@@ -228,12 +274,13 @@ Live lab ASA, with NetBox:
      (the monitoring server). Its reasoning is in `agent-notes.md`.
   2. It checks the request, logs in, discovers the firewall and lists each DMZ's ACLs and
      policy route.
-  3. For each flow: the verdict, the path, packet-tracer agreeing, and what it prepared.
+  3. For each flow: the verdict, the path and packet-tracer agreeing; then one configuration
+     for the whole FCR, saying which existing objects it reused and which it created.
   4. It writes the report into `output/fcr/FCR-2001-agent-<date-time>/` and ends with a table.
 
 ### C3. Show the report
 
-As in B8, from the agent's folder. The report says **Prepared by: GAI scripts, driven by the GAI
+As in B9, from the agent's folder. The report says **Prepared by: GAI scripts, driven by the GAI
 AI agent** and has a section **How the AI agent read the request**.
 
 ---
@@ -258,6 +305,10 @@ AI agent** and has a section **How the AI agent read the request**.
 | A row reported as `not an IP address` | Expected for host names: put the IP in the document, or let the agent list it as "needs the requester". |
 | `fcr-intent-validate.py` fails | Read the listed rows; fix the document (or `intent-reviewed.json`) and run again. |
 | The agent asks permission for a command that is not a GAI script | Answer **No**; it must only run `scripts/...`. |
+| A new object is named `..._2` | An object with GAI's name already exists with other contents; GAI never changes it. Approve as is, or rename before applying. |
+| GAI created a group, but you know one that should have been used | GAI reuses a group only if it holds **exactly** the requested addresses or services. A group with extra members would open more than was asked; adding members to an existing group changes every rule that uses it, so that is an engineer's decision. |
+| `object: reuse ...; identical: X, Y` | Several groups hold the same contents; GAI picked the one the ACL already uses, else the most widely used. Any of them gives the same result. |
+| `change.json` missing when writing the report | The report works out the same configuration from the discovery and the check files; run B6 to get `change.config.txt` too. |
 | The agent says a script is not found or `No module named gai` | You started `claude` without activating the virtual environment: exit, run `source .venv/bin/activate`, start `claude` again. |
 | The NetBox step shows `NEEDS APPROVAL` | Another device already uses that network in NetBox. The agent only reports it; approve it yourself in a normal terminal (how-to 05 D5). |
 | Login fails in either demo | Use the offline commands (`--replay`), as in how-to 05. |

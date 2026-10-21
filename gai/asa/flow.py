@@ -74,6 +74,7 @@ class RuleRef(BaseModel):
     action: str
     text: str
     expanded: str | None = None
+    hitcnt: int | None = None  # how often the ASA matched this line (`show access-list`)
 
 
 class PolicyRouteRef(BaseModel):
@@ -208,7 +209,8 @@ def ace_relation(ace: Ace, flow: Flow) -> Literal["covers", "overlaps", "none", 
 
 
 def _ref(ace: Ace) -> RuleRef:
-    return RuleRef(acl=ace.acl, line=ace.line, action=ace.action, text=ace.text, expanded=ace.expanded)
+    return RuleRef(acl=ace.acl, line=ace.line, action=ace.action, text=ace.text, expanded=ace.expanded,
+                   hitcnt=ace.hitcnt)
 
 
 def _is_catch_all_deny(ace: Ace) -> bool:

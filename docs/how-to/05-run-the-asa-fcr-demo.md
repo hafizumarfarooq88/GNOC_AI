@@ -25,7 +25,7 @@ firewall.**
 | GAI knows which DMZ is on which firewall in which DC | 3 | `netbox-ip-address-check.py` |
 | GAI finds whether the flow is already whitelisted, and by which rule | 4 | `asa-fcr-coverage-check.py` |
 | GAI validates with packet-tracer | 5 | `asa-packet-tracer-validate.py` |
-| GAI prepares the configuration | 6 | `asa-change-commands-generate.py` |
+| GAI prepares one configuration for the FCR, reusing existing objects | 6 | `asa-change-commands-generate.py` |
 
 `scripts/run-all-asa-fcr-steps.py` runs all of them in order: this is what the GAI agent does,
 and every step prints the exact command it ran, so an engineer can repeat it by hand.
@@ -132,7 +132,8 @@ scripts/run-all-asa-fcr-steps.py --fcr FCR-1001 --description "App tier access f
 ```
 
 - **Expected:** step 2 lists every interface with its inbound ACL, outbound ACL and policy
-  route. Then the two NetBox steps, then three steps per flow, ending with a table:
+  route. Then the two NetBox steps, two steps per flow, one step that prepares the configuration
+  for the whole FCR, and the report, ending with a table:
   1. `10.10.0.25 -> 10.20.10.10 tcp/443`: **Already allowed** by `inside_access_in` line 2 (an
      object-group rule); packet-tracer `allow`, same egress and same line.
   2. `-> 10.20.20.30 tcp/8443`: **Not allowed, new rules prepared**: one in `inside_access_in`
@@ -146,6 +147,9 @@ scripts/run-all-asa-fcr-steps.py --fcr FCR-1001 --description "App tier access f
      `PBR_DMZ_WEB_BACKUP` sends it out `outside`. GAI follows the policy route, and
      packet-tracer confirms the same egress.
   6. `10.40.5.5 -> 10.10.0.30`: **Does not cross this firewall** (both reached via `inside`).
+- The configuration step merges flows 2 and 4: both need a permit in `dmz-app_access_out` to the
+  same server on the same port, so they share one rule whose source is a new object-group holding
+  both sources. Flow 5's rule reuses the existing object `DMZ_WEB_01` for `10.20.10.10`.
 - The NetBox steps write the synthetic firewall into your lab NetBox under site `DC1`. Add
   `--skip-netbox` if you don't want that.
 - **The reviewer pack** is in `output/fcr/FCR-1001/review.md`: open it to show what the
