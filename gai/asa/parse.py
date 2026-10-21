@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import ipaddress
 import re
+from collections.abc import Callable
 from typing import Any
 
 from pydantic import BaseModel, Field
@@ -93,6 +94,7 @@ class AsaInterface(BaseModel):
     vlan: int | None = None
     shutdown: bool = False
     policy_route: str | None = None  # route-map name from `policy-route route-map <name>` (PBR)
+    management_only: bool = False
 
     @property
     def network(self) -> str | None:
@@ -143,6 +145,8 @@ class RunningConfig(BaseModel):
     route_map_uses: dict[str, list[str]] = Field(default_factory=dict)
     same_security_inter_interface: bool = False
     multiple_context: bool = False
+    # nameif -> how the ASA itself is managed through it: "ssh 10.0.0.0/24", "snmp-server host 10.1.1.5"...
+    management_access: dict[str, list[str]] = Field(default_factory=dict)
 
 
 def _mask_to_prefixlen(mask: str) -> int:
@@ -189,6 +193,9 @@ def parse_running_config(text: str) -> RunningConfig:
             cfg.same_security_inter_interface = True
         elif top_level and re.match(r"^(context|admin-context)\s", line):
             cfg.multiple_context = True
+        elif top_level and (found := _management_access(stripped)):
+            nameif, what = found
+            cfg.management_access.setdefault(nameif, []).append(what)
         elif current_rm is not None:
             _route_map_line(current_rm, stripped)
         elif current_if is not None:
@@ -216,6 +223,32 @@ def _interface_line(intf: AsaInterface, line: str) -> None:
         intf.shutdown = True
     elif m := re.match(r"^policy-route\s+route-map\s+(\S+)", line):
         intf.policy_route = m.group(1)
+    elif line == "management-only":
+        intf.management_only = True
+
+
+_MGMT_LINES: list[tuple[re.Pattern[str], int, Callable[[re.Match[str]], str]]] = [
+    # (pattern, group holding the nameif, how to describe it)
+    (re.compile(r"^(ssh|http|telnet)\s+(\d+\.\d+\.\d+\.\d+)\s+(\d+\.\d+\.\d+\.\d+)\s+(\S+)$"), 4,
+     lambda m: f"{m.group(1)} from {m.group(2)}/{_mask_to_prefixlen(m.group(3))}"),
+    (re.compile(r"^snmp-server host\s+(\S+)\s+(\d+\.\d+\.\d+\.\d+)"), 1,
+     lambda m: f"snmp-server host {m.group(2)}"),
+    (re.compile(r"^logging host\s+(\S+)\s+(\d+\.\d+\.\d+\.\d+)"), 1, lambda m: f"logging host {m.group(2)}"),
+    (re.compile(r"^ntp server\s+(\d+\.\d+\.\d+\.\d+).*\bsource\s+(\S+)"), 2,
+     lambda m: f"ntp server {m.group(1)}"),
+    (re.compile(r"^aaa-server\s+\S+\s+\((\S+)\)\s+host\s+(\d+\.\d+\.\d+\.\d+)"), 1,
+     lambda m: f"aaa-server host {m.group(2)}"),
+    (re.compile(r"^flow-export destination\s+(\S+)\s+(\d+\.\d+\.\d+\.\d+)"), 1,
+     lambda m: f"flow-export destination {m.group(2)}"),
+]
+
+
+def _management_access(line: str) -> tuple[str, str] | None:
+    """(nameif, what) when a top-level line manages the ASA itself through an interface."""
+    for pattern, group, describe in _MGMT_LINES:
+        if m := pattern.match(line):
+            return m.group(group), describe(m)
+    return None
 
 
 _IPS = r"((?:\d+\.\d+\.\d+\.\d+\s*)+)"
@@ -380,6 +413,8 @@ def _parse_ports(tokens: list[str], i: int) -> tuple[PortSpec | None, int]:
         p = port_number(tokens[i + 1])
         return PortSpec(text=f"eq {tokens[i + 1]}", ranges=[(p, p)]), i + 2
     if op == "range":
+        if re.fullmatch(r"\d+\.\d+\.\d+\.\d+", tokens[i + 1]):
+            return None, i  # `range <ip> <ip>` is the next address (a range object), not ports
         a, b = port_number(tokens[i + 1]), port_number(tokens[i + 2])
         return PortSpec(text=f"range {tokens[i + 1]} {tokens[i + 2]}", ranges=[(a, b)]), i + 3
     if op == "gt":
@@ -545,6 +580,17 @@ class TraceResult(BaseModel):
                    for p in self.phases)
 
     @property
+    def delivery_only_drop(self) -> bool:
+        """Dropped only for lack of an ARP/neighbour entry, after every policy phase allowed it.
+
+        packet-tracer ends with ``(no-adjacency) No valid adjacency`` when the destination (or next
+        hop) doesn't answer ARP: the host is down or doesn't exist. The firewall policy allowed it.
+        """
+        reason = (self.drop_reason or "").lower()
+        return (self.action == "drop" and "adjacency" in reason
+                and not any(p.result.upper() == "DROP" for p in self.phases if p.type != "ROUTE-LOOKUP"))
+
+    @property
     def pbr_phases(self) -> list[TracePhase]:
         return [p for p in self.phases if p.type.startswith("PBR")]
 
@@ -608,3 +654,48 @@ def parse_packet_tracer(text: str) -> TraceResult:
     if m := re.search(r"^Drop-reason:\s*(.+?)(?:,\s*Drop-location:.*)?$", text, re.M):
         res.drop_reason = m.group(1).strip()
     return res
+
+
+# --------------------------------------------------------------------------------------------
+# show arp, routing neighbours (optional discovery outputs; used to classify segments)
+# --------------------------------------------------------------------------------------------
+
+
+class ArpEntry(BaseModel):
+    interface: str  # nameif
+    ip: str
+    mac: str
+
+
+class RoutingNeighbor(BaseModel):
+    protocol: str  # ospf / bgp / eigrp
+    ip: str
+    interface: str | None = None  # nameif, when the output names it
+
+
+_IP = r"\d+\.\d+\.\d+\.\d+"
+_MAC = r"[0-9a-fA-F]{4}\.[0-9a-fA-F]{4}\.[0-9a-fA-F]{4}"
+
+
+def parse_show_arp(text: str) -> list[ArpEntry]:
+    """`show arp`: `<nameif> <ip> <mac> <age>` per line."""
+    out: list[ArpEntry] = []
+    for line in text.splitlines():
+        if m := re.match(rf"^\s*(\S+)\s+({_IP})\s+({_MAC})\b", line):
+            out.append(ArpEntry(interface=m.group(1), ip=m.group(2), mac=m.group(3).lower()))
+    return out
+
+
+def parse_routing_neighbors(ospf: str = "", bgp: str = "", eigrp: str = "") -> list[RoutingNeighbor]:
+    """Neighbours from `show ospf neighbor`, `show bgp summary` and `show eigrp neighbors`."""
+    out: list[RoutingNeighbor] = []
+    for line in ospf.splitlines():  # <neighbor id> <pri> <state> <dead> <address> <interface>
+        if m := re.match(rf"^\s*{_IP}\s+\d+\s+\S+\s+\S+\s+({_IP})\s+(\S+)\s*$", line):
+            out.append(RoutingNeighbor(protocol="ospf", ip=m.group(1), interface=m.group(2)))
+    for line in bgp.splitlines():  # <neighbor> <version> <as> ...
+        if m := re.match(rf"^\s*({_IP})\s+4\s+\d+(?:\.\d+)?\s+\d+", line):
+            out.append(RoutingNeighbor(protocol="bgp", ip=m.group(1)))
+    for line in eigrp.splitlines():  # <h> <address> <interface> <hold> ...
+        if m := re.match(rf"^\s*\d+\s+({_IP})\s+(\S+)\s+\d+", line):
+            out.append(RoutingNeighbor(protocol="eigrp", ip=m.group(1), interface=m.group(2)))
+    return out

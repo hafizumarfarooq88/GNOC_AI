@@ -25,7 +25,7 @@ import sys
 from pathlib import Path
 
 from gai.asa.cli import add_device_options, now, result
-from gai.asa.discovery import DISCOVERY_COMMANDS, collect, save
+from gai.asa.discovery import DISCOVERY_COMMANDS, OPTIONAL_COMMANDS, collect, save
 from gai.asa.session import open_session
 from gai.results import RunResult
 from gai.script_common import build_parser, run
@@ -38,7 +38,8 @@ def main(args: argparse.Namespace) -> RunResult:
     out = Path(args.output or f"output/asa/{args.host}.json")
     if args.dry_run:
         return result(NAME, args.host, started,
-                      [f"would run `{c}`" for c in DISCOVERY_COMMANDS] + [f"would write {out}"])
+                      [f"would run `{c}`" for c in (*DISCOVERY_COMMANDS, *OPTIONAL_COMMANDS)]
+                      + [f"would write {out}"])
     with open_session(args.host, args.cred_ref, args.enable_ref, args.replay, args.port) as asa:
         disc = collect(asa, raw_dir=out.with_suffix(".raw"))
     if disc.config.multiple_context:

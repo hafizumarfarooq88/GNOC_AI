@@ -25,6 +25,7 @@ class TraceComparison(BaseModel):
     agrees: bool = True
     matches: list[str] = Field(default_factory=list)  # what the ASA and GAI agree on
     disagreements: list[str] = Field(default_factory=list)
+    notes: list[str] = Field(default_factory=list)  # facts the reader needs that are not a disagreement
 
 
 def normalise_ace(line: str) -> str:
@@ -68,13 +69,20 @@ def _check_acl(out: TraceComparison, hits: list[TraceAcl], acl: str, rule: RuleR
 def compare(check: FlowCheck, trace: TraceResult) -> TraceComparison:
     """Action, egress interface and the ACLs and lines applied, ASA versus GAI."""
     out = TraceComparison(expected_action=EXPECTED_ACTION.get(check.verdict))
+    action = trace.action
+    if trace.delivery_only_drop:
+        # Every policy phase allowed it; the ASA only lacks an ARP entry for the host.
+        action = "allow"
+        out.notes.append(f"Every policy phase allowed the packet; the ASA stopped only at delivery "
+                         f"({trace.drop_reason}): the destination or next hop does not answer ARP, so "
+                         "the host is down or does not exist yet. The firewall policy result is allow.")
 
     # 1. Allow or drop.
     if out.expected_action is not None:
-        if trace.action == out.expected_action:
-            out.matches.append(f"action {trace.action}")
+        if action == out.expected_action:
+            out.matches.append(f"action {action}" + (" (by policy)" if action != trace.action else ""))
         else:
-            out.disagreements.append(f"The ASA says {trace.action}, GAI's check said {check.verdict}.")
+            out.disagreements.append(f"The ASA says {action}, GAI's check said {check.verdict}.")
 
     # 2. The path: the egress interface catches policy routing or NAT GAI didn't follow.
     asa_egress = (trace.output_interface or "").strip()
@@ -99,11 +107,11 @@ def compare(check: FlowCheck, trace: TraceResult) -> TraceComparison:
                                      "trace shows no policy-routing phase.")
 
     # 3. The ACLs and lines, only when GAI's verdict predicts them.
-    if out.expected_action is not None and trace.action == out.expected_action:
+    if out.expected_action is not None and action == out.expected_action:
         inbound = [h for h in trace.acls if h.direction in ("in", "global")]
         outbound = [h for h in trace.acls if h.direction == "out"]
         in_verdict = check.inbound_verdict or check.verdict
-        if trace.action == "drop" and in_verdict in _DENIED:
+        if action == "drop" and in_verdict in _DENIED:
             if check.matched_rule is None:
                 if trace.implicit_drop:
                     out.matches.append(f"inbound ACL {check.acl} implicit deny")
@@ -112,7 +120,7 @@ def compare(check: FlowCheck, trace: TraceResult) -> TraceComparison:
                                              "dropped it on a configured line or elsewhere.")
             else:
                 _check_acl(out, inbound, check.matched_rule.acl, check.matched_rule, "DROP", "inbound")
-        elif trace.action == "drop" and check.outbound is not None:
+        elif action == "drop" and check.outbound is not None:
             if check.matched_rule is not None:
                 _check_acl(out, inbound, check.matched_rule.acl, check.matched_rule, "ALLOW", "inbound")
             ob = check.outbound
@@ -124,7 +132,7 @@ def compare(check: FlowCheck, trace: TraceResult) -> TraceComparison:
                                              "ASA dropped it elsewhere.")
             else:
                 _check_acl(out, outbound, ob.acl, ob.matched_rule, "DROP", "outbound")
-        elif trace.action == "allow":
+        elif action == "allow":
             if check.matched_rule is not None:
                 _check_acl(out, inbound, check.matched_rule.acl, check.matched_rule, "ALLOW", "inbound")
             elif inbound:

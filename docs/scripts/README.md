@@ -29,13 +29,13 @@ or 2 (some devices failed).
 | Script | Changes firewalls | What it does | Run it when |
 | --- | --- | --- | --- |
 | `fmc-api-responses-record.py` | No | Saves sanitized FMC API responses as test fixtures | Recording offline test fixtures from an FMC |
-| `asa-command-outputs-record.py` | No | Saves sanitized ASA `show` outputs as test fixtures | Recording offline test fixtures from an ASA |
+| `asa-command-outputs-record.py` | No | Saves sanitized ASA outputs (show and packet-tracer) that replay offline: names and addresses mapped the same way in every file, network structure kept, nothing written if any output can't be made safe | Recording offline test fixtures, or a firewall to rehearse a demo offline |
 | `asa-firewall-login-check.py` | No | Logs in over SSH and reports hostname, version, model, uptime | First contact with an ASA; checking GAI's credentials |
 | `asa-firewall-config-collect.py` | No | Reads interfaces, routes, ACLs (object-groups expanded) and objects into one discovery file | Before checking any FCR on that ASA |
 | `asa-fcr-coverage-check.py` | No | Says whether the ASA already allows a flow (inbound and outbound ACLs, after policy routing), which rules decide, and where new rules go (offline, on the discovery file) | For each flow in an FCR |
 | `asa-packet-tracer-validate.py` | No | Runs packet-tracer on the ASA and compares allow/drop, egress interface and the ACL lines applied with GAI's check; any difference fails | After the coverage check, before preparing a change |
 | `asa-change-commands-generate.py` | No | Writes the ASA commands (a permit in every ACL that blocks the flow), rollback and before/after checks for an engineer to review | When a flow needs a new rule |
-| `netbox-ipam-sync.py` | No (writes NetBox) | Puts each firewall's interfaces, IPs, connected networks and zones (nameif) into NetBox; never deletes | After collecting a firewall; on a schedule to keep NetBox current |
+| `netbox-ipam-sync.py` | No (writes NetBox) | Puts each firewall's interfaces, IPs (and standby IPs), connected networks, VLANs and zones (nameif) into NetBox; classifies each segment (management, transit / uplink, DMZ); holds back a network another device already uses until a person approves it (`--approve-shared`, refused inside Claude Code); `--interface` syncs one DMZ at a time; marks what the firewall dropped as deprecated, never deletes | After collecting a firewall; on a schedule to keep NetBox current |
 | `netbox-ip-address-check.py` | No | Says which DC, firewall and zone (DMZ) an IP lives in, from NetBox | Working out which firewall an FCR touches |
 | `fcr-word-intent-import.py` | No | Reads an FCR Word document (header fields and the flows table) into the intent file GAI works from; reports what it could not read or had to assume | When an FCR arrives as a .docx |
 | `fcr-intent-validate.py` | No | Checks an intent file (imported, or edited by a person or the AI agent): FCR number, addresses, protocols, ports | Before checking the firewall |

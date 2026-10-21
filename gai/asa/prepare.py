@@ -132,6 +132,17 @@ def prepare(disc: Discovery, check: FlowCheck, fcr_id: str, description: str = "
     stages = _stages(check)
     if check.verdict == "needs_engineer" or not stages:
         return PreparedChange(status="needs_engineer", reason=check.reason, warnings=check.warnings)
+    related = check.partial_rules + (check.outbound.partial_rules if check.outbound else [])
+    for st in stages:
+        # A permit added below a deny that blocks part of the flow opens nothing for that part.
+        denies = [r for r in related if r.acl == st.acl and r.action == "deny"
+                  and (st.insert_before_line is None or r.line < st.insert_before_line)]
+        if st.verdict == "partial" and denies:
+            lines = ", ".join(f"line {r.line} `{r.text}`" for r in denies)
+            return PreparedChange(status="needs_engineer", warnings=check.warnings,
+                                  reason=f"{check.reason} In {st.acl}, {lines} deny part of this flow before "
+                                         "any new permit could take effect; an engineer must decide whether "
+                                         "to change those lines.")
 
     warnings = list(check.warnings)
     for st in stages:

@@ -27,6 +27,9 @@ Arguments: `$ARGUMENTS`
    plainly, mark that flow "engineer must investigate", and carry on with the other flows.
 4. Nothing is changed on any firewall. Say so in your final answer.
 5. Every interpretation you make goes into `agent-notes.md`, so a reviewer can check it.
+6. Never pass `--approve-shared` (the script refuses it here anyway): approving a network shared
+   with other devices is a person's decision. A `NEEDS APPROVAL` line from the NetBox step goes
+   into your final answer under "needs a person", quoted.
 
 ## Steps
 
@@ -71,7 +74,8 @@ Tell the user, per interface, its inbound ACL, outbound ACL and policy route (th
 the summary), and which interfaces the request's flows will cross.
 
 **6. NetBox** (skip with `--skip-netbox`).
-`scripts/netbox-ipam-sync.py --input RUN/discovery-<host>.json --site <site>`, then
+`scripts/netbox-ipam-sync.py --input RUN/discovery-<host>.json --site <site>` (say which segments
+it classified as management or transit, and quote any `NEEDS APPROVAL` line), then
 `scripts/netbox-ip-address-check.py --ip <ip> ... --output RUN/locations.json` with every source and
 destination IP of the flows (for a subnet, its network address). Say which DC, firewall and DMZ each
 endpoint is in, and which ones are reached through a router.
@@ -85,7 +89,8 @@ scripts/asa-change-commands-generate.py --discovery RUN/discovery-<host>.json --
 ```
 
 After each flow, say in plain words: already allowed (by which ACL and line) or not; the path
-(ingress -> egress, and any policy route); whether packet-tracer on the ASA agreed; and what was
+(ingress -> egress, and any policy route); whether packet-tracer on the ASA agreed (a `note:` about
+`no-adjacency` means the policy allows it but the destination host is down: say so); and what was
 prepared (one rule, rules in two ACLs, or nothing). If the change overrides an explicit deny, say
 clearly that it needs separate approval.
 

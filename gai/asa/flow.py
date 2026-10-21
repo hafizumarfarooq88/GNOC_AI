@@ -407,6 +407,10 @@ def _unknown_warning(decision: AclDecision, acl_name: str) -> str | None:
     return None
 
 
+def _sentence(text: str) -> str:
+    return text[:1].upper() + text[1:]
+
+
 def check_flow(flow: Flow, cfg: RunningConfig, routes: list[Route],
                acls: dict[str, list[Ace]]) -> FlowCheck:
     """Verdict for one flow on one ASA: its path, and the inbound and outbound rules that decide it."""
@@ -415,6 +419,16 @@ def check_flow(flow: Flow, cfg: RunningConfig, routes: list[Route],
         return FlowCheck(flow=flow, verdict="needs_engineer",
                          reason=f"Protocol {flow.protocol!r} is not checked automatically yet.")
     src, dst = flow.src_net(), flow.dst_net()
+    # A shut-down interface has no connected route, so the routing table alone would send its
+    # hosts out the default route and call the flow "not in path".
+    down = [f"{side} {net} is in {i.nameif} ({i.network}, {i.name}), which is shut down on this firewall"
+            for side, net in (("source", src), ("destination", dst))
+            for i in cfg.interfaces
+            if i.nameif and i.shutdown and i.network and net.overlaps(ipaddress.ip_network(i.network))]
+    if down:
+        return FlowCheck(flow=flow, verdict="needs_engineer", warnings=warnings,
+                         reason=_sentence("; ".join(down)) + ". The segment is configured but not in "
+                                "service: an engineer must confirm whether it should be brought up.")
     ing = _route_for_network(routes, src, warnings, "source")
     egr = _route_for_network(routes, dst, warnings, "destination")
     pbr: PolicyRouteRef | None = None

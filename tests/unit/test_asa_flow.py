@@ -293,3 +293,62 @@ def test_ace_lines_compare_across_commands():
     from gai.asa.validate import normalise_ace
     assert normalise_ace("access-list A extended permit tcp any4 host 10.0.0.1 eq https log interval 300") == \
         normalise_ace("permit tcp any host 10.0.0.1 eq https")
+
+
+@pytest.mark.parametrize(("body", "src_ports", "dst_range", "dst_ports"), [
+    # `show access-list` expands a range object as `range <ip> <ip>`; it is an address, not ports.
+    ("extended permit tcp 10.1.156.0 255.255.254.0 range 10.1.216.210 10.1.216.219 eq 8080",
+     "", ("10.1.216.210", "10.1.216.219"), (8080, 8080)),
+    ("extended permit udp host 10.1.21.19 range 10.1.252.102 10.1.252.126 eq 8082",
+     "", ("10.1.252.102", "10.1.252.126"), (8082, 8082)),
+    ("extended permit tcp host 10.1.18.252 range 10.1.200.21 10.1.207.228 range 1024 1026",
+     "", ("10.1.200.21", "10.1.207.228"), (1024, 1026)),
+    ("extended permit tcp host 10.1.18.252 range 1024 1026 range 10.1.2.1 10.1.2.9 eq 22",
+     "range 1024 1026", ("10.1.2.1", "10.1.2.9"), (22, 22)),
+])
+def test_address_range_after_source(body, src_ports, dst_range, dst_ports):
+    import ipaddress
+
+    from gai.asa.parse import parse_ace_body
+    ace = parse_ace_body("A", 1, body)
+    lo, hi = (int(ipaddress.ip_address(a)) for a in dst_range)
+    assert ace.parsed and ace.destination.kind == "range" and ace.destination.ranges == [(lo, hi)]
+    assert ace.source_ports.text == src_ports and ace.destination_ports.ranges == [dst_ports]
+
+
+def test_drop_for_lack_of_arp_is_a_policy_allow(disc):
+    """Real ASA: every policy phase allows, then `(no-adjacency)` because the host is down."""
+    from gai.asa.validate import compare
+    c = check(disc, "10.10.0.25", "10.20.10.10", port="443")
+    text = (LAB / "packet-tracer_input_inside_tcp_10.10.0.25_40000_10.20.10.10_443.txt").read_text()
+    text = text.replace("Action: allow", "Action: drop\nDrop-reason: (no-adjacency) No valid adjacency")
+    trace = parse_packet_tracer(text)
+    assert trace.action == "drop" and trace.delivery_only_drop
+    cmp = compare(c, trace)
+    assert cmp.agrees and "action allow (by policy)" in cmp.matches
+    assert "does not answer ARP" in cmp.notes[0]
+    # A real ACL drop is never mistaken for a delivery problem.
+    acl_drop = parse_packet_tracer((LAB / "packet-tracer_input_inside_tcp_10.10.0.25_40000_10.20.20.30_8443.txt")
+                                   .read_text())
+    assert acl_drop.action == "drop" and not acl_drop.delivery_only_drop
+
+
+def test_host_on_a_shut_down_interface_needs_an_engineer(disc):
+    cfg = disc.config.model_copy(deep=True)
+    web = next(i for i in cfg.interfaces if i.nameif == "dmz-web")
+    web.shutdown = True
+    routes = [r for r in disc.routes if r.interface != "dmz-web"]  # the ASA drops its connected route
+    c = check_flow(Flow(source="10.10.0.25", destination="10.20.10.10", protocol="tcp", port="443"),
+                   cfg, routes, disc.acls)
+    assert c.verdict == "needs_engineer" and "dmz-web" in c.reason and "shut down" in c.reason
+    assert c.reason[0].isupper()
+
+
+def test_permit_below_a_partial_deny_is_not_prepared(disc):
+    from gai.asa.flow import RuleRef
+    c = check(disc, "10.10.0.25", "10.20.20.30", port="8443")
+    c = c.model_copy(update={"verdict": "partial", "inbound_verdict": "partial", "insert_before_line": None,
+                             "partial_rules": [RuleRef(acl=c.acl, line=2, action="deny",
+                                                       text="deny tcp any host 10.20.20.30 range 8000 9000")]})
+    change = prepare(disc, c, "FCR-1")
+    assert change.status == "needs_engineer" and "line 2" in change.reason

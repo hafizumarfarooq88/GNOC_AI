@@ -13,17 +13,27 @@ from pydantic import BaseModel, Field
 
 from gai.asa.parse import (
     Ace,
+    ArpEntry,
     AsaVersion,
     Route,
+    RoutingNeighbor,
     RunningConfig,
+    parse_routing_neighbors,
     parse_running_config,
     parse_show_access_list,
+    parse_show_arp,
     parse_show_route,
     parse_show_version,
 )
-from gai.asa.session import AsaCommandRunner, command_filename
+from gai.asa.session import AsaCommandRunner, AsaError, command_filename
+from gai.logging import get_logger
+
+logger = get_logger("gai.asa.discovery")
 
 DISCOVERY_COMMANDS = ("show version", "show running-config", "show route", "show access-list")
+# Context for classifying each segment in NetBox (management, P2P link, DMZ). A firewall or a
+# recording without them is still discovered; the classification just has less evidence.
+OPTIONAL_COMMANDS = ("show arp", "show ospf neighbor", "show bgp summary", "show eigrp neighbors")
 
 
 class Discovery(BaseModel):
@@ -33,6 +43,8 @@ class Discovery(BaseModel):
     config: RunningConfig
     routes: list[Route] = Field(default_factory=list)
     acls: dict[str, list[Ace]] = Field(default_factory=dict)
+    arp: list[ArpEntry] | None = None  # None: `show arp` was not available
+    neighbors: list[RoutingNeighbor] = Field(default_factory=list)
 
     @property
     def name(self) -> str:
@@ -77,6 +89,14 @@ def collect(session: AsaCommandRunner, raw_dir: Path | None = None) -> Discovery
         if raw_dir is not None:
             raw_dir.mkdir(parents=True, exist_ok=True)
             (raw_dir / command_filename(cmd)).write_text(outputs[cmd], encoding="utf-8")
+    for cmd in OPTIONAL_COMMANDS:
+        try:
+            outputs[cmd] = session.run(cmd)
+        except AsaError as exc:
+            logger.info("%s not available: %s", cmd, exc)
+            continue
+        if raw_dir is not None:
+            (raw_dir / command_filename(cmd)).write_text(outputs[cmd], encoding="utf-8")
     config = parse_running_config(outputs["show running-config"])
     return Discovery(
         host=session.host,
@@ -85,6 +105,10 @@ def collect(session: AsaCommandRunner, raw_dir: Path | None = None) -> Discovery
         config=config,
         routes=parse_show_route(outputs["show route"]),
         acls=parse_show_access_list(outputs["show access-list"]),
+        arp=parse_show_arp(outputs["show arp"]) if "show arp" in outputs else None,
+        neighbors=parse_routing_neighbors(outputs.get("show ospf neighbor", ""),
+                                          outputs.get("show bgp summary", ""),
+                                          outputs.get("show eigrp neighbors", "")),
     )
 
 

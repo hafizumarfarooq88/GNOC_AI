@@ -13,7 +13,7 @@ firewall.**
 | **Time needed** | 30 minutes to prepare, 10 minutes to present |
 | **You need** | The repository in `~/dev/gnoc_ai` with its virtual environment, a lab ASA reachable over SSH, NetBox running (how-to 01) |
 | **Changes firewalls** | No. Only `show` and `packet-tracer` commands are sent; anything else is refused in code. |
-| **Last updated** | 2026-10-19 |
+| **Last updated** | 2026-10-21 |
 
 **What each step proves, in management's terms**
 
@@ -197,9 +197,12 @@ scripts/run-all-asa-fcr-steps.py --fcr FCR-2001 --description "<what the request
 
 ### D4. Show NetBox
 
-In the browser: **Devices** (the firewall, site, role Firewall), the device's **Interfaces**
-(label = nameif = the zone), **IPAM › Prefixes** (each connected network, described as
-`<nameif> on <firewall>`). Then in the terminal:
+In the browser: **Devices** (the firewall, site, role Firewall, primary IPv4 = the address GAI
+logged in to), the device's **Interfaces** (label = nameif = the zone), **IPAM › IP Addresses**
+(the firewall's address, and its failover standby address, on each interface), **IPAM › Prefixes**
+(each connected network, described as `<nameif> on <firewall>`, linked to its VLAN) and
+**IPAM › VLANs** (each sub-interface VLAN, named after the nameif). Everything GAI manages carries
+the tag `gai-managed`. Then in the terminal:
 
 ```bash
 scripts/netbox-ip-address-check.py --ip <an IP in a DMZ> --ip <an IP behind a router>
@@ -210,6 +213,80 @@ scripts/netbox-ip-address-check.py --ip <an IP in a DMZ> --ip <an IP behind a ro
 - Run `scripts/netbox-ipam-sync.py --input output/asa/lab-asa.json --site <DC>` again: it
   reports `no changes`. Change an interface description on the ASA, collect again and sync: it
   reports exactly that update. That is how NetBox stays current.
+- What sync does with what it finds:
+
+  | In NetBox | Sync |
+  | --- | --- |
+  | Missing | Creates it. |
+  | Already there, created by a person | Adopts it (adds the tag), fixes a wrong mask or missing site; keeps the person's description. |
+  | Different from the firewall | Updates only the fields that differ and lists them. |
+  | No longer on the firewall | Address, prefix, VLAN: marked **Deprecated** (active again if it comes back). Interface: listed as `stale`. Nothing is ever deleted. |
+  | Address held by another device, prefix scoped to another site | Reported as `conflict` and left as is: a person decides. |
+  | A network another device already uses | Held back as `NEEDS APPROVAL` unless it is a management or P2P network (D5). |
+
+### D5. Fill NetBox one DMZ at a time, then everything
+
+Use this the first time GAI writes into a NetBox, or after changing GAI's NetBox code. Each
+step is safe to repeat.
+
+**What GAI checks before it writes a network.** For each interface, GAI looks in NetBox for
+other devices already using that network: an address on another device's interface or a
+virtual machine, or a more specific network inside it. If it finds one, it writes **nothing**
+for that interface and prints `NEEDS APPROVAL` with what it found. Two kinds of network are
+shared by design and go ahead without asking, because GAI recognises them from the firewall
+itself:
+
+| GAI calls it | Because the firewall shows | Shared without asking? |
+| --- | --- | --- |
+| **Management** | Two or more of: `management-only`, a name like `mgmt`/`management`, the address GAI logged in to, `ssh`/`http`/`snmp-server`/`logging`/`ntp`/`aaa-server` lines naming the interface | Yes |
+| **Transit / uplink** (strong) | A /30 or /31; or a small subnet with routes or a routing neighbour through it | Yes, and the other end's address is recorded |
+| **Transit / uplink** (weak) | A larger segment that routes lead through (e.g. the default route) | No: approval if another device uses it |
+| **Server segment (DMZ)** | Anything else | No: approval if another device uses it |
+
+The class and its evidence are written on the prefix: **Role** and **Comments**
+(`GAI: Transit / uplink (strong: /30 point-to-point subnet; ...)`).
+
+1. **Preview one DMZ** (nothing is written):
+
+   ```bash
+   scripts/netbox-ipam-sync.py --input output/asa/lab-asa.json --site <DC> --interface <one DMZ nameif> --dry-run
+   ```
+
+   - **Purpose:** `--interface` limits the sync to that interface (repeat it for several).
+     Nothing is marked stale in this mode, so the other DMZs are untouched.
+   - **Expected:** `would create ...` lines for the device, that interface, its VLAN, prefix and
+     the firewall's addresses, and a `segment:` line with GAI's classification.
+2. **Write it:** the same command without `--dry-run`. Then check it in NetBox: IPAM › Prefixes,
+   IPAM › VLANs, IPAM › IP Addresses, and the firewall's Interfaces tab.
+3. **Run it again:** it must say `no changes`.
+4. **The management interface and P2P links:** run step 1 and 2 with `--interface <management
+   nameif> --interface <P2P nameif>`. Expected: `shared: ... Management (strong: ...): expected
+   to be shared`, the prefixes tagged `gai-shared`, and for a P2P link a line `created IP <x>
+   (other end of ...)`.
+5. **Repeat** for the other DMZs you want to check one by one.
+6. **Everything:** run without `--interface`, first with `--dry-run`, then for real; then for
+   each other firewall. From then on a plain sync keeps NetBox current, including marking what
+   the firewall no longer has as deprecated.
+
+**When you see `NEEDS APPROVAL`:**
+
+```
+NEEDS APPROVAL: 10.20.20.0/24 (dmz-app, Server segment (DMZ) ...): also used in NetBox by
+dmz-sw01 Vlan220 (10.20.20.5). Nothing written for it. If that is correct, rerun with
+--approve-shared 10.20.20.0/24
+```
+
+- Check in NetBox whether the other device really is on that network. If it is wrong, fix it in
+  NetBox and sync again.
+- If it is right, approve it **in your own terminal** (not inside Claude Code: the script refuses
+  approvals there, so the AI agent can never approve one):
+
+  ```bash
+  scripts/netbox-ipam-sync.py --input output/asa/lab-asa.json --site <DC> --approve-shared 10.20.20.0/24
+  ```
+
+  The prefix is tagged `gai-shared`, so it is not asked again for this or any other firewall.
+  You can also pre-approve a network by adding the tag `gai-shared` to its prefix in NetBox.
 
 ---
 
@@ -263,6 +340,14 @@ and interface, and policy routes to `Null0`. All of these give `needs_engineer` 
 | --- | --- |
 | Login fails or hangs | Switch to the offline run (Part C); explain it is the same code on recorded outputs. |
 | `NetBox refused the API token` | Redo B3 (token must be write-enabled), or add `--skip-netbox`. |
+| `conflict: ... already assigned to ...` | Another device holds that address in NetBox. Check which one is right and fix it in NetBox; sync again. |
+| `the discovery has no named interfaces` | The discovery file is empty or broken: collect the firewall again before syncing. |
+| `NEEDS APPROVAL: <network> ...` | Another device already uses that network in NetBox. Follow "When you see NEEDS APPROVAL" in D5. |
+| `--approve-shared is refused inside Claude Code` | Approvals are a person's decision: run the command in a normal terminal, not in Claude Code or with `!`. |
+| `has no interface named <x>` (with `--interface`) | Use the nameif exactly as the list in the message shows it (case does not matter). |
+| `SSH ... failed: ... Incompatible ssh peer (no acceptable host key)` | The ASA offers only the old `ssh-rsa` host key. GAI pins paramiko 4.0.0, which still accepts it: run `pip install -e '.[dev]'` again in the virtual environment. |
+| Packet-tracer `drop` with `(no-adjacency) No valid adjacency`, but `ASA agrees` and a `note:` | Every policy phase allowed the packet; the destination host does not answer ARP (it is down or doesn't exist yet). The policy result is allow: expected for lab VMs that are off. |
+| `needs_engineer`: `... is in <DMZ> ..., which is shut down on this firewall` | The segment is configured but the interface is shut down. An engineer decides whether to bring it up. |
 | `NetBox not reachable` | Check `NETBOX_URL`; `sudo gaictl status` shows whether NetBox runs. |
 | `needs_engineer` verdict | GAI found something it won't guess about (no ACL on the interface, time-ranges, user rules, a policy route it can't follow). Read the reason aloud; that's the intended behaviour. |
 | Packet-tracer step `FAILED` with `DIFFERENT: The ASA sends it out X, GAI expected Y` | The ASA routed the flow differently: usually NAT or a policy route GAI doesn't model. Open the trace JSON (`output/fcr/<FCR>/flowN-trace.json`, `phases`) to see which phase did it. That's the safety net working; say so. |

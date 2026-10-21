@@ -19,7 +19,7 @@ changed on any firewall.**
 | **Time needed** | 15 minutes to prepare; about 5 minutes for demo 1 and 5–10 minutes for demo 2 |
 | **You need** | Everything from how-to 05 Part B (virtual environment, ASA login, NetBox token); Claude Code signed in (how-to 03) for demo 2 |
 | **Changes firewalls** | No |
-| **Last updated** | 2026-10-20 |
+| **Last updated** | 2026-10-21 |
 
 **Conventions:** `<something>` means "replace with your own value". Lines starting with `#` are
 comments.
@@ -259,4 +259,5 @@ AI agent** and has a section **How the AI agent read the request**.
 | `fcr-intent-validate.py` fails | Read the listed rows; fix the document (or `intent-reviewed.json`) and run again. |
 | The agent asks permission for a command that is not a GAI script | Answer **No**; it must only run `scripts/...`. |
 | The agent says a script is not found or `No module named gai` | You started `claude` without activating the virtual environment: exit, run `source .venv/bin/activate`, start `claude` again. |
+| The NetBox step shows `NEEDS APPROVAL` | Another device already uses that network in NetBox. The agent only reports it; approve it yourself in a normal terminal (how-to 05 D5). |
 | Login fails in either demo | Use the offline commands (`--replay`), as in how-to 05. |

@@ -94,6 +94,7 @@ def render_review(fcr: str, description: str, firewall: dict[str, Any], flows: l
                     "**Disagrees with GAI's rule check - engineer must investigate before approval.**", ""]
             out += [f"- same as GAI: {m}" for m in t.get("matches") or []]
             out += [f"- **different:** {d}" for d in t.get("disagreements") or []]
+            out += [f"- note: {n}" for n in t.get("notes") or []]
             out.append("")
             applied = [f"access-group {a['acl']} {a['direction']}"
                        + (f" interface {a['interface']}" if a.get("interface") else "") + f" -> {a['result']}"

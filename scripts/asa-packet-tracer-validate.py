@@ -50,7 +50,8 @@ def main(args: argparse.Namespace) -> RunResult:
         trace = parse_packet_tracer(asa.run(cmd))
     cmp = compare(check, trace)
     out = {"command": cmd, "expected": cmp.expected_action, "agrees": cmp.agrees,
-           "matches": cmp.matches, "disagreements": cmp.disagreements, **trace.summary(),
+           "matches": cmp.matches, "disagreements": cmp.disagreements, "notes": cmp.notes,
+           **trace.summary(),
            "phases": [p.model_dump() for p in trace.phases]}
     if args.output:
         write_json(args.output, out)
@@ -59,6 +60,7 @@ def main(args: argparse.Namespace) -> RunResult:
                 for a in trace.acls]
     changes += [f"  policy route: {line}" for line in out["policy_route"]]
     changes += [f"  same as GAI: {m}" for m in cmp.matches]
+    changes += [f"  note: {n}" for n in cmp.notes]
     if cmp.agrees:
         changes.append(f"ASA agrees with GAI's check ({check.verdict})")
         return result(NAME, args.host, started, changes)

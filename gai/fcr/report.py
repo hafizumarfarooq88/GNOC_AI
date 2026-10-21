@@ -321,6 +321,8 @@ def render_docx(b: RunBundle, path: str | Path) -> Path:
                 doc.add_paragraph(f"Same as GAI: {m}", style="List Bullet")
             for d in t.get("disagreements") or []:
                 doc.add_paragraph(f"Different: {d}", style="List Bullet")
+            for n in t.get("notes") or []:
+                doc.add_paragraph(f"Note: {n}", style="List Bullet")
             acls = t.get("acls") or []
             applied = [f"access-group {a['acl']} {a['direction']}"
                        + (f" interface {a['interface']}" if a.get("interface") else "") + f" -> {a['result']}"
