@@ -28,7 +28,7 @@ from collections.abc import Iterable
 from pydantic import BaseModel, Field
 
 from gai.asa.discovery import Discovery
-from gai.asa.flow import Flow, FlowCheck, RuleRef
+from gai.asa.flow import Flow, FlowCheck, RuleRef, ace_relation
 from gai.asa.objects import ANY_PORTS, Catalog, Service, norm_networks, norm_services
 
 Net = ipaddress.IPv4Network
@@ -419,19 +419,50 @@ def consolidate(atoms: dict[_Atom, set[int]]) -> list[tuple[list[Net], list[Net]
     return sorted(out, key=lambda r: min(r[3]))
 
 
+_Place = tuple[str, str, int | None]  # ACL, kind, insert before line (None: at the end)
+
+
+def _lift(disc: Discovery, atoms: dict[_Place, dict[_Atom, set[int]]], flows: dict[_Atom, Flow]) -> None:
+    """Move permits up to the FCR's highest insertion point in the same ACL, so they share its rules.
+
+    A permit matches only requested traffic, so placing it higher changes nothing else. It is
+    moved only if no deny between the two places touches that traffic (a line GAI can't read
+    counts as touching it); otherwise it stays where it was.
+    """
+    for top in sorted((p for p in atoms if p[2] is not None), key=lambda p: p[2] or 0):
+        if top not in atoms:
+            continue
+        acl, kind, line = top
+        top_line = line or 0
+        for place in [p for p in atoms if p[:2] == (acl, kind) and p != top
+                      and (p[2] is None or p[2] > top_line)]:
+            end = place[2]
+            between = [a for a in disc.acls.get(acl, [])
+                       if a.line >= top_line and (end is None or a.line < end) and a.action == "deny"]
+            for atom, fl in list(atoms[place].items()):
+                if all(ace_relation(a, flows[atom]) == "none" for a in between):
+                    atoms[top].setdefault(atom, set()).update(fl)
+                    del atoms[place][atom]
+            if not atoms[place]:
+                del atoms[place]
+
+
 def plan_fcr(disc: Discovery, checks: list[FlowCheck], fcr_id: str, description: str = "",
              catalog: Catalog | None = None, numbers: list[int] | None = None) -> FcrPlan:
     """The configuration for every flow of one FCR, merged, with rollback and checks.
 
     A flow an explicit deny blocks is approved by the FCR itself: its permit goes just above that
     deny, and the configuration and the plan quote the deny (``previously_denied``) so the on-shift
-    engineer sees it. ``numbers`` are the flows' numbers in the FCR (default 1, 2, ...).
+    engineer sees it. Permits for one ACL share the highest place any of them needs when no deny
+    in between touches them (``_lift``). ``numbers`` are the flows' numbers in the FCR (default
+    1, 2, ...).
     """
     cat = catalog or Catalog(disc)
     objs = _Objects(cat, fcr_id)
     own = own_addresses(disc)
     plan = FcrPlan(fcr=fcr_id, status="no_change", reason="")
-    atoms: dict[tuple[str, str, int | None], dict[_Atom, set[int]]] = {}
+    atoms: dict[_Place, dict[_Atom, set[int]]] = {}
+    flows: dict[_Atom, Flow] = {}
     denies: dict[tuple[str, int], DeniedRule] = {}
     for n, check in zip(numbers or range(1, len(checks) + 1), checks, strict=True):
         ch = prepare(disc, check, fcr_id, description, cat)
@@ -441,16 +472,20 @@ def plan_fcr(disc: Discovery, checks: list[FlowCheck], fcr_id: str, description:
             f = check.flow
             for st in _stages(check):
                 stage = atoms.setdefault((st.acl, st.kind, st.insert_before_line), {})
-                stage.setdefault((f.src_net(), f.dst_net(), _flow_service(f)), set()).add(n)
+                atom = (f.src_net(), f.dst_net(), _flow_service(f))
+                stage.setdefault(atom, set()).add(n)
+                flows[atom] = f
                 if st.deny:
                     denies.setdefault((st.deny.acl, st.deny.line), DeniedRule(
                         rule=st.deny, flows=[], note=denied_note(st.deny, fcr_id))).flows.append(n)
         plan.flows.append(fp)
+    _lift(disc, atoms, flows)
 
     blocks: list[_Block] = []
     for (acl, kind, line), stage in atoms.items():
+        here = {n for fl in stage.values() for n in fl}
         block = _Block(acl=acl, kind=kind, insert_before_line=line, aces=[],
-                       notes=[d.note for (a, ln), d in denies.items() if a == acl and ln == line])
+                       notes=[d.note for (a, _), d in denies.items() if a == acl and here & set(d.flows)])
         for srcs, dsts, svcs, fl in consolidate(stage):
             block.aces.append(objs.ace(srcs, dsts, svcs, acl))
             plan.rules.append(PlannedRule(acl=acl, where=kind, insert_before_line=line, ace=block.aces[-1],

@@ -137,8 +137,10 @@ scripts/run-all-asa-fcr-steps.py --fcr FCR-1001 --description "App tier access f
   1. `10.10.0.25 -> 10.20.10.10 tcp/443`: **Already allowed** by `inside_access_in` line 2 (an
      object-group rule); packet-tracer `allow`, same egress and same line.
   2. `-> 10.20.20.30 tcp/8443`: **Not allowed, new rules prepared**: one in `inside_access_in`
-     above its catch-all deny (line 4) **and** one in `dmz-app_access_out`, the outbound ACL on
-     the DMZ, above its line 3. Without the second rule the change would not work.
+     (it reaches the catch-all deny at line 4) **and** one in `dmz-app_access_out`, the outbound
+     ACL on the DMZ, above its line 3. Without the second rule the change would not work. In
+     `inside_access_in` it goes above line 3 with flow 3's rule, under one remark: the deny at
+     line 3 does not touch it.
   3. `-> 10.20.20.50 tcp/1521`: **Previously denied** by an explicit rule at line 3. The FCR
      approves it, so the permit is prepared just above line 3, and the configuration quotes the
      deny in a `! PREVIOUSLY DENIED by ...` line for the on-shift engineer.

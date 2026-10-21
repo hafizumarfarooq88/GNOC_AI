@@ -188,6 +188,11 @@ scripts/asa-change-commands-generate.py --discovery $RUN/discovery-fw-dc1-edge01
   above the deny that would drop it. Flows that share the same ACL position are merged: one rule
   for several ports between the same hosts, then for several destinations, then for several
   sources. A merged rule only ever allows exactly what its flows asked for.
+- **One place per ACL:** when an FCR needs rules at two places in the same ACL (for example
+  above an explicit deny and at the end), GAI puts them all at the higher place, under one remark
+  and merged where possible, as long as no deny in between touches the moved traffic. A permit
+  only matches the requested traffic, so placing it higher changes nothing else. If a deny in
+  between does touch it, that rule stays where it was.
 - **Objects:** an existing object or object-group is reused when it holds **exactly** the
   addresses (or services) needed, never more: one the ACL already uses comes first, then the most
   widely used. Otherwise nothing new is defined for a single item: one host is written in the rule

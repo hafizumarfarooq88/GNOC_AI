@@ -161,13 +161,27 @@ def test_a_denied_flow_is_prepared_above_the_deny_and_the_deny_is_quoted(disc):
 
 
 def test_numbered_insertions_run_from_the_bottom_up(disc):
-    # Two places in one ACL: above line 4 and (pretend) above line 2. Line 4 goes first, so
-    # inserting at line 2 afterwards doesn't shift it.
-    low = check(disc, "10.10.0.26", "10.20.20.30", port="9000").model_copy(update={"insert_before_line": 2})
-    plan = plan_fcr(disc, [check(disc, "10.10.0.25", "10.20.20.30", port="8443"), low], "FCR-4")
+    # Two places in inside_access_in: above its deny at line 3, and (pretend) above line 5. The
+    # line 3 deny touches the second flow, so it can't move up; line 5 goes first, so inserting at
+    # line 3 afterwards doesn't shift it.
+    low = check(disc, "10.10.0.25", "10.20.20.50", port="1521")
+    high = check(disc, "10.10.0.26", "10.20.20.50", port="1521").model_copy(update={"insert_before_line": 5})
+    plan = plan_fcr(disc, [low, high], "FCR-4")
     lines = [c for c in plan.commands if c.startswith("access-list inside_access_in line")]
-    assert [int(c.split()[3]) for c in lines] == [4, 5, 2, 3]
-    assert "9000" in lines[3] and "8443" in lines[1]
+    assert [int(c.split()[3]) for c in lines] == [5, 6, 3, 4]
+    assert "10.10.0.26" in lines[1] and "10.10.0.25" in lines[3]
+
+
+def test_a_permit_moves_up_to_share_the_highest_place_when_no_deny_in_between_touches_it(disc):
+    # Flow 1 would go above line 4 (the catch-all), flow 2 above the deny at line 3. Line 3 denies
+    # only sqlnet to DMZ_APP_DB, so flow 1 joins flow 2 above line 3, under one remark (two rules:
+    # one would also allow 8443 to DMZ_APP_DB and 1521 to 10.20.20.30).
+    plan = plan_fcr(disc, [check(disc, "10.10.0.25", "10.20.20.30", port="8443"),
+                           check(disc, "10.10.0.25", "10.20.20.50", port="1521")], "FCR-5")
+    inside = [r for r in plan.rules if r.acl == "inside_access_in"]
+    assert [(r.insert_before_line, r.flows) for r in inside] == [(3, [1]), (3, [2])]
+    assert sum(c.startswith("access-list inside_access_in line 3 remark") for c in plan.commands) == 1
+    assert sum(c.startswith("! PREVIOUSLY DENIED by inside_access_in line 3") for c in plan.commands) == 1
 
 
 @pytest.mark.parametrize("seed", range(25))
