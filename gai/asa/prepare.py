@@ -370,6 +370,7 @@ class FcrPlan(BaseModel):
     pre_checks: list[str] = Field(default_factory=list)
     post_checks: list[str] = Field(default_factory=list)
     overrides: dict[int, PreparedChange] = Field(default_factory=dict)  # flow -> its separate change
+    approved_overrides: list[int] = Field(default_factory=list)  # overrides approved, merged in the block
 
 
 _Atom = tuple[Net, Net, Service]
@@ -405,12 +406,16 @@ def consolidate(atoms: dict[_Atom, set[int]]) -> list[tuple[list[Net], list[Net]
 
 
 def plan_fcr(disc: Discovery, checks: list[FlowCheck], fcr_id: str, description: str = "",
-             catalog: Catalog | None = None, numbers: list[int] | None = None) -> FcrPlan:
+             catalog: Catalog | None = None, numbers: list[int] | None = None,
+             approved: Iterable[int] = ()) -> FcrPlan:
     """The configuration for every flow of one FCR, merged, with rollback and checks.
 
     A flow that overrides an explicit deny is never merged: it gets its own change, approved
-    separately (``overrides``). ``numbers`` are the flows' numbers in the FCR (default 1, 2, ...).
+    separately (``overrides``), unless its number is in ``approved`` (the engineer approved the
+    override for this FCR): then it is merged like any other flow, still inserted above that deny.
+    ``numbers`` are the flows' numbers in the FCR (default 1, 2, ...).
     """
+    approved = set(approved)
     cat = catalog or Catalog(disc)
     objs = _Objects(cat, fcr_id)
     own = own_addresses(disc)
@@ -420,10 +425,14 @@ def plan_fcr(disc: Discovery, checks: list[FlowCheck], fcr_id: str, description:
         ch = prepare(disc, check, fcr_id, description, cat)
         fp = FlowPlan(flow=n, label=check.flow.label(), status=ch.status, reason=ch.reason,
                       warnings=ch.warnings, trace=trace_command(check, own))
-        if ch.status == "ready" and ch.override:
+        if ch.status == "ready" and ch.override and n in approved:
+            fp.warnings.append("The override was approved for this FCR, so this flow is in the configuration "
+                               "block, inserted above that deny.")
+            plan.approved_overrides.append(n)
+        elif ch.status == "ready" and ch.override:
             fp.status = "override"
             plan.overrides[n] = ch
-        elif ch.status == "ready":
+        if ch.status == "ready" and fp.status == "ready":
             f = check.flow
             for st in _stages(check):
                 stage = atoms.setdefault((st.acl, st.kind, st.insert_before_line), {})
@@ -455,6 +464,10 @@ def plan_fcr(disc: Discovery, checks: list[FlowCheck], fcr_id: str, description:
         plan.pre_checks = traces + checks_acl
         plan.post_checks = traces + checks_acl
         parts.append(f"{counts['ready']} need {len(plan.rules)} new rule(s) in " + ", ".join(acls))
+        if plan.approved_overrides:
+            parts.append(f"{len(plan.approved_overrides)} of them (flow "
+                         f"{', '.join(map(str, plan.approved_overrides))}) override an explicit deny, "
+                         "approved for this FCR")
     if counts["override"]:
         parts.append(f"{counts['override']} would override an explicit deny (separate approval)")
     if counts["needs_engineer"]:

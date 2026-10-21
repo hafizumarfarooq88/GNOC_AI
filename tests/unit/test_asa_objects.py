@@ -142,6 +142,20 @@ def test_an_override_is_never_merged(disc):
     assert plan.flows[0].rules == [0, 1]
 
 
+def test_an_approved_override_is_merged_above_the_deny(disc):
+    checks = [check(disc, "10.10.0.25", "10.20.20.30", port="8443"),
+              check(disc, "10.10.0.25", "10.20.20.50", port="1521")]
+    plan = plan_fcr(disc, checks, "FCR-3", approved=[2])
+    assert [fp.status for fp in plan.flows] == ["ready", "ready"]
+    assert plan.approved_overrides == [2] and not plan.overrides
+    deny = checks[1].insert_before_line
+    rule = next(r for r in plan.rules if 2 in r.flows and r.acl == checks[1].acl)
+    assert rule.insert_before_line == deny and "1521" in rule.ace
+    assert any(c.startswith(f"access-list {rule.acl} line {deny + 1} ") and "1521" in c for c in plan.commands)
+    assert any("approved for this FCR" in w for w in plan.flows[1].warnings)
+    assert "approved for this FCR" in plan.reason
+
+
 def test_numbered_insertions_run_from_the_bottom_up(disc):
     # Two places in one ACL: above line 4 and (pretend) above line 2. Line 4 goes first, so
     # inserting at line 2 afterwards doesn't shift it.
@@ -192,3 +206,10 @@ def test_proof_explains_a_policy_route_that_does_not_apply(disc):
     lines = flow_proof(disc, check(disc, "10.20.10.10", "10.20.20.30", port="8443"))
     assert any("route-map PBR_DMZ_WEB_BACKUP on the ingress interface does not select this flow" in x
                for x in lines)
+
+
+def test_an_approved_override_is_labelled_as_approved():
+    from gai.asa.review import verdict_label
+    denied = {"check": {"verdict": "denied_explicit"}}
+    assert "needs engineer approval" in verdict_label({**denied, "plan": {"status": "override"}})
+    assert "override approved" in verdict_label({**denied, "plan": {"status": "ready"}})

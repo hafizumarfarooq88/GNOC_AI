@@ -23,6 +23,14 @@ OUTCOME_TEXT = {
 }
 
 
+def verdict_label(f: dict[str, Any]) -> str:
+    """The rule check's verdict for one flow, saying so when its override was approved for the FCR."""
+    verdict = str(f["check"].get("verdict", ""))
+    if verdict == "denied_explicit" and (f.get("plan") or {}).get("status") == "ready":
+        return "Explicitly denied - override approved, new rule prepared"
+    return VERDICT_TEXT.get(verdict, verdict)
+
+
 def _block(lines: list[str]) -> str:
     return "```\n" + "\n".join(lines) + "\n```" if lines else "_none_"
 
@@ -91,11 +99,11 @@ def render_review(fcr: str, description: str, firewall: dict[str, Any], flows: l
     for i, f in enumerate(flows, 1):
         c, t = f["check"], f.get("trace") or {}
         pt = trace_label(t)
-        verdict = VERDICT_TEXT.get(c["verdict"], c["verdict"])
+        verdict = verdict_label(f)
         out.append(f"| {i} | `{f['label']}` | {flow_path(c)} | {verdict} | {pt} | {outcome(f, rules)} |")
     for i, f in enumerate(flows, 1):
         c, t, plan = f["check"], f.get("trace") or {}, f.get("plan") or {}
-        out += ["", f"## Flow {i}: `{f['label']}`", "", f"**Verdict:** {VERDICT_TEXT.get(c['verdict'])}. "
+        out += ["", f"## Flow {i}: `{f['label']}`", "", f"**Verdict:** {verdict_label(f)}. "
                 f"{c['reason']}", ""]
         locs = f.get("locations") or []
         if locs:

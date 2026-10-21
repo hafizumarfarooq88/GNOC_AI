@@ -199,6 +199,17 @@ scripts/asa-change-commands-generate.py --discovery $RUN/discovery-fw-dc1-edge01
   (what to paste after approval) and `change.rollback.txt`.
 - A flow that overrides an explicit deny is never merged: it is listed separately, to be approved
   on its own.
+- Once the approving engineer (with the requester's manager and security) has approved that
+  override for this FCR, add `--approve-override <flow number>` (once per flow) to this command or
+  to `run-all-asa-fcr-steps.py`. That flow then goes into the main block, still inserted above the
+  deny it overrides, and the report says the override was approved. Purpose: one configuration
+  and one rollback for the whole FCR instead of separate blocks. Record who approved it in the
+  report's approval table.
+  - **Expected:** `... 1 of them (flow 5) override an explicit deny, approved for this FCR`, and
+    no separate override block.
+  - **If it fails** with `--approve-override N: no such flow overrides an explicit deny`: flow N is
+    allowed already or needs an ordinary rule. Check the flow numbers in the report's summary
+    table and run again without that number.
 - If a name GAI wants is already taken by an object with other contents, it adds `_2` and never
   touches the existing object.
 

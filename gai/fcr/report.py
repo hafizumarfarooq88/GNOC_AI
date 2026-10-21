@@ -35,7 +35,7 @@ from gai.asa.flow import FlowCheck
 from gai.asa.objects import Catalog
 from gai.asa.prepare import FcrPlan, plan_fcr
 from gai.asa.proof import flow_proof
-from gai.asa.review import VERDICT_TEXT, flow_path, outcome, render_review, trace_label
+from gai.asa.review import flow_path, outcome, render_review, trace_label, verdict_label
 from gai.fcr.intent import FcrIntent
 
 
@@ -139,6 +139,15 @@ _OVERRIDE_NOTE = ("Each block below overrides a deny someone configured on purpo
                   "objects).")
 
 
+def _approved_note(plan: FcrPlan) -> str | None:
+    if not plan.approved_overrides:
+        return None
+    flows = ", ".join(map(str, plan.approved_overrides))
+    return (f"Flow {flows} override(s) a deny someone configured on purpose. The override was approved for "
+            "this FCR, so it is in this block, inserted above that deny; record who approved it in the "
+            "approval table.")
+
+
 # --------------------------------------------------------------------------------------------
 # Markdown (review.md)
 # --------------------------------------------------------------------------------------------
@@ -189,6 +198,8 @@ def render_markdown(b: RunBundle) -> str:
         out += ["", "## Configuration to approve (all flows)", "", plan.reason, "",
                 "| # | ACL | Where | New rule | Flows |", "| --- | --- | --- | --- | --- |"]
         out += [f"| {' | '.join(row[:3])} | `{row[3]}` | {row[4]} |" for row in _rule_rows(plan)]
+        if note := _approved_note(plan):
+            out += ["", f"**Approved override:** {note}"]
         out += ["", "**Objects:**", ""] + [f"- {o}" for o in plan.objects]
         out += ["", "Apply this block as it is: objects are defined once and insertions are ordered so line "
                 "numbers stay correct.", "", _fence(plan.commands), "", "### Rollback", "",
@@ -266,7 +277,7 @@ def render_docx(b: RunBundle, path: str | Path) -> Path:
     for i, f in enumerate(b.flows, 1):
         c, t = f["check"], f.get("trace") or {}
         pt = trace_label(t)
-        rows.append([str(i), f["label"], flow_path(c), VERDICT_TEXT.get(c["verdict"], c["verdict"]), pt,
+        rows.append([str(i), f["label"], flow_path(c), verdict_label(f), pt,
                      outcome(f, rules)])
     _table(doc, ["#", "Flow", "Path", "GAI rule check", "Packet-tracer", "Outcome"], rows)
 
@@ -295,7 +306,7 @@ def render_docx(b: RunBundle, path: str | Path) -> Path:
     for i, f in enumerate(b.flows, 1):
         c, t, fp = f["check"], f.get("trace") or {}, f.get("plan") or {}
         doc.add_heading(f"Flow {i}: {f['label']}", level=2)
-        doc.add_paragraph(f"Verdict: {VERDICT_TEXT.get(c['verdict'], c['verdict'])}. {c['reason']}")
+        doc.add_paragraph(f"Verdict: {verdict_label(f)}. {c['reason']}")
         for loc in f.get("locations") or []:
             doc.add_paragraph(f"{loc['ip']}: {loc.get('note') or 'not found in NetBox'}", style="List Bullet")
         if f.get("proof"):
@@ -331,6 +342,8 @@ def render_docx(b: RunBundle, path: str | Path) -> Path:
     if plan is not None and plan.commands:
         doc.add_paragraph(plan.reason)
         _table(doc, ["#", "ACL", "Where", "New rule", "Flows"], _rule_rows(plan))
+        if note := _approved_note(plan):
+            _status_line(doc, note, False)
         doc.add_paragraph("Objects:")
         for o in plan.objects:
             doc.add_paragraph(o, style="List Bullet")
