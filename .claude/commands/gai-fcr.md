@@ -106,7 +106,10 @@ that it is kept apart and needs separate approval.
 **8. Write the evidence report.** `scripts/fcr-reviewer-pack-export.py --run-dir RUN`
 
 **9. Final answer.** A short table: flow, verdict, packet-tracer, action. Then: what needs the
-requester; the files (`RUN/<fcr_id>-evidence.docx` and `RUN/review.md`). If every flow is already
+requester (including every Deny, Remove or Modify row and every address the import reported
+outside the flows table); the files, by the exact names the report script printed
+(`RUN/<fcr_id>_<date>_<time>UTC_evidence.docx`, `..._review.md`, and `..._config.txt` when a
+change is needed). If every flow is already
 allowed or does not cross the firewall, say "Nothing to configure: the report holds the proof for
 each flow." Otherwise end with "Nothing has been changed on any firewall; the configuration waits
 for engineer approval."

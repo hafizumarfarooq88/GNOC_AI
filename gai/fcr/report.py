@@ -47,6 +47,17 @@ class RunBundle(BaseModel):
     flows: list[dict[str, Any]] = Field(default_factory=list)  # label, check, trace, plan, proof, locations
     plan: FcrPlan | None = None
     agent_notes: str = ""
+    prepared: datetime.datetime = Field(default_factory=lambda: datetime.datetime.now(datetime.UTC))
+
+    @property
+    def prepared_text(self) -> str:
+        return f"{self.prepared:%Y-%m-%d %H:%M} UTC"
+
+    @property
+    def file_prefix(self) -> str:
+        """What every shared file's name starts with: the FCR number, then the date and time (UTC)."""
+        safe = re.sub(r"[^A-Za-z0-9._-]+", "-", self.fcr_id).strip("-.") or "FCR"
+        return f"{safe}_{self.prepared:%Y-%m-%d_%H%M}UTC"
 
 
 def _read(path: Path) -> Any:
@@ -144,17 +155,26 @@ def _rule_rows(plan: FcrPlan) -> list[list[str]]:
             for i, r in enumerate(plan.rules, 1)]
 
 
+def _assets(intent: FcrIntent) -> list[tuple[str, str]]:
+    """(IP address, the rest of its row) for each asset in the baseline security table."""
+    return [(a.get("IP Address", "-"),
+             "; ".join(f"{k}: {v}" for k, v in a.items() if k != "IP Address") or "-") for a in intent.assets]
+
+
 def render_markdown(b: RunBundle) -> str:
     """The reviewer pack: decision, per-flow proof and evidence, then the configuration to approve."""
     text, _ = decision(b)
     rules = [r.model_dump() for r in b.plan.rules] if b.plan else []
-    out = [render_review(b.fcr_id, b.description, b.firewall, b.flows, rules).rstrip()]
+    out = [render_review(b.fcr_id, b.description, b.firewall, b.flows, rules, b.prepared_text).rstrip()]
     out[0] = out[0].replace("## Summary", f"**Decision:** {text}\n\n## Summary", 1)
     if b.intent:
         intent = b.intent
         out += ["", "## The request as read", "",
                 f"From `{intent.source_file}`, read by {intent.read_by}.", ""]
         out += [f"- **{k}:** {v}" for k, v in intent.fields.items()]
+        if intent.assets:
+            out += ["", "**Assets (baseline security table):**", ""]
+            out += [f"- `{ip}`: {details}" for ip, details in _assets(intent)]
         if intent.issues:
             out += ["", "**Needs the requester / assumptions made:**", ""]
             out += [f"- {x.severity}: row {x.row or '-'} {x.field} `{x.text}`: {x.problem}"
@@ -233,7 +253,7 @@ def render_docx(b: RunBundle, path: str | Path) -> Path:
         ["FCR", b.fcr_id],
         ["Requested by", b.intent.requester if b.intent and b.intent.requester else "-"],
         ["Firewall", f"{fw.get('name')} ({fw.get('host')}), ASA {fw.get('version')} on {fw.get('model')}"],
-        ["Prepared", datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%d %H:%M UTC")],
+        ["Prepared", b.prepared_text],
         ["Prepared by", by],
         ["Status", status],
     ])
@@ -256,6 +276,9 @@ def render_docx(b: RunBundle, path: str | Path) -> Path:
         _table(doc, ["Field", "Value"], [[k, v] for k, v in b.intent.fields.items()])
         _table(doc, ["Row", "As written (source | destination | service)", "Flow GAI checked"],
                [[str(f.row or "-"), f.as_written or "-", f.flow_arg()] for f in b.intent.flows])
+        if b.intent.assets:
+            doc.add_paragraph("Assets (baseline security table):")
+            _table(doc, ["IP address", "As written in the FCR"], [list(a) for a in _assets(b.intent)])
         if b.intent.issues:
             doc.add_paragraph("Needs the requester / assumptions made:")
             for x in b.intent.issues:

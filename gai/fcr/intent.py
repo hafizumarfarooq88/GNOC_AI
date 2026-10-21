@@ -57,6 +57,7 @@ class FcrIntent(BaseModel):
     requester: str = ""
     fields: dict[str, str] = Field(default_factory=dict)  # every header field as written
     flows: list[FcrFlow] = Field(default_factory=list)
+    assets: list[dict[str, str]] = Field(default_factory=list)  # the asset (baseline security) table
     issues: list[FcrIssue] = Field(default_factory=list)
     notes: list[str] = Field(default_factory=list)  # free text outside the flows table
     source_file: str = ""
@@ -153,7 +154,7 @@ def parse_service(value: str, protocol_hint: str = "") -> tuple[Services, Proble
     hint = hint if hint in PROTOCOLS else ""
     proto_m = re.search(r"\b(tcp|udp|icmp)\b", v)
     proto = proto_m.group(1) if proto_m else hint
-    if v in ("", "any", "all", "ip", "any/any") and not proto_m:
+    if v in ("", "any", "all", "ip", "any/any") and not proto_m and not hint:
         problems.append(("every port and protocol: confirm the requester means it", True))
         return [("ip", "any")], problems
     if proto == "icmp":
@@ -216,8 +217,17 @@ def flows_from_row(row: int, source: str, destination: str, service: str, protoc
     services: list[tuple[str, str]] = []
     hint = protocol
     for v in split_values(service) or [""]:
-        found, problems = parse_service(v, hint)
-        if m := re.search(r"\b(tcp|udp)\b", v, re.I):
+        both = re.compile(r"\btcp\b.*\budp\b|\budp\b.*\btcp\b|\bboth\b", re.I)
+        if both.search(v) or both.search(hint):  # "TCP/UDP 53": one flow for each
+            found, problems = [], []
+            for p in ("tcp", "udp"):
+                got, why = parse_service(re.sub(r"\b(tcp|udp|both)\b", " ", v, flags=re.I), p)
+                found += got
+                problems += [x for x in why if x not in problems]
+            hint = "tcp/udp"
+        else:
+            found, problems = parse_service(v, hint)
+        if not both.search(v) and (m := re.search(r"\b(tcp|udp)\b", v, re.I)):
             hint = m.group(1)  # "TCP 443, 8443": the second port is TCP too
         for problem, assumed in problems:
             issues.append(FcrIssue(severity="warning" if assumed else "error", row=row, field="service",

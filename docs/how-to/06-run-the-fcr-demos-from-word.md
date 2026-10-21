@@ -8,7 +8,9 @@ Two demos of the same work, for management:
   reads the request, including free text the scripts can't use, runs the same scripts in order,
   explains each result, and writes the same evidence report.
 
-Both end with **`<FCR>-evidence.docx`**, which opens with the decision:
+Both end with the **evidence report**, named with the FCR number and the date and time it was
+prepared (UTC), for example `FCR-2001_2026-10-21_1238UTC_evidence.docx`, so a later run never
+overwrites a report you have already shared. It opens with the decision:
 
 - **Already allowed:** for each such flow, the proof. That is the configuration that allows it (the
   interfaces, the route, the `access-group` binding, the deciding ACL line as configured with its
@@ -43,15 +45,38 @@ comments.
 
 ### A1. What the Word document must contain
 
-GAI reads two things from the `.docx`:
+GAI reads the company **Firewall Change Request Form** as it is, and other layouts too:
 
-1. **Header fields**, in a two-column table (label | value) or as `Label: value` lines.
-   It recognises the FCR number (`FCR Number`, `FCR No`, `Change Request Number`, `Reference`),
-   `Title`, `Requested by` and `Purpose` / `Business justification`. Other fields (dates, data
-   centre, change window) are kept and shown in the report.
+1. **Header fields**, in a two-column table (label | value), in a table with the labels in the
+   first row and the values under them (the form's top table), or as `Label: value` lines.
+   It recognises the FCR number (`Unique ID`, `FCR Number`, `FCR No`, `Change Request Number`,
+   `Reference`), `Title`, the requester (`Requester's Name`, `Requested by`) and the purpose
+   (`Business justification`, `Purpose`). A heading such as `BUSINESS JUSTIFICATION:` or
+   `PROJECT SUMMARY (...):` takes its value from the box or paragraphs under it; the hint printed
+   on the form is not taken as a value. Other fields (phone, department, request type, change
+   category, dates, scope) are kept and shown in the report.
 2. **The flows table**: a table whose header row has a **source** column and a **destination**
-   column. Optional columns: **Port / Service**, **Protocol**, **Description**. Columns such as
-   `Source Zone` are ignored in favour of `Source IP`.
+   column. Optional columns: **Destination Port** / **Port / Service**, **Protocol**,
+   **Action** (Deny/Permit), **Rule** (Add/Remove/Modify) and **Description**. Columns such as
+   `Source Zone` are ignored in favour of `Source IP`. The form's empty numbered rows are skipped.
+3. **The asset table** (`FIREWALL BASELINE SECURITY`, any table with an `IP Address` column): kept
+   and shown in the report, and checked against the flows (see below).
+
+GAI stops reading at "The following section is to be completed by GNOC/IT Security staff": that
+part is for the reviewers.
+
+What GAI does **not** turn into a new rule, and reports instead:
+
+| In the form | GAI reports |
+| --- | --- |
+| Action `Deny` | error: an engineer handles deny requests |
+| Rule `Remove` or `Modify`, or Request Type `Delete` | error: removing or changing rules is not automated |
+| A source port | error: not supported |
+| Action left blank | warning: taken as Permit |
+| Change Category `Temporary` | warning, with the dates: GAI does not remove the rule on expiry |
+| An IP address in the summary, justification or notes that no flow covers | warning: check it isn't a missing flow |
+| A host in a flow with no row in the asset table, or an asset with a NAT IP | warning |
+| No Unique ID yet (the service desk fills it in) | warning: the file name is used as the FCR number |
 
 In the cells:
 
@@ -61,6 +86,8 @@ In the cells:
 | Several addresses, one per line or separated by commas | One flow per address |
 | `TCP 443`, `443/tcp`, `HTTPS`, `TCP 8000-8080`, `Oracle (1521)`, `TCP 443, 8443` | Protocol and port(s) |
 | `443` with no protocol | TCP, reported as an assumption |
+| `TCP/UDP` in the Protocol column (or `TCP/UDP 53`) | One flow for TCP and one for UDP |
+| A Protocol (`TCP`) but no port | Every port of that protocol, reported as an assumption |
 | A host name (`jump-host01`) or an address range | **Not used**: reported as "needs the requester" |
 
 Every row becomes one flow per source × destination × service.
@@ -181,7 +208,10 @@ scripts/asa-change-commands-generate.py --discovery $RUN/discovery-fw-dc1-edge01
 scripts/fcr-reviewer-pack-export.py --run-dir $RUN
 ```
 
-- **Expected:** `wrote output/fcr/FCR-2001/FCR-2001-evidence.docx` and `review.md`.
+- **Expected:** `wrote output/fcr/FCR-2001/FCR-2001_<date>_<time>UTC_evidence.docx`, then the
+  same name ending `_review.md`, and (because this FCR needs a change) `_config.txt` and
+  `_rollback.txt`: the commands to approve and their rollback, ready to attach to the ticket.
+  Each run writes new files with its own time; older ones stay in the folder.
 
 ### B8. Or everything in one command
 
@@ -195,15 +225,19 @@ scripts/run-all-asa-fcr-steps.py --fcr-file $FCR $DEV --skip-netbox
   rule only (shared with flow 1 in `dmz-app_access_out`, through a new group of both sources),
   flow 4 policy-routed out `outside` with a new rule that reuses the object `DMZ_WEB_01`, flow 5
   explicitly denied (override kept apart for separate approval). Then
-  `Evidence report: output/fcr/FCR-2001/FCR-2001-evidence.docx`.
+  `Evidence report: output/fcr/FCR-2001/FCR-2001_<date>_<time>UTC_evidence.docx`, the reviewer
+  pack and the configuration file with the same name.
 
 ### B9. Open the report
 
 Copy it to your laptop (run this **on the laptop**) and open it in Word:
 
 ```bash
-scp <user>@<LAB_VM_IP>:~/dev/gnoc_ai/output/fcr/FCR-2001/FCR-2001-evidence.docx .
+scp '<user>@<LAB_VM_IP>:~/dev/gnoc_ai/output/fcr/FCR-2001/FCR-2001_*_evidence.docx' .
 ```
+
+- **Purpose:** the `*` matches the date and time; the quotes let the lab VM expand it. If there
+  are several runs you get all of them; the latest has the latest time in its name.
 
 Show:
 
@@ -302,6 +336,10 @@ AI agent** and has a section **How the AI agent read the request**.
 | --- | --- |
 | `only .docx is supported` | Open the file in Word, **Save As › Word Document (.docx)**. |
 | `no flows table found` | The flows must be in a Word table whose header row has Source and Destination columns (A1). |
+| `no flows could be read` on the company form | The rule request table is empty, or every row is a Deny, Remove or Modify (A1). |
+| `not a permit` or `removing or changing a rule is not automated` | Expected: GAI prepares only new permits. An engineer handles that row by hand. |
+| `mentioned outside the flows table but in no flow` | The summary or justification names an address that is not in the rule table. Ask the requester whether a row is missing. |
+| `using the file name` as the FCR number | The Unique ID is empty. Name the file after the ticket (`FCR-1234.docx`), or give `--fcr FCR-1234` to `run-all-asa-fcr-steps.py`. |
 | A row reported as `not an IP address` | Expected for host names: put the IP in the document, or let the agent list it as "needs the requester". |
 | `fcr-intent-validate.py` fails | Read the listed rows; fix the document (or `intent-reviewed.json`) and run again. |
 | The agent asks permission for a command that is not a GAI script | Answer **No**; it must only run `scripts/...`. |

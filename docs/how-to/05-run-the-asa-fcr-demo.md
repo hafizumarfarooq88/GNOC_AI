@@ -152,8 +152,8 @@ scripts/run-all-asa-fcr-steps.py --fcr FCR-1001 --description "App tier access f
   both sources. Flow 5's rule reuses the existing object `DMZ_WEB_01` for `10.20.10.10`.
 - The NetBox steps write the synthetic firewall into your lab NetBox under site `DC1`. Add
   `--skip-netbox` if you don't want that.
-- **The reviewer pack** is in `output/fcr/FCR-1001/review.md`: open it to show what the
-  approving engineer sees.
+- **The reviewer pack** is in `output/fcr/FCR-1001/FCR-1001_<date>_<time>UTC_review.md`: open
+  it to show what the approving engineer sees.
 
 ---
 

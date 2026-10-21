@@ -61,7 +61,8 @@ def test_sample_fcr_is_read():
         "10.10.0.25,10.20.20.30,tcp,8443", "10.10.0.25,10.20.10.10,tcp,443", "203.0.113.10,10.20.20.30,tcp,8443",
         "10.20.10.10,10.50.1.10,tcp,873", "10.10.0.25,10.20.20.50,tcp,1521"]
     assert intent.flows[3].as_written == "10.20.10.10 | 10.50.1.10 | rsync (873)"
-    assert [(i.severity, i.row, i.text) for i in intent.issues] == [("error", 6, "jump-host01")]
+    assert [(i.severity, i.row, i.text) for i in intent.issues] == [
+        ("error", 6, "jump-host01"), ("warning", None, "10.10.0.40")]  # 10.10.0.40: a flow written in the notes
     assert any("10.10.0.40" in n for n in intent.notes)  # left for a person or the agent
     assert validate(intent) == []
 
@@ -111,7 +112,9 @@ def test_whole_fcr_from_word_to_evidence_report(tmp_path):
                         "--host", "fw-dc1-edge01", "--replay", str(LAB), "--skip-netbox", "--out-dir", str(run),
                         "--json"], cwd=ROOT, capture_output=True, text=True, timeout=300)
     assert r.returncode == 0, r.stderr[-3000:]
-    assert (run / "intent.json").exists() and (run / "FCR-2001-evidence.docx").exists()
+    assert (run / "intent.json").exists()
+    reports = list(run.glob("FCR-2001_20??-??-??_????UTC_evidence.docx"))
+    assert len(reports) == 1 and Path(str(reports[0]).replace("_evidence.docx", "_config.txt")).exists()
     bundle = load_run(run)
     assert bundle.fcr_id == "FCR-2001" and len(bundle.flows) == 5
     assert all((f["trace"] or {}).get("agrees") for f in bundle.flows)
@@ -129,3 +132,78 @@ def test_whole_fcr_from_word_to_evidence_report(tmp_path):
     text = "\n".join(p.text for p in doc.paragraphs)
     assert "4. Configuration to approve" in text and "Appendix A. Packet-tracer output" in text
     assert "Nothing has been changed" in "\n".join(c.text for t in doc.tables for row in t.rows for c in row.cells)
+
+
+def _form(path, flows, header=("FCR-2002", "Web Platform Team", "", "", "", "New", "Normal", "")):
+    """A document laid out like the Afiniti FCR form (labels in the first row, boxes under headings)."""
+    doc = Document()
+    doc.add_paragraph("FIREWALL CHANGE REQUEST FORM")
+    t = doc.add_table(rows=2, cols=8)
+    labels = ("Unique ID (to be filled by SD)", "Requester's Name", "Requester's Phone#", "Requester's Email",
+              "Department", "Request Type:\nNew/Additional/Delete", "Change Category:\nNormal/Temporary/Emergency",
+              "Date of Request/\nProposed Change Date/Expiration Date")
+    for cell, text in zip(t.rows[0].cells, labels, strict=True):
+        cell.text = text
+    for cell, text in zip(t.rows[1].cells, header, strict=True):
+        cell.text = text
+    doc.add_paragraph("PROJECT SUMMARY (Mention the detailed background of the project due to which this change "
+                      "is required):")
+    doc.add_paragraph("Release of the API tier; the backup host 10.30.0.9 also polls it.")
+    doc.add_paragraph("FIREWALL RULE REQUEST:")
+    cols = ("#", "Source Address\n/Subnet Mask", "Destination Address\n/Subnet Mask", "Destination Port",
+            "Protocol (TCP/UDP)", "Action: Deny/Permit", "Rule: Add/Remove/Modify", "Description")
+    t = doc.add_table(rows=1, cols=8)
+    for cell, text in zip(t.rows[0].cells, cols, strict=True):
+        cell.text = text
+    for row in [*flows, ("9", "", "", "", "", "", "", "")]:  # the form's empty numbered row
+        for cell, text in zip(t.add_row().cells, row, strict=True):
+            cell.text = text
+    doc.add_paragraph("BUSINESS JUSTIFICATION: This is not PROJECT SUMMARY, but this should explain why this "
+                      "change is necessary")
+    doc.add_table(rows=1, cols=1).rows[0].cells[0].text = "Customers need the new API."
+    doc.add_paragraph("FIREWALL BASELINE SECURITY (FBS): (Fill all the fields in the below table for all assets "
+                      "involved in the FCR)")
+    t = doc.add_table(rows=2, cols=4)
+    for cell, text in zip(t.rows[0].cells, ("IP Address", "NAT IP", "Server Details", "SMBv1 Disabled"),
+                          strict=True):
+        cell.text = text
+    for cell, text in zip(t.rows[1].cells, ("10.10.0.25", "", "client", "Y"), strict=True):
+        cell.text = text
+    doc.add_paragraph("The following section is to be completed by GNOC/IT Security staff:")
+    doc.add_table(rows=1, cols=2).rows[0].cells[1].text = "Change Request Number: 10.99.99.99"
+    doc.save(str(path))
+    return path
+
+
+def test_the_fcr_form_layout(tmp_path):
+    intent = read_word_fcr(_form(tmp_path / "form.docx", [
+        ("1", "10.10.0.25", "10.20.20.30", "8443, 9443", "TCP", "Permit", "Add", "App API"),
+        ("2", "10.10.0.0/24", "10.20.10.10", "53", "TCP/UDP", "", "", "DNS"),
+        ("3", "10.10.0.25", "10.20.20.50", "1521", "TCP", "Deny", "Add", "block"),
+        ("4", "10.10.0.26", "10.20.20.30", "22", "TCP", "Permit", "Remove", "old rule"),
+    ]))
+    assert (intent.fcr_id, intent.requester, intent.purpose) == ("FCR-2002", "Web Platform Team",
+                                                                 "Customers need the new API.")
+    assert intent.fields["Request Type"] == "New" and "PROJECT SUMMARY" in intent.fields
+    assert [f.flow_arg() for f in intent.flows] == [
+        "10.10.0.25,10.20.20.30,tcp,8443", "10.10.0.25,10.20.20.30,tcp,9443",
+        "10.10.0.0/24,10.20.10.10,tcp,53", "10.10.0.0/24,10.20.10.10,udp,53"]
+    problems = {(i.row, i.field, i.text): i.severity for i in intent.issues}
+    assert problems[(3, "action", "Deny")] == "error" and problems[(4, "rule", "Remove")] == "error"
+    assert problems[(2, "action", "")] == "warning"  # blank action: taken as permit
+    assert problems[(None, "document", "10.30.0.9")] == "warning"  # written in prose, in no flow
+    assert problems[(None, "assets", "10.20.20.30")] == "warning"  # no baseline security row
+    assert not any("10.99.99.99" in (i.text + i.problem) for i in intent.issues)  # the reviewers' part
+    assert intent.assets == [{"IP Address": "10.10.0.25", "Server Details": "client", "SMBv1 Disabled": "Y"}]
+    assert "This is not PROJECT SUMMARY" not in str(intent.model_dump())  # the form's hint is not a value
+
+
+def test_the_blank_form_and_a_temporary_change(tmp_path):
+    blank = read_word_fcr(_form(tmp_path / "blank.docx", [], header=("",) * 8))
+    assert blank.fcr_id == "blank" and not blank.flows  # the service desk hasn't numbered it yet
+    assert not blank.errors and blank.issues[0].field == "fcr_id"  # no errors for the form's empty rows
+    temp = read_word_fcr(_form(tmp_path / "temp.docx", [("1", "10.10.0.25", "10.20.20.30", "443", "TCP",
+                                                         "Permit", "Add", "")],
+                               header=("FCR-2003", "Ops", "", "", "", "Delete", "Temporary", "-/-/2026-12-31")))
+    assert not temp.flows and any(i.field == "rule" and i.severity == "error" for i in temp.issues)
+    assert any("2026-12-31" in i.problem for i in temp.issues if i.field == "change category")

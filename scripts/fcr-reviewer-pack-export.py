@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
-"""Write the FCR evidence report: a Word document for management and the approving engineer, plus review.md.
+"""Write the FCR evidence report: a Word document for management and the approving engineer.
 
 Reads the files the other GAI scripts left in one run folder (the request as read, the firewall
 discovery, NetBox locations, and per flow the check, the packet-tracer evidence and the prepared
-change) and writes:
+change) and writes, each named with the FCR number and the date and time (UTC) it was prepared,
+so a new run never overwrites a report already shared:
 
-- <FCR>-evidence.docx: the decision, a summary, the request as read, per flow the proof (the
-  configuration that decides it and the full packet-tracer output), the configuration for the
-  whole FCR (existing objects reused, insertions ordered so line numbers stay correct),
-  rollback, checks and an approval table;
-- review.md: the same in Markdown.
+- <FCR>_<YYYY-MM-DD_HHMM>UTC_evidence.docx: the decision, a summary, the request as read, per
+  flow the proof (the configuration that decides it and the full packet-tracer output), the
+  configuration for the whole FCR (existing objects reused, insertions ordered so line numbers
+  stay correct), rollback, checks and an approval table;
+- <FCR>_<YYYY-MM-DD_HHMM>UTC_review.md: the same in Markdown;
+- <FCR>_<YYYY-MM-DD_HHMM>UTC_config.txt and ..._rollback.txt: the commands to approve and their
+  rollback, only when something needs configuring.
 
 Changes firewalls: no (reads and writes files only)
 Database locks: none
@@ -20,7 +23,7 @@ Before running:
 
 Examples:
     scripts/fcr-reviewer-pack-export.py --run-dir output/fcr/FCR-2001
-    scripts/fcr-reviewer-pack-export.py --run-dir output/fcr/FCR-2001 --output ~/FCR-2001-evidence.docx
+    scripts/fcr-reviewer-pack-export.py --run-dir output/fcr/FCR-2001 --output ~/FCR-2001.docx
 """
 from __future__ import annotations
 
@@ -43,8 +46,9 @@ def main(args: argparse.Namespace) -> RunResult:
     if not bundle.flows:
         return result(NAME, bundle.fcr_id, started, [], status="failed",
                       error=f"no flow<N>-check.json files in {run_dir}: run the coverage check first")
-    docx = Path(args.output or run_dir / f"{bundle.fcr_id}-evidence.docx")
-    md = run_dir / "review.md"
+    prefix = run_dir / bundle.file_prefix
+    docx = Path(args.output or f"{prefix}_evidence.docx")
+    md = Path(f"{prefix}_review.md")
     text, _ = decision(bundle)
     plan = bundle.plan
     changes = [text, f"{len(bundle.flows)} flow(s); {len(plan.rules) if plan else 0} new rule(s), "
@@ -52,11 +56,15 @@ def main(args: argparse.Namespace) -> RunResult:
     if plan and plan.overrides:
         changes.append(f"{len(plan.overrides)} flow(s) override an explicit deny: kept apart, "
                        "separate approval")
+    texts = {Path(f"{prefix}_config.txt"): plan.commands, Path(f"{prefix}_rollback.txt"): plan.rollback} \
+        if plan and plan.commands else {}
     if args.dry_run:
-        return result(NAME, bundle.fcr_id, started, [*changes, f"would write {docx} and {md}"])
+        return result(NAME, bundle.fcr_id, started, [*changes, *[f"would write {p}" for p in (docx, md, *texts)]])
     md.write_text(render_markdown(bundle), encoding="utf-8")
     render_docx(bundle, docx)
-    return result(NAME, bundle.fcr_id, started, [*changes, f"wrote {docx}", f"wrote {md}"])
+    for path, lines in texts.items():
+        path.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return result(NAME, bundle.fcr_id, started, [*changes, *[f"wrote {p}" for p in (docx, md, *texts)]])
 
 
 def make_parser() -> argparse.ArgumentParser:
@@ -64,7 +72,7 @@ def make_parser() -> argparse.ArgumentParser:
     parser.add_argument("--run-dir", required=True, help="Run folder, e.g. output/fcr/FCR-2001")
     parser.add_argument("--fcr", help="FCR number (default: from the intent file, else the folder name)")
     parser.add_argument("--description", help="One-line purpose (default: the FCR title)")
-    parser.add_argument("--output", help="Word file to write (default <run-dir>/<FCR>-evidence.docx)")
+    parser.add_argument("--output", help="Word file to write (default <run-dir>/<FCR>_<date>_<time>UTC_evidence.docx)")
     return parser
 
 

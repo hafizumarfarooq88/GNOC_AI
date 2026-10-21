@@ -1,11 +1,14 @@
 #!/usr/bin/env python3
 """Read an FCR written in Microsoft Word (.docx) into the structured request GAI works from.
 
-Finds the header fields (FCR number, title, requester, justification...) and the flows table
-(a table with Source and Destination columns; Port/Service, Protocol and Description columns are
-optional). Every row becomes one flow per source x destination x service. Values GAI can't use
-(host names, address ranges, unknown services) are reported as errors and left out; anything it
-had to assume (TCP when no protocol is given, "any") is reported as a warning. No AI is used.
+Reads the company Firewall Change Request Form as it is, and other layouts: the header fields
+(FCR number / Unique ID, title, requester, justification...), the flows table (a table with
+Source and Destination columns; Port/Service, Protocol, Action, Rule and Description columns are
+optional) and the asset (baseline security) table. Every Permit + Add row becomes one flow per
+source x destination x service; Deny, Remove and Modify rows are reported for an engineer.
+Values GAI can't use (host names, address ranges, unknown services) are reported as errors and
+left out; anything it had to assume (TCP when no protocol is given, "any") is reported as a
+warning, as is an address written outside the flows table that no flow covers. No AI is used.
 
 Changes firewalls: no (reads a Word file and writes a JSON file)
 Database locks: none

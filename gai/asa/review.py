@@ -47,14 +47,14 @@ def outcome(f: dict[str, Any], rules: list[dict[str, Any]]) -> str:
 
 
 def render_review(fcr: str, description: str, firewall: dict[str, Any], flows: list[dict[str, Any]],
-                  rules: list[dict[str, Any]] | None = None) -> str:
+                  rules: list[dict[str, Any]] | None = None, prepared: str | None = None) -> str:
     """Markdown reviewer pack, per flow.
 
     Each flow dict holds: label, check, trace, plan (its FlowPlan), proof (configuration lines)
     and locations; ``rules`` are the FCR plan's new rules.
     """
     rules = rules or []
-    now = datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%d %H:%M UTC")
+    now = prepared or datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%d %H:%M UTC")
     out = [
         f"# {fcr} - reviewer pack",
         "",

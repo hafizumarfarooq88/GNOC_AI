@@ -242,7 +242,9 @@ class _Block(BaseModel):
 
 
 def _remark(fcr_id: str, description: str) -> str:
-    return re.sub(r"\s+", " ", f"{fcr_id} {description}".strip())[:100]
+    """The ACL remark: at most 100 characters (the ASA's limit), cut between words."""
+    text = re.sub(r"\s+", " ", f"{fcr_id} {description}".strip())
+    return text if len(text) <= 100 else text[:101].rsplit(" ", 1)[0][:100]
 
 
 def _render(objs: _Objects, blocks: list[_Block], remark: str) -> tuple[list[str], list[str]]:

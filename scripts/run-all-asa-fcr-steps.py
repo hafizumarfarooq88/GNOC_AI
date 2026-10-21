@@ -13,7 +13,8 @@ This is exactly what the GAI agent does for an ASA firewall change request, with
   5. asa-packet-tracer-validate.py    the ASA's own verdict, compared with GAI's
   6. asa-change-commands-generate.py  one configuration for the whole FCR, reusing existing objects,
                                       with rollback and checks, for the engineer to approve
-  7. fcr-reviewer-pack-export.py      the evidence report (<FCR>-evidence.docx and review.md)
+  7. fcr-reviewer-pack-export.py      the evidence report (<FCR>_<date>_<time>UTC_evidence.docx and
+                                      _review.md, plus _config.txt and _rollback.txt if a change is needed)
 
 Flows come from --fcr-file (the FCR .docx, or an intent JSON a person or the AI agent
 reviewed), from --flow, or both. Every step prints the exact command it ran, so an engineer can
@@ -42,6 +43,7 @@ from __future__ import annotations
 import argparse
 import ipaddress
 import json
+import re
 import shlex
 import subprocess
 import sys
@@ -100,6 +102,11 @@ def parse_flow(text: str) -> dict[str, str]:
             "port": parts[3] if len(parts) > 3 else "any"}
 
 
+def _folder(fcr: str) -> str:
+    """The run folder's name: the FCR number with anything unsafe in a path replaced."""
+    return re.sub(r"[^A-Za-z0-9._-]+", "-", fcr).strip("-.") or "FCR"
+
+
 def _failed(started: Any, device: str, error: str) -> RunResult:
     return RunResult(collector="run-all-asa-fcr-steps", started_at=started, finished_at=now(),
                      results=[DeviceResult(device=device, status="failed", error=error)])
@@ -117,7 +124,7 @@ def _intake(args: argparse.Namespace, steps: Steps) -> tuple[FcrIntent | None, P
     else:
         staged = src
     intent = FcrIntent.model_validate(read_json(staged))
-    out = Path(args.out_dir or f"output/fcr/{args.fcr or intent.fcr_id or src.stem}")
+    out = Path(args.out_dir or f"output/fcr/{_folder(args.fcr or intent.fcr_id or src.stem)}")
     target = out / "intent.json"
     out.mkdir(parents=True, exist_ok=True)
     if staged.resolve() != target.resolve():
@@ -142,7 +149,7 @@ def main(args: argparse.Namespace) -> RunResult:
     if not fcr or not flows:
         return _failed(started, args.host, "give --fcr-file, or --fcr with at least one --flow")
     description = args.description or (intent.title or intent.purpose if intent else "")
-    out = Path(args.out_dir or f"output/fcr/{fcr}")
+    out = Path(args.out_dir or f"output/fcr/{_folder(fcr)}")
     out.mkdir(parents=True, exist_ok=True)
     for old in [*out.glob("flow*-*.*"), *out.glob("change.*"), out / "locations.json"]:  # an earlier run
         old.unlink(missing_ok=True)
@@ -202,8 +209,12 @@ def main(args: argparse.Namespace) -> RunResult:
                "--description", description, "--output", str(out / "change.json")])
     ok, _ = steps.run("Write the evidence report", "fcr-reviewer-pack-export.py",
                       ["--run-dir", str(out), "--fcr", fcr, "--description", description])
-    if ok:
-        say(f"\nEvidence report: {out / f'{fcr}-evidence.docx'}\nReviewer pack:   {out / 'review.md'}")
+    reports = sorted(out.glob("*_evidence.docx"), key=lambda p: p.stat().st_mtime)
+    if ok and reports:
+        prefix = str(reports[-1]).removesuffix("_evidence.docx")
+        say(f"\nEvidence report: {reports[-1]}\nReviewer pack:   {prefix}_review.md")
+        if Path(f"{prefix}_config.txt").exists():
+            say(f"Configuration:   {prefix}_config.txt (rollback: {prefix}_rollback.txt)")
     return RunResult(collector="run-all-asa-fcr-steps", started_at=started, finished_at=now(),
                      results=results)
 
