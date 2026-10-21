@@ -84,17 +84,18 @@ def test_prepared_change_inserts_above_the_deny(disc):
     ch = prepare(disc, c, "FCR-1", "app")
     assert ch.status == "ready"
     assert "access-list inside_access_in line 4 remark FCR-1 app" in ch.commands
-    assert ("access-list inside_access_in line 5 extended permit tcp object GAI_H_10.10.0.25 "
-            "object GAI_H_10.20.20.30 eq 8443") in ch.commands
-    assert ch.rollback[0] == ("no access-list inside_access_in extended permit tcp object GAI_H_10.10.0.25 "
-                              "object GAI_H_10.20.20.30 eq 8443")
-    assert ch.rollback.index("no object network GAI_H_10.10.0.25") > 0
+    assert ("access-list inside_access_in line 5 extended permit tcp host 10.10.0.25 "
+            "host 10.20.20.30 eq 8443") in ch.commands
+    assert ch.rollback[0] == ("no access-list inside_access_in extended permit tcp host 10.10.0.25 "
+                              "host 10.20.20.30 eq 8443")
+    assert not any(c.startswith("object") for c in ch.commands)  # one address each: no new object
+    assert not any(r.startswith("no object") for r in ch.rollback) and ch.rollback[-1] == "write memory"
 
 
 def test_prepared_change_reuses_objects_and_quotes_the_deny(disc):
     ch = prepare(disc, check(disc, "10.10.0.25", "10.20.20.50", port="1521"), "FCR-2")
     assert any("object DMZ_APP_DB eq 1521" in c for c in ch.commands)
-    assert not any(c.startswith("object network GAI_H_10.20.20.50") for c in ch.commands)
+    assert not any(c.startswith("object network") for c in ch.commands)
     assert any(w.startswith("PREVIOUSLY DENIED by ") for w in ch.warnings)
     assert ch.denied_by and ch.denied_by[0].action == "deny"
     assert any(c.startswith("! PREVIOUSLY DENIED by ") for c in ch.commands)
@@ -165,13 +166,11 @@ def test_outbound_acl_is_checked_even_when_inbound_denies(disc):
     assert c.outbound is not None and c.outbound.acl == "dmz-app_access_out"
     assert c.outbound.verdict == "denied_implicit" and c.outbound.insert_before_line == 3
     ch = prepare(disc, c, "FCR-1", "app")
-    assert "access-list inside_access_in line 5 extended permit tcp object GAI_H_10.10.0.25 " \
-           "object GAI_H_10.20.20.30 eq 8443" in ch.commands
-    assert "access-list dmz-app_access_out line 4 extended permit tcp object GAI_H_10.10.0.25 " \
-           "object GAI_H_10.20.20.30 eq 8443" in ch.commands
-    assert ch.commands.count("object network GAI_H_10.20.20.30") == 1  # objects are shared
-    assert ch.rollback.index("no object network GAI_H_10.10.0.25") > \
-        max(i for i, r in enumerate(ch.rollback) if r.startswith("no access-list"))
+    assert "access-list inside_access_in line 5 extended permit tcp host 10.10.0.25 " \
+           "host 10.20.20.30 eq 8443" in ch.commands
+    assert "access-list dmz-app_access_out line 4 extended permit tcp host 10.10.0.25 " \
+           "host 10.20.20.30 eq 8443" in ch.commands
+    assert not any(c.startswith("object") for c in ch.commands)
 
 
 def test_inbound_permit_with_outbound_deny_needs_only_the_outbound_rule(disc):
@@ -179,8 +178,8 @@ def test_inbound_permit_with_outbound_deny_needs_only_the_outbound_rule(disc):
     assert c.inbound_verdict == "permitted" and c.verdict == "denied_implicit"
     ch = prepare(disc, c, "FCR-4")
     assert [x for x in ch.commands if "permit" in x] == [
-        "access-list dmz-app_access_out line 4 extended permit tcp object GAI_H_203.0.113.10 "
-        "object GAI_H_10.20.20.30 eq 8443"]
+        "access-list dmz-app_access_out line 4 extended permit tcp host 203.0.113.10 "
+        "host 10.20.20.30 eq 8443"]
 
 
 def test_permitted_needs_both_directions(disc):

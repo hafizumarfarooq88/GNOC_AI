@@ -190,9 +190,11 @@ scripts/asa-change-commands-generate.py --discovery $RUN/discovery-fw-dc1-edge01
   sources. A merged rule only ever allows exactly what its flows asked for.
 - **Objects:** an existing object or object-group is reused when it holds **exactly** the
   addresses (or services) needed, never more: one the ACL already uses comes first, then the most
-  widely used. Otherwise GAI defines a new one: `GAI_H_<ip>` for one host, `GAI_N_<net>_<len>` for
-  one network, `GAI_<FCR>_SRC` / `_DST` / `_SVC` for a group. A new group's members point at
-  existing objects where those exist. One service is written in the rule (`eq 443`).
+  widely used. Otherwise nothing new is defined for a single item: one host is written in the rule
+  (`host 10.10.0.25`), one network too (`10.10.0.0 255.255.255.0`), and one port (`eq 443`). A
+  single-address object would only add lines (objects matter for NAT, which GAI does not prepare).
+  Only several addresses or several services get a new object-group: `GAI_<FCR>_SRC` / `_DST` /
+  `_SVC`. A new group's members point at existing objects where those exist.
 - **Expected:** `ready: 1 of 5 flow(s) need nothing ...; 4 need 5 new rule(s) ...; flow 5 previously
   denied by inside_access_in line 3: the new permit goes just above it`, then one line per flow, one `object:` line per object (`reuse ...` or
   `new ...`, with the reason), and the commands. It writes `change.json`, `change.config.txt`
@@ -350,7 +352,7 @@ AI agent** and has a section **How the AI agent read the request**.
 | A row reported as `not an IP address` | Expected for host names: put the IP in the document, or let the agent list it as "needs the requester". |
 | `fcr-intent-validate.py` fails | Read the listed rows; fix the document (or `intent-reviewed.json`) and run again. |
 | The agent asks permission for a command that is not a GAI script | Answer **No**; it must only run `scripts/...`. |
-| A new object is named `..._2` | An object with GAI's name already exists with other contents; GAI never changes it. Approve as is, or rename before applying. |
+| A new object-group is named `..._2` | An object-group with GAI's name already exists with other contents; GAI never changes it. Approve as is, or rename before applying. |
 | GAI created a group, but you know one that should have been used | GAI reuses a group only if it holds **exactly** the requested addresses or services. A group with extra members would open more than was asked; adding members to an existing group changes every rule that uses it, so that is an engineer's decision. |
 | `object: reuse ...; identical: X, Y` | Several groups hold the same contents; GAI picked the one the ACL already uses, else the most widely used. Any of them gives the same result. |
 | `change.json` missing when writing the report | The report works out the same configuration from the discovery and the check files; run B6 to get `change.config.txt` too. |

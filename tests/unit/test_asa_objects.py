@@ -76,7 +76,7 @@ def test_reuses_an_object_group_with_exactly_the_requested_addresses_and_service
     plan = plan_fcr(disc, checks, "FCR-7")
     assert plan.status == "ready"
     assert [r.ace for r in plan.rules] == [
-        "extended permit tcp object-group WEB_CLIENTS object GAI_H_10.20.20.30 object-group WEB_PORTS"] * 2
+        "extended permit tcp object-group WEB_CLIENTS host 10.20.20.30 object-group WEB_PORTS"] * 2
     assert {r.acl for r in plan.rules} == {"inside_access_in", "dmz-app_access_out"}
     assert all(r.flows == [1, 2, 3, 4] for r in plan.rules)
     assert any(o.startswith("reuse object-group WEB_CLIENTS") and "already used in inside_access_in" in o
@@ -95,29 +95,38 @@ def test_new_groups_reference_existing_objects(disc):
     flows = [check(disc, s, "10.20.20.30", proto, port)
              for s in ("10.10.0.0/24", "10.10.5.5") for proto, port in (("tcp", "8443"), ("udp", "53"))]
     plan = plan_fcr(disc, flows, "FCR 9")  # a space is not allowed in an ASA name
-    assert plan.commands[:9] == [
+    assert plan.commands[:7] == [
         "object-group network GAI_FCR_9_SRC",
         " network-object object DC1_USERS",
         " network-object host 10.10.5.5",
-        "object network GAI_H_10.20.20.30",
-        " host 10.20.20.30",
         "object-group service GAI_FCR_9_SVC",
         " service-object tcp destination eq 8443",
         " service-object udp destination eq 53",
         "access-list inside_access_in line 4 remark FCR 9",
     ]
     assert plan.rules[0].ace == ("extended permit object-group GAI_FCR_9_SVC object-group GAI_FCR_9_SRC "
-                                 "object GAI_H_10.20.20.30")
-    # Rollback: rules, remarks, then groups before objects, then save.
-    assert plan.rollback[-4:] == ["no object-group service GAI_FCR_9_SVC", "no object-group network GAI_FCR_9_SRC",
-                                  "no object network GAI_H_10.20.20.30", "write memory"]
+                                 "host 10.20.20.30")
+    # Rollback: rules, remarks, then the new groups, then save.
+    assert plan.rollback[-3:] == ["no object-group service GAI_FCR_9_SVC", "no object-group network GAI_FCR_9_SRC",
+                                  "write memory"]
 
 
 def test_an_existing_name_with_other_contents_is_never_touched(disc):
-    d = with_objects(disc, "object network GAI_H_10.20.20.30\n host 10.99.99.99")
-    ch = prepare(d, check(d, "10.10.0.25", "10.20.20.30", port="8443"), "FCR-1")
-    assert "object network GAI_H_10.20.20.30_2" in ch.commands
-    assert not any(c == "object network GAI_H_10.20.20.30" for c in ch.commands)
+    d = with_objects(disc, "object-group network GAI_FCR-1_SRC\n network-object host 10.99.99.99")
+    plan = plan_fcr(d, [check(d, s, "10.20.20.30", port="8443") for s in ("10.10.0.25", "10.10.0.26")], "FCR-1")
+    assert "object-group network GAI_FCR-1_SRC_2" in plan.commands
+    assert not any(c == "object-group network GAI_FCR-1_SRC" for c in plan.commands)
+
+
+def test_one_new_address_is_written_in_the_rule_and_an_existing_object_is_still_reused(disc):
+    d = with_objects(disc, "object network APP_SERVER\n host 10.20.20.30")
+    plan = plan_fcr(d, [check(d, "10.10.0.0/24", "10.20.20.30", port="8443"),
+                        check(d, "10.10.0.77", "10.20.20.31", port="8443")], "FCR-1")
+    aces = {r.ace for r in plan.rules}
+    assert "extended permit tcp object DC1_USERS object APP_SERVER eq 8443" in aces  # existing objects
+    assert "extended permit tcp host 10.10.0.77 host 10.20.20.31 eq 8443" in aces  # new: inline
+    assert not any(c.startswith("object network") for c in plan.commands)
+    assert any(o.startswith("host 10.10.0.77 written in the rule") for o in plan.objects)
 
 
 def test_existing_service_object_and_group_are_reused(disc):
@@ -126,10 +135,10 @@ def test_existing_service_object_and_group_are_reused(disc):
         "object-group service APP_PORTS tcp", " port-object eq 8443", " port-object eq 9443",
     ]))
     one = prepare(d, check(d, "10.10.0.25", "10.20.20.30", port="8443"), "FCR-1")
-    assert any(c.endswith("extended permit object-group TCP_8443 object GAI_H_10.10.0.25 object GAI_H_10.20.20.30")
+    assert any(c.endswith("extended permit object-group TCP_8443 host 10.10.0.25 host 10.20.20.30")
                for c in one.commands)
     both = plan_fcr(d, [check(d, "10.10.0.25", "10.20.20.30", port=p) for p in ("8443", "9443")], "FCR-2")
-    assert both.rules[0].ace == ("extended permit tcp object GAI_H_10.10.0.25 object GAI_H_10.20.20.30 "
+    assert both.rules[0].ace == ("extended permit tcp host 10.10.0.25 host 10.20.20.30 "
                                  "object-group APP_PORTS")
 
 

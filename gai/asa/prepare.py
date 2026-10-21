@@ -10,7 +10,9 @@ Objects, in order of preference (see gai/asa/objects.py):
 
 - an existing object or object-group with exactly the requested addresses or services, preferring
   one the ACL already uses;
-- one address: a new ``object network GAI_H_<ip>`` or ``GAI_N_<net>_<len>`` (``any`` is ``any4``);
+- one address: written in the rule (``host 10.0.0.5`` or ``10.0.0.0 255.255.255.0``; ``any`` is
+  ``any4``), no new object: on an ASA a single-address object only adds lines (objects matter for
+  NAT, which GAI does not prepare);
 - several addresses: a new ``object-group network GAI_<FCR>_SRC`` (or ``_DST``), whose members
   point at existing objects where one exists for that address;
 - one service: written in the rule (``tcp ... eq 443``);
@@ -44,16 +46,11 @@ class PreparedChange(BaseModel):
     denied_by: list[RuleRef] = Field(default_factory=list)  # explicit denies the new permits go above
 
 
-def _object_body(net: Net) -> str:
+def _inline(net: Net) -> str:
+    """One address as an ACL field (and an object-group member): `host 10.0.0.5`, `10.0.0.0 255.255.255.0`."""
     if net.prefixlen == 32:
         return f"host {net.network_address}"
-    return f"subnet {net.network_address} {net.netmask}"
-
-
-def _object_name(net: Net) -> str:
-    if net.prefixlen == 32:
-        return f"GAI_H_{net.network_address}"
-    return f"GAI_N_{net.network_address}_{net.prefixlen}"
+    return f"{net.network_address} {net.netmask}"
 
 
 def _flow_service(flow: Flow) -> Service:
@@ -109,10 +106,9 @@ class _Objects:
             field = f"{kind} {candidates[0]}"
             self._reused(kind, candidates, what, acl)
         elif len(nets_) == 1:
-            name = self._free(_object_name(nets_[0]))
-            self.new[name] = [f"object network {name}", f" {_object_body(nets_[0])}"]
-            field = f"object {name}"
-            self.notes.append(f"new object network {name} for {what}: no existing object holds exactly that")
+            field = _inline(nets_[0])
+            self.notes.append(f"{field} written in the rule for {what}: no existing object holds exactly "
+                              "that, and one address needs no new object")
         else:
             name = self._free(f"GAI_{self.fcr}_{role}")
             members = []
@@ -120,10 +116,8 @@ class _Objects:
                 obj = self.cat.find_network([n], acl)
                 if obj and not self.cat.is_group(obj):
                     members.append(f" network-object object {obj}")
-                elif n.prefixlen == 32:
-                    members.append(f" network-object host {n.network_address}")
                 else:
-                    members.append(f" network-object {n.network_address} {n.netmask}")
+                    members.append(f" network-object {_inline(n)}")
             self.new[name] = [f"object-group network {name}", *members]
             field = f"object-group {name}"
             self.notes.append(f"new object-group network {name} for {what}: no existing group holds exactly "
