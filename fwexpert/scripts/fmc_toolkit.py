@@ -3054,7 +3054,7 @@ class FMCToolkit:
         reaching post_objects_bulk(), so they're never touched here.
 
         STANDALONE FIX: this used to prefix+truncate the ORIGINAL ASA name verbatim, with no
-        character sanitization -- a very common real-world ASA name like "obj_10.131.125.181"
+        character sanitization -- a very common real-world ASA name like "obj_198.51.100.181"
         (see the user's own worked example) contains periods, which FMC's object-name validation
         rejects outright, so the live create would fail with an FMC 400 error the very first time
         a real config was pushed. Every invalid character (anything that isn't alphanumeric,

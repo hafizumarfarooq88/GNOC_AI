@@ -76,15 +76,15 @@ route outside 10.50.0.0 255.255.0.0 10.1.1.1 1
 
 USER_SCENARIO_CONFIG = """
 object-group network AFI_SKY_NEW_CPE_REMOTE 
- network-object host 10.25.0.68
+ network-object host 198.51.100.68
  network-object host 192.0.2.234
 
-object network obj_10.25.54.3 
- host 10.25.54.3 
-object network obj_10.25.0.68 
- host 10.25.0.68
+object network obj_198.51.100.54 
+ host 198.51.100.54 
+object network obj_198.51.100.68 
+ host 198.51.100.68
 
-nat (INSIDE,OUTSIDE) source static obj_10.25.54.3 obj_10.25.54.3 destination static obj_10.25.0.68 obj_10.25.0.68 route-lookup
+nat (INSIDE,OUTSIDE) source static obj_198.51.100.54 obj_198.51.100.54 destination static obj_198.51.100.68 obj_198.51.100.68 route-lookup
 """
 
 class TestCiscoReplication(unittest.TestCase):
@@ -193,12 +193,12 @@ class TestCiscoReplication(unittest.TestCase):
         )
         
         # Manually inject existing FMC objects with different names but matching values
-        # Sky_CORE-2 -> 10.25.54.3
-        # GNOC_UK-JS -> 10.25.0.68
-        # AFI_NEW_CPE_REMOTE -> Group containing 10.25.0.68 and 192.0.2.234
-        replicator.value_map["Host:10.25.54.3"] = ("Sky_CORE-2", "uuid-sky-core")
-        replicator.value_map["Host:10.25.0.68"] = ("GNOC_UK-JS", "uuid-gnoc-uk")
-        replicator.group_value_map["literal:Host:10.25.0.68,literal:Host:192.0.2.234"] = ("AFI_NEW_CPE_REMOTE", "uuid-new-cpe")
+        # Sky_CORE-2 -> 198.51.100.54
+        # GNOC_UK-JS -> 198.51.100.68
+        # AFI_NEW_CPE_REMOTE -> Group containing 198.51.100.68 and 192.0.2.234
+        replicator.value_map["Host:198.51.100.54"] = ("Sky_CORE-2", "uuid-sky-core")
+        replicator.value_map["Host:198.51.100.68"] = ("GNOC_UK-JS", "uuid-gnoc-uk")
+        replicator.group_value_map["literal:Host:192.0.2.234,literal:Host:198.51.100.68"] = ("AFI_NEW_CPE_REMOTE", "uuid-new-cpe")
         
         # Map objects by value
         map_asa_objects_to_fmc_by_value(parsed_data, replicator)
@@ -209,15 +209,15 @@ class TestCiscoReplication(unittest.TestCase):
         twice_nat = parsed_data["twice_nat"]
         
         # The duplicate ASA objects should be skipped (deleted from parsed_data since they are mapped)
-        self.assertNotIn("obj_10.25.54.3", net_objs)
-        self.assertNotIn("obj_10.25.0.68", net_objs)
+        self.assertNotIn("obj_198.51.100.54", net_objs)
+        self.assertNotIn("obj_198.51.100.68", net_objs)
         
         # The duplicate ASA group should be skipped
         self.assertNotIn("AFI_SKY_NEW_CPE_REMOTE", groups)
         
         # The UUID map must hold the mapped FMC UUIDs
-        self.assertEqual(replicator.uuid_map["obj_10.25.54.3"], "uuid-sky-core")
-        self.assertEqual(replicator.uuid_map["obj_10.25.0.68"], "uuid-gnoc-uk")
+        self.assertEqual(replicator.uuid_map["obj_198.51.100.54"], "uuid-sky-core")
+        self.assertEqual(replicator.uuid_map["obj_198.51.100.68"], "uuid-gnoc-uk")
         self.assertEqual(replicator.uuid_map["AFI_SKY_NEW_CPE_REMOTE"], "uuid-new-cpe")
         
         # The NAT rule must have its references rewritten to use the FMC names

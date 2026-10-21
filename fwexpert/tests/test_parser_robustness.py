@@ -705,7 +705,7 @@ nat (inside,outside) source dynamic INSIDE_NET PAT_POOL
         # mapped_dst hardcoded to None) and was silently skipped by push_to_fmc() because a None
         # object reference can't be resolved to a UUID.
         config = """
-nat (INSIDE,OUTSIDE) source dynamic PAM_DE_SRV obj_203.0.113.192 destination static obj_10.131.132.115 obj_10.200.80.3
+nat (INSIDE,OUTSIDE) source dynamic PAM_DE_SRV obj_203.0.113.192 destination static obj_198.51.100.115 obj_198.51.100.3
 """
         p = CiscoConfigParser(config)
         data = p.parse()
@@ -714,8 +714,8 @@ nat (INSIDE,OUTSIDE) source dynamic PAM_DE_SRV obj_203.0.113.192 destination sta
         self.assertEqual(nat["nat_type"], "dynamic")
         self.assertEqual(nat["real_src"], "PAM_DE_SRV")
         self.assertEqual(nat["mapped_src"], "obj_203.0.113.192")
-        self.assertEqual(nat["real_dst"], "obj_10.131.132.115")
-        self.assertEqual(nat["mapped_dst"], "obj_10.200.80.3")
+        self.assertEqual(nat["real_dst"], "obj_198.51.100.115")
+        self.assertEqual(nat["mapped_dst"], "obj_198.51.100.3")
 
     def test_dynamic_source_with_static_destination_and_trailing_options(self):
         config = """
@@ -737,10 +737,10 @@ class TestFMCNameSanitization(unittest.TestCase):
 
     def test_dots_replaced(self):
         from replicate_config import sanitize_fmc_name
-        name, changed, deduped = sanitize_fmc_name("obj_10.25.0.68")
+        name, changed, deduped = sanitize_fmc_name("obj_198.51.100.68")
         self.assertTrue(changed)
         self.assertFalse(deduped)
-        self.assertEqual(name, "obj_10_25_0_68")
+        self.assertEqual(name, "obj_198_51_100_68")
 
     def test_slashes_replaced(self):
         from replicate_config import sanitize_fmc_name
@@ -780,19 +780,19 @@ class TestFMCNameSanitization(unittest.TestCase):
 
     def test_collision_gets_numeric_suffix(self):
         from replicate_config import sanitize_fmc_name
-        reserved = {"obj_10_25_0_68"}
-        name, changed, deduped = sanitize_fmc_name("obj_10.25.0.68", reserved_names=reserved)
+        reserved = {"obj_198_51_100_68"}
+        name, changed, deduped = sanitize_fmc_name("obj_198.51.100.68", reserved_names=reserved)
         self.assertTrue(changed)
         self.assertTrue(deduped)
-        self.assertEqual(name, "obj_10_25_0_68_2")
-        self.assertIn("obj_10_25_0_68_2", reserved)  # claimed for the next caller
+        self.assertEqual(name, "obj_198_51_100_68_2")
+        self.assertIn("obj_198_51_100_68_2", reserved)  # claimed for the next caller
 
     def test_collision_suffix_increments_past_multiple_takers(self):
         from replicate_config import sanitize_fmc_name
-        reserved = {"obj_10_25_0_68", "obj_10_25_0_68_2", "obj_10_25_0_68_3"}
-        name, changed, deduped = sanitize_fmc_name("obj_10.25.0.68", reserved_names=reserved)
+        reserved = {"obj_198_51_100_68", "obj_198_51_100_68_2", "obj_198_51_100_68_3"}
+        name, changed, deduped = sanitize_fmc_name("obj_198.51.100.68", reserved_names=reserved)
         self.assertTrue(deduped)
-        self.assertEqual(name, "obj_10_25_0_68_4")
+        self.assertEqual(name, "obj_198_51_100_68_4")
 
     def test_unchanged_name_never_deduped_even_if_reserved(self):
         # An exact, valid ASA name colliding with something already in reserved_names (e.g. an
