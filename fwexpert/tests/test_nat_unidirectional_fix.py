@@ -31,12 +31,12 @@ import fmc_toolkit as fmc  # noqa: E402
 DYNAMIC_MANUAL_NAT_CONFIG = """
 object network PAM_DE_SRV
  subnet 10.25.244.0 255.255.255.0
-object network obj_208.54.250.192
- host 208.54.250.192
+object network obj_203.0.113.192
+ host 203.0.113.192
 object network ATT_REMOTE
  subnet 172.20.0.0 255.255.0.0
 
-nat (INSIDE,OUTSIDE) source dynamic PAM_DE_SRV obj_208.54.250.192 destination static ATT_REMOTE ATT_REMOTE
+nat (INSIDE,OUTSIDE) source dynamic PAM_DE_SRV obj_203.0.113.192 destination static ATT_REMOTE ATT_REMOTE
 """
 
 STATIC_MANUAL_NAT_CONFIG = """

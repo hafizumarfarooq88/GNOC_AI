@@ -3172,7 +3172,7 @@ def push_to_fmc(parsed_data, replicator, parsed_zone_map=None, target_nat_policy
     # name in this same batch — see sanitize_fmc_name()/sanitize_parsed_names()). This MUST run
     # before anything builds create payloads. It previously only ran on paths that called it
     # explicitly and was never invoked from this live-push path at all: real ASA configs name
-    # network objects things like "obj_10.32.5.199" (containing dots), which FMC's object-name
+    # network objects things like "obj_192.0.2.199" (containing dots), which FMC's object-name
     # validation rejects. Without this call here, every single network/service object creation on
     # a live push would fail against a real config, even though --dry-run (which never talks to
     # the FMC API) would show no problem at all and give false confidence.

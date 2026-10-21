@@ -705,7 +705,7 @@ nat (inside,outside) source dynamic INSIDE_NET PAT_POOL
         # mapped_dst hardcoded to None) and was silently skipped by push_to_fmc() because a None
         # object reference can't be resolved to a UUID.
         config = """
-nat (INSIDE,OUTSIDE) source dynamic PAM_DE_SRV obj_208.54.250.192 destination static obj_10.131.132.115 obj_10.200.80.3
+nat (INSIDE,OUTSIDE) source dynamic PAM_DE_SRV obj_203.0.113.192 destination static obj_10.131.132.115 obj_10.200.80.3
 """
         p = CiscoConfigParser(config)
         data = p.parse()
@@ -713,7 +713,7 @@ nat (INSIDE,OUTSIDE) source dynamic PAM_DE_SRV obj_208.54.250.192 destination st
         nat = data["twice_nat"][0]
         self.assertEqual(nat["nat_type"], "dynamic")
         self.assertEqual(nat["real_src"], "PAM_DE_SRV")
-        self.assertEqual(nat["mapped_src"], "obj_208.54.250.192")
+        self.assertEqual(nat["mapped_src"], "obj_203.0.113.192")
         self.assertEqual(nat["real_dst"], "obj_10.131.132.115")
         self.assertEqual(nat["mapped_dst"], "obj_10.200.80.3")
 

@@ -392,7 +392,7 @@ class TestPushToFmcNatObjectTyping(unittest.TestCase):
     previously typed each NAT rule's originalSource/translatedSource/originalDestination/
     translatedDestination reference as "Host" only if the *object name string* happened to
     contain the substring "host" (e.g. would never match real-world names like
-    "obj_10.32.5.199"), so it silently mistyped Host objects as "Network" in nearly every
+    "obj_192.0.2.199"), so it silently mistyped Host objects as "Network" in nearly every
     real ASA config. It must instead look up each object's actual parsed type via
     _resolve_fmc_object_type().
     """
@@ -402,8 +402,8 @@ class TestPushToFmcNatObjectTyping(unittest.TestCase):
 
         parsed_data = {
             "network_objects": {
-                "obj_10.32.5.199": {"type": "host", "value": "10.32.5.199"},
-                "obj_208.54.250.49": {"type": "host", "value": "208.54.250.49"},
+                "obj_192.0.2.199": {"type": "host", "value": "192.0.2.199"},
+                "obj_203.0.113.49": {"type": "host", "value": "203.0.113.49"},
                 "obj_10.206.0.0_16": {"type": "subnet", "ip": "10.206.0.0", "mask": "255.255.0.0"},
             },
             "object_groups": {},
@@ -411,15 +411,15 @@ class TestPushToFmcNatObjectTyping(unittest.TestCase):
             "service_groups": {},
             "acls": {},
             "twice_nat": [{
-                "real_src": "obj_10.32.5.199",       # host -> must resolve to "Host"
-                "mapped_src": "obj_208.54.250.49",    # host -> must resolve to "Host"
+                "real_src": "obj_192.0.2.199",       # host -> must resolve to "Host"
+                "mapped_src": "obj_203.0.113.49",    # host -> must resolve to "Host"
                 "real_dst": "obj_10.206.0.0_16",       # subnet -> must resolve to "Network"
                 "mapped_dst": "obj_10.206.0.0_16",
                 "src_interface": "inside",
                 "dst_interface": "outside",
                 "inactive": False,
                 "options": "",
-                "raw": "nat (inside,outside) source static obj_10.32.5.199 obj_208.54.250.49 "
+                "raw": "nat (inside,outside) source static obj_192.0.2.199 obj_203.0.113.49 "
                        "destination static obj_10.206.0.0_16 obj_10.206.0.0_16"
             }],
             "object_nat": [],
@@ -428,7 +428,7 @@ class TestPushToFmcNatObjectTyping(unittest.TestCase):
         }
 
         # Sanity-check the helper directly first.
-        self.assertEqual(_resolve_fmc_object_type(parsed_data, "obj_10.32.5.199"), "Host")
+        self.assertEqual(_resolve_fmc_object_type(parsed_data, "obj_192.0.2.199"), "Host")
         self.assertEqual(_resolve_fmc_object_type(parsed_data, "obj_10.206.0.0_16"), "Network")
 
         replicator = FMCReplicator(host="mock-fmc.example.com", username="admin", password="pass", dry_run=True)

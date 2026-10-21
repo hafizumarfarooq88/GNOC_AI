@@ -77,7 +77,7 @@ route outside 10.50.0.0 255.255.0.0 10.1.1.1 1
 USER_SCENARIO_CONFIG = """
 object-group network AFI_SKY_NEW_CPE_REMOTE 
  network-object host 10.25.0.68
- network-object host 10.32.5.234
+ network-object host 192.0.2.234
 
 object network obj_10.25.54.3 
  host 10.25.54.3 
@@ -195,10 +195,10 @@ class TestCiscoReplication(unittest.TestCase):
         # Manually inject existing FMC objects with different names but matching values
         # Sky_CORE-2 -> 10.25.54.3
         # GNOC_UK-JS -> 10.25.0.68
-        # AFI_NEW_CPE_REMOTE -> Group containing 10.25.0.68 and 10.32.5.234
+        # AFI_NEW_CPE_REMOTE -> Group containing 10.25.0.68 and 192.0.2.234
         replicator.value_map["Host:10.25.54.3"] = ("Sky_CORE-2", "uuid-sky-core")
         replicator.value_map["Host:10.25.0.68"] = ("GNOC_UK-JS", "uuid-gnoc-uk")
-        replicator.group_value_map["literal:Host:10.25.0.68,literal:Host:10.32.5.234"] = ("AFI_NEW_CPE_REMOTE", "uuid-new-cpe")
+        replicator.group_value_map["literal:Host:10.25.0.68,literal:Host:192.0.2.234"] = ("AFI_NEW_CPE_REMOTE", "uuid-new-cpe")
         
         # Map objects by value
         map_asa_objects_to_fmc_by_value(parsed_data, replicator)
