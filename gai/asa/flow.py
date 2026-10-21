@@ -397,7 +397,8 @@ def _judge(decision: AclDecision, acl_name: str, where: str) -> _Judgement:
                                  f"{line} ({where}). A new permit goes above that line.")
     return _Judgement(verdict="denied_explicit", insert_before_line=line,
                       reason=f"Explicitly denied by {acl_name} line {line} ({where}). Someone blocked this "
-                             "on purpose; an engineer must approve overriding it.")
+                             "on purpose; a permit approved by the FCR goes just above that line, and the "
+                             "configuration quotes the deny.")
 
 
 def _unknown_warning(decision: AclDecision, acl_name: str) -> str | None:

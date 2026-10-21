@@ -120,11 +120,11 @@ def test_whole_fcr_from_word_to_evidence_report(tmp_path):
     assert all((f["trace"] or {}).get("agrees") for f in bundle.flows)
     plan = bundle.plan
     assert plan is not None and plan.status == "ready" and (run / "change.json").exists()
-    assert list(plan.overrides) == [5]  # the explicit-deny override is never bundled
+    assert [d.flows for d in plan.previously_denied] == [[5]]  # prepared above the deny, and quoted
     assert [f["plan"]["status"] for f in bundle.flows].count("no_change") >= 1  # flow 2 is already allowed
-    assert not any("DMZ_APP_DB" in c for c in plan.commands)
+    assert any("DMZ_APP_DB" in c for c in plan.commands)
     md = render_markdown(bundle)
-    assert "Only with separate approval" in md and "jump-host01" in md and "**Decision:**" in md
+    assert "PREVIOUSLY DENIED by" in md and "jump-host01" in md and "**Decision:**" in md
     allowed = next(f for f in bundle.flows if f["check"]["verdict"] == "permitted")
     assert any(line.startswith("access-group ") for line in allowed["proof"])
     assert allowed["trace"]["output"].count("Phase:") >= 3  # the full packet-tracer output is kept

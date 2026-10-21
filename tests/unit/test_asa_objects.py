@@ -133,27 +133,22 @@ def test_existing_service_object_and_group_are_reused(disc):
                                  "object-group APP_PORTS")
 
 
-def test_an_override_is_never_merged(disc):
-    plan = plan_fcr(disc, [check(disc, "10.10.0.25", "10.20.20.30", port="8443"),
-                           check(disc, "10.10.0.25", "10.20.20.50", port="1521"),
-                           check(disc, "10.10.0.25", "10.20.10.10", port="443")], "FCR-3")
-    assert [fp.status for fp in plan.flows] == ["ready", "override", "no_change"]
-    assert list(plan.overrides) == [2] and not any("DMZ_APP_DB" in c for c in plan.commands)
-    assert plan.flows[0].rules == [0, 1]
-
-
-def test_an_approved_override_is_merged_above_the_deny(disc):
+def test_a_denied_flow_is_prepared_above_the_deny_and_the_deny_is_quoted(disc):
     checks = [check(disc, "10.10.0.25", "10.20.20.30", port="8443"),
-              check(disc, "10.10.0.25", "10.20.20.50", port="1521")]
-    plan = plan_fcr(disc, checks, "FCR-3", approved=[2])
-    assert [fp.status for fp in plan.flows] == ["ready", "ready"]
-    assert plan.approved_overrides == [2] and not plan.overrides
-    deny = checks[1].insert_before_line
-    rule = next(r for r in plan.rules if 2 in r.flows and r.acl == checks[1].acl)
-    assert rule.insert_before_line == deny and "1521" in rule.ace
-    assert any(c.startswith(f"access-list {rule.acl} line {deny + 1} ") and "1521" in c for c in plan.commands)
-    assert any("approved for this FCR" in w for w in plan.flows[1].warnings)
-    assert "approved for this FCR" in plan.reason
+              check(disc, "10.10.0.25", "10.20.20.50", port="1521"),
+              check(disc, "10.10.0.25", "10.20.10.10", port="443")]
+    plan = plan_fcr(disc, checks, "FCR-3")
+    assert [fp.status for fp in plan.flows] == ["ready", "ready", "no_change"]
+    deny = checks[1].matched_rule
+    assert [(d.rule.acl, d.rule.line, d.flows) for d in plan.previously_denied] == [(deny.acl, deny.line, [2])]
+    rule = next(r for r in plan.rules if 2 in r.flows and r.acl == deny.acl)
+    assert rule.insert_before_line == deny.line and "1521" in rule.ace
+    # The comment quoting the deny sits right above the remark and the permit that go above it.
+    at = plan.commands.index(f"access-list {deny.acl} line {deny.line} remark FCR-3")
+    assert plan.commands[at - 1] == f"! {plan.previously_denied[0].note}"
+    assert deny.text in plan.commands[at - 1] and f"line {deny.line}:" in plan.commands[at - 1]
+    assert not any(c.startswith("!") for c in plan.rollback)
+    assert "previously denied by" in plan.reason
 
 
 def test_numbered_insertions_run_from_the_bottom_up(disc):
@@ -207,9 +202,3 @@ def test_proof_explains_a_policy_route_that_does_not_apply(disc):
     assert any("route-map PBR_DMZ_WEB_BACKUP on the ingress interface does not select this flow" in x
                for x in lines)
 
-
-def test_an_approved_override_is_labelled_as_approved():
-    from gai.asa.review import verdict_label
-    denied = {"check": {"verdict": "denied_explicit"}}
-    assert "needs engineer approval" in verdict_label({**denied, "plan": {"status": "override"}})
-    assert "override approved" in verdict_label({**denied, "plan": {"status": "ready"}})

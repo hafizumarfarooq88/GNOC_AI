@@ -51,7 +51,7 @@ from pathlib import Path
 from typing import Any
 
 from gai.asa.cli import now, read_json
-from gai.asa.review import VERDICT_TEXT, verdict_label
+from gai.asa.review import VERDICT_TEXT
 from gai.fcr.intent import FcrIntent
 from gai.results import DeviceResult, RunResult
 from gai.script_common import build_parser, run
@@ -212,9 +212,7 @@ def main(args: argparse.Namespace) -> RunResult:
             continue
         check = read_json(check_p)
         results.append(DeviceResult(device=label, status="ok" if ok_c and ok_t else "failed",
-                                    changes=[verdict_label({"check": check, "plan": {"status": "ready"}})
-                                             if i in (args.approve_override or []) else
-                                             VERDICT_TEXT.get(check["verdict"], check["verdict"])]))
+                                    changes=[VERDICT_TEXT.get(check["verdict"], check["verdict"])]))
 
     say("\n#####")
     checks = [str(p) for i in range(1, len(flows) + 1)
@@ -222,8 +220,7 @@ def main(args: argparse.Namespace) -> RunResult:
     steps.run("Prepare the configuration for the whole FCR (reusing existing objects)",
               "asa-change-commands-generate.py",
               ["--discovery", str(disc_path), *[a for c in checks for a in ("--input", c)], "--fcr", fcr,
-               "--description", description, "--output", str(out / "change.json"),
-               *[a for n in args.approve_override or [] for a in ("--approve-override", str(n))]])
+               "--description", description, "--output", str(out / "change.json")])
     ok, _ = steps.run("Write the evidence report", "fcr-reviewer-pack-export.py",
                       ["--run-dir", str(out), "--fcr", fcr, "--description", description])
     reports = sorted(out.glob("*_evidence.docx"), key=lambda p: p.stat().st_mtime)
@@ -257,9 +254,6 @@ def make_parser() -> argparse.ArgumentParser:
     n.add_argument("--netbox-url", help="NetBox base URL (default NETBOX_URL)")
     n.add_argument("--token-ref", default="netbox", help="Credential reference holding the NetBox token")
     n.add_argument("--skip-netbox", action="store_true", help="Skip the NetBox steps")
-    parser.add_argument("--approve-override", type=int, action="append", metavar="FLOW",
-                        help="Flow number whose override of an explicit deny the engineer approved for "
-                             "this FCR (repeatable); see asa-change-commands-generate.py")
     parser.add_argument("--out-dir", help="Where to write the results (default output/fcr/<FCR>)")
     return parser
 

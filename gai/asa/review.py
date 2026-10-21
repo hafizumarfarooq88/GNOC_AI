@@ -7,7 +7,7 @@ from typing import Any
 VERDICT_TEXT = {
     "permitted": "Already allowed - no change needed",
     "denied_implicit": "Not allowed - new rule prepared",
-    "denied_explicit": "Explicitly denied - override needs engineer approval",
+    "denied_explicit": "Previously denied by an explicit rule - new rule prepared above it",
     "partial": "Partly allowed - engineer must review",
     "not_in_path": "Does not cross this firewall",
     "no_route": "Not on this firewall's path",
@@ -18,17 +18,8 @@ VERDICT_TEXT = {
 OUTCOME_TEXT = {
     "no_change": "Nothing to configure",
     "ready": "New rule prepared",
-    "override": "Override: separate approval",
     "needs_engineer": "Engineer must decide",
 }
-
-
-def verdict_label(f: dict[str, Any]) -> str:
-    """The rule check's verdict for one flow, saying so when its override was approved for the FCR."""
-    verdict = str(f["check"].get("verdict", ""))
-    if verdict == "denied_explicit" and (f.get("plan") or {}).get("status") == "ready":
-        return "Explicitly denied - override approved, new rule prepared"
-    return VERDICT_TEXT.get(verdict, verdict)
 
 
 def _block(lines: list[str]) -> str:
@@ -99,11 +90,11 @@ def render_review(fcr: str, description: str, firewall: dict[str, Any], flows: l
     for i, f in enumerate(flows, 1):
         c, t = f["check"], f.get("trace") or {}
         pt = trace_label(t)
-        verdict = verdict_label(f)
+        verdict = VERDICT_TEXT.get(c["verdict"], c["verdict"])
         out.append(f"| {i} | `{f['label']}` | {flow_path(c)} | {verdict} | {pt} | {outcome(f, rules)} |")
     for i, f in enumerate(flows, 1):
         c, t, plan = f["check"], f.get("trace") or {}, f.get("plan") or {}
-        out += ["", f"## Flow {i}: `{f['label']}`", "", f"**Verdict:** {verdict_label(f)}. "
+        out += ["", f"## Flow {i}: `{f['label']}`", "", f"**Verdict:** {VERDICT_TEXT.get(c['verdict'])}. "
                 f"{c['reason']}", ""]
         locs = f.get("locations") or []
         if locs:

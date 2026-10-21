@@ -9,9 +9,9 @@ Objects: an existing object or object-group is reused when it holds exactly the 
 addresses or services (never more), preferring one the ACL already uses; otherwise a new one is
 defined. With several check files (one per flow of the FCR), the flows are merged into as few
 rules as possible, each allowing exactly what was asked, in one block that is safe to paste. A
-flow that would override an explicit deny is never merged; it gets its own block to approve
-separately. Once the engineer has approved that override for this FCR, --approve-override <flow>
-merges it into the main block (still inserted above the deny it overrides).
+flow an explicit deny blocks is approved by the FCR itself: its permit goes just above that deny,
+and a `! PREVIOUSLY DENIED by <ACL> line <n>: <rule>` comment above it quotes the deny for the
+on-shift engineer (the ASA ignores lines starting with `!`).
 
 Changes firewalls: no (writes files only; applying is a separate, approved step)
 Database locks: none
@@ -23,9 +23,6 @@ Examples:
     scripts/asa-change-commands-generate.py --discovery output/asa/fw-dc1-edge01.json \\
         --input output/fcr/FCR-1001/flow1-check.json --input output/fcr/FCR-1001/flow2-check.json \\
         --fcr FCR-1001 --description "App tier access" --output output/fcr/FCR-1001/change.json
-    scripts/asa-change-commands-generate.py --discovery output/asa/fw-dc1-edge01.json \\
-        --input output/fcr/FCR-1001/flow1-check.json --input output/fcr/FCR-1001/flow2-check.json \\
-        --fcr FCR-1001 --approve-override 2 --output output/fcr/FCR-1001/change.json
     scripts/asa-change-commands-generate.py --discovery output/asa/fw-dc1-edge01.json \\
         --input output/fcr/check.json --fcr FCR-1001 --output output/fcr/flow1-change.json --one-flow
 """
@@ -78,12 +75,7 @@ def main(args: argparse.Namespace) -> RunResult:
                for i, p in enumerate(args.input, 1)]
     if len(set(numbers)) != len(numbers):
         numbers = list(range(1, len(checks) + 1))
-    plan = plan_fcr(disc, checks, args.fcr, args.description, catalog, numbers, args.approve_override or [])
-    unused = sorted(set(args.approve_override or []) - set(plan.approved_overrides))
-    if unused:
-        return result(NAME, disc.name, started, [], status="failed",
-                      error=f"--approve-override {', '.join(map(str, unused))}: no such flow overrides "
-                            "an explicit deny")
+    plan = plan_fcr(disc, checks, args.fcr, args.description, catalog, numbers)
     if args.output:
         _write(Path(args.output), plan.model_dump(), plan.commands, plan.rollback)
     changes = [f"{plan.status}: {plan.reason}"]
@@ -91,9 +83,6 @@ def main(args: argparse.Namespace) -> RunResult:
         rules = f" (rule {', '.join(str(i + 1) for i in fp.rules)})" if fp.rules else ""
         changes.append(f"flow {fp.flow} {fp.label}: {fp.status}{rules}")
     changes += [f"object: {o}" for o in plan.objects] + [f"  {c}" for c in plan.commands]
-    for n, ch in plan.overrides.items():
-        changes.append(f"flow {n} overrides an explicit deny; approve separately:")
-        changes += [f"  {c}" for c in ch.commands]
     changes += [f"warning: flow {fp.flow}: {w}" for fp in plan.flows for w in fp.warnings]
     return result(NAME, disc.name, started, changes)
 
@@ -106,9 +95,6 @@ def make_parser() -> argparse.ArgumentParser:
                         help="Check JSON from asa-fcr-coverage-check.py --output (repeat once per flow)")
     parser.add_argument("--fcr", required=True, help="FCR ticket number, used in the ACL remark")
     parser.add_argument("--description", default="", help="Short purpose for the ACL remark")
-    parser.add_argument("--approve-override", type=int, action="append", metavar="FLOW",
-                        help="Flow number whose override of an explicit deny the engineer approved for "
-                             "this FCR: merge it into the main block (repeatable)")
     parser.add_argument("--one-flow", action="store_true",
                         help="Prepare one flow on its own (the older per-flow file format)")
     parser.add_argument("--output", help="Write the change as JSON, plus .config.txt and .rollback.txt")

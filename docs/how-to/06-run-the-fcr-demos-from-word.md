@@ -193,23 +193,18 @@ scripts/asa-change-commands-generate.py --discovery $RUN/discovery-fw-dc1-edge01
   widely used. Otherwise GAI defines a new one: `GAI_H_<ip>` for one host, `GAI_N_<net>_<len>` for
   one network, `GAI_<FCR>_SRC` / `_DST` / `_SVC` for a group. A new group's members point at
   existing objects where those exist. One service is written in the rule (`eq 443`).
-- **Expected:** `ready: 1 of 5 flow(s) need nothing ...; 3 need 3 new rule(s) ...; 1 would override
-  an explicit deny`, then one line per flow, one `object:` line per object (`reuse ...` or
+- **Expected:** `ready: 1 of 5 flow(s) need nothing ...; 4 need 5 new rule(s) ...; flow 5 previously
+  denied by inside_access_in line 3: the new permit goes just above it`, then one line per flow, one `object:` line per object (`reuse ...` or
   `new ...`, with the reason), and the commands. It writes `change.json`, `change.config.txt`
   (what to paste after approval) and `change.rollback.txt`.
-- A flow that overrides an explicit deny is never merged: it is listed separately, to be approved
-  on its own.
-- Once the approving engineer (with the requester's manager and security) has approved that
-  override for this FCR, add `--approve-override <flow number>` (once per flow) to this command or
-  to `run-all-asa-fcr-steps.py`. That flow then goes into the main block, still inserted above the
-  deny it overrides, and the report says the override was approved. Purpose: one configuration
-  and one rollback for the whole FCR instead of separate blocks. Record who approved it in the
-  report's approval table.
-  - **Expected:** `... 1 of them (flow 5) override an explicit deny, approved for this FCR`, and
-    no separate override block.
-  - **If it fails** with `--approve-override N: no such flow overrides an explicit deny`: flow N is
-    allowed already or needs an ordinary rule. Check the flow numbers in the report's summary
-    table and run again without that number.
+- A flow that an existing **deny** rule blocks on purpose is prepared like the others: an approved
+  FCR has already been through Enterprise Security. Its permit goes just above that deny, and the
+  line above it in the configuration quotes the deny exactly, for the on-shift engineer:
+  `! PREVIOUSLY DENIED by inside_access_in line 3: deny tcp any object DMZ_APP_DB eq sqlnet (hit
+  count 7; packet-tracer tests count too). Approved in FCR FCR-2001; ...`. The ASA ignores lines
+  starting with `!`, so the block can still be pasted as it is. The report shows the same line,
+  highlighted, in section 4. The hit count includes GAI's own packet-tracer tests, so a small
+  number does not prove real traffic was blocked.
 - If a name GAI wants is already taken by an object with other contents, it adds `_2` and never
   touches the existing object.
 
@@ -235,7 +230,7 @@ scripts/run-all-asa-fcr-steps.py --fcr-file $FCR $DEV --skip-netbox
   report. Then a table: flow 1 new rules in two ACLs, flow 2 already allowed, flow 3 outbound
   rule only (shared with flow 1 in `dmz-app_access_out`, through a new group of both sources),
   flow 4 policy-routed out `outside` with a new rule that reuses the object `DMZ_WEB_01`, flow 5
-  explicitly denied (override kept apart for separate approval). Then
+  previously denied by `inside_access_in` line 3 (permit prepared above it, the deny quoted). Then
   `Evidence report: output/fcr/FCR-2001/FCR-2001_<date>_<time>UTC_evidence.docx`, the reviewer
   pack and the configuration file with the same name.
 
@@ -259,8 +254,8 @@ Show:
 - **3. Evidence and proof per flow:** for an allowed flow, the configuration that allows it and
   packet-tracer agreeing; for the others, what drops them.
 - **4. Configuration to approve:** the new rules (which flows each covers), the objects reused or
-  created and why, and the commands, with the explicit-deny override kept apart. Then 5. Rollback,
-  6. Checks and 7. Approval.
+  created and why, any explicit deny a new permit goes above (highlighted), and the commands.
+  Then 5. Rollback, 6. Checks and 7. Approval (by the on-shift engineer).
 - **Appendix A:** the full packet-tracer output for every flow.
 
 If every flow is already allowed, sections 5 to 7 are left out: the report is the proof.

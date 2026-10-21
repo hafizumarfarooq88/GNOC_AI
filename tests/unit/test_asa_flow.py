@@ -91,11 +91,13 @@ def test_prepared_change_inserts_above_the_deny(disc):
     assert ch.rollback.index("no object network GAI_H_10.10.0.25") > 0
 
 
-def test_prepared_change_reuses_objects_and_flags_overrides(disc):
+def test_prepared_change_reuses_objects_and_quotes_the_deny(disc):
     ch = prepare(disc, check(disc, "10.10.0.25", "10.20.20.50", port="1521"), "FCR-2")
     assert any("object DMZ_APP_DB eq 1521" in c for c in ch.commands)
     assert not any(c.startswith("object network GAI_H_10.20.20.50") for c in ch.commands)
-    assert any("overrides the explicit deny" in w for w in ch.warnings)
+    assert any(w.startswith("PREVIOUSLY DENIED by ") for w in ch.warnings)
+    assert ch.denied_by and ch.denied_by[0].action == "deny"
+    assert any(c.startswith("! PREVIOUSLY DENIED by ") for c in ch.commands)
 
 
 def test_no_change_when_already_permitted(disc):

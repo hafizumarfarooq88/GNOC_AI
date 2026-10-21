@@ -53,9 +53,8 @@ def main(args: argparse.Namespace) -> RunResult:
     plan = bundle.plan
     changes = [text, f"{len(bundle.flows)} flow(s); {len(plan.rules) if plan else 0} new rule(s), "
                      f"{max(len(plan.commands) - 1, 0) if plan else 0} configuration line(s) for the FCR"]
-    if plan and plan.overrides:
-        changes.append(f"{len(plan.overrides)} flow(s) override an explicit deny: kept apart, "
-                       "separate approval")
+    if plan:
+        changes += [f"flow {', '.join(map(str, d.flows))}: {d.note}" for d in plan.previously_denied]
     texts = {Path(f"{prefix}_config.txt"): plan.commands, Path(f"{prefix}_rollback.txt"): plan.rollback} \
         if plan and plan.commands else {}
     if args.dry_run:

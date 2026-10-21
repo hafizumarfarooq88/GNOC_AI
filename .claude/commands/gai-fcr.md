@@ -100,8 +100,9 @@ scripts/asa-change-commands-generate.py --discovery RUN/discovery-<host>.json --
 Say how many new rules it prepared and in which ACLs, which flows share a rule, and quote each
 `object:` line (which existing object or object-group it reused, or which new one it defined and
 why). Never suggest editing an existing object-group yourself: adding members changes every rule
-that uses it, which is an engineer's decision. If a flow overrides an explicit deny, say clearly
-that it is kept apart and needs separate approval.
+that uses it, which is an engineer's decision. If a flow was previously denied by an explicit rule,
+quote that rule (ACL, line, text) from the `PREVIOUSLY DENIED` line: its permit is prepared just
+above it for the on-shift engineer's approval.
 
 **8. Write the evidence report.** `scripts/fcr-reviewer-pack-export.py --run-dir RUN`
 

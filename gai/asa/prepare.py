@@ -26,7 +26,7 @@ from collections.abc import Iterable
 from pydantic import BaseModel, Field
 
 from gai.asa.discovery import Discovery
-from gai.asa.flow import Flow, FlowCheck
+from gai.asa.flow import Flow, FlowCheck, RuleRef
 from gai.asa.objects import ANY_PORTS, Catalog, Service, norm_networks, norm_services
 
 Net = ipaddress.IPv4Network
@@ -41,7 +41,7 @@ class PreparedChange(BaseModel):
     post_checks: list[str] = Field(default_factory=list)
     warnings: list[str] = Field(default_factory=list)
     objects: list[str] = Field(default_factory=list)  # which objects are reused, which are new, and why
-    override: bool = False  # overrides an explicit deny: approved separately, never bundled
+    denied_by: list[RuleRef] = Field(default_factory=list)  # explicit denies the new permits go above
 
 
 def _object_body(net: Net) -> str:
@@ -216,6 +216,7 @@ class _Stage(BaseModel):
     kind: str  # "interface ACL", "global ACL", "outbound ACL on <nameif>"
     verdict: str
     insert_before_line: int | None
+    deny: RuleRef | None = None  # the explicit deny that blocked the flow until now
 
 
 def _stages(check: FlowCheck) -> list[_Stage]:
@@ -224,11 +225,13 @@ def _stages(check: FlowCheck) -> list[_Stage]:
     inbound = check.inbound_verdict or check.verdict
     if inbound in _FIXABLE and check.acl:
         stages.append(_Stage(acl=check.acl, kind=f"{check.acl_kind} ACL", verdict=inbound,
-                             insert_before_line=check.insert_before_line))
+                             insert_before_line=check.insert_before_line,
+                             deny=check.matched_rule if inbound == "denied_explicit" else None))
     out = check.outbound
     if out is not None and out.verdict in _FIXABLE:
         stages.append(_Stage(acl=out.acl, kind=f"outbound ACL on {out.interface}", verdict=out.verdict,
-                             insert_before_line=out.insert_before_line))
+                             insert_before_line=out.insert_before_line,
+                             deny=out.matched_rule if out.verdict == "denied_explicit" else None))
     return stages
 
 
@@ -239,6 +242,14 @@ class _Block(BaseModel):
     kind: str
     insert_before_line: int | None
     aces: list[str]
+    notes: list[str] = Field(default_factory=list)  # `!` comment lines written above the rules
+
+
+def denied_note(deny: RuleRef, fcr_id: str) -> str:
+    """How the configuration and the report point out a permit that goes above an explicit deny."""
+    hits = "" if deny.hitcnt is None else f" (hit count {deny.hitcnt}; packet-tracer tests count too)"
+    return (f"PREVIOUSLY DENIED by {deny.acl} line {deny.line}: {deny.text}{hits}. Approved in FCR {fcr_id}; "
+            "the new permit goes just above that line, for the on-shift engineer's approval.")
 
 
 def _remark(fcr_id: str, description: str) -> str:
@@ -262,9 +273,11 @@ def _render(objs: _Objects, blocks: list[_Block], remark: str) -> tuple[list[str
                           key=lambda b: -(b.insert_before_line or 0))
         for b in numbered:
             n = b.insert_before_line or 0
+            commands += [f"! {note}" for note in b.notes]
             commands.append(f"access-list {acl} line {n} remark {remark}")
             commands += [f"access-list {acl} line {n + k} {ace}" for k, ace in enumerate(b.aces, 1)]
         for b in (b for b in mine if b.insert_before_line is None):
+            commands += [f"! {note}" for note in b.notes]
             commands.append(f"access-list {acl} remark {remark}")
             commands += [f"access-list {acl} {ace}" for ace in b.aces]
         for b in mine:
@@ -310,9 +323,8 @@ def prepare(disc: Discovery, check: FlowCheck, fcr_id: str, description: str = "
 
     warnings = list(check.warnings)
     for st in stages:
-        if st.verdict == "denied_explicit":
-            warnings.append(f"This overrides the explicit deny at {st.acl} line {st.insert_before_line}. "
-                            "Approve only if the requester's manager and security agree.")
+        if st.deny is not None:
+            warnings.append(denied_note(st.deny, fcr_id))
         if st.verdict == "partial":
             warnings.append(f"Part of this flow is already allowed or denied by existing lines in {st.acl}; "
                             "check the lines listed under 'Related rules' before approving.")
@@ -320,7 +332,8 @@ def prepare(disc: Discovery, check: FlowCheck, fcr_id: str, description: str = "
     objs = _Objects(catalog or Catalog(disc), fcr_id)
     flow = check.flow
     blocks = [_Block(acl=st.acl, kind=st.kind, insert_before_line=st.insert_before_line,
-                     aces=[objs.ace([flow.src_net()], [flow.dst_net()], [_flow_service(flow)], st.acl)])
+                     aces=[objs.ace([flow.src_net()], [flow.dst_net()], [_flow_service(flow)], st.acl)],
+                     notes=[denied_note(st.deny, fcr_id)] if st.deny else [])
               for st in stages]
     commands, rollback = _render(objs, blocks, _remark(fcr_id, description))
     pre = [f"show access-list {b.acl} | include {fcr_id}" for b in blocks]
@@ -331,7 +344,7 @@ def prepare(disc: Discovery, check: FlowCheck, fcr_id: str, description: str = "
     return PreparedChange(
         status="ready", reason=f"Add one permit to {' and one to '.join(_where(b) for b in blocks)}.",
         commands=commands, rollback=rollback, pre_checks=pre, post_checks=post, warnings=warnings,
-        objects=objs.notes, override=any(st.verdict == "denied_explicit" for st in stages),
+        objects=objs.notes, denied_by=[st.deny for st in stages if st.deny],
     )
 
 
@@ -351,11 +364,19 @@ class PlannedRule(BaseModel):
 class FlowPlan(BaseModel):
     flow: int  # 1-based, in FCR order
     label: str
-    status: str  # ready, no_change, needs_engineer, override
+    status: str  # ready, no_change, needs_engineer
     reason: str
     warnings: list[str] = Field(default_factory=list)
     rules: list[int] = Field(default_factory=list)  # indexes into FcrPlan.rules
     trace: str | None = None
+
+
+class DeniedRule(BaseModel):
+    """An explicit deny that blocked some of the FCR's flows until now."""
+
+    rule: RuleRef
+    flows: list[int]
+    note: str
 
 
 class FcrPlan(BaseModel):
@@ -369,8 +390,7 @@ class FcrPlan(BaseModel):
     rollback: list[str] = Field(default_factory=list)
     pre_checks: list[str] = Field(default_factory=list)
     post_checks: list[str] = Field(default_factory=list)
-    overrides: dict[int, PreparedChange] = Field(default_factory=dict)  # flow -> its separate change
-    approved_overrides: list[int] = Field(default_factory=list)  # overrides approved, merged in the block
+    previously_denied: list[DeniedRule] = Field(default_factory=list)  # explicit denies the permits go above
 
 
 _Atom = tuple[Net, Net, Service]
@@ -406,42 +426,37 @@ def consolidate(atoms: dict[_Atom, set[int]]) -> list[tuple[list[Net], list[Net]
 
 
 def plan_fcr(disc: Discovery, checks: list[FlowCheck], fcr_id: str, description: str = "",
-             catalog: Catalog | None = None, numbers: list[int] | None = None,
-             approved: Iterable[int] = ()) -> FcrPlan:
+             catalog: Catalog | None = None, numbers: list[int] | None = None) -> FcrPlan:
     """The configuration for every flow of one FCR, merged, with rollback and checks.
 
-    A flow that overrides an explicit deny is never merged: it gets its own change, approved
-    separately (``overrides``), unless its number is in ``approved`` (the engineer approved the
-    override for this FCR): then it is merged like any other flow, still inserted above that deny.
-    ``numbers`` are the flows' numbers in the FCR (default 1, 2, ...).
+    A flow an explicit deny blocks is approved by the FCR itself: its permit goes just above that
+    deny, and the configuration and the plan quote the deny (``previously_denied``) so the on-shift
+    engineer sees it. ``numbers`` are the flows' numbers in the FCR (default 1, 2, ...).
     """
-    approved = set(approved)
     cat = catalog or Catalog(disc)
     objs = _Objects(cat, fcr_id)
     own = own_addresses(disc)
     plan = FcrPlan(fcr=fcr_id, status="no_change", reason="")
     atoms: dict[tuple[str, str, int | None], dict[_Atom, set[int]]] = {}
+    denies: dict[tuple[str, int], DeniedRule] = {}
     for n, check in zip(numbers or range(1, len(checks) + 1), checks, strict=True):
         ch = prepare(disc, check, fcr_id, description, cat)
         fp = FlowPlan(flow=n, label=check.flow.label(), status=ch.status, reason=ch.reason,
                       warnings=ch.warnings, trace=trace_command(check, own))
-        if ch.status == "ready" and ch.override and n in approved:
-            fp.warnings.append("The override was approved for this FCR, so this flow is in the configuration "
-                               "block, inserted above that deny.")
-            plan.approved_overrides.append(n)
-        elif ch.status == "ready" and ch.override:
-            fp.status = "override"
-            plan.overrides[n] = ch
-        if ch.status == "ready" and fp.status == "ready":
+        if ch.status == "ready":
             f = check.flow
             for st in _stages(check):
                 stage = atoms.setdefault((st.acl, st.kind, st.insert_before_line), {})
                 stage.setdefault((f.src_net(), f.dst_net(), _flow_service(f)), set()).add(n)
+                if st.deny:
+                    denies.setdefault((st.deny.acl, st.deny.line), DeniedRule(
+                        rule=st.deny, flows=[], note=denied_note(st.deny, fcr_id))).flows.append(n)
         plan.flows.append(fp)
 
     blocks: list[_Block] = []
     for (acl, kind, line), stage in atoms.items():
-        block = _Block(acl=acl, kind=kind, insert_before_line=line, aces=[])
+        block = _Block(acl=acl, kind=kind, insert_before_line=line, aces=[],
+                       notes=[d.note for (a, ln), d in denies.items() if a == acl and ln == line])
         for srcs, dsts, svcs, fl in consolidate(stage):
             block.aces.append(objs.ace(srcs, dsts, svcs, acl))
             plan.rules.append(PlannedRule(acl=acl, where=kind, insert_before_line=line, ace=block.aces[-1],
@@ -451,8 +466,9 @@ def plan_fcr(disc: Discovery, checks: list[FlowCheck], fcr_id: str, description:
         fp.rules = [i for i, r in enumerate(plan.rules) if fp.flow in r.flows]
 
     ready = [fp for fp in plan.flows if fp.status == "ready"]
+    plan.previously_denied = list(denies.values())
     counts = {s: sum(1 for fp in plan.flows if fp.status == s)
-              for s in ("no_change", "ready", "override", "needs_engineer")}
+              for s in ("no_change", "ready", "needs_engineer")}
     parts = [f"{counts['no_change']} of {len(plan.flows)} flow(s) need nothing on {disc.name}"]
     if blocks:
         plan.status = "ready"
@@ -464,15 +480,12 @@ def plan_fcr(disc: Discovery, checks: list[FlowCheck], fcr_id: str, description:
         plan.pre_checks = traces + checks_acl
         plan.post_checks = traces + checks_acl
         parts.append(f"{counts['ready']} need {len(plan.rules)} new rule(s) in " + ", ".join(acls))
-        if plan.approved_overrides:
-            parts.append(f"{len(plan.approved_overrides)} of them (flow "
-                         f"{', '.join(map(str, plan.approved_overrides))}) override an explicit deny, "
-                         "approved for this FCR")
-    if counts["override"]:
-        parts.append(f"{counts['override']} would override an explicit deny (separate approval)")
+        for d in plan.previously_denied:
+            parts.append(f"flow {', '.join(map(str, d.flows))} previously denied by {d.rule.acl} line "
+                         f"{d.rule.line}: the new permit goes just above it")
     if counts["needs_engineer"]:
         parts.append(f"{counts['needs_engineer']} need an engineer")
-    if plan.status != "ready" and (counts["override"] or counts["needs_engineer"]):
+    if plan.status != "ready" and counts["needs_engineer"]:
         plan.status = "needs_engineer"
     plan.reason = "; ".join(parts) + "."
     return plan
