@@ -112,6 +112,13 @@ def _failed(started: Any, device: str, error: str) -> RunResult:
                      results=[DeviceResult(device=device, status="failed", error=error)])
 
 
+def _read_intent(path: Path) -> FcrIntent | None:
+    try:
+        return FcrIntent.model_validate(read_json(path)) if path.exists() else None
+    except ValueError:
+        return None
+
+
 def _intake(args: argparse.Namespace, steps: Steps) -> tuple[FcrIntent | None, Path | None, str | None]:
     """(intent, intent file in the run folder, error) for --fcr-file."""
     src = Path(args.fcr_file)
@@ -125,6 +132,12 @@ def _intake(args: argparse.Namespace, steps: Steps) -> tuple[FcrIntent | None, P
         staged = src
     intent = FcrIntent.model_validate(read_json(staged))
     out = Path(args.out_dir or f"output/fcr/{_folder(args.fcr or intent.fcr_id or src.stem)}")
+    if not args.out_dir and (earlier := _read_intent(out / "intent.json")) and \
+            earlier.source_file != intent.source_file:
+        # Another document with the same FCR number: keep that run's evidence, use a folder of its own.
+        out = out.with_name(f"{out.name}_{_folder(src.stem)}")
+        say(f"{out.parent / _folder(args.fcr or intent.fcr_id or src.stem)} holds a run of "
+            f"{earlier.source_file} (same FCR number): this run goes to {out}")
     target = out / "intent.json"
     out.mkdir(parents=True, exist_ok=True)
     if staged.resolve() != target.resolve():
@@ -139,9 +152,10 @@ def main(args: argparse.Namespace) -> RunResult:
     started = now()
     steps = Steps(args.dry_run)
     intent: FcrIntent | None = None
+    intent_file: Path | None = None
     if args.fcr_file:
         say(f"GAI - reading {args.fcr_file}")
-        intent, _, error = _intake(args, steps)
+        intent, intent_file, error = _intake(args, steps)
         if error:
             return _failed(started, args.fcr_file, error)
     flows = [parse_flow(f.flow_arg()) for f in (intent.flows if intent else [])] + list(args.flow or [])
@@ -149,7 +163,7 @@ def main(args: argparse.Namespace) -> RunResult:
     if not fcr or not flows:
         return _failed(started, args.host, "give --fcr-file, or --fcr with at least one --flow")
     description = args.description or (intent.title or intent.purpose if intent else "")
-    out = Path(args.out_dir or f"output/fcr/{_folder(fcr)}")
+    out = intent_file.parent if intent_file else Path(args.out_dir or f"output/fcr/{_folder(fcr)}")
     out.mkdir(parents=True, exist_ok=True)
     for old in [*out.glob("flow*-*.*"), *out.glob("change.*"), out / "locations.json"]:  # an earlier run
         old.unlink(missing_ok=True)

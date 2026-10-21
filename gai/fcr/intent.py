@@ -217,7 +217,7 @@ def flows_from_row(row: int, source: str, destination: str, service: str, protoc
     services: list[tuple[str, str]] = []
     hint = protocol
     for v in split_values(service) or [""]:
-        both = re.compile(r"\btcp\b.*\budp\b|\budp\b.*\btcp\b|\bboth\b", re.I)
+        both = re.compile(r"\btcp\b.*\budp\b|\budp\b.*\btcp\b|\bboth\b", re.I | re.S)  # also on two lines
         if both.search(v) or both.search(hint):  # "TCP/UDP 53": one flow for each
             found, problems = [], []
             for p in ("tcp", "udp"):

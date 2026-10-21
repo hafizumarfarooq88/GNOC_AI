@@ -181,13 +181,17 @@ def test_the_fcr_form_layout(tmp_path):
         ("2", "10.10.0.0/24", "10.20.10.10", "53", "TCP/UDP", "", "", "DNS"),
         ("3", "10.10.0.25", "10.20.20.50", "1521", "TCP", "Deny", "Add", "block"),
         ("4", "10.10.0.26", "10.20.20.30", "22", "TCP", "Permit", "Remove", "old rule"),
+        ("5", "10.10.0.27", "10.20.20.30", "4317\n4318", "TCP\nUDP", "Permit", "Add", "one per line"),
     ]))
     assert (intent.fcr_id, intent.requester, intent.purpose) == ("FCR-2002", "Web Platform Team",
                                                                  "Customers need the new API.")
     assert intent.fields["Request Type"] == "New" and "PROJECT SUMMARY" in intent.fields
     assert [f.flow_arg() for f in intent.flows] == [
         "10.10.0.25,10.20.20.30,tcp,8443", "10.10.0.25,10.20.20.30,tcp,9443",
-        "10.10.0.0/24,10.20.10.10,tcp,53", "10.10.0.0/24,10.20.10.10,udp,53"]
+        "10.10.0.0/24,10.20.10.10,tcp,53", "10.10.0.0/24,10.20.10.10,udp,53",
+        "10.10.0.27,10.20.20.30,tcp,4317", "10.10.0.27,10.20.20.30,udp,4317",
+        "10.10.0.27,10.20.20.30,tcp,4318", "10.10.0.27,10.20.20.30,udp,4318"]
+    assert not any(i.row == 5 for i in intent.issues if i.field == "service")  # nothing assumed
     problems = {(i.row, i.field, i.text): i.severity for i in intent.issues}
     assert problems[(3, "action", "Deny")] == "error" and problems[(4, "rule", "Remove")] == "error"
     assert problems[(2, "action", "")] == "warning"  # blank action: taken as permit
@@ -217,3 +221,18 @@ def test_a_drop_only_at_delivery_is_labelled_as_such():
     denied = {**t, "phases": [*phases, {"type": "ACCESS-LIST", "result": "DROP"}]}
     assert trace_label(denied) == "drop"
     assert trace_label({**t, "agrees": False}).endswith("(DISAGREES)") and trace_label({}) == "not run"
+
+
+def test_another_document_with_the_same_fcr_number_gets_its_own_folder(tmp_path):
+    def run(name):
+        doc = _form(tmp_path / name, [("1", "10.10.0.25", "10.20.10.10", "443", "TCP", "Permit", "Add", "")])
+        return subprocess.run([sys.executable, str(ROOT / "scripts" / "run-all-asa-fcr-steps.py"), "--fcr-file",
+                               str(doc), "--host", "fw-dc1-edge01", "--replay", str(LAB), "--skip-netbox"],
+                              cwd=tmp_path, capture_output=True, text=True, timeout=300,
+                              env={"PYTHONPATH": str(ROOT), "PATH": "/usr/bin:/bin"})
+    for name in ("first.docx", "second.docx", "second.docx"):
+        r = run(name)
+        assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]
+    runs = tmp_path / "output" / "fcr"
+    assert (runs / "FCR-2002" / "flow1-check.json").exists()  # the first document's evidence is kept
+    assert sorted(p.name for p in runs.iterdir() if p.name != "_intake") == ["FCR-2002", "FCR-2002_second"]

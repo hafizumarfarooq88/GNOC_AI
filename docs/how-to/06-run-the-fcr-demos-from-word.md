@@ -86,7 +86,7 @@ In the cells:
 | Several addresses, one per line or separated by commas | One flow per address |
 | `TCP 443`, `443/tcp`, `HTTPS`, `TCP 8000-8080`, `Oracle (1521)`, `TCP 443, 8443` | Protocol and port(s) |
 | `443` with no protocol | TCP, reported as an assumption |
-| `TCP/UDP` in the Protocol column (or `TCP/UDP 53`) | One flow for TCP and one for UDP |
+| `TCP/UDP`, or `TCP` and `UDP` on two lines, in the Protocol column (or `TCP/UDP 53`) | One flow for TCP and one for UDP |
 | A Protocol (`TCP`) but no port | Every port of that protocol, reported as an assumption |
 | A host name (`jump-host01`) or an address range | **Not used**: reported as "needs the requester" |
 
@@ -339,6 +339,7 @@ AI agent** and has a section **How the AI agent read the request**.
 | `no flows could be read` on the company form | The rule request table is empty, or every row is a Deny, Remove or Modify (A1). |
 | `not a permit` or `removing or changing a rule is not automated` | Expected: GAI prepares only new permits. An engineer handles that row by hand. |
 | `mentioned outside the flows table but in no flow` | The summary or justification names an address that is not in the rule table. Ask the requester whether a row is missing. |
+| `holds a run of <other file> (same FCR number): this run goes to ...` | Two documents carry the same Unique ID. GAI keeps the first run's evidence and writes this one to `output/fcr/<FCR>_<file name>/`. Ask the service desk for the correct number if they are different requests. |
 | `using the file name` as the FCR number | The Unique ID is empty. Name the file after the ticket (`FCR-1234.docx`), or give `--fcr FCR-1234` to `run-all-asa-fcr-steps.py`. |
 | A row reported as `not an IP address` | Expected for host names: put the IP in the document, or let the agent list it as "needs the requester". |
 | `fcr-intent-validate.py` fails | Read the listed rows; fix the document (or `intent-reviewed.json`) and run again. |
