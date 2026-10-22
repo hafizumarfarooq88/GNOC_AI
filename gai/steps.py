@@ -9,6 +9,7 @@ import json
 import shlex
 import subprocess
 import sys
+import threading
 from pathlib import Path
 from typing import Any
 
@@ -18,6 +19,32 @@ SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 def say(text: str = "") -> None:
     sys.stderr.write(text + "\n")
     sys.stderr.flush()
+
+
+def _stream(cmd: list[str], shown: str, log: Path) -> tuple[int, str, str]:
+    """Run a chained job, showing its steps as they happen (indented) and writing them to ``log``.
+
+    A device run takes minutes; without this the timer's journal is silent until it ends.
+    """
+    log.parent.mkdir(parents=True, exist_ok=True)
+    out: list[str] = []
+    err: list[str] = []
+    with open(log, "w", encoding="utf-8") as fh:
+        fh.write(f"$ {shown}\n")
+        fh.flush()
+        proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE,  # noqa: S603
+                                text=True, bufsize=1)
+        # stdout (the JSON result) is read on its own thread, so a large result can't block the child.
+        reader = threading.Thread(target=lambda: out.append(proc.stdout.read()))  # type: ignore[union-attr]
+        reader.start()
+        for line in proc.stderr:  # type: ignore[union-attr]
+            err.append(line)
+            fh.write(line)
+            fh.flush()
+            say(f"    | {line.rstrip()}")
+        proc.wait()
+        reader.join()
+    return proc.returncode, "".join(out), "".join(err)
 
 
 class Steps:
@@ -35,15 +62,16 @@ class Steps:
         say(f"    $ {shown}")
         if self.dry_run:
             return True, {}
-        proc = subprocess.run(cmd, capture_output=True, text=True, check=False)  # noqa: S603
-        if log is not None:
-            log.parent.mkdir(parents=True, exist_ok=True)
-            log.write_text(f"$ {shown}\n{proc.stderr}", encoding="utf-8")
-            say(f"    (its steps: {log})")
+        if log is None:
+            proc = subprocess.run(cmd, capture_output=True, text=True, check=False)  # noqa: S603
+            returncode, out, err = proc.returncode, proc.stdout, proc.stderr
+        else:
+            say(f"    (its steps, also in {log}:)")
+            returncode, out, err = _stream(cmd, shown, log)
         try:
-            doc: dict[str, Any] = json.loads(proc.stdout)
+            doc: dict[str, Any] = json.loads(out)
         except json.JSONDecodeError:
-            doc = {"status": "error", "error": (proc.stderr or proc.stdout).strip()[-500:]}
+            doc = {"status": "error", "error": (err or out).strip()[-500:]}
         for r in doc.get("results", []):
             for c in r.get("changes", []):
                 say(f"    {c}")
@@ -51,6 +79,6 @@ class Steps:
                 say(f"    ERROR: {r['error']}")
         if doc.get("status") == "error":
             say(f"    ERROR: {doc.get('error')}")
-        ok = proc.returncode == 0
+        ok = returncode == 0
         say(f"    -> {'OK' if ok else 'FAILED'}")
         return ok, doc

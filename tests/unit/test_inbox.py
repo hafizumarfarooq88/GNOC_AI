@@ -141,3 +141,17 @@ def test_the_inbox_job_runs_each_new_fcr_and_files_it(tmp_path):
     assert "| fw-dc1-edge01 | 1, 2, 3, 4, 5 | Configuration prepared" in summary
     assert list((run / "fw-dc1-edge01").glob("FCR-2001_*UTC_evidence.docx"))
     assert list((run / "fw-dc1-edge01").glob("*_steps.log"))
+
+
+def test_chained_job_steps_show_live_and_go_to_the_log(tmp_path, capsys):
+    """A device run's steps appear as they happen (the journal is not silent for minutes)."""
+    from gai.steps import _stream
+
+    code = ("import sys, json; sys.stderr.write('=== Step 1: collect\\n'); "
+            "print(json.dumps({'status': 'ok', 'big': 'x' * 200000}))")
+    log = tmp_path / "dev" / "steps.log"
+    rc, out, err = _stream([sys.executable, "-c", code], "scripts/x.py", log)
+    assert rc == 0
+    assert len(out) > 200000 and "Step 1" in err
+    assert "    | === Step 1: collect" in capsys.readouterr().err
+    assert log.read_text(encoding="utf-8").startswith("$ scripts/x.py\n=== Step 1: collect")

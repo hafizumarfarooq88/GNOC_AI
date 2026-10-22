@@ -131,6 +131,11 @@ journalctl -u gai-fcr-inbox -f
 - **Expected:** within a minute and 15 seconds, `########## <file>` and the steps (Part C), and
   the document moves to `/var/lib/gai-jobs/input/fcr/processed/`. The results are in
   `/var/lib/gai-jobs/output/fcr/<FCR>/`.
+- **It takes about 5 minutes per firewall.** Each firewall's steps (collect, coverage check,
+  packet-tracer, prepare, report) show in the log as they run, indented with `|`. The FCR's
+  folder fills in as it goes; the configuration, the evidence report and the
+  `<FCR>_..._summary.md` come last. If the folder has only `intent.json` and `locations.json`,
+  the run is not finished yet: watch the log, it ends with `-> OK` and the summary path.
 
 ### A5. Run a job now, or pause the timers
 
