@@ -151,13 +151,17 @@ with the holder's name.
 4. 50-user load test passes the targets; accessibility walkthrough by keyboard only.
 5. UAT sign-off by both engineers.
 
-## T11 — Production validation: shadow mode (4 weeks or 40 FCRs)
+## T11 — Extended lab validation: shadow mode (4 weeks or 40 FCRs)
 
-- GAI analyses real FCRs in production with **read-only** firewall credentials, in parallel
-  with the current manual process. For each FCR, the engineer records in the portal whether
-  GAI's verdicts and plan match what they did, and why not.
+Run in PNETLab (PORTAL-PLAN 8.1) until a production server exists.
+
+- A set of 40 FCRs written for the lab topology (both ASA sites and the FTDs once Phase 6
+  collectors exist): already allowed, needs a rule, previously denied, multi-firewall, objects to
+  reuse, malformed, 200-flow. Engineers who did not write them decide each one by hand first.
+- GAI analyses each through the portal; the engineer records in the portal whether GAI's
+  verdicts and plan match their own, and why not.
 - **Pass:** ≥ 95 % of verdicts agree; every disagreement explained and fixed or accepted; no
-  wrong "already allowed" verdict; no production incident.
+  wrong "already allowed" verdict.
 - Hafiz signs the exit gate; WP-12 (Phase 2) and WP-13 (Phase 3) task packages are written next.
 
 ---

@@ -219,9 +219,35 @@ Every phase goes through the same six stages. A phase is not done until its exit
 | 5. Production validation | Pilot in production under the phase's rules (shadow, pilot device, limited users), measured against the phase's criteria | Hafiz, GNOC | Validation report |
 | 6. Exit gate | Go/no-go: all criteria met, no open critical or high findings, docs updated, rollback tested | Hafiz signs; GNOC manager co-signs phases 3, 4, 6 | Signed gate; next phase starts |
 
-**Environments:** DEV (developer machines and CI, recorded fixtures only), LAB (the GAI lab VM
-and the two lab ASAs; the only place new code meets a firewall first), PROD (the production GAI
-server; read-only firewall credentials until Phase 4's production gate).
+**Environments:** DEV (developer machines and CI, recorded fixtures only) and LAB. A
+production server is a later, separate track (section 8.1).
+
+### 8.1 Build environment decision (2026-10-23)
+
+The whole portal, all phases, is built and validated in the **lab**:
+
+| Part | What |
+| --- | --- |
+| GAI server | The current lab VM (gnoc-ai). Resize to 8 vCPU / 24–32 GB RAM before the Phase 0 build; today 4 vCPU / 15 GB is enough for the scripts but tight once Keycloak, Temporal and monitoring run |
+| Firewalls | The PNETLab topology: the lab ASAs (two sites) and FMC with FTD on 6.6.4 and 7.0.x |
+| Identity | Local Keycloak users with built-in MFA |
+| Tickets | The Word inbox and the portal form; Jira only when a Jira site is available (Phase 5) |
+
+So stage 5 of every phase ("Production validation") is run as **extended lab validation** in
+PNETLab until a production server exists:
+
+- **Shadow and pilot periods** use FCR sets built for the lab topology (allowed, denied,
+  previously denied, multi-firewall, malformed, large), reviewed by engineers exactly as real
+  FCRs would be. The agreement targets stay the same.
+- **Execution phases (4 and 6)** run their staged pilot on the PNETLab firewalls: first one
+  firewall with an engineer watching every run, then all lab firewalls, then urgent changes.
+  Lab traffic generators (hosts in the DMZs) prove the flows really pass after each change.
+- The exit gate of each phase is signed on the lab results.
+
+**Production rollout** becomes its own track after the lab build: a production server (8 vCPU,
+32 GB, 200 GB, installed from a tagged release, never used for development), read-only
+production credentials, and the production validation stages of each phase in order. Nothing
+in the code changes for it: only `gai.env`, the device inventory and the users.
 
 **Every phase ships behind a feature flag** and can be switched off without a reinstall. Every
 release can be rolled back to the previous version (`install.sh --upgrade` to the previous tag,
@@ -488,6 +514,6 @@ multi-tenant views per region.
 | 2 | Grafana + Loki (AGPL, unmodified services) or VictoriaMetrics/VictoriaLogs (Apache 2.0) | Grafana + Loki |
 | 3 | Where approvals count: portal only, or portal and Jira mirrored | Portal and Jira mirrored (Phase 5) |
 | 4 | Urgent changes: number of approvers | Two, plus step-up MFA and a reason |
-| 5 | Production server for the portal (sizing in WP-10); corporate SSO later | Dedicated VM; local Keycloak users with MFA now, AD federation when available |
+| 5 | ~~Production server~~ **Decided 2026-10-23:** build and validate every phase on the lab VM with the PNETLab ASAs and FMC/FTD (section 8.1); production is a later track | — |
 | 6 | Shadow-mode target in Phase 1 (≥ 95 % agreement, 40 FCRs) | As written |
 | 7 | Who co-signs the Phase 3, 4 and 6 gates | GNOC manager and Security |

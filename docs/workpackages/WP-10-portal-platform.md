@@ -175,9 +175,10 @@ audit chain intact (T2 verify passes), and NetBox data. RPO 15 min with WAL arch
 3. Kill and restart each container; no data lost; alerts fired and cleared.
 4. Restore drill on a second VM; audit chain verifies.
 5. ZAP and Trivy reports: no high findings.
-6. Production: install on the production server with `GAI_PORTAL_MFA=required`; each GNOC
-   engineer gets a local user and enrols an authenticator app. (Corporate AD/SSO is connected
-   when available; it is not a gate for this phase.)
+6. Extended lab validation (PORTAL-PLAN 8.1): switch the lab to `GAI_PORTAL_MFA=required`; each
+   GNOC engineer gets a local user, enrols an authenticator app and uses the portal for two
+   weeks; one restore drill from the nightly backup. (Corporate AD/SSO and a production server
+   are later tracks, not gates for this phase.)
 
 ---
 
