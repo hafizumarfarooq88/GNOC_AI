@@ -128,7 +128,7 @@ other products are from their public material; confirm in vendor demos before qu
 | API | FastAPI + Pydantic v2, OpenAPI 3.1, `/api/v1` | MIT | Same language as the scripts; schema-first; generated TypeScript client |
 | Live updates | Server-Sent Events from the API, fed by Valkey pub/sub | — | One-way live logs and status; Valkey is already in the stack |
 | Workflow engine | Temporal (self-hosted, Postgres persistence) | MIT | The industry standard for durable execution: waits for approval (signals) and windows (timers) survive restarts, retries and compensation (rollback) are built in, and every workflow has a full event history. Considered: our own Postgres state machine (less robust, more code to get right), Windmill / AWX / Rundeck (generic, do not understand FCRs). |
-| Identity | Keycloak (OIDC), MFA, AD/LDAP federation | Apache 2.0 | Already planned in GAI; step-up authentication for approvals |
+| Identity | Keycloak (OIDC): local users and built-in MFA first, AD/LDAP federation later | Apache 2.0 | Already planned in GAI; works with no external directory; step-up authentication for approvals |
 | Approval policy | Open Policy Agent (OPA) with rules generated from the portal's rule builder; advanced rules in Rego | Apache 2.0 | Policy-as-code standard; admins change rules without a release |
 | Reverse proxy / TLS | Caddy | Apache 2.0 | Automatic TLS (internal CA or ACME), simple config |
 | Observability | OpenTelemetry → Prometheus + Grafana (+ Loki for logs) | Apache 2.0 / AGPL-3.0 | Grafana and Loki are AGPL: run unmodified as separate services. **Needs Hafiz's approval** (AGENTS.md copyleft rule); VictoriaMetrics/VictoriaLogs (Apache 2.0) are the fallback. |
@@ -252,7 +252,9 @@ they do not touch firewalls. Phases 4 and 6 never overlap with anything else in 
 see an empty portal; nothing else yet.
 
 **Scope**
-- Keycloak in the stack: realm, the seven roles, MFA (TOTP / WebAuthn), AD/LDAP federation ready.
+- Keycloak in the stack: realm, the seven roles, **local users** (no AD, Jira or external MFA
+  service needed), built-in MFA with an authenticator app (optional in the lab, required in
+  production), AD/LDAP federation ready to switch on later.
 - Caddy with HTTPS for the portal, Keycloak and the API.
 - API skeleton: OIDC login, role checks on every endpoint, audit middleware, health and
   readiness, OpenAPI, generated TypeScript client.
@@ -264,12 +266,12 @@ see an empty portal; nothing else yet.
 - CI: web build, Playwright, axe, Trivy, gitleaks, ZAP baseline.
 
 **Lab test:** fresh install and upgrade from the current release both pass `gaictl doctor`; sign-in
-with MFA; a user without a role sees nothing; kill and restart every service: no data lost;
+as local users, with and without MFA; a user without a role sees nothing; kill and restart every service: no data lost;
 restore drill on a second VM; audit chain verification detects a tampered row (planted in a
 copy of the database).
 
-**Production validation:** install on the production server; sign-in for the GNOC team through
-corporate SSO; monitoring alerts reach the team; restore drill on production backup.
+**Production validation:** install on the production server; every GNOC engineer signs in as a
+local user with MFA required (corporate SSO is connected later, when available); monitoring alerts reach the team; restore drill on production backup.
 
 **Exit gate:** all of the above pass; ZAP and Trivy have no high findings; how-to guides 01
 (install) and a new guide 08 (portal operations) updated.
@@ -486,6 +488,6 @@ multi-tenant views per region.
 | 2 | Grafana + Loki (AGPL, unmodified services) or VictoriaMetrics/VictoriaLogs (Apache 2.0) | Grafana + Loki |
 | 3 | Where approvals count: portal only, or portal and Jira mirrored | Portal and Jira mirrored (Phase 5) |
 | 4 | Urgent changes: number of approvers | Two, plus step-up MFA and a reason |
-| 5 | Production server for the portal (sizing in WP-10) and who provides corporate SSO | Dedicated VM; Keycloak federated with corporate AD |
+| 5 | Production server for the portal (sizing in WP-10); corporate SSO later | Dedicated VM; local Keycloak users with MFA now, AD federation when available |
 | 6 | Shadow-mode target in Phase 1 (≥ 95 % agreement, 40 FCRs) | As written |
 | 7 | Who co-signs the Phase 3, 4 and 6 gates | GNOC manager and Security |

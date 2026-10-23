@@ -36,8 +36,17 @@ T7 (CI: web + security gates) ── T8 (backup/restore) ── T9 (docs) ──
   CA by default, ACME or a corporate certificate as options in `gai.env`.
 - Keycloak: realm `gai`, client `gai-portal` (public, PKCE) and `gai-api` (confidential);
   groups `gai-requester`, `gai-engineer`, `gai-approver`, `gai-implementer`,
-  `gai-change-manager`, `gai-auditor`, `gai-admin`; MFA required (TOTP and WebAuthn);
-  LDAP/AD federation documented, off by default. Its database is a separate Postgres database.
+  `gai-change-manager`, `gai-auditor`, `gai-admin`. Its database is a separate Postgres database.
+- **Local users first.** No AD, SSO provider, Jira or external MFA service is needed for this
+  phase. Users live in Keycloak's own user store:
+  `gaictl user-add <name> --role <role> [--email …]` (prints a one-time password, forces a change
+  at first login), `gaictl user-list`, `gaictl user-disable <name>`, `gaictl user-reset <name>`
+  (password and MFA). The installer creates one `gai-admin` user, its password in OpenBao.
+- **MFA built in:** TOTP with any authenticator app (QR code at first login), WebAuthn security
+  keys optional. `GAI_PORTAL_MFA=optional|required` in `gai.env`: `optional` is the lab default,
+  `required` is mandatory before the production gate (T10 step 6).
+- **AD/LDAP later, no code change:** federation is documented and off by default; turning it on
+  is Keycloak configuration. Local users remain as break-glass accounts.
 - Temporal server with Postgres persistence (its own databases), namespace `gai`, Temporal UI
   bound to localhost only (engineers reach it through the portal later).
 - All secrets generated into OpenBao, never in `gai.env`.
@@ -46,6 +55,8 @@ T7 (CI: web + security gates) ── T8 (backup/restore) ── T9 (docs) ──
 1. Fresh install and `--upgrade` from the current release both end with `gaictl doctor` all OK.
 2. `https://portal…` serves a placeholder over TLS; `http://` redirects to HTTPS.
 3. A Keycloak user in no GAI group can sign in but gets no role claims.
+3a. `gaictl user-add` creates a user who must change the password (and, with
+   `GAI_PORTAL_MFA=required`, enrol TOTP) at first login; `user-disable` ends their sessions.
 4. Second install run changes nothing (idempotent) and `shellcheck` is clean.
 
 ## T2 — Tamper-evident audit log (Claude)
@@ -164,7 +175,9 @@ audit chain intact (T2 verify passes), and NetBox data. RPO 15 min with WAL arch
 3. Kill and restart each container; no data lost; alerts fired and cleared.
 4. Restore drill on a second VM; audit chain verifies.
 5. ZAP and Trivy reports: no high findings.
-6. Production: install on the production server; GNOC team signs in through corporate SSO.
+6. Production: install on the production server with `GAI_PORTAL_MFA=required`; each GNOC
+   engineer gets a local user and enrols an authenticator app. (Corporate AD/SSO is connected
+   when available; it is not a gate for this phase.)
 
 ---
 
