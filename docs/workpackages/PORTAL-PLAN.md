@@ -1,0 +1,491 @@
+# GAI Portal — master plan
+
+| | |
+| --- | --- |
+| What | The interactive web portal for firewall change requests: intake, review, approval, scheduling, execution, verification, rollback, history and audit |
+| Written by | Claude (research, plan, QA audit) |
+| Built by | Antigravity CLI (application code), Claude (installer, database, portal integration), one work package per phase |
+| Owner | Hafiz (product owner, phase sign-off) |
+| Status | Plan for review. Phase 0 and Phase 1 have task-level work packages (WP-10, WP-11) |
+
+## 1. Goal
+
+One web portal where GNOC engineers and requesters handle a firewall change request from start
+to finish, at the standard of the market leaders (Tufin SecureChange, AlgoSec FireFlow, FireMon,
+ServiceNow with Itential), plus capabilities they do not offer as standard (section 4).
+
+- **Interactive:** every FCR, plan, approval, run and piece of evidence is a page with live
+  updates, not a file in a folder.
+- **Flexible:** approval rules, change windows, forms, notifications and roles are settings an
+  admin changes in the portal, not code.
+- **Operationally sound:** nothing reaches a firewall without a recorded approval of that exact
+  plan, inside its window (or as an approved urgent change), with proof before and after and an
+  automatic rollback.
+
+The rules that already govern GAI stay in force: deterministic Python makes and checks every
+firewall change; no LLM in the write path; every job is a script in `scripts/` that runs by hand
+without the portal; secrets only through OpenBao.
+
+## 2. What the market leaders offer (benchmark)
+
+Every capability below is in scope. The column on the right says in which phase GAI gets it.
+
+| # | Capability | Market leaders | GAI phase |
+| --- | --- | --- | --- |
+| M1 | Access request forms with business justification, attachments, custom fields | All | 2 |
+| M2 | Topology / path analysis: which firewalls a flow crosses | Tufin, AlgoSec, FireMon | 1 (NetBox), 7 (Batfish path) |
+| M3 | "Already allowed?" check before any change is designed | Tufin, AlgoSec | 1 (exists today) |
+| M4 | Change design that reuses existing objects and places rules correctly | Tufin Designer, AlgoSec | 1 (exists today) |
+| M5 | Risk analysis against a security policy / zone matrix (e.g. PCI) | Tufin USP, AlgoSec, FireMon | 7 |
+| M6 | Multi-step approval workflows, configurable per request type | All | 3 |
+| M7 | SLA timers, reminders, escalation, delegation (out of office) | ServiceNow, Tufin | 3 |
+| M8 | Change calendar, maintenance windows, freezes / blackout periods | ServiceNow, JSM Premium | 3 |
+| M9 | Automatic provisioning to the firewall | Tufin, AlgoSec, Itential | 4 (ASA), 6 (FTD) |
+| M10 | Verification that the change works as designed | Tufin Verifier, Itential pre/post checks | 4 |
+| M11 | Rollback on failure | Itential | 4 |
+| M12 | Ticketing integration (Jira, ServiceNow), both directions | All | 5 |
+| M13 | Rule recertification and expiry of temporary access | Tufin, AlgoSec, FireMon | 7 |
+| M14 | Policy cleanup: unused, shadowed, redundant rules (hit counts) | Tufin, AlgoSec, FireMon | 7 |
+| M15 | Rule removal / decommission requests | Tufin, AlgoSec | 7 |
+| M16 | Compliance and audit reports | All | 1 (evidence), 7 (compliance) |
+| M17 | Dashboards and KPIs (volume, lead time, SLA) | All | 1, 3 |
+| M18 | Role-based access, SSO, MFA | All | 0 |
+| M19 | REST API for everything | All | 0 onwards |
+| M20 | Multi-vendor support | All | 6 (FTD), 8 (others) |
+
+## 3. Who uses it (roles)
+
+Roles are Keycloak groups mapped to permissions in GAI. Admins can create custom roles.
+
+| Role | Can |
+| --- | --- |
+| Requester | Submit and follow their own FCRs; answer clarification questions |
+| Engineer | Everything a requester can, plus review plans, edit drafts, run read-only checks |
+| Approver | Approve, reject or send back plans (never their own) |
+| Implementer | Start, pause, stop and roll back executions; run urgent changes once approved |
+| Change manager | Manage change windows, freezes and the calendar; reschedule changes |
+| Auditor | Read everything, export evidence and audit trails; cannot change anything |
+| Admin | Settings, approval policies, roles, integrations, kill switch |
+
+Separation of duties is enforced by the system, not by trust: the requester and the plan's
+author cannot approve it; urgent changes need a second approver (configurable).
+
+## 4. What GAI adds that the leaders do not offer as standard
+
+These are GAI's differentiators. Each one is a requirement in the phase named. (Claims about
+other products are from their public material; confirm in vendor demos before quoting them.)
+
+| # | Differentiator | Why it matters | Phase |
+| --- | --- | --- | --- |
+| D1 | **Proof from the firewall itself, before and after.** Every flow is tested with the device's own packet-tracer before the change (expect deny) and after (expect allow by the new rule), and the trace is part of the evidence. | Others verify against their model of the policy; GAI shows what the firewall actually does. | 1, 4 |
+| D2 | **Deny-aware placement with the exact deny quoted.** The plan names the rule that blocks the flow today (line, text, hit count) and places the permit just above it. | The approver sees why the rule goes where it goes. | 1 (exists) |
+| D3 | **Every step is a script that runs without the portal.** The portal orchestrates the same scripts an engineer can run by hand from the log. | No lock-in; GNOC keeps working if the portal is down (break-glass parity). | All |
+| D4 | **Plan fingerprint lock.** An approval is bound to the sha256 of the exact plan; any change to the plan voids the approval, enforced by the database. | No "approved one thing, deployed another". | 3 (exists in schema) |
+| D5 | **Drift guard.** Seconds before applying, GAI re-reads the firewall; if the relevant ACL changed since planning, it stops and re-plans. | Out-of-band changes can't make an approved plan unsafe. | 4 |
+| D6 | **Tamper-evident audit.** Every audit row carries the hash of the row before it; the chain is verified daily and its head is sent to the SIEM. | Auditors can prove nothing was edited or removed. | 0 |
+| D7 | **Step-up approval.** Approving, and starting an urgent change, require a fresh MFA confirmation. | A stolen session can't approve changes. | 3 |
+| D8 | **Window packing.** Routine changes are scheduled into windows by their measured duration, per-device concurrency and HA state; conflicting changes on the same ACL are detected and ordered. | Windows are used fully without collisions. | 3, 4 |
+| D9 | **Blast-radius preview.** Before approval, Batfish shows everything the new rule would allow beyond the requested flows, and which existing rules it shadows. | Over-broad rules are caught at review, not at audit. | 7 |
+| D10 | **Time machine.** Any firewall's ACL at any past snapshot, and the diff between two dates, linked to the FCRs that changed it. | Answers "who opened this and why" in seconds. | 1 |
+| D11 | **Self-service "is my flow open?"** A requester checks a flow and gets the firewall's own answer instantly, before raising an FCR. | Removes FCRs for flows that are already allowed (FCR_1 was all already allowed). | 2 |
+| D12 | **Read-only AI copilot.** Explains a plan in plain words for the CAB, answers "why is this denied?", drafts the change summary. It never approves or applies. | Faster reviews without putting an LLM in the write path. | 7 |
+| D13 | **Staged rollout across firewalls.** An FCR that spans several firewalls applies to one, verifies, then continues; any failure halts the rest and rolls back. | Multi-device changes fail safe. | 4 |
+| D14 | **Temporary access that removes itself.** A rule with an expiry date creates its own removal change, scheduled in a window, approved by policy. | No forgotten temporary rules. | 7 |
+
+## 5. Architecture
+
+```
+ Browser (React SPA)  ──HTTPS──►  Caddy (TLS, reverse proxy)
+                                     │
+                     ┌───────────────┼──────────────────────┐
+                     ▼               ▼                      ▼
+               Keycloak (SSO,   GAI API (FastAPI)      Static web app
+               MFA, roles)       │  REST /api/v1, SSE live events
+                                 │  OPA policy checks (approval rules)
+                                 ▼
+          ┌──────────── Postgres (gai schema: FCRs, plans, approvals, executions, windows, audit)
+          │             Valkey (live event fan-out)
+          ▼
+   Temporal (durable workflows: wait for approval, wait for window, run, verify, roll back)
+          │
+          ▼
+   GAI worker ──runs──► scripts/*.py (the same scripts engineers run by hand)
+          │                    │
+          ▼                    ▼
+       OpenBao            Firewalls (ASA, later FMC/FTD), NetBox, Batfish, Jira
+```
+
+### Technology decisions
+
+| Decision | Choice | Licence | Why, and what was considered |
+| --- | --- | --- | --- |
+| Web UI | React + TypeScript + Vite; Mantine components; TanStack Router and Query | MIT | The most widely supported stack for rich, interactive enterprise UIs. Server-rendered HTMX was considered: simpler, but not enough for drag-and-drop calendars, diff editors and live dashboards. |
+| Data grids | AG Grid Community | MIT | Filtering, grouping, saved views, export, millions of rows |
+| Config and diff viewer | Monaco editor (diff mode) | MIT | Same editor as VS Code; side-by-side before/after with syntax colouring |
+| Calendar | FullCalendar standard (month/week/day/list); vis-timeline for the per-device timeline | MIT | The premium FullCalendar resource views are commercial; vis-timeline covers that need for free |
+| Path and topology views | React Flow (@xyflow/react) | MIT | Draws the flow's path across firewalls and DMZs |
+| Charts | Apache ECharts | Apache 2.0 | Dashboards and KPIs |
+| API | FastAPI + Pydantic v2, OpenAPI 3.1, `/api/v1` | MIT | Same language as the scripts; schema-first; generated TypeScript client |
+| Live updates | Server-Sent Events from the API, fed by Valkey pub/sub | — | One-way live logs and status; Valkey is already in the stack |
+| Workflow engine | Temporal (self-hosted, Postgres persistence) | MIT | The industry standard for durable execution: waits for approval (signals) and windows (timers) survive restarts, retries and compensation (rollback) are built in, and every workflow has a full event history. Considered: our own Postgres state machine (less robust, more code to get right), Windmill / AWX / Rundeck (generic, do not understand FCRs). |
+| Identity | Keycloak (OIDC), MFA, AD/LDAP federation | Apache 2.0 | Already planned in GAI; step-up authentication for approvals |
+| Approval policy | Open Policy Agent (OPA) with rules generated from the portal's rule builder; advanced rules in Rego | Apache 2.0 | Policy-as-code standard; admins change rules without a release |
+| Reverse proxy / TLS | Caddy | Apache 2.0 | Automatic TLS (internal CA or ACME), simple config |
+| Observability | OpenTelemetry → Prometheus + Grafana (+ Loki for logs) | Apache 2.0 / AGPL-3.0 | Grafana and Loki are AGPL: run unmodified as separate services. **Needs Hafiz's approval** (AGENTS.md copyleft rule); VictoriaMetrics/VictoriaLogs (Apache 2.0) are the fallback. |
+| E2E tests | Playwright; axe-core for accessibility; k6 for load | Apache 2.0 / MPL / AGPL (k6, test-only) | |
+
+Every image and package is pinned (`deploy/versions.env`, `pyproject.toml`, `package-lock.json`).
+
+### Data model additions (new migrations; the existing rules in `docs/database.md` stay)
+
+| Table | Purpose | Phase |
+| --- | --- | --- |
+| `runs`, `run_steps`, `artifacts` | Every job run, each step with its command, timings and output, and each file with its sha256 | 1 |
+| `fcr_forms`, `fcr_custom_fields` | Admin-defined request forms and fields | 2 |
+| `approval_policies`, `approval_requests`, `approval_votes` | Configurable approval chains; multiple votes per plan; delegation | 3 |
+| `change_windows`, `freezes`, `window_overrides` | Default, per-site, per-device, one-off windows and freezes, versioned | 3 |
+| `schedules` | When each approved plan is due to run, and why that slot | 3 |
+| `notifications`, `subscriptions` | Who is told what, how | 3 |
+| `execution_steps`, `execution_locks` | Per-step execution state; one change per device at a time | 4 |
+| `rule_lifecycle` | Expiry, recertification due dates, owners per rule | 7 |
+| `audit_log.prev_hash`, `audit_log.row_hash` | Tamper-evident chain (D6) | 0 |
+
+## 6. How change requests flow
+
+```
+Intake ─► Validate ─► Locate (NetBox) ─► Analyse (coverage + packet-tracer) ─► Plan
+   │                                                                          │
+   └─ already allowed? ─► close with proof                                    ▼
+                                                    Review ─► Approval policy (OPA) decides
+                                                              who must approve, how many
+                                                                              │
+                         ┌────────────── rejected / sent back ◄───────────────┤
+                         ▼                                                    ▼
+                    Re-plan                                   Approved: Standard / Routine / Urgent
+                                                                              │
+                         Standard + Routine: next fitting window ◄────────────┤
+                         Urgent: now (2nd approver + reason + step-up MFA) ◄──┘
+                                                                              ▼
+            Execute: lock device ─► drift guard ─► apply ─► save ─► verify every flow
+                                                                              │
+                                    any check fails ─► automatic rollback ─► verify rollback
+                                                                              ▼
+                             Close: evidence pack, Jira updated, post-implementation review (urgent)
+```
+
+Change types (ITIL): **Standard** (pre-approved by policy, e.g. a flow inside one DMZ on an
+approved port list), **Normal / Routine** (approved, runs in a window), **Emergency / Urgent**
+(runs now; extra approver, reason, incident link, mandatory review afterwards).
+
+### Change windows
+
+Managed in the portal's calendar by change managers, stored in the database, every edit audited:
+
+- **Default:** every day 02:00–06:00 `America/New_York` (daylight saving handled by the time zone).
+- **Overrides** by site, by device, by device group; **one-off** extra windows; **freezes**
+  (routine changes wait, urgent still possible with extra approval).
+- **Per change:** an approver can pin a specific window.
+- **Rules:** a change starts only if its measured duration plus a margin fits before the window
+  ends; changes on the same device run one at a time; a missed window moves the change to the
+  next window and tells its owner.
+- **Precedence:** per change > device > device group > site > default; freezes block routine changes.
+
+## 7. Quality and operations standards (apply to every phase)
+
+| Area | Standard |
+| --- | --- |
+| Security | OWASP ASVS 4.0 Level 2; dependency and image scanning (Trivy) and secret scanning (gitleaks) in CI; DAST baseline (OWASP ZAP) on every release; penetration test before Phase 4 goes to production |
+| Access | SSO + MFA; least privilege; firewall credentials only in the worker, never in the API or browser |
+| Accessibility | WCAG 2.2 AA (axe-core in CI, keyboard-only walkthrough at each lab gate) |
+| UX | Every action within 2 clicks of the FCR page; keyboard shortcuts and command palette; dark mode; responsive down to tablet; plain-language messages with a next step |
+| Performance | Page loads < 1.5 s (p95) and API < 300 ms (p95) at 50 concurrent users and 100,000 FCRs (k6) |
+| Reliability | Portal availability 99.9 %; a worker or server restart never loses an approval, schedule or run (Temporal durability tested by killing processes mid-run) |
+| Safety | Zero changes without an approval of the exact plan; zero routine changes outside a window; kill switch stops all new executions within 5 s |
+| Data | Backups: Postgres (base + WAL), OpenBao snapshot, Keycloak realm, evidence files. RPO 15 min, RTO 2 h. A restore drill at every phase gate |
+| Observability | Metrics, traces and logs for every service; alerts for failed runs, stuck approvals, missed windows, failed backups, certificate expiry |
+| Audit | Every user action and every system action in the append-only, hash-chained audit log; exportable per FCR |
+| Docs | Every phase updates `docs/how-to/` (install, operate, use) and the plain-words guide |
+
+## 8. Delivery model: how every phase runs
+
+Every phase goes through the same six stages. A phase is not done until its exit gate is signed.
+
+| Stage | What happens | Who | Output |
+| --- | --- | --- | --- |
+| 1. Plan | Task-level work package (`WP-NN`), reviewed | Claude writes, Hafiz approves | Work package |
+| 2. Build | One task, one PR; tests first; `tools/qa/check.sh` green | Antigravity (app), Claude (installer, DB, integration) | Merged PRs |
+| 3. Audit | Every PR audited against `docs/qa/QA_AUDIT.md` | Claude | Audit reports |
+| 4. Lab test | Scripted acceptance scenarios on the lab firewalls, fault injection, restore drill, UAT with two engineers | Hafiz + engineers, Claude prepares the scripts | Lab test report |
+| 5. Production validation | Pilot in production under the phase's rules (shadow, pilot device, limited users), measured against the phase's criteria | Hafiz, GNOC | Validation report |
+| 6. Exit gate | Go/no-go: all criteria met, no open critical or high findings, docs updated, rollback tested | Hafiz signs; GNOC manager co-signs phases 3, 4, 6 | Signed gate; next phase starts |
+
+**Environments:** DEV (developer machines and CI, recorded fixtures only), LAB (the GAI lab VM
+and the two lab ASAs; the only place new code meets a firewall first), PROD (the production GAI
+server; read-only firewall credentials until Phase 4's production gate).
+
+**Every phase ships behind a feature flag** and can be switched off without a reinstall. Every
+release can be rolled back to the previous version (`install.sh --upgrade` to the previous tag,
+and database migrations have working downgrades).
+
+## 9. Phases
+
+| Phase | Name | Changes firewalls? | Work package |
+| --- | --- | --- | --- |
+| 0 | Platform foundation | No | WP-10 (task level) |
+| 1 | Visibility: the read-only portal | No | WP-11 (task level) |
+| 2 | Intake and self-service | No | WP-12 |
+| 3 | Approvals, policies and the change calendar | No (scheduling runs as a dry run) | WP-13 |
+| 4 | Execution: ASA | **Yes** (lab, then a production pilot) | WP-14 |
+| 5 | Integrations: Jira, ServiceNow, Teams, SIEM | No | WP-15 |
+| 6 | Execution: FMC / FTD | **Yes** | WP-16 |
+| 7 | Lifecycle and intelligence | Yes (removals, through Phase 4's engine) | WP-17 |
+| 8 | Scale, high availability and more vendors | Yes (new platforms) | WP-18 |
+
+Phases 2 and 5 can overlap with the phase before them once its lab gate has passed, because
+they do not touch firewalls. Phases 4 and 6 never overlap with anything else in production.
+
+---
+
+### Phase 0 — Platform foundation
+
+**Goal:** the secure, observable, backed-up base everything else runs on. Users can sign in and
+see an empty portal; nothing else yet.
+
+**Scope**
+- Keycloak in the stack: realm, the seven roles, MFA (TOTP / WebAuthn), AD/LDAP federation ready.
+- Caddy with HTTPS for the portal, Keycloak and the API.
+- API skeleton: OIDC login, role checks on every endpoint, audit middleware, health and
+  readiness, OpenAPI, generated TypeScript client.
+- Web shell: sign-in, navigation, layout, dark mode, command palette, error pages, about page.
+- Temporal server and a GAI worker that runs one script as an activity (a "hello" workflow).
+- Hash-chained audit log (D6) with a daily verification job.
+- Observability stack, dashboards and alerts; `gaictl doctor` checks for every new service.
+- Backup and restore for every new service; restore drill.
+- CI: web build, Playwright, axe, Trivy, gitleaks, ZAP baseline.
+
+**Lab test:** fresh install and upgrade from the current release both pass `gaictl doctor`; sign-in
+with MFA; a user without a role sees nothing; kill and restart every service: no data lost;
+restore drill on a second VM; audit chain verification detects a tampered row (planted in a
+copy of the database).
+
+**Production validation:** install on the production server; sign-in for the GNOC team through
+corporate SSO; monitoring alerts reach the team; restore drill on production backup.
+
+**Exit gate:** all of the above pass; ZAP and Trivy have no high findings; how-to guides 01
+(install) and a new guide 08 (portal operations) updated.
+
+---
+
+### Phase 1 — Visibility: the read-only portal
+
+**Goal:** everything GAI already does becomes visible and navigable in the portal. Engineers stop
+reading folders and logs.
+
+**Scope**
+- Every run (inbox, NetBox sync, by-hand runs) recorded in the database as it happens: steps,
+  commands, timings, outputs, files with sha256. Existing `output/` folders imported.
+- **FCR queue:** all FCRs with status, firewalls, age, owner; filters, saved views, search, export.
+- **FCR page:** timeline of everything that happened; flows table with verdicts (already allowed
+  by rule X, denied by rule Y, needs a rule); per-firewall tabs with the plan, rollback,
+  packet-tracer results and evidence documents; the path diagram (React Flow) across firewalls
+  and DMZs.
+- **Live run console:** steps appear as they run (the step stream exists since commit `030a4a5`),
+  with a step tracker and elapsed time.
+- **Firewall page:** interfaces and DMZs (from NetBox), recent FCRs, last sync, and the **time
+  machine** (D10): ACL at any snapshot and the diff between two.
+- **Actions (read-only on firewalls):** upload a Word FCR, re-run the analysis, run a NetBox sync
+  now, run a "check one flow". Each is permission-checked and audited.
+- **Home dashboard:** FCRs this week, % already allowed, median time from intake to plan, runs
+  failed, next NetBox sync.
+
+**Lab test:** ten FCRs (including FCR_1/2/3 equivalents, a two-firewall FCR, a malformed form)
+processed through the portal and through the inbox; every screen matches the files on disk; live
+console within 1 s of the log; 50-user load test; accessibility walkthrough; UAT by two engineers.
+
+**Production validation (shadow mode, 4 weeks or 40 FCRs):** real FCRs are analysed by GAI in
+parallel with the current manual process. Engineers record whether GAI's verdict and plan match
+what they would do. **Pass:** ≥ 95 % of verdicts agree; every disagreement explained and either
+fixed or accepted; no wrong "already allowed" verdict.
+
+**Exit gate:** shadow criteria met; no open high findings; engineers sign the UAT.
+
+---
+
+### Phase 2 — Intake and self-service
+
+**Goal:** requests start in the portal (and still from Word and Jira), and requesters can answer
+"is my flow open?" themselves.
+
+**Scope**
+- Web FCR form: flows table with paste-from-Excel, address/port validation as you type, NetBox
+  lookup (which firewall and DMZ) shown inline, attachments, business justification, expiry date
+  for temporary access, custom fields defined by admins (no code).
+- Word FCR upload stays (the existing importer), shown as a form for confirmation.
+- Clarification loop: the engineer asks a question on the FCR page; the requester answers there;
+  the FCR's intent is versioned (`fcr_intents` already supports versions).
+- **Self-service check (D11):** a requester enters a flow; GAI runs coverage and packet-tracer
+  read-only and answers with the firewall's proof; one click turns a "no" into an FCR.
+- Duplicate detection: a new FCR that matches an open or recent one is flagged.
+- Requester view: "my requests" with status and plain-language next step.
+
+**Lab test:** 30 form submissions covering every validation rule; paste of 200 flows; self-service
+check on allowed, denied and unknown flows matches the CLI scripts; Word and web intake give
+identical intents for the same request.
+
+**Production validation (pilot group of requesters, 2 weeks):** requests submitted through the
+portal; measure the share of incomplete requests (target: half of today's), and requests avoided
+by the self-service check.
+
+**Exit gate:** pilot targets met; requester guide published.
+
+---
+
+### Phase 3 — Approvals, policies and the change calendar
+
+**Goal:** approvals and scheduling happen in the portal with full control and flexibility. The
+execution step is a **dry run** in this phase: it records what it would apply, where and when.
+
+**Scope**
+- **Approval policy builder:** rules such as "changes on PCI firewalls need Security + GNOC
+  lead", "urgent needs two approvers", "standard changes (inside one DMZ, approved port list) are
+  pre-approved". Built in the UI, compiled to OPA policy, versioned, tested against past FCRs
+  before activation ("this rule would have affected 12 of the last 100 FCRs").
+- **Approval inbox:** plans waiting for me; approve / reject / send back with comment; approve
+  routine (choose: next window or a specific window) or urgent (reason + incident number).
+  Step-up MFA on approve (D7). Bulk approval for standard changes.
+- Separation of duties, delegation (out-of-office), SLA timers with reminders and escalation.
+- **Change calendar:** month / week / day / list views and a per-device timeline; windows,
+  freezes and scheduled changes; drag a change to another window (change manager, audited);
+  conflict warnings (two changes, same ACL); ICS feed for Outlook.
+- **Window editor:** default, per site / device / group, one-off, freezes; preview "next 10
+  windows for this device".
+- **Scheduler (Temporal):** approved plans wait for their window; window packing by measured
+  duration (D8); missed-window handling; kill switch.
+- Notifications: email and Teams messages (approval needed, approved, scheduled, reminder,
+  escalated), each user chooses which.
+
+**Lab test:** scenario suite of 40 cases: every approval rule type, self-approval blocked,
+delegation, SLA escalation, urgent with and without a second approver, windows across a daylight
+saving change, freeze, missed window, conflicting changes, kill switch, server restart while a
+change waits for its window; every dry-run execution happens at exactly the right time.
+
+**Production validation (4 weeks):** real approvals are made in the portal; engineers implement by
+hand from GAI's plan, inside the window GAI scheduled. Pass: every dry run matches what the
+engineer applied, every scheduled time was inside the right window, zero policy violations.
+
+**Exit gate:** criteria met; GNOC manager co-signs the approval policies.
+
+---
+
+### Phase 4 — Execution: ASA
+
+**Goal:** approved changes are applied to ASA firewalls by GAI, verified and rolled back
+automatically when needed.
+
+**Scope**
+- `asa-change-apply.py` (runs by hand too): device lock; drift guard (D5); apply in config mode
+  with per-command error checking; `write memory`; post-verification of every flow with
+  packet-tracer (D1); show the new lines in the running config; automatic rollback with its own
+  verification if anything fails.
+- Failover pairs: apply on the active unit, confirm configuration sync to the standby.
+- Staged rollout for multi-firewall FCRs (D13).
+- Live execution console with Pause, Stop and Roll back buttons; the kill switch.
+- Execution evidence pack: before/after config diff, both packet-tracer sets, timings, approvals.
+- Post-implementation review task for urgent changes.
+
+**Lab test (fault injection):** SSH drop mid-change; a command the ASA rejects; verification
+failure; failover during the change; drift between plan and apply; window ending during a run;
+kill switch mid-run; worker killed mid-run (Temporal resumes or rolls back). Each must end in a
+known, safe, recorded state. 100 consecutive lab changes with zero unexplained outcomes.
+
+**Penetration test** of the portal before production.
+
+**Production validation (staged):**
+1. One low-risk production ASA, routine changes only, engineer watching every run, 2 weeks.
+2. All ASAs, routine changes, 4 weeks.
+3. Urgent changes enabled.
+Pass at each step: zero unapproved or out-of-window changes, 100 % of failed verifications
+rolled back automatically, no incident caused by GAI.
+
+**Exit gate:** criteria met at all three steps; GNOC manager and Security co-sign.
+
+---
+
+### Phase 5 — Integrations
+
+**Goal:** GAI fits into the systems GNOC already uses.
+
+**Scope**
+- **Jira (both directions):** FCR tickets create FCRs; plan, approvals, schedule, results and
+  evidence posted back; Jira transitions can approve (if policy allows) and are mirrored.
+- **ServiceNow adapter** (same interface as Jira) for teams on ServiceNow.
+- **Teams / Slack:** approve or reject from an Adaptive Card with step-up confirmation; channel
+  notifications per site or team.
+- **SIEM:** audit events and the daily audit-chain head via syslog / HTTP.
+- **Outbound webhooks** and the public API documented for other teams.
+
+**Lab test:** against Jira Cloud and ServiceNow developer instances; message loss and retry;
+signature verification of inbound webhooks.
+
+**Production validation:** 2 weeks of mirrored tickets with no missed or duplicated update.
+
+---
+
+### Phase 6 — Execution: FMC / FTD
+
+**Goal:** the same portal experience for FTD through FMC (6.6.4 and 7.0.x).
+
+**Scope:** FPA coverage and FTD packet-tracer; plan through the FMC API (objects, access rules,
+NAT, prefilter as needed); deploy through FMC with deployment-status tracking; verification and
+rollback; deployment windows per FMC domain; one change per FTD HA pair at a time.
+
+**Lab test, production validation, exit gate:** as Phase 4, on FMC/FTD.
+
+---
+
+### Phase 7 — Lifecycle and intelligence
+
+**Goal:** keep the rule base healthy and make reviews faster.
+
+**Scope**
+- Temporary access with automatic removal (D14); rule recertification campaigns with owners and
+  reminders; rule removal requests.
+- Cleanup: unused rules (hit counts over time), shadowed and redundant rules, with removal plans
+  that go through the normal approval and window process.
+- Security policy / zone matrix and risk scoring of every plan; compliance reports.
+- Blast-radius preview with Batfish (D9).
+- Read-only AI copilot (D12), built by the agent layer, never in the write path.
+- KPI dashboards: lead time per stage, SLA, change success rate, rollbacks, rules removed.
+
+---
+
+### Phase 8 — Scale, high availability and more vendors
+
+**Goal:** production-grade resilience and coverage beyond Cisco ASA/FTD.
+
+**Scope:** two-node GAI (Postgres replication, Temporal and workers on both nodes); disaster
+recovery site; collectors and execution for IOS / NX-OS ACLs and other vendors as needed;
+multi-tenant views per region.
+
+## 10. Risks
+
+| Risk | Effect | Mitigation |
+| --- | --- | --- |
+| A wrong plan is approved and applied | Outage or exposure | Proof before and after (D1), drift guard (D5), auto-rollback, staged rollout (D13), human approval, standard changes limited by policy |
+| Portal compromise | Unauthorised change | SSO + MFA + step-up (D7); separation of duties; credentials only in the worker; pen test; audit chain (D6) |
+| Too much new infrastructure to run | Fragile operations | Every service in `gaictl doctor`, monitoring and backups from Phase 0; restore drills at each gate; runbooks |
+| Scope creep | Late delivery | Fixed phase scope; new ideas go to a later phase's backlog |
+| Engineers bypass the portal | Unrecorded changes | Drift detection on every NetBox sync flags out-of-band changes |
+| Copyleft dependencies | Licence exposure | Licence check in CI; AGPL components only as unmodified separate services and only with approval |
+
+## 11. Decisions needed from Hafiz (with recommended defaults)
+
+| # | Decision | Recommended |
+| --- | --- | --- |
+| 1 | Approve the technology choices in section 5 (React, FastAPI, Temporal, Keycloak, OPA) | Yes |
+| 2 | Grafana + Loki (AGPL, unmodified services) or VictoriaMetrics/VictoriaLogs (Apache 2.0) | Grafana + Loki |
+| 3 | Where approvals count: portal only, or portal and Jira mirrored | Portal and Jira mirrored (Phase 5) |
+| 4 | Urgent changes: number of approvers | Two, plus step-up MFA and a reason |
+| 5 | Production server for the portal (sizing in WP-10) and who provides corporate SSO | Dedicated VM; Keycloak federated with corporate AD |
+| 6 | Shadow-mode target in Phase 1 (≥ 95 % agreement, 40 FCRs) | As written |
+| 7 | Who co-signs the Phase 3, 4 and 6 gates | GNOC manager and Security |

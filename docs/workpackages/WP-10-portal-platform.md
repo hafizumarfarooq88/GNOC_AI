@@ -1,0 +1,179 @@
+# WP-10 — Portal Phase 0: platform foundation
+
+| | |
+| --- | --- |
+| Master plan | [PORTAL-PLAN.md](PORTAL-PLAN.md), Phase 0 |
+| Written by | Claude |
+| Built by | Antigravity (T3, T4, T6, T7 application code); Claude (T1, T2, T5, T8, T9: installer, stack, database, CI gates) |
+| Audited by | Claude, against `docs/qa/QA_AUDIT.md` |
+| Exit gate | Section "T10" below, signed by Hafiz |
+| Changes firewalls | No |
+
+## What this work package delivers
+
+A GAI server where users sign in with MFA to an (empty) portal over HTTPS, every service is
+monitored and backed up, the workflow engine runs a GAI script, and the audit log is
+tamper-evident. Every later phase builds on it.
+
+## Order and dependencies
+
+```
+T1 (stack: Caddy, Keycloak, Temporal) ─┬─ T3 (API skeleton) ─┬─ T4 (web shell) ─┐
+T2 (audit chain migration) ────────────┤                     └─ T6 (worker)  ───┼─ T10 lab gate
+T5 (observability) ────────────────────┘                                         │
+T7 (CI: web + security gates) ── T8 (backup/restore) ── T9 (docs) ───────────────┘
+```
+
+---
+
+## T1 — Stack: Caddy, Keycloak, Temporal (Claude)
+
+**Files:** `deploy/compose.yaml` (new services), `deploy/versions.env` (pinned images),
+`deploy/caddy/Caddyfile`, `deploy/keycloak/gai-realm.json` (realm import),
+`install.sh` (secrets into OpenBao, databases, health), `bin/gaictl` (doctor checks).
+
+- Caddy terminates TLS for `portal`, `auth` (Keycloak) and `api` on the bind address; internal
+  CA by default, ACME or a corporate certificate as options in `gai.env`.
+- Keycloak: realm `gai`, client `gai-portal` (public, PKCE) and `gai-api` (confidential);
+  groups `gai-requester`, `gai-engineer`, `gai-approver`, `gai-implementer`,
+  `gai-change-manager`, `gai-auditor`, `gai-admin`; MFA required (TOTP and WebAuthn);
+  LDAP/AD federation documented, off by default. Its database is a separate Postgres database.
+- Temporal server with Postgres persistence (its own databases), namespace `gai`, Temporal UI
+  bound to localhost only (engineers reach it through the portal later).
+- All secrets generated into OpenBao, never in `gai.env`.
+
+**Acceptance criteria**
+1. Fresh install and `--upgrade` from the current release both end with `gaictl doctor` all OK.
+2. `https://portal…` serves a placeholder over TLS; `http://` redirects to HTTPS.
+3. A Keycloak user in no GAI group can sign in but gets no role claims.
+4. Second install run changes nothing (idempotent) and `shellcheck` is clean.
+
+## T2 — Tamper-evident audit log (Claude)
+
+**Files:** `db/migrations/versions/0003_audit_chain.py`, `gai/db.py` (`audit()` computes the
+chain), `scripts/gai-audit-chain-verify.py`, `tests/db/test_audit_chain.py`, `docs/database.md`.
+
+- Add `prev_hash` and `row_hash` to `gai.audit_log`. `row_hash = sha256(prev_hash || canonical
+  JSON of the row)`. A `BEFORE INSERT` trigger fills both, so no writer can skip it; concurrent
+  inserts are serialised by an advisory lock.
+- The verify script walks the chain and reports the first broken row; a daily timer runs it.
+
+**Acceptance criteria**
+1. Up → down → up migration works; existing rows are chained on upgrade.
+2. A row changed by a superuser (in a test database, triggers disabled) is detected by the
+   verify script, which exits 1 and names the row.
+3. 1,000 concurrent inserts produce a valid chain.
+
+## T3 — API skeleton (Antigravity)
+
+**Files:** `gai/api/` (`app.py`, `auth.py`, `rbac.py`, `audit.py`, `health.py`), `tests/api/`.
+
+- FastAPI app under `/api/v1`. OIDC bearer tokens from Keycloak validated against its JWKS
+  (cached, rotated). `require(permission)` dependency; permissions map to roles in one table
+  (`gai/api/rbac.py`), so admins can later create custom roles.
+- Every non-GET request writes an audit row (`actor_type='user'`, the user's Keycloak name).
+- `/api/v1/health` (liveness), `/api/v1/ready` (database, Keycloak, Temporal reachable),
+  `/api/v1/me` (user, roles, permissions).
+- OpenAPI 3.1 at `/api/v1/openapi.json`; a CI step generates the TypeScript client from it.
+
+**Acceptance criteria**
+1. Requests without a token get 401; with a token lacking the permission, 403; each tested per role.
+2. Expired, wrongly signed and wrong-audience tokens are rejected (tests with locally signed tokens).
+3. No credential, token or password appears in logs (log capture test).
+
+## T4 — Web shell (Antigravity)
+
+**Files:** `web/` (Vite + React + TypeScript, Mantine, TanStack Router and Query, generated API
+client), `web/e2e/` (Playwright), `web/package.json` with exact versions and `package-lock.json`.
+
+- Sign-in through Keycloak (OIDC code + PKCE), silent token refresh, sign-out.
+- Layout: top bar (search, user menu), left navigation (sections greyed out until their phase),
+  dark/light mode, command palette (Ctrl+K), keyboard-shortcut help (?), error and 403 pages,
+  "About" with version and build.
+
+**Acceptance criteria**
+1. Playwright: sign-in, sign-out, token refresh, role-based navigation, 403 page.
+2. axe-core: no serious or critical violations on every page.
+3. Lighthouse performance ≥ 90 on the shell.
+
+## T5 — Observability (Claude)
+
+**Files:** `deploy/compose.yaml` (Prometheus, Grafana, Loki, OpenTelemetry collector, or the
+Apache-licensed alternatives if Hafiz chooses them), `deploy/grafana/` (dashboards),
+`deploy/prometheus/alerts.yml`.
+
+- Metrics and logs from every service; API request rate, latency, errors; worker activity;
+  job outcomes; backup age; certificate expiry.
+- Alerts: service down, API error rate, failed job, backup older than 26 h, audit-chain
+  verification failed, certificate expires within 14 days. Delivery by email (Teams in Phase 5).
+
+**Acceptance criteria:** stopping any service raises its alert within 2 minutes; dashboards load
+with real data in the lab.
+
+## T6 — Worker and first workflow (Antigravity)
+
+**Files:** `gai/worker/` (`main.py`, `activities.py`, `workflows.py`), `tests/worker/`.
+
+- A Temporal worker whose activity `run_script(name, args)` runs a GAI script with
+  `gai.steps.Steps` (the same runner the job scripts use), streams its step lines to Valkey
+  (channel per run) and returns the script's JSON result.
+- Workflow `ScriptRun` (one activity) used to prove the plumbing with
+  `netbox-ip-address-check.py` against the lab NetBox.
+- Only scripts on an allowlist can run; arguments are validated by each script's parser
+  (`--help` contract), never passed through a shell.
+
+**Acceptance criteria**
+1. Killing the worker mid-activity: Temporal retries it on restart and the run completes once.
+2. A script not on the allowlist is refused and audited.
+3. The step lines arrive on the Valkey channel in order.
+
+## T7 — CI gates for the portal (Claude)
+
+**Files:** `.github/workflows/ci.yml`, `tools/qa/check.sh` (new gates), `tests/guards/` (new
+guards only; nothing weakened).
+
+- New gates: web lint and type-check, web unit tests, Playwright against a compose stack,
+  axe-core, Trivy (images and dependencies, fail on high), gitleaks, licence check (no copyleft
+  in `web/` or `gai/` without an allowlist entry), ZAP baseline against the running stack.
+- Guard: nothing under `gai/api` or `web/` imports firewall credentials or `gai.secrets`.
+
+**Acceptance criteria:** each gate fails on a planted problem (test branch) and passes on `main`.
+
+## T8 — Backup and restore (Claude)
+
+**Files:** `bin/gaictl` (`backup`, `restore`), `docs/operations.md`.
+
+- Backs up Postgres (all GAI, Keycloak, Temporal, NetBox databases), the OpenBao snapshot, the
+  Keycloak realm export, `/var/lib/gai-jobs/output`, Caddy certificates. Encrypted, with a
+  retention setting; nightly timer.
+
+**Acceptance criteria:** restore on a second VM gives a working portal with the same users,
+audit chain intact (T2 verify passes), and NetBox data. RPO 15 min with WAL archiving enabled.
+
+## T9 — Documentation (Claude)
+
+- `docs/how-to/01-deploy-gai-on-a-new-vm.md`: the new services, certificates, first admin user.
+- New `docs/how-to/08-operate-the-portal.md`: users and roles, MFA reset, certificates, backups,
+  restore, monitoring, alerts, what to do when each alert fires.
+- `docs/how-to/00-gai-in-plain-words.md`: what the portal is.
+
+## T10 — Lab gate (Hafiz runs; Claude prepares the checklist and audits)
+
+1. Fresh install on a clean VM, then upgrade the existing lab VM: `gaictl doctor` all OK on both.
+2. Sign in with MFA as one user per role; each sees exactly its navigation.
+3. Kill and restart each container; no data lost; alerts fired and cleared.
+4. Restore drill on a second VM; audit chain verifies.
+5. ZAP and Trivy reports: no high findings.
+6. Production: install on the production server; GNOC team signs in through corporate SSO.
+
+---
+
+## Kickoff prompt for Antigravity
+
+> Read `AGENTS.md`, `CLAUDE.md`, `docs/workpackages/PORTAL-PLAN.md`,
+> `docs/workpackages/WP-10-portal-platform.md` and `docs/qa/QA_AUDIT.md`. Work on **WP-10 task
+> T3 only**, on branch `wp-10/t03-api-skeleton`. First write your implementation plan to
+> `docs/workpackages/plans/WP-10-T03.md`, commit it, then **wait for my approval**. After
+> approval: tests first, implement, `tools/qa/check.sh --quick` until `RESULT: PASS`, open a pull
+> request with `.github/pull_request_template.md` filled in. Record anything the work package
+> can't resolve under **Blocked** and stop. Do not start another task.
