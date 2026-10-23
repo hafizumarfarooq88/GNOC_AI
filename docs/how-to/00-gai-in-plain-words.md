@@ -321,6 +321,9 @@ the inbox again.
 
 To process the inbox right now instead of waiting: `scripts/fcr-inbox-poll.py --settle 0`.
 
+It takes about 5 minutes per firewall, and the commands, the evidence report and the summary are
+written last. To watch it work, see 6.10.
+
 ### 6.5 Process an FCR: one command, one firewall
 
 When you already know which firewall to check:
@@ -417,13 +420,58 @@ that crosses two firewalls is checked on both.
 
 ### 6.10 See what the automatic jobs are doing
 
+Every job prints each step as it happens: a `=== Step` line, then the exact script command,
+then what it found, then `-> OK` or `-> FAILED`. A firewall's own steps are indented with `|`.
+These commands are for a server installed with `install.sh`. **On the lab VM, add `--user`
+after `journalctl` and `systemctl`.**
+
+**Watch it live** (Ctrl+C stops watching; the job carries on):
+
 ```bash
-journalctl -u gai-fcr-inbox -f            # server: the inbox, live (Ctrl+C stops watching)
-journalctl -u gai-netbox-sync -n 40       # server: the last NetBox sync
-systemctl list-timers 'gai-*'             # when each job runs next
+journalctl -u gai-fcr-inbox -f -o cat      # the FCR inbox, step by step
+journalctl -u gai-netbox-sync -f -o cat    # the NetBox sync, step by step
 ```
 
-On the lab VM, add `--user` after `journalctl` and `systemctl`.
+Start one of these before dropping an FCR in the inbox, and you see it picked up within a
+minute. An FCR takes about 5 minutes per firewall. It is finished when the log shows `-> OK`
+and the path of the summary; until then its results folder is still filling in.
+
+**See which script is running right now:**
+
+```bash
+systemctl status gai-fcr-inbox             # or gai-netbox-sync
+watch -n2 'ps -u gai -o pid,etime,args --forest | grep "[s]cripts/.*\.py"'
+```
+
+- `systemctl status`: while the job runs, its **CGroup** part lists the main script and the
+  script it is running at that moment (for example `netbox-devices-sync.py` with
+  `asa-firewall-config-collect.py` under it).
+- `watch ps ...`: the same as a tree, with how long each script has been running (`etime`),
+  refreshed every 2 seconds. On the lab VM use `-u $USER` instead of `-u gai`.
+
+**Look back at earlier runs:**
+
+```bash
+systemctl list-timers 'gai-*'                                   # when each job last ran, when next
+journalctl -u gai-netbox-sync -n 60 -o cat                      # the last NetBox sync in full
+journalctl -u gai-fcr-inbox --since today -o cat | grep -v "no new FCR"   # today's FCRs only
+```
+
+The inbox job runs every minute and mostly finds nothing; `grep -v "no new FCR"` hides those runs.
+
+**Kept with each FCR, for good:** `output/fcr/<FCR>/<firewall>/<date>_<time>UTC_steps.log` has
+every step of that firewall's run, and `<FCR>_<date>_<time>UTC_summary.md` the one-page result.
+
+When you run a script by hand (`scripts/fcr-inbox-poll.py`, `scripts/netbox-devices-sync.py`),
+the same steps print in your terminal. To keep a copy, add `2>&1 | tee run.log` to the command.
+
+**Which scripts each job runs:**
+
+| Job | Runs, in order |
+| --- | --- |
+| NetBox sync (`netbox-devices-sync.py`) | for each firewall: `asa-firewall-config-collect.py`, then `netbox-ipam-sync.py` |
+| FCR inbox (`fcr-inbox-poll.py`) | `fcr-word-intent-import.py`, `fcr-intent-validate.py`, `netbox-ip-address-check.py`, then `run-all-asa-fcr-steps.py` on each firewall involved |
+| One firewall (`run-all-asa-fcr-steps.py`) | `asa-firewall-login-check.py`, `asa-firewall-config-collect.py`, `netbox-ipam-sync.py`, `netbox-ip-address-check.py`, `asa-fcr-coverage-check.py`, `asa-packet-tracer-validate.py`, the commands, `fcr-reviewer-pack-export.py` |
 
 ### 6.11 Passwords: where they are kept
 
@@ -456,6 +504,8 @@ On the lab VM, add `--user` after `journalctl` and `systemctl`.
 | `NetBox places neither address on a network ...` | GAI can't tell which firewall to check | Tell it: run 6.5 with `--host` |
 | The form stays in the inbox | It is still being copied, or it is Word's `~$` file | Wait a minute |
 | The form went to `failed/` | Read the `.reason.txt` next to it | Fix the form and copy it in again |
+| The results folder has only `intent.json` and `locations.json` | The firewall steps are still running (about 5 minutes per firewall) | Watch the log (6.10); it is done at `-> OK` |
+| `fcr-inbox-poll pid ... is running; the next run ...` | Only one GAI job runs at a time; that one goes first | Nothing: the next run picks it up. By hand: wait and run again |
 | `Packet-tracer DISAGREES` | The firewall's own test and GAI's answer differ | An engineer investigates before anything is approved |
 
 The detailed guides: how-to 05 (the ASA steps), 06 (FCRs from Word), 07 (the automatic inbox),
