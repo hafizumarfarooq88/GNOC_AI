@@ -17,8 +17,15 @@ containing the IP, then the firewall interface holding an active address in that
 
 Sync never deletes. What the firewall no longer reports is marked ``deprecated`` (addresses,
 prefixes and VLANs) or listed as stale (interfaces) for a person to review; if it comes back, the
-next sync makes it active again. Objects that already existed in NetBox are adopted (tagged), and
-their human-written descriptions are kept.
+next sync makes it active again. An interface that is shut down (or whose physical parent is) is
+``enabled: false`` and its addresses, prefix and VLAN are ``reserved``: still the firewall's, not in
+service; ``no shutdown`` makes them active again. Objects that already existed in NetBox are
+adopted (tagged), and their human-written descriptions are kept.
+
+A network moved to another firewall follows it without approval once the old place has it shut
+down or removed (reserved or deprecated in NetBox): the new firewall takes over the prefix (its
+site too), the VLAN and, when the gateway address moved with it, the address. While both firewalls
+have it up, the second one waits for a person, as for any shared network.
 """
 from __future__ import annotations
 
@@ -38,7 +45,7 @@ logger = get_logger("gai.ipam_sync.netbox")
 
 TAG = "gai-managed"
 SHARED_TAG = "gai-shared"  # a network approved to be shared with other devices (management, P2P)
-ACTIVE, DEPRECATED = "active", "deprecated"
+ACTIVE, RESERVED, DEPRECATED = "active", "reserved", "deprecated"
 
 
 class NetBoxError(Exception):
@@ -213,12 +220,34 @@ def _owner(obj: dict[str, Any]) -> str | None:
     return m.group(1) if m else None
 
 
-def _ours(obj: dict[str, Any] | None, device: str) -> bool:
-    """True when GAI may (re)write this object's description, name and status for ``device``."""
+def _ours(obj: dict[str, Any] | None, device: str, live: bool = True) -> bool:
+    """True when GAI may (re)write this object's description, name and status for ``device``.
+
+    A network another firewall has shut down (``reserved``) passes to a firewall where it is
+    ``live``; two firewalls that both have it shut down leave it with the first.
+    """
     if obj is None:
         return True
-    return (not obj.get("description") or _owner(obj) == device
-            or _value(obj.get("status")) == DEPRECATED)
+    status = _value(obj.get("status"))
+    return (not obj.get("description") or _owner(obj) == device or status == DEPRECATED
+            or (live and status == RESERVED))
+
+
+def _taken_over(obj: dict[str, Any], device: str, live: bool) -> str | None:
+    """The firewall a GAI object moves from, when ``device`` takes it over from a shut or removed place."""
+    owner = _owner(obj)
+    status = _value(obj.get("status"))
+    if owner in (None, device) or not (status == DEPRECATED or (live and status == RESERVED)):
+        return None
+    return owner
+
+
+def _shut(disc: Discovery, intf: AsaInterface) -> bool:
+    """Shut down, or a sub-interface of a physical interface that is shut down."""
+    if intf.shutdown:
+        return True
+    parent = intf.name.split(".")[0]
+    return parent != intf.name and any(i.name == parent and i.shutdown for i in disc.config.interfaces)
 
 
 def _device_of(ip: dict[str, Any]) -> str | None:
@@ -314,11 +343,16 @@ def sync_discovery(nb: NetBox, disc: Discovery, site: str, only: set[str] | None
     for intf in named:
         seen_interfaces.add(intf.name)
         seg = classify(disc, intf)
+        down = _shut(disc, intf)
         existing_prefix = None
+        live_elsewhere: list[str] = []
         if seg is not None:
-            report.segments.append(f"{seg.nameif} {seg.network}: {seg.summary()}")
+            report.segments.append(f"{seg.nameif} {seg.network}: {seg.summary()}"
+                                   + (" (shut down)" if down else ""))
             existing_prefix = nb.first("ipam/prefixes/", prefix=seg.network, vrf_id="null")
-            shared = _sharing(s, seg, name, existing_prefix, approve)
+            if down:  # shut down here and up somewhere else (moved): nothing to approve
+                live_elsewhere = _clashes(nb, seg.network, name, existing_prefix)
+            shared = False if live_elsewhere else _sharing(s, seg, name, existing_prefix, approve)
             if shared is None:  # held for approval: keep it current so nothing is marked stale
                 current_prefixes.add(seg.network)
                 current_ips.update(f"{ip}/{intf.prefixlen}" for ip in (intf.ip, intf.standby_ip) if ip)
@@ -333,10 +367,10 @@ def sync_discovery(nb: NetBox, disc: Discovery, site: str, only: set[str] | None
             nb_if = s.ensure(
                 "dcim/interfaces/", {"device_id": device["id"], "name": intf.name},
                 {"device": device["id"], "name": intf.name, "type": _interface_type(intf.name),
-                 "label": intf.nameif, "description": desc[:200], "enabled": not intf.shutdown,
+                 "label": intf.nameif, "description": desc[:200], "enabled": not down,
                  "tags": s.tags()},
                 f"interface {name} {intf.name} ({intf.nameif})",
-                compare={"label": intf.nameif, "description": desc[:200], "enabled": not intf.shutdown},
+                compare={"label": intf.nameif, "description": desc[:200], "enabled": not down},
             )
         else:
             report.created.append(f"interface {name} {intf.name} ({intf.nameif})")
@@ -344,18 +378,21 @@ def sync_discovery(nb: NetBox, disc: Discovery, site: str, only: set[str] | None
         vlan = None
         if intf.vlan:
             current_vlans.add(intf.vlan)
-            vlan = _sync_vlan(s, intf, name, site_obj)
+            vlan = _sync_vlan(s, intf, name, site_obj, down)
         if seg is None:
             continue
         current_prefixes.add(seg.network)
-        _sync_prefix(s, intf, seg, name, site, site_obj, vlan, existing_prefix, shared is True)
+        if live_elsewhere:
+            _leave_prefix(s, seg, intf, name, existing_prefix, live_elsewhere)
+        else:
+            _sync_prefix(s, intf, seg, name, site, site_obj, vlan, existing_prefix, shared is True, down)
         for ip, what in ((intf.ip, ""), (intf.standby_ip, " standby")):
             if not ip:
                 continue
             address = f"{ip}/{intf.prefixlen}"
             current_ips.add(address)
             ip_obj = _sync_ip(s, address, nb_if, f"{name} {intf.nameif}{what}",
-                              f"IP {address} on {name} {intf.nameif}{what}")
+                              f"IP {address} on {name} {intf.nameif}{what}", down)
             if ip == disc.host and ip_obj:
                 login_ip = ip_obj
         if seg.kind == "transit":
@@ -374,7 +411,7 @@ def sync_discovery(nb: NetBox, disc: Discovery, site: str, only: set[str] | None
 
 
 def _sync_vlan(s: _Syncer, intf: AsaInterface, device: str,
-               site_obj: dict[str, Any] | None) -> dict[str, Any] | None:
+               site_obj: dict[str, Any] | None, down: bool = False) -> dict[str, Any] | None:
     label = f"VLAN {intf.vlan} ({intf.nameif})"
     if site_obj is None:
         s.report.created.append(label)
@@ -382,12 +419,13 @@ def _sync_vlan(s: _Syncer, intf: AsaInterface, device: str,
     existing = s.nb.first("ipam/vlans/", vid=intf.vlan, site_id=site_obj["id"])
     name = (intf.nameif or str(intf.vlan))[:64]
     desc = f"{intf.nameif} on {device}"
+    status = RESERVED if down else ACTIVE
     return s.ensure("ipam/vlans/", {},
-                    {"site": site_obj["id"], "vid": intf.vlan, "name": name, "status": ACTIVE,
+                    {"site": site_obj["id"], "vid": intf.vlan, "name": name, "status": status,
                      "description": desc, "tags": s.tags()},
                     label,
-                    compare={"name": name, "description": desc, "status": ACTIVE}
-                    if _ours(existing, device) else {},
+                    compare={"name": name, "description": desc, "status": status}
+                    if _ours(existing, device, live=not down) else {},
                     existing=existing)
 
 
@@ -417,9 +455,15 @@ def _sharing(s: _Syncer, seg: Segment, device: str, existing: dict[str, Any] | N
 
 
 def _clashes(nb: NetBox, network: str, device: str, existing: dict[str, Any] | None) -> list[str]:
-    """Other devices or networks NetBox already has inside this network."""
+    """Other devices or networks NetBox already has inside this network.
+
+    Addresses that are deprecated (removed) or that GAI reserved (shut down on their firewall) do
+    not count: the network has left that place, or is leaving it.
+    """
     out: list[str] = []
     for ip in nb.list("ipam/ip-addresses/", parent=network):
+        if _value(ip.get("status")) == DEPRECATED or (_value(ip.get("status")) == RESERVED and _gai(ip)):
+            continue
         obj = ip.get("assigned_object") or {}
         host = ip["address"].split("/")[0]
         if ip.get("assigned_object_type") == "dcim.interface" and _device_of(ip) not in (None, device):
@@ -431,14 +475,36 @@ def _clashes(nb: NetBox, network: str, device: str, existing: dict[str, Any] | N
         out.append(f"more specific network {child['prefix']}"
                    + (f" ({child['description']})" if child.get("description") else ""))
     owner = _owner(existing) if existing else None
-    if existing and owner not in (None, device) and _value(existing.get("status")) != DEPRECATED:
+    if existing and owner not in (None, device) and _value(existing.get("status")) == ACTIVE \
+            and not _gone(nb, owner):
         out.append(f"the same network, recorded for {owner}")
     return out[:6] + ([f"and {len(out) - 6} more"] if len(out) > 6 else [])
 
 
+def _gone(nb: NetBox, device: str | None) -> bool:
+    """The firewall a GAI description names is no longer in NetBox (deleted, or renamed by hand)."""
+    return device is not None and nb.first("dcim/devices/", name=device) is None
+
+
+def _gai(obj: dict[str, Any]) -> bool:
+    return TAG in {t.get("slug") for t in obj.get("tags") or [] if isinstance(t, dict)}
+
+
+def _leave_prefix(s: _Syncer, seg: Segment, intf: AsaInterface, device: str,
+                  existing: dict[str, Any] | None, live: list[str]) -> None:
+    """Shut down here and up elsewhere: leave the network to the place where it is in use."""
+    s.report.segments.append(f"{seg.network} ({intf.nameif}) is shut down on {device} and in use by "
+                             f"{'; '.join(live)}: its NetBox network is left to them")
+    if existing is not None and _owner(existing) == device:  # an empty description is anyone's
+        s.report.updated.append(f"prefix {seg.network} (description: shut down on {device}, "
+                                "handed to where it is in use)")
+        if not s.nb.dry_run:
+            s.nb.update("ipam/prefixes/", existing["id"], {"description": ""})
+
+
 def _sync_prefix(s: _Syncer, intf: AsaInterface, seg: Segment, device: str, site: str,
                  site_obj: dict[str, Any] | None, vlan: dict[str, Any] | None,
-                 existing: dict[str, Any] | None, shared: bool) -> None:
+                 existing: dict[str, Any] | None, shared: bool, down: bool = False) -> None:
     label = f"prefix {seg.network} ({intf.nameif})"
     if site_obj is None:
         s.report.created.append(label)
@@ -447,22 +513,31 @@ def _sync_prefix(s: _Syncer, intf: AsaInterface, seg: Segment, device: str, site
     comments = f"GAI: {seg.summary()}"
     role = s.roles.get(seg.kind)
     tags = s.tags() + ([s.shared_tag_id] if shared and s.shared_tag_id else [])
+    status = RESERVED if down else ACTIVE
+    if down:
+        comments += f" Shut down on {device}."
     compare: dict[str, Any] = {}
     if existing is not None:
         scope_id = existing.get("scope_id")
-        if scope_id is None:
+        moved_from = _taken_over(existing, device, live=not down) if _gai(existing) else None
+        orphan = _owner(existing) not in (None, device) and _gai(existing) and _gone(s.nb, _owner(existing))
+        if orphan:
+            moved_from = f"{_owner(existing)}, no longer in NetBox"
+        if moved_from:
+            label += f" (moved from {moved_from})"
+        if scope_id is None or (moved_from and scope_id != site_obj["id"]):
             compare.update(scope_type="dcim.site", scope_id=site_obj["id"])
         elif existing.get("scope_type") != "dcim.site" or scope_id != site_obj["id"]:
             s.report.conflicts.append(f"{seg.network} ({intf.nameif}) is scoped to another site or "
                                       f"location in NetBox, not {site}; scope left as is")
-        if _ours(existing, device):
-            compare.update(description=desc, status=ACTIVE, comments=comments)
+        if orphan or _ours(existing, device, live=not down):
+            compare.update(description=desc, status=status, comments=comments)
             if role:
                 compare["role"] = role
             if vlan:
                 compare["vlan"] = vlan["id"]
     s.ensure("ipam/prefixes/", {},
-             {"prefix": seg.network, "status": ACTIVE, "scope_type": "dcim.site",
+             {"prefix": seg.network, "status": status, "scope_type": "dcim.site",
               "scope_id": site_obj["id"], "description": desc, "comments": comments, "tags": tags,
               **({"role": role} if role else {}), **({"vlan": vlan["id"]} if vlan else {})},
              label, compare=compare, existing=existing)
@@ -480,8 +555,12 @@ def _sync_neighbor(s: _Syncer, address: str, desc: str) -> None:
 
 
 def _sync_ip(s: _Syncer, address: str, nb_if: dict[str, Any] | None, desc: str,
-             label: str) -> dict[str, Any] | None:
-    """The firewall's address on an interface; found by host so a wrong mask is corrected, not duplicated."""
+             label: str, down: bool = False) -> dict[str, Any] | None:
+    """The firewall's address on an interface; found by host so a wrong mask is corrected, not duplicated.
+
+    An address GAI recorded on another firewall where it is now removed (or shut down, while it is
+    up here) moved with its network: it is reassigned here.
+    """
     if nb_if is None:
         s.report.created.append(label)
         return None
@@ -494,15 +573,24 @@ def _sync_ip(s: _Syncer, address: str, nb_if: dict[str, Any] | None, desc: str,
     mine = next((f for f in found if on_interface(f, nb_if["id"])), None)
     free = next((f for f in found if not f.get("assigned_object_id")), None)
     taken = next((f for f in found if f.get("assigned_object_id") and f is not mine), None)
-    data = {"address": address, "status": ACTIVE, "assigned_object_type": "dcim.interface",
+    status = RESERVED if down else ACTIVE
+    data = {"address": address, "status": status, "assigned_object_type": "dcim.interface",
             "assigned_object_id": nb_if["id"], "description": desc, "tags": s.tags()}
-    if mine is None and free is None and taken is not None:
-        holder = taken.get("assigned_object") or {}
-        where = f"{_device_of(taken) or '?'} {holder.get('name') or holder.get('display', '?')}"
-        s.report.conflicts.append(f"{host} is already assigned to {where} in NetBox; left as is")
-        return None
     target = mine or free
-    compare = {"address": address, "status": ACTIVE, "description": desc,
+    if target is None and taken is not None:
+        was = _value(taken.get("status"))
+        if _gai(taken) and (was == DEPRECATED or (was == RESERVED and not down)):
+            target = taken
+            label += f" (moved from {_device_of(taken) or '?'})"
+        else:
+            holder = taken.get("assigned_object") or {}
+            where = f"{_device_of(taken) or '?'} {holder.get('name') or holder.get('display', '?')}"
+            if down:  # it moved there: not a conflict, the address is in use where it is up
+                s.report.segments.append(f"{host} is shut down on this firewall and assigned to {where}")
+            else:
+                s.report.conflicts.append(f"{host} is already assigned to {where} in NetBox; left as is")
+            return None
+    compare = {"address": address, "status": status, "description": desc,
                "assigned_object_type": "dcim.interface", "assigned_object_id": nb_if["id"]}
     return s.ensure("ipam/ip-addresses/", {}, data, label, compare=compare, existing=target)
 
@@ -516,12 +604,12 @@ def _mark_stale(s: _Syncer, device: dict[str, Any], name: str, site_obj: dict[st
             report.stale.append(f"interface {name} {nb_if['name']} ({nb_if.get('label') or '-'}) "
                                 "is no longer named on the firewall")
     gone: set[int] = set()
-    for ip in nb.list("ipam/ip-addresses/", device_id=device["id"], tag=TAG, status=ACTIVE):
+    for ip in nb.list("ipam/ip-addresses/", device_id=device["id"], tag=TAG, status=[ACTIVE, RESERVED]):
         if ip["address"] not in current_ips:
             gone.add(ip["id"])
             s.deprecate("ipam/ip-addresses/", ip,
                         f"IP {ip['address']} on {name} (no longer configured on the firewall)")
-    for pfx in nb.list("ipam/prefixes/", tag=TAG, status=ACTIVE):
+    for pfx in nb.list("ipam/prefixes/", tag=TAG, status=[ACTIVE, RESERVED]):
         if _owner(pfx) != name or pfx["prefix"] in current_prefixes:
             continue
         others = [ip for ip in nb.list("ipam/ip-addresses/", parent=pfx["prefix"], tag=TAG, status=ACTIVE)
@@ -536,7 +624,7 @@ def _mark_stale(s: _Syncer, device: dict[str, Any], name: str, site_obj: dict[st
         if not nb.dry_run:
             nb.update("ipam/prefixes/", pfx["id"], {"description": ""})
     if site_obj:
-        for vlan in nb.list("ipam/vlans/", site_id=site_obj["id"], tag=TAG, status=ACTIVE):
+        for vlan in nb.list("ipam/vlans/", site_id=site_obj["id"], tag=TAG, status=[ACTIVE, RESERVED]):
             if _owner(vlan) == name and vlan["vid"] not in current_vlans:
                 s.deprecate("ipam/vlans/", vlan,
                             f"VLAN {vlan['vid']} ({vlan.get('name')}) at {site_obj['name']} "
@@ -569,19 +657,23 @@ def locate_ip(nb: NetBox, ip: str) -> Location:
         # Filtering on a tag NetBox doesn't have is an HTTP 400, so say what to do instead.
         return Location(ip=ip, found=False, note=f"{ip}: NetBox has no GAI data yet: run "
                         "scripts/netbox-ipam-sync.py for the firewalls first.")
-    prefixes = nb.list("ipam/prefixes/", contains=str(addr), tag=TAG, status=ACTIVE)
+    # A shut-down (reserved) network still belongs to its firewall, so FCRs for it go there and
+    # the flow check reports it shut down rather than GAI guessing a route.
+    prefixes = nb.list("ipam/prefixes/", contains=str(addr), tag=TAG, status=[ACTIVE, RESERVED])
     if not prefixes:
         return Location(ip=ip, found=False,
                         note=f"{ip} is not on a network directly connected to any firewall GAI knows "
                              "(no GAI-managed prefix contains it). It is reached through a router; the "
                              "firewall route lookup decides the path.")
-    prefixes.sort(key=lambda p: ipaddress.ip_network(p["prefix"]).prefixlen, reverse=True)
+    prefixes.sort(key=lambda p: (ipaddress.ip_network(p["prefix"]).prefixlen,
+                                 _value(p.get("status")) == ACTIVE), reverse=True)
     best = prefixes[0]
     scope = best.get("scope")
     loc = Location(ip=ip, found=True, prefix=best["prefix"],
                    site=scope.get("name") if isinstance(scope, dict) else None,
                    vlan=(best.get("vlan") or {}).get("vid"))
-    holders = nb.list("ipam/ip-addresses/", parent=best["prefix"], tag=TAG, status=ACTIVE)
+    holders = nb.list("ipam/ip-addresses/", parent=best["prefix"], tag=TAG, status=[ACTIVE, RESERVED])
+    holders.sort(key=lambda h: _value(h.get("status")) != ACTIVE)  # where it is up comes first
     attached: list[tuple[str, dict[str, Any]]] = []
     for h in holders:
         obj = h.get("assigned_object") or {}

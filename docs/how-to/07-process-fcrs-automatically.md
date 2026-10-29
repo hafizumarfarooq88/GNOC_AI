@@ -218,6 +218,38 @@ deploy/systemd/user/install-timers.sh
 3. From now on, an FCR with an address in one of its DMZs is checked on it; an FCR between its
    DMZs and another firewall's is checked on both.
 
+## Part D2. When a DMZ is shut down, removed or moved
+
+The sync reads each firewall's configuration and writes what it finds. In NetBox, a **status**
+says how a network stands: `active` (in use), `reserved` (configured but shut down) and
+`deprecated` (removed). Nothing is ever deleted, so you can always see where a network was.
+
+| On the firewall | What the next sync writes in NetBox |
+| --- | --- |
+| `shutdown` on a DMZ interface or SVI, or on the physical interface its sub-interfaces use | The interface becomes `enabled: false`; its addresses, network (prefix) and VLAN become `reserved`, and the prefix comments say `Shut down on <firewall>`. FCRs for that DMZ still go to that firewall, which reports the segment is shut down (decision: needs an engineer). |
+| `no shutdown` | Everything goes back to `active`. |
+| The DMZ is removed (`no nameif`, or the sub-interface deleted) | Its addresses, prefix and VLAN become `deprecated`; the interface is listed as `stale`. FCRs for it are no longer sent to that firewall. |
+| Moved to another firewall (same or another site): removed or shut down on the old one, configured on the new one | The new firewall takes the prefix (and its site), the VLAN and, when the gateway address moved too, that address: the change line says `moved from <old firewall>`. No approval is needed. The old firewall's shut interface keeps its address as `reserved` (or, if the address moved, the sync notes it is in use on the new one). |
+| Configured on the new firewall **before** it is shut down or removed on the old one | Both firewalls have it up, so the new one shows `NEEDS APPROVAL` until the old one is shut down or removed; the next sync after that moves it on its own. |
+| Moved from a core switch to a firewall | GAI does not read switches. If NetBox still shows the switch's address (for example its SVI `Vlan220`) as `active`, the DMZ waits with `NEEDS APPROVAL ... also used in NetBox by <switch>`. After the cut-over, open that address in NetBox and set its **Status** to `Deprecated` (or remove it from the switch interface); the next sync puts the DMZ on the firewall. If the firewall uses the same gateway address, also clear its **Interface assignment** so GAI can attach it to the firewall. |
+| Moved from a firewall to a core switch | The firewall's sync marks it `deprecated`. FCRs for it are then decided by the firewalls' routes. Record the switch's SVI in NetBox by hand if you want NetBox to show where it lives now. |
+| The firewall's hostname changed, or its device was deleted in NetBox | Its prefixes name a device NetBox no longer has; the firewall's next sync takes them over (`moved from <old name>, no longer in NetBox`). |
+
+**See it without waiting for the timer:**
+
+```
+scripts/netbox-devices-sync.py --device <host>
+```
+
+- **Why:** runs the sync for one device now (lab: load the credentials first, B2).
+- **Expected:** lines like `updated prefix 10.20.20.0/24 (dmz-app) (comments, status)` for a
+  shut-down DMZ, or `... (moved from FW-OLD)` for a move, and the block ends `-> OK`.
+- **To check in NetBox:** **IPAM > Prefixes**, filter **Status: Reserved** shows every shut-down
+  DMZ; **Status: Deprecated** shows removed ones.
+- **If a DMZ stays `active` after `shutdown`:** the sync has not run since (check
+  `systemctl --user list-timers gai-netbox-sync.timer`), or the device failed to log in (its
+  block ends `-> FAILED`: read the error).
+
 ## Part E. Keep the credentials in OpenBao instead of jobs.env
 
 OpenBao is the vault `install.sh` already runs for GAI's own passwords. Keeping the device
@@ -306,4 +338,5 @@ journalctl -u gai-netbox-sync -n 20 --no-pager
 | NetBox is down | Run `scripts/fcr-inbox-poll.py --all-devices` by hand: every inventory device is checked; a firewall the flows don't cross reports "does not cross this firewall". |
 | `gai-job: cannot read ...lab.env` in the journal | The credentials file moved or lost its permissions: `ls -l ~/.config/gai/`, then `deploy/systemd/user/install-timers.sh --env <file>`. |
 | `Credential '<ref>' not found in environment` | `jobs.env` (A2) or `lab.env` has no `GAI_CRED_<REF>_USERNAME` / `_PASSWORD` for that `cred_ref`. |
+| `NEEDS APPROVAL ... also used in NetBox by ...` after moving a DMZ | The old place still has it up in NetBox. Shut it down or remove it there (or set the switch's address to Deprecated): Part D2. |
 | Nothing happens after `install.sh` | The timers run but `devices.toml` still has the example's placeholder devices: do A1 and A2. |

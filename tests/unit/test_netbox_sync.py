@@ -68,6 +68,8 @@ class FakeNetBox(NetBox):
             return ipaddress.ip_address(v) in ipaddress.ip_network(obj["prefix"])
         if k == "parent":
             return ipaddress.ip_interface(obj["address"]).ip in ipaddress.ip_network(v)
+        if isinstance(v, list):  # NetBox: a repeated filter matches any of the values
+            return obj.get(k) in v
         if k == "address":  # NetBox: without a mask, matches the host whatever the mask
             if "/" in v:
                 return bool(obj["address"] == v)
@@ -394,3 +396,160 @@ def test_location_notes_name_the_address_and_a_shut_interface(disc):
     sync_discovery(nb, lab, "DC1")
     assert locate_ip(nb, "10.40.5.5").note.startswith("10.40.5.5 is not on a network")
     assert "(GigabitEthernet0/2.220) is shut down" in locate_ip(nb, "10.20.20.30").note
+
+
+def _with(disc, which, **change):
+    """A copy of the firewall with one interface changed (``nameif=None`` removes it)."""
+    out = disc.model_copy(deep=True)
+    intf = next(i for i in out.config.interfaces if i.nameif == which)
+    for k, v in change.items():
+        setattr(intf, k, v)
+    return out
+
+
+def test_shut_down_segment_is_reserved_and_comes_back(disc):
+    nb = FakeNetBox()
+    sync_discovery(nb, disc, "DC1")
+    rep = sync_discovery(nb, _with(disc, "dmz-app", shutdown=True), "DC1")
+    intf = nb.find("dcim/interfaces", name="GigabitEthernet0/2.220")
+    assert intf["enabled"] is False
+    assert nb.find("ipam/ip-addresses", address="10.20.20.1/24")["status"] == "reserved"
+    assert nb.find("ipam/prefixes", prefix="10.20.20.0/24")["status"] == "reserved"
+    assert "Shut down on FW-DC1-EDGE01" in nb.find("ipam/prefixes", prefix="10.20.20.0/24")["comments"]
+    assert nb.find("ipam/vlans", vid=220)["status"] == "reserved"
+    assert nb.find("ipam/prefixes", prefix="10.20.10.0/24")["status"] == "active"  # the others stay up
+    assert rep.deprecated == [] and rep.held == [] and rep.conflicts == []
+    loc = locate_ip(nb, "10.20.20.30")  # FCRs for it still go to its firewall, which says it is shut
+    assert loc.firewall == "FW-DC1-EDGE01" and "is shut down" in loc.note
+    writes = nb.writes
+    assert sync_discovery(nb, _with(disc, "dmz-app", shutdown=True), "DC1").changes == []
+    assert nb.writes == writes
+    sync_discovery(nb, disc, "DC1")  # no shutdown
+    assert intf["enabled"] is True
+    for path, key in (("ipam/ip-addresses", {"address": "10.20.20.1/24"}),
+                      ("ipam/prefixes", {"prefix": "10.20.20.0/24"}), ("ipam/vlans", {"vid": 220})):
+        assert nb.find(path, **key)["status"] == "active"
+
+
+def test_shut_physical_interface_takes_its_sub_interfaces_down(disc):
+    nb = FakeNetBox()
+    down = disc.model_copy(deep=True)
+    next(i for i in down.config.interfaces if i.name == "GigabitEthernet0/2").shutdown = True
+    sync_discovery(nb, down, "DC1")
+    for net in ("10.20.10.0/24", "10.20.20.0/24"):
+        assert nb.find("ipam/prefixes", prefix=net)["status"] == "reserved"
+    assert nb.find("dcim/interfaces", name="GigabitEthernet0/2.210")["enabled"] is False
+    assert nb.find("ipam/prefixes", prefix="10.10.0.0/24")["status"] == "active"
+
+
+def test_dmz_removed_from_one_firewall_and_added_to_another_moves(disc):
+    nb = FakeNetBox()
+    sync_discovery(nb, disc, "DC1")
+    other = _with(_other_firewall(disc), "dmz-app", ip="10.20.20.1")  # same gateway address
+    for i in other.config.interfaces:
+        if i.nameif != "dmz-app":
+            i.nameif = None
+    sync_discovery(nb, _with(disc, "dmz-app", nameif=None), "DC1")  # removed from EDGE01 first
+    rep = sync_discovery(nb, other, "DC1")
+    assert rep.held == [] and rep.conflicts == []
+    pfx = nb.find("ipam/prefixes", prefix="10.20.20.0/24")
+    assert pfx["status"] == "active" and "on FW-DC1-CORE01" in pfx["description"]
+    assert any("moved from FW-DC1-EDGE01" in u for u in rep.updated)
+    assert len([i for i in nb.db["ipam/ip-addresses"].values() if i["address"] == "10.20.20.1/24"]) == 1
+    loc = locate_ip(nb, "10.20.20.30")
+    assert (loc.firewall, loc.zone) == ("FW-DC1-CORE01", "dmz-app")
+    assert nb.find("ipam/vlans", vid=220)["status"] == "active"
+    writes = nb.writes  # both firewalls synced again: nothing flips back
+    sync_discovery(nb, _with(disc, "dmz-app", nameif=None), "DC1")
+    sync_discovery(nb, other, "DC1")
+    assert nb.writes == writes and locate_ip(nb, "10.20.20.30").firewall == "FW-DC1-CORE01"
+
+
+def test_dmz_shut_on_one_firewall_and_up_on_another_moves(disc):
+    nb = FakeNetBox()
+    sync_discovery(nb, disc, "DC1")
+    other = _other_firewall(disc)
+    for i in other.config.interfaces:
+        if i.nameif != "dmz-app":
+            i.nameif = None
+    old = _with(disc, "dmz-app", shutdown=True)
+    sync_discovery(nb, old, "DC1")  # cut-over: shut on EDGE01 ...
+    rep = sync_discovery(nb, other, "DC1")  # ... and up on CORE01: no approval needed
+    assert rep.held == []
+    assert nb.find("ipam/prefixes", prefix="10.20.20.0/24")["status"] == "active"
+    again = sync_discovery(nb, old, "DC1")  # EDGE01 still has it shut: it leaves it to CORE01
+    assert again.held == [] and again.conflicts == []
+    assert any("shut down on FW-DC1-EDGE01 and in use by FW-DC1-CORE01" in x for x in again.segments)
+    assert "on FW-DC1-CORE01" in nb.find("ipam/prefixes", prefix="10.20.20.0/24")["description"]
+    assert nb.find("ipam/ip-addresses", address="10.20.20.1/24")["status"] == "reserved"
+    loc = locate_ip(nb, "10.20.20.30")
+    assert loc.firewall == "FW-DC1-CORE01" and loc.other_firewalls == ["FW-DC1-EDGE01"]
+    writes = nb.writes
+    sync_discovery(nb, other, "DC1")
+    sync_discovery(nb, old, "DC1")
+    assert nb.writes == writes
+
+
+def test_dmz_moved_to_a_firewall_at_another_site_is_rescoped(disc):
+    nb = FakeNetBox()
+    sync_discovery(nb, disc, "DC1")
+    sync_discovery(nb, _with(disc, "dmz-app", nameif=None), "DC1")
+    other = _other_firewall(disc, "FW-DC2-EDGE01")
+    for i in other.config.interfaces:
+        if i.nameif != "dmz-app":
+            i.nameif = None
+    rep = sync_discovery(nb, other, "DC2")
+    assert rep.conflicts == []
+    pfx = nb.find("ipam/prefixes", prefix="10.20.20.0/24")
+    assert pfx["scope_id"] == nb.find("dcim/sites", slug="dc2")["id"] and pfx["status"] == "active"
+    assert locate_ip(nb, "10.20.20.30").site == "DC2"
+
+
+def test_dmz_up_on_two_firewalls_still_waits_for_a_person(disc):
+    nb = FakeNetBox()
+    sync_discovery(nb, disc, "DC1")
+    other = _other_firewall(disc)
+    assert any(h.startswith("10.20.20.0/24") for h in sync_discovery(nb, other, "DC1").held)
+
+
+def test_dmz_moved_from_a_core_switch_after_its_address_is_deprecated(disc):
+    nb = FakeNetBox()
+    _switch(nb, "core-sw01", "Vlan220", "10.20.20.1/24")  # the switch had the gateway address
+    assert sync_discovery(nb, _lab(disc), "DC1").held  # NetBox still says the switch has it
+    sw_ip = nb.find("ipam/ip-addresses", address="10.20.20.1/24")
+    sw_ip["status"] = "deprecated"  # a person records the cut-over in NetBox
+    rep = sync_discovery(nb, _lab(disc), "DC1")
+    assert rep.held == [] and nb.find("ipam/prefixes", prefix="10.20.20.0/24")["status"] == "active"
+    assert any(c.startswith("10.20.20.1 is already assigned to core-sw01") for c in rep.conflicts)
+    sw_ip["assigned_object_id"] = None  # unassigned from the switch: GAI attaches it to the firewall
+    sync_discovery(nb, _lab(disc), "DC1")
+    assert locate_ip(nb, "10.20.20.30").firewall == "FW-DC1-EDGE01"
+
+
+def test_dmz_shut_on_two_firewalls_does_not_flip_between_them(disc):
+    nb = FakeNetBox()
+    a = _with(disc, "dmz-app", shutdown=True)
+    b = _with(_other_firewall(disc), "dmz-app", shutdown=True)
+    sync_discovery(nb, a, "DC1")
+    sync_discovery(nb, b, "DC1")
+    writes = nb.writes
+    sync_discovery(nb, a, "DC1")
+    sync_discovery(nb, b, "DC1")
+    assert nb.writes == writes
+    assert "on FW-DC1-EDGE01" in nb.find("ipam/prefixes", prefix="10.20.20.0/24")["description"]
+
+
+def test_network_of_a_firewall_no_longer_in_netbox_is_taken_over(disc):
+    nb = FakeNetBox()
+    sync_discovery(nb, disc, "DC1")
+    renamed = disc.model_copy(deep=True)
+    renamed.config.hostname = "FW-DC1-EDGE02"
+    old = nb.find("dcim/devices", name="FW-DC1-EDGE01")
+    for ip in list(nb.db["ipam/ip-addresses"].values()):  # a person deleted the old device
+        nb.db["ipam/ip-addresses"].pop(ip["id"])
+    nb.db["dcim/devices"].pop(old["id"])
+    rep = sync_discovery(nb, renamed, "DC1")
+    assert rep.held == []
+    assert "on FW-DC1-EDGE02" in nb.find("ipam/prefixes", prefix="10.20.20.0/24")["description"]
+    assert any("moved from FW-DC1-EDGE01, no longer in NetBox" in u for u in rep.updated)
+    assert sync_discovery(nb, renamed, "DC1").changes == []
