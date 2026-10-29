@@ -268,7 +268,7 @@ The class and its evidence are written on the prefix: **Role** and **Comments**
 3. **Run it again:** it must say `no changes`.
 4. **The management interface and P2P links:** run step 1 and 2 with `--interface <management
    nameif> --interface <P2P nameif>`. Expected: `shared: ... Management (strong: ...): expected
-   to be shared`, the prefixes tagged `gai-shared`, and for a P2P link a line `created IP <x>
+   to be shared` (no approval needed, so no tag), and for a P2P link a line `created IP <x>
    (other end of ...)`.
 5. **Repeat** for the other DMZs you want to check one by one.
 6. **Everything:** run without `--interface`, first with `--dry-run`, then for real; then for
@@ -279,21 +279,24 @@ The class and its evidence are written on the prefix: **Role** and **Comments**
 
 ```
 NEEDS APPROVAL: 10.20.20.0/24 (dmz-app, Server segment (DMZ) ...): also used in NetBox by
-dmz-sw01 Vlan220 (10.20.20.5). Nothing written for it. If that is correct, rerun with
---approve-shared 10.20.20.0/24
+dmz-sw01 Vlan220 (10.20.20.5). Nothing written for it. If that is correct, approve it: in
+NetBox open the prefix, click Edit, add the tag Approved and Save ...
 ```
 
+- In NetBox the prefix is tagged `gai-needs-review`, and its **Journal** tab says why.
 - Check in NetBox whether the other device really is on that network. If it is wrong, fix it in
   NetBox and sync again.
-- If it is right, approve it **in your own terminal** (not inside Claude Code: the script refuses
+- If it is right, approve it **in the NetBox web page**: add the tag `Approved` to the prefix
+  (how-to 07, Part D3). Or **in your own terminal** (not inside Claude Code: the script refuses
   approvals there, so the AI agent can never approve one):
 
   ```bash
   scripts/netbox-ipam-sync.py --input output/asa/lab-asa.json --site <DC> --approve-shared 10.20.20.0/24
   ```
 
-  The prefix is tagged `gai-shared`, so it is not asked again for this or any other firewall.
-  You can also pre-approve a network by adding the tag `gai-shared` to its prefix in NetBox.
+  The prefix is tagged `Approved`, so it is not asked again for this or any other firewall.
+  You can also pre-approve a network by adding the tag `Approved` to its prefix in NetBox.
+  (Earlier versions used the tag `gai-shared`; it still counts and is replaced with `Approved`.)
 
 ---
 

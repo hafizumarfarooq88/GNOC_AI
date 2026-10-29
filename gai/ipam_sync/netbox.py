@@ -26,6 +26,14 @@ A network moved to another firewall follows it without approval once the old pla
 down or removed (reserved or deprecated in NetBox): the new firewall takes over the prefix (its
 site too), the VLAN and, when the gateway address moved with it, the address. While both firewalls
 have it up, the second one waits for a person, as for any shared network.
+
+**Review and approval in the NetBox web page.** What waits for a person is tagged
+``gai-needs-review``, with a journal entry saying why: a network another device already uses
+(GAI writes nothing else for it until approved) and an interface no longer named on the firewall.
+A person approves a network by adding the tag ``Approved`` to its prefix; the next sync writes it,
+removes ``gai-needs-review`` and records in the journal who approved it (from NetBox's change log).
+The tag clears by itself when the reason goes away. (``gai-shared``, the tag earlier versions used,
+still counts as approved and is replaced with ``Approved``.)
 """
 from __future__ import annotations
 
@@ -44,7 +52,11 @@ from gai.logging import get_logger, register_secret
 logger = get_logger("gai.ipam_sync.netbox")
 
 TAG = "gai-managed"
-SHARED_TAG = "gai-shared"  # a network approved to be shared with other devices (management, P2P)
+REVIEW_TAG = "gai-needs-review"  # waits for a person; the journal entry says why
+APPROVED_TAG, APPROVED_NAME = "approved", "Approved"  # a person approved it (sharing a network)
+LEGACY_SHARED_TAG = "gai-shared"  # earlier versions' approval tag: read as Approved, then replaced
+APPROVE_HOW = ("in NetBox open the prefix, click Edit, add the tag Approved and Save "
+               "(or several at once: IPAM > Prefixes, filter Tag gai-needs-review, select, Edit Selected)")
 ACTIVE, RESERVED, DEPRECATED = "active", "reserved", "deprecated"
 
 
@@ -160,16 +172,19 @@ class _Syncer:
         self.nb = nb
         self.report = report
         self.tag_id: int | None = None
-        self.shared_tag_id: int | None = None
+        self.review_tag_id: int | None = None
+        self.approved_tag_id: int | None = None
+        self.legacy_shared_id: int | None = None
         self.roles: dict[str, int] = {}
 
     def ensure(self, path: str, lookup: dict[str, Any], data: dict[str, Any], label: str,
                compare: dict[str, Any] | None = None,
-               existing: dict[str, Any] | None = _MISSING) -> dict[str, Any] | None:
+               existing: dict[str, Any] | None = _MISSING,
+               drop: tuple[int | None, ...] = ()) -> dict[str, Any] | None:
         """Get-or-create; patch the fields in ``compare`` that differ, and add GAI's tag if ``data`` has tags.
 
         ``existing`` skips the lookup when the caller already found the object (or knows there is none).
-        Returns None for a would-be creation in dry-run.
+        ``drop``: tag ids to take off an existing object. Returns None for a would-be creation in dry-run.
         """
         if existing is _MISSING:
             existing = self.nb.first(path, **lookup)
@@ -179,10 +194,11 @@ class _Syncer:
                 return None
             return self.nb.create(path, data)
         diff = {k: v for k, v in (compare or {}).items() if _value(existing.get(k)) != v}
-        if data.get("tags"):
+        if data.get("tags") or any(drop):
             have = [_value(t) for t in existing.get("tags") or []]
-            if missing := [t for t in data["tags"] if t not in have]:
-                diff["tags"] = [*have, *missing]
+            want = [t for t in have if t not in drop] + [t for t in data.get("tags") or [] if t not in have]
+            if want != have:
+                diff["tags"] = want
         if diff:
             self.report.updated.append(f"{label} ({', '.join(sorted(diff))})")
             if not self.nb.dry_run:
@@ -198,6 +214,54 @@ class _Syncer:
 
     def tags(self) -> list[int]:
         return [self.tag_id] if self.tag_id else []
+
+    def flag(self, path: str, obj: dict[str, Any], obj_type: str, label: str, why: str) -> None:
+        """Tag an object gai-needs-review, with a journal entry saying why (once, not on every sync)."""
+        have = [_value(t) for t in obj.get("tags") or []]
+        if self.review_tag_id is None or self.review_tag_id in have:
+            return
+        self.report.updated.append(f"{label} (tags: {REVIEW_TAG}, waiting for a person)")
+        if not self.nb.dry_run:
+            self.nb.update(path, obj["id"], {"tags": [*have, self.review_tag_id]})
+            journal(self.nb, obj_type, obj["id"], "warning", why)
+
+    def unflag(self, path: str, obj: dict[str, Any], obj_type: str, label: str, why: str) -> None:
+        have = [_value(t) for t in obj.get("tags") or []]
+        self.report.updated.append(f"{label} (tags: {REVIEW_TAG} removed, {why})")
+        if not self.nb.dry_run:
+            self.nb.update(path, obj["id"], {"tags": [t for t in have if t != self.review_tag_id]})
+            journal(self.nb, obj_type, obj["id"], "success", f"GAI ({self.report.device}): {why}")
+
+
+def journal(nb: NetBox, obj_type: str, obj_id: int, kind: str, text: str) -> None:
+    """A journal entry on a NetBox object (shown on its Journal tab, with the time)."""
+    nb.create("extras/journal-entries/", {"assigned_object_type": obj_type, "assigned_object_id": obj_id,
+                                          "kind": kind, "comments": text})
+
+
+def _raised_by(nb: NetBox, obj_type: str, obj_id: int, device: str) -> bool:
+    """Whether this firewall's sync asked for the review on this object (its journal says so)."""
+    return any(str(j.get("comments", "")).startswith(f"GAI ({device}):")
+               for j in nb.list("extras/journal-entries/", assigned_object_type=obj_type,
+                                assigned_object_id=obj_id))
+
+
+def approver(nb: NetBox, obj_type: str, obj_id: int) -> str | None:
+    """The NetBox user who added the Approved tag, from NetBox's change log (None if not found)."""
+    try:
+        changes = nb.list("core/object-changes/", changed_object_type=obj_type, changed_object_id=obj_id,
+                          ordering="-time", limit=50)
+    except NetBoxError:
+        return None
+
+    def approved(data: dict[str, Any] | None) -> bool:
+        return any(str(_value(t)).lower() in (APPROVED_TAG, APPROVED_NAME.lower())
+                   for t in (data or {}).get("tags") or [])
+    for c in changes:
+        if approved(c.get("postchange_data")) and not approved(c.get("prechange_data")):
+            name: str | None = c.get("user_name")
+            return name
+    return None
 
 
 def _value(v: Any) -> Any:
@@ -271,7 +335,7 @@ def sync_discovery(nb: NetBox, disc: Discovery, site: str, only: set[str] | None
     ``approve``: networks a person approved to share with other devices (``--approve-shared``).
     Before anything is written for a segment, its network is checked against the other devices
     in NetBox; a clash holds that segment back unless it is approved, already tagged
-    ``gai-shared``, or clearly a management or P2P network.
+    ``Approved`` (a person approved it in NetBox), or clearly a management or P2P network.
     """
     name = disc.name
     report = SyncReport(device=name, site=site)
@@ -292,11 +356,18 @@ def sync_discovery(nb: NetBox, disc: Discovery, site: str, only: set[str] | None
                    {"name": TAG, "slug": TAG, "color": "2196f3",
                     "description": "Written and kept up to date by GAI from the firewalls"}, f"tag {TAG}")
     s.tag_id = tag["id"] if tag else None
-    shared_tag = s.ensure("extras/tags/", {"slug": SHARED_TAG},
-                          {"name": SHARED_TAG, "slug": SHARED_TAG, "color": "ff9800",
-                           "description": "Network approved to be shared with other devices"},
-                          f"tag {SHARED_TAG}")
-    s.shared_tag_id = shared_tag["id"] if shared_tag else None
+    review = s.ensure("extras/tags/", {"slug": REVIEW_TAG},
+                      {"name": REVIEW_TAG, "slug": REVIEW_TAG, "color": "ff9800",
+                       "description": "GAI is waiting for a person: read the Journal tab. To approve a "
+                                      "network, add the tag Approved"}, f"tag {REVIEW_TAG}")
+    s.review_tag_id = review["id"] if review else None
+    approved_tag = s.ensure("extras/tags/", {"slug": APPROVED_TAG},
+                            {"name": APPROVED_NAME, "slug": APPROVED_TAG, "color": "4caf50",
+                             "description": "Approved by a person: GAI may use this network although "
+                                            "another device uses it too"}, f"tag {APPROVED_NAME}")
+    s.approved_tag_id = approved_tag["id"] if approved_tag else None
+    legacy = nb.first("extras/tags/", slug=LEGACY_SHARED_TAG)
+    s.legacy_shared_id = legacy["id"] if legacy else None
     for kind, (role_name, role_slug) in ROLE.items():
         role_obj = s.ensure("ipam/roles/", {"slug": role_slug}, {"name": role_name, "slug": role_slug},
                             f"IPAM role {role_name}")
@@ -339,6 +410,7 @@ def sync_discovery(nb: NetBox, disc: Discovery, site: str, only: set[str] | None
     current_ips: set[str] = set()
     current_prefixes: set[str] = set()
     current_vlans: set[int] = set()
+    held_networks: set[str] = set()
     login_ip: dict[str, Any] | None = None
     for intf in named:
         seen_interfaces.add(intf.name)
@@ -352,8 +424,9 @@ def sync_discovery(nb: NetBox, disc: Discovery, site: str, only: set[str] | None
             existing_prefix = nb.first("ipam/prefixes/", prefix=seg.network, vrf_id="null")
             if down:  # shut down here and up somewhere else (moved): nothing to approve
                 live_elsewhere = _clashes(nb, seg.network, name, existing_prefix)
-            shared = False if live_elsewhere else _sharing(s, seg, name, existing_prefix, approve)
+            shared = False if live_elsewhere else _sharing(s, seg, name, existing_prefix, approve, site_obj)
             if shared is None:  # held for approval: keep it current so nothing is marked stale
+                held_networks.add(seg.network)
                 current_prefixes.add(seg.network)
                 current_ips.update(f"{ip}/{intf.prefixlen}" for ip in (intf.ip, intf.standby_ip) if ip)
                 if intf.vlan:
@@ -371,6 +444,7 @@ def sync_discovery(nb: NetBox, disc: Discovery, site: str, only: set[str] | None
                  "tags": s.tags()},
                 f"interface {name} {intf.name} ({intf.nameif})",
                 compare={"label": intf.nameif, "description": desc[:200], "enabled": not down},
+                drop=(s.review_tag_id,),  # named again: no longer stale
             )
         else:
             report.created.append(f"interface {name} {intf.name} ({intf.nameif})")
@@ -407,7 +481,23 @@ def sync_discovery(nb: NetBox, disc: Discovery, site: str, only: set[str] | None
     if device and s.tag_id and only is None:
         _mark_stale(s, device, name, site_obj, seen_interfaces, current_ips, current_prefixes,
                     current_vlans)
+    if s.review_tag_id and only is None:
+        _clear_reviews(s, name, held_networks)
     return report
+
+
+def _clear_reviews(s: _Syncer, device: str, held: set[str]) -> None:
+    """Take gai-needs-review off the networks this firewall asked about once they no longer wait."""
+    for pfx in s.nb.list("ipam/prefixes/", tag=REVIEW_TAG):
+        if pfx["prefix"] in held or not _raised_by(s.nb, "ipam.prefix", pfx["id"], device):
+            continue
+        tags = {_value(t) for t in pfx.get("tags") or []}
+        if s.approved_tag_id in tags or s.legacy_shared_id in tags:
+            who = approver(s.nb, "ipam.prefix", pfx["id"])
+            why = f"approved{f' by {who}' if who else ''} in NetBox; synced"
+        else:
+            why = "no longer waiting: the other use is gone, or the network left this firewall"
+        s.unflag("ipam/prefixes/", pfx, "ipam.prefix", f"prefix {pfx['prefix']}", why)
 
 
 def _sync_vlan(s: _Syncer, intf: AsaInterface, device: str,
@@ -430,28 +520,61 @@ def _sync_vlan(s: _Syncer, intf: AsaInterface, device: str,
 
 
 def _sharing(s: _Syncer, seg: Segment, device: str, existing: dict[str, Any] | None,
-             approve: set[str] | frozenset[str]) -> bool | None:
-    """Whether the network is shared (tag it gai-shared), or None when it waits for a person."""
-    already = s.shared_tag_id is not None and existing is not None and \
-        s.shared_tag_id in [_value(t) for t in existing.get("tags") or []]
+             approve: set[str] | frozenset[str], site_obj: dict[str, Any] | None = None) -> bool | None:
+    """True when a person approved sharing the network (tag it Approved), False when no approval is
+    needed, None when it waits for a person (tagged gai-needs-review in NetBox)."""
+    tags = {_value(t) for t in (existing or {}).get("tags") or []}
+    already = bool(tags & {s.approved_tag_id, s.legacy_shared_id} - {None})
     automatic = seg.kind in SHARED_KINDS and seg.strong
     clashes = _clashes(s.nb, seg.network, device, existing)
     if seg.network in approve:
         why = "approved with --approve-shared"
     elif already:
-        why = f"already approved in NetBox (tag {SHARED_TAG})"
+        why = f"approved in NetBox (tag {APPROVED_NAME})"
     elif automatic:
-        why = f"{seg.summary()}: expected to be shared"
+        if clashes:
+            s.report.shared.append(f"{seg.network} ({seg.nameif}): {seg.summary()}: expected to be shared; "
+                                   f"also used by {'; '.join(clashes)}")
+        return False
     elif clashes:
         s.report.held.append(
             f"{seg.network} ({seg.nameif}, {seg.summary()}): also used in NetBox by {'; '.join(clashes)}. "
-            f"Nothing written for it. If that is correct, rerun with --approve-shared {seg.network}")
+            f"Nothing written for it. If that is correct, approve it: {APPROVE_HOW}; "
+            f"or rerun with --approve-shared {seg.network}")
+        _ask_review(s, seg, device, existing, clashes, site_obj)
         return None
     else:
         return False
     s.report.shared.append(f"{seg.network} ({seg.nameif}): {why}"
                            + (f"; also used by {'; '.join(clashes)}" if clashes else ""))
     return True
+
+
+def _ask_review(s: _Syncer, seg: Segment, device: str, existing: dict[str, Any] | None,
+                clashes: list[str], site_obj: dict[str, Any] | None) -> None:
+    """Make a held network visible in NetBox: its prefix tagged gai-needs-review, the reason in the journal.
+
+    When NetBox has no prefix for it yet, one is created with only that tag (not gai-managed, so no
+    FCR is placed on it) and an empty description, which GAI fills once it is approved.
+    """
+    why = (f"GAI ({device}): {seg.nameif} {seg.network} ({seg.summary()}) is also used in NetBox by "
+           f"{'; '.join(clashes)}. GAI has written nothing for it on {device}. If the network really is "
+           f"used by both, add the tag {APPROVED_NAME} to this prefix. If it moved here, set the old "
+           "address to Deprecated instead (how-to 07, Part D2).")
+    label = f"prefix {seg.network} ({seg.nameif}, waiting for approval)"
+    if existing is not None:
+        s.flag("ipam/prefixes/", existing, "ipam.prefix", label, why)
+        return
+    if s.review_tag_id is None or site_obj is None:
+        return
+    s.report.created.append(label)
+    if s.nb.dry_run:
+        return
+    pfx = s.nb.create("ipam/prefixes/", {"prefix": seg.network, "status": ACTIVE, "scope_type": "dcim.site",
+                                         "scope_id": site_obj["id"], "description": "",
+                                         "comments": "GAI: waiting for approval, see the Journal tab",
+                                         "tags": [s.review_tag_id]})
+    journal(s.nb, "ipam.prefix", pfx["id"], "warning", why)
 
 
 def _clashes(nb: NetBox, network: str, device: str, existing: dict[str, Any] | None) -> list[str]:
@@ -512,7 +635,7 @@ def _sync_prefix(s: _Syncer, intf: AsaInterface, seg: Segment, device: str, site
     desc = f"{intf.nameif} on {device} (security-level {intf.security_level})"[:200]
     comments = f"GAI: {seg.summary()}"
     role = s.roles.get(seg.kind)
-    tags = s.tags() + ([s.shared_tag_id] if shared and s.shared_tag_id else [])
+    tags = s.tags() + ([s.approved_tag_id] if shared and s.approved_tag_id else [])
     status = RESERVED if down else ACTIVE
     if down:
         comments += f" Shut down on {device}."
@@ -540,7 +663,8 @@ def _sync_prefix(s: _Syncer, intf: AsaInterface, seg: Segment, device: str, site
              {"prefix": seg.network, "status": status, "scope_type": "dcim.site",
               "scope_id": site_obj["id"], "description": desc, "comments": comments, "tags": tags,
               **({"role": role} if role else {}), **({"vlan": vlan["id"]} if vlan else {})},
-             label, compare=compare, existing=existing)
+             label, compare=compare, existing=existing,
+             drop=(s.legacy_shared_id,) if shared else ())  # gai-shared becomes Approved
 
 
 def _sync_neighbor(s: _Syncer, address: str, desc: str) -> None:
@@ -601,8 +725,12 @@ def _mark_stale(s: _Syncer, device: dict[str, Any], name: str, site_obj: dict[st
     nb, report = s.nb, s.report
     for nb_if in nb.list("dcim/interfaces/", device_id=device["id"], tag=TAG):
         if nb_if["name"] not in seen_interfaces:
-            report.stale.append(f"interface {name} {nb_if['name']} ({nb_if.get('label') or '-'}) "
-                                "is no longer named on the firewall")
+            what = f"interface {name} {nb_if['name']} ({nb_if.get('label') or '-'})"
+            report.stale.append(f"{what} is no longer named on the firewall")
+            s.flag("dcim/interfaces/", nb_if, "dcim.interface", what,
+                   f"GAI ({name}): {nb_if['name']} ({nb_if.get('label') or '-'}) is no longer named on "
+                   "the firewall. Its addresses are deprecated. If it was removed for good, delete this "
+                   "interface in NetBox; if it comes back, GAI clears this tag by itself.")
     gone: set[int] = set()
     for ip in nb.list("ipam/ip-addresses/", device_id=device["id"], tag=TAG, status=[ACTIVE, RESERVED]):
         if ip["address"] not in current_ips:

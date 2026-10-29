@@ -250,6 +250,44 @@ scripts/netbox-devices-sync.py --device <host>
   `systemctl --user list-timers gai-netbox-sync.timer`), or the device failed to log in (its
   block ends `-> FAILED`: read the error).
 
+## Part D3. Review and approve in the NetBox web page
+
+Anything GAI needs a person for is tagged **`gai-needs-review`** in NetBox (orange), and its
+**Journal** tab says why and what to do. Nobody needs a terminal for this.
+
+| What waits | What you do in NetBox |
+| --- | --- |
+| A **prefix**: GAI found the network on a firewall, but another device in NetBox uses it too, so GAI wrote nothing for it | If both devices really use it: add the tag **`Approved`**. If it moved to this firewall: set the old address to **Deprecated** (Part D2). If NetBox is wrong: fix the other device's record. |
+| An **interface**: no longer named on the firewall | If it was removed for good, delete the interface in NetBox. If it is coming back, leave it: the tag clears by itself. |
+
+**See what is waiting:** in NetBox, open **Customization > Tags**, then click **gai-needs-review**:
+it lists every tagged object. (Or **IPAM > Prefixes**, **Filters** tab, **Tags: gai-needs-review**,
+**Search**.) Open one and read its **Journal** tab.
+
+**Approve one network:**
+1. Open the prefix, for example `10.20.20.0/24`.
+2. Click **Edit**.
+3. In **Tags**, add **Approved**. You can leave `gai-needs-review`: GAI removes it.
+4. Click **Save**.
+
+**Approve several at once:** **IPAM > Prefixes**, filter **Tags: gai-needs-review**, tick the
+networks, click **Edit Selected**, in **Add tags** choose **Approved**, click **Apply**.
+
+**What happens next:** the next sync (within 30 minutes; or run `scripts/netbox-devices-sync.py
+--device <host>` now) writes the network, removes `gai-needs-review` and adds a green journal entry
+`GAI (<firewall>): approved by <your NetBox user> in NetBox; synced`. The `Approved` tag stays, so
+the question is not asked again. If the other use goes away before anyone approves, the tag
+clears by itself (journal: `no longer waiting`).
+
+- **Who approved is recorded** from NetBox's change log, so give each GNOC engineer their own
+  NetBox user (**Admin > Users**) with permission to change prefixes. If everyone uses `admin`,
+  the journal says `approved by admin`.
+- **To withdraw an approval**, remove the `Approved` tag; the next sync holds the network again.
+- **Management and point-to-point networks** are expected to be shared and are never held, so
+  they never need the tag.
+- Tags `gai-needs-review` and `Approved` are created by the first sync. `gai-shared`, used by
+  earlier versions, counts as approved and is replaced with `Approved` on the next sync.
+
 ## Part E. Keep the credentials in OpenBao instead of jobs.env
 
 OpenBao is the vault `install.sh` already runs for GAI's own passwords. Keeping the device
@@ -339,4 +377,6 @@ journalctl -u gai-netbox-sync -n 20 --no-pager
 | `gai-job: cannot read ...lab.env` in the journal | The credentials file moved or lost its permissions: `ls -l ~/.config/gai/`, then `deploy/systemd/user/install-timers.sh --env <file>`. |
 | `Credential '<ref>' not found in environment` | `jobs.env` (A2) or `lab.env` has no `GAI_CRED_<REF>_USERNAME` / `_PASSWORD` for that `cred_ref`. |
 | `NEEDS APPROVAL ... also used in NetBox by ...` after moving a DMZ | The old place still has it up in NetBox. Shut it down or remove it there (or set the switch's address to Deprecated): Part D2. |
+| `NEEDS APPROVAL ...` for a network both devices really use | Approve it in NetBox: add the tag `Approved` to the prefix (Part D3). |
+| A prefix still has `gai-needs-review` after you added `Approved` | The sync has not run since, or the device failed to log in. Run `scripts/netbox-devices-sync.py --device <host>` and read its block. |
 | Nothing happens after `install.sh` | The timers run but `devices.toml` still has the example's placeholder devices: do A1 and A2. |

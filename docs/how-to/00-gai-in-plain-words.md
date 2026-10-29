@@ -175,7 +175,9 @@ All scripts live in the `scripts/` folder. Every one of them explains itself:
 - **When a DMZ moves** to another firewall, NetBox follows it once the old place has it shut
   down or removed (how-to 07, Part D2).
 - **It asks before sharing:** if another device in NetBox already uses the same network, it
-  holds that network back ("NEEDS APPROVAL") until a person approves it.
+  holds that network back ("NEEDS APPROVAL") until a person approves it. In NetBox the network
+  is tagged `gai-needs-review` and its Journal tab says why; to approve, open it, click Edit,
+  add the tag `Approved` and Save. No terminal needed (how-to 07, Part D3).
 - **Touches a firewall?** No. It reads the file and writes NetBox.
 - **Example:** `scripts/netbox-ipam-sync.py --input output/asa/fw1.json --site "DC1"`
 

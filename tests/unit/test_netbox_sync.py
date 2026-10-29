@@ -79,8 +79,10 @@ class FakeNetBox(NetBox):
     def list(self, path: str, **params: Any) -> list[dict[str, Any]]:
         path = path.strip("/")
         params.pop("limit", None)
-        return [self._view(path, o) for o in self._table(path).values()
-                if all(self._match(path, o, k, v) for k, v in params.items())]
+        newest_first = params.pop("ordering", None) == "-time"
+        found = [self._view(path, o) for o in self._table(path).values()
+                 if all(self._match(path, o, k, v) for k, v in params.items())]
+        return found[::-1] if newest_first else found
 
     def get(self, path: str) -> dict[str, Any]:
         table, obj_id = path.strip("/").rsplit("/", 1)
@@ -269,7 +271,7 @@ def test_two_firewalls_on_one_segment_do_not_fight(disc):
     sync_discovery(nb, other, "DC1", approve=nets)
     loc = locate_ip(nb, "10.20.10.50")
     assert loc.firewall == "FW-DC1-EDGE01" and loc.other_firewalls == ["FW-DC1-CORE01"]
-    writes = nb.writes  # approved once: the gai-shared tag remembers it
+    writes = nb.writes  # approved once: the Approved tag remembers it
     assert sync_discovery(nb, disc, "DC1").changes == [] and sync_discovery(nb, other, "DC1").changes == []
     assert nb.writes == writes and sync_discovery(nb, other, "DC1").held == []
     # EDGE01 leaves the segment: the prefix stays active and passes to CORE01.
@@ -329,7 +331,10 @@ def test_dmz_used_by_another_device_waits_for_approval(disc):
     rep = sync_discovery(nb, _lab(disc), "DC1")
     assert len(rep.held) == 1 and rep.held[0].startswith("10.20.20.0/24 (dmz-app, Server segment")
     assert "dmz-sw01 Vlan220 (10.20.20.5)" in rep.held[0] and "--approve-shared 10.20.20.0/24" in rep.held[0]
-    assert not any(p["prefix"] == "10.20.20.0/24" for p in nb.db["ipam/prefixes"].values())
+    review = nb.find("ipam/prefixes", prefix="10.20.20.0/24")  # only a prefix to approve on
+    assert review["tags"] == [nb.find("extras/tags", slug="gai-needs-review")["id"]]
+    assert review["description"] == ""
+    assert locate_ip(nb, "10.20.20.30").found is False  # not GAI's yet: no FCR is placed on it
     assert not any(i["name"] == "GigabitEthernet0/2.220" for i in nb.db["dcim/interfaces"].values()
                    if i.get("label"))  # nothing written for that segment
     assert "prefix 10.20.10.0/24 (dmz-web)" in rep.created  # the others go ahead
@@ -337,7 +342,8 @@ def test_dmz_used_by_another_device_waits_for_approval(disc):
     approved = sync_discovery(nb, _lab(disc), "DC1", approve={"10.20.20.0/24"})
     assert approved.held == [] and any(x.startswith("10.20.20.0/24 (dmz-app): approved") for x in approved.shared)
     pfx = nb.find("ipam/prefixes", prefix="10.20.20.0/24")
-    assert nb.find("extras/tags", slug="gai-shared")["id"] in pfx["tags"]
+    assert nb.find("extras/tags", slug="approved")["id"] in pfx["tags"]
+    assert nb.find("extras/tags", slug="gai-needs-review")["id"] not in pfx["tags"]
     assert sync_discovery(nb, _lab(disc), "DC1").held == []  # the approval is remembered in NetBox
 
 
@@ -349,9 +355,9 @@ def test_management_and_p2p_networks_are_shared_without_asking(disc):
     assert rep.held == []
     assert any(x.startswith("192.168.255.0/24 (management): Management (strong") for x in rep.shared)
     assert any(x.startswith("10.99.0.0/30 (core-link): Transit / uplink (strong") for x in rep.shared)
-    shared = nb.find("extras/tags", slug="gai-shared")["id"]
-    for net in ("192.168.255.0/24", "10.99.0.0/30"):
-        assert shared in nb.find("ipam/prefixes", prefix=net)["tags"]
+    approved = nb.find("extras/tags", slug="approved")["id"]
+    for net in ("192.168.255.0/24", "10.99.0.0/30"):  # shared by design: nobody approved them
+        assert approved not in nb.find("ipam/prefixes", prefix=net)["tags"]
     roles = {r["slug"]: r["id"] for r in nb.db["ipam/roles"].values()}
     assert nb.find("ipam/prefixes", prefix="10.99.0.0/30")["role"] == roles["transit-uplink"]
     assert nb.find("ipam/prefixes", prefix="10.20.10.0/24")["role"] == roles["server-segment"]
@@ -553,3 +559,101 @@ def test_network_of_a_firewall_no_longer_in_netbox_is_taken_over(disc):
     assert "on FW-DC1-EDGE02" in nb.find("ipam/prefixes", prefix="10.20.20.0/24")["description"]
     assert any("moved from FW-DC1-EDGE01, no longer in NetBox" in u for u in rep.updated)
     assert sync_discovery(nb, renamed, "DC1").changes == []
+
+
+def _tag(nb, slug):
+    return nb.find("extras/tags", slug=slug)["id"]
+
+
+def _journal(nb, prefix):
+    pfx = nb.find("ipam/prefixes", prefix=prefix)
+    return [j for j in nb.db.get("extras/journal-entries", {}).values()
+            if j["assigned_object_type"] == "ipam.prefix" and j["assigned_object_id"] == pfx["id"]]
+
+
+def test_held_network_is_approved_in_the_netbox_web_page(disc):
+    nb = FakeNetBox()
+    _switch(nb, "dmz-sw01", "Vlan220", "10.20.20.5/24")
+    sync_discovery(nb, _lab(disc), "DC1")
+    (entry,) = _journal(nb, "10.20.20.0/24")
+    assert entry["kind"] == "warning" and entry["comments"].startswith("GAI (FW-DC1-EDGE01): dmz-app")
+    assert "dmz-sw01 Vlan220" in entry["comments"] and "add the tag Approved" in entry["comments"]
+    writes = nb.writes
+    again = sync_discovery(nb, _lab(disc), "DC1")
+    assert again.held and nb.writes == writes  # still waiting: nothing new written, no journal spam
+    pfx = nb.find("ipam/prefixes", prefix="10.20.20.0/24")
+    pfx["tags"] = [*pfx["tags"], _tag(nb, "approved")]  # a person adds the tag in the web page
+    nb.create("core/object-changes/", {"changed_object_type": "ipam.prefix", "changed_object_id": pfx["id"],
+                                       "user_name": "alice", "prechange_data": {"tags": ["gai-needs-review"]},
+                                       "postchange_data": {"tags": ["Approved", "gai-needs-review"]}})
+    rep = sync_discovery(nb, _lab(disc), "DC1")
+    assert rep.held == [] and any("approved in NetBox (tag Approved)" in x for x in rep.shared)
+    assert _tag(nb, "gai-needs-review") not in pfx["tags"] and _tag(nb, "gai-managed") in pfx["tags"]
+    assert "dmz-app on FW-DC1-EDGE01" in pfx["description"]
+    assert _journal(nb, "10.20.20.0/24")[-1]["comments"] == \
+        "GAI (FW-DC1-EDGE01): approved by alice in NetBox; synced"
+    assert locate_ip(nb, "10.20.20.30").zone == "dmz-app"
+    writes = nb.writes
+    assert sync_discovery(nb, _lab(disc), "DC1").changes == [] and nb.writes == writes
+
+
+def test_held_network_with_a_prefix_a_person_wrote_keeps_it(disc):
+    nb = FakeNetBox()
+    nb.create("ipam/prefixes/", {"prefix": "10.20.20.0/24", "status": "active", "description": "App servers"})
+    _switch(nb, "dmz-sw01", "Vlan220", "10.20.20.5/24")
+    sync_discovery(nb, _lab(disc), "DC1")
+    pfx = nb.find("ipam/prefixes", prefix="10.20.20.0/24")
+    assert pfx["description"] == "App servers" and pfx["tags"] == [_tag(nb, "gai-needs-review")]
+    assert len([p for p in nb.db["ipam/prefixes"].values() if p["prefix"] == "10.20.20.0/24"]) == 1
+
+
+def test_review_clears_by_itself_when_the_other_use_goes(disc):
+    nb = FakeNetBox()
+    _switch(nb, "dmz-sw01", "Vlan220", "10.20.20.5/24")
+    sync_discovery(nb, _lab(disc), "DC1")
+    nb.find("ipam/ip-addresses", address="10.20.20.5/24")["status"] = "deprecated"  # moved off the switch
+    rep = sync_discovery(nb, _lab(disc), "DC1")
+    pfx = nb.find("ipam/prefixes", prefix="10.20.20.0/24")
+    assert rep.held == [] and _tag(nb, "gai-needs-review") not in pfx["tags"]
+    assert _tag(nb, "approved") not in pfx["tags"]  # nobody approved anything
+    assert "no longer waiting" in _journal(nb, "10.20.20.0/24")[-1]["comments"]
+
+
+def test_review_asked_by_one_firewall_is_not_cleared_by_another(disc):
+    nb = FakeNetBox()
+    sync_discovery(nb, disc, "DC1")
+    other = _other_firewall(disc)
+    sync_discovery(nb, other, "DC1")  # CORE01 waits on EDGE01's networks
+    review = _tag(nb, "gai-needs-review")
+    assert review in nb.find("ipam/prefixes", prefix="10.20.20.0/24")["tags"]
+    writes = nb.writes
+    sync_discovery(nb, disc, "DC1")  # EDGE01's sync leaves CORE01's question alone
+    sync_discovery(nb, other, "DC1")
+    assert review in nb.find("ipam/prefixes", prefix="10.20.20.0/24")["tags"] and nb.writes == writes
+
+
+def test_old_gai_shared_tag_counts_as_approved_and_is_replaced(disc):
+    nb = FakeNetBox()
+    sync_discovery(nb, disc, "DC1")
+    legacy = nb.create("extras/tags/", {"name": "gai-shared", "slug": "gai-shared"})
+    pfx = nb.find("ipam/prefixes", prefix="10.20.20.0/24")
+    pfx["tags"] = [*pfx["tags"], legacy["id"]]
+    rep = sync_discovery(nb, _other_firewall(disc), "DC1")
+    assert not any(h.startswith("10.20.20.0/24") for h in rep.held)
+    assert legacy["id"] not in pfx["tags"] and _tag(nb, "approved") in pfx["tags"]
+
+
+def test_stale_interface_is_flagged_for_review_and_cleared_when_back(disc):
+    nb = FakeNetBox()
+    sync_discovery(nb, disc, "DC1")
+    gone = _with(disc, "dmz-app", nameif=None)
+    sync_discovery(nb, gone, "DC1")
+    intf = nb.find("dcim/interfaces", name="GigabitEthernet0/2.220")
+    assert _tag(nb, "gai-needs-review") in intf["tags"]
+    entries = [j for j in nb.db["extras/journal-entries"].values() if j["assigned_object_type"] == "dcim.interface"]
+    assert len(entries) == 1 and "delete this interface" in entries[0]["comments"]
+    sync_discovery(nb, gone, "DC1")
+    assert len([j for j in nb.db["extras/journal-entries"].values()
+                if j["assigned_object_type"] == "dcim.interface"]) == 1
+    sync_discovery(nb, disc, "DC1")
+    assert _tag(nb, "gai-needs-review") not in intf["tags"]

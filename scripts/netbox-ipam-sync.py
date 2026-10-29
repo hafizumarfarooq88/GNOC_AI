@@ -13,8 +13,10 @@ Each segment is classified from what the firewall reports (Management, Transit /
 segment (DMZ)) and the class and its evidence are written on the prefix. Before anything is
 written for a segment, its network is checked against the other devices in NetBox. If another
 device already uses it, the segment is held back ("needs approval") unless it is clearly a
-management or P2P network (those are shared by design), already tagged gai-shared, or approved
-with --approve-shared. An approval tags the prefix gai-shared, so it is not asked again.
+management or P2P network (those are shared by design), already tagged Approved, or approved
+with --approve-shared. A held network's prefix is tagged gai-needs-review in NetBox, with the
+reason in its journal; a person approves it in the NetBox web page by adding the tag Approved
+(how-to 07, Part D3). An approval is remembered by the Approved tag, so it is not asked again.
 
 Changes firewalls: no (reads discovery files, writes NetBox only)
 Database locks: none
