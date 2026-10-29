@@ -481,6 +481,7 @@ the same steps print in your terminal. To keep a copy, add `2>&1 | tee run.log` 
   fetch it themselves (how-to 07, Part E).
 - Either way, scripts are only ever given the **name** (`--cred-ref asa-lab`), never the
   password, and the AI assistant never sees a password.
+- To look inside OpenBao in a browser (status, secrets, access rules), see how-to 01, D3a.
 
 ## 7. What GAI does not do (yet)
 

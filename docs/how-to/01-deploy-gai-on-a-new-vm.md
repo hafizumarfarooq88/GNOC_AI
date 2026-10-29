@@ -329,6 +329,55 @@ ssh -L 8000:127.0.0.1:8000 <your-user>@<vm-ip>
 In your browser, go to **http://localhost:8000** and log in as `admin` with the
 password from above.
 
+### D3a. See OpenBao in a browser
+
+OpenBao (the vault that holds GAI's passwords) has a web page where you can see its status,
+the stored secrets and the access rules. Its port is published on the VM only
+(`127.0.0.1:8200`), never on the network, and it has no HTTPS yet, so you reach it through a
+tunnel, like NetBox above. The tunnel encrypts the traffic.
+
+**Option 1, VS Code** (if you use VS Code Remote-SSH to the VM):
+
+1. In the VS Code window connected to the VM, open the **Ports** tab (next to Terminal).
+2. Click **Forward a Port** and type `8200`.
+3. VS Code shows a local address such as `localhost:8200`. In your browser, open
+   **http://localhost:8200/ui** (use the port VS Code shows).
+
+**Option 2, a terminal on your laptop** (PowerShell or Windows Terminal, **not** a terminal
+that is already on the VM):
+
+```powershell
+ssh -L 18200:127.0.0.1:8200 <your-user>@<vm-ip>
+```
+
+- **Purpose:** forwards port 18200 on your laptop to OpenBao on the VM. Keep the window open.
+  Then open **http://localhost:18200/ui**.
+
+**Check the tunnel first:** `http://localhost:<port>/v1/sys/health` shows a line of text with
+`"sealed":false`. If that works, the tunnel is fine.
+
+**Sign in:** choose method **Token**. For a first look, an administrator can use the root token,
+on the VM:
+
+```bash
+sudo jq -r .root_token /etc/gai/openbao-init.json
+```
+
+- The root token can do **everything** in OpenBao. Copy it straight into the sign-in box; never
+  save it in a file, send it by email or chat, or paste it into an AI assistant. Sign out when
+  you are done. (Personal, time-limited tokens are planned, so the root token will not be needed.)
+- Where things are: **Secrets** → `secret/` → `gai/` (`creds/` holds device credentials);
+  **Policies** (for example `gai-jobs-read`, what the scheduled jobs may read).
+
+**If it fails**
+
+| You see | It means | Do this |
+| --- | --- | --- |
+| `bind [127.0.0.1]:…: Permission denied` | The `ssh -L` command ran **on the VM** (a VS Code terminal on the VM is on the VM), or your laptop's security software blocks port forwarding | Run it in a terminal on your laptop, or use Option 1 |
+| `404 Not Found` on `/ui` | The web page is switched off in the running OpenBao (installs before 2026-10-29) | On the VM: `sudo gaictl restart openbao` |
+| `"sealed":true` | OpenBao is locked after a reboot | On the VM: `sudo gaictl unseal` |
+| The page does not load at all | The tunnel window was closed | Open the tunnel again |
+
 ### D4. Reboot test
 
 ```bash

@@ -12,5 +12,7 @@ listener "tcp" {
 
 api_addr     = "http://127.0.0.1:8200"
 cluster_addr = "http://127.0.0.1:8201"
-ui           = false
+# The web UI is reached only through an SSH or VS Code tunnel: the port is published on
+# 127.0.0.1 only (docker-compose.yml). How-to 01, D3a.
+ui           = true
 disable_mlock = true
