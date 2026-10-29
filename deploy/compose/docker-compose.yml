@@ -91,6 +91,8 @@ services:
       - netbox-media:/opt/netbox/netbox/media
       - netbox-reports:/opt/netbox/netbox/reports
       - netbox-scripts:/opt/netbox/netbox/scripts
+      # GAI's "Shut down" status for prefixes, IPs and VLANs (loaded with NetBox's own config).
+      - ../netbox/gai_choices.py:/etc/netbox/config/gai_choices.py:ro
     networks: [gai]
     ports: ["${GAI_BIND_ADDR:-127.0.0.1}:${NETBOX_PORT:-8000}:8080"]
     healthcheck:

@@ -20,8 +20,9 @@ _FK = {"site": "dcim/sites", "device": "dcim/devices", "device_type": "dcim/devi
 class FakeNetBox(NetBox):
     """Just enough of NetBox 4.x's REST API: create, patch, get, nested replies and GAI's filters."""
 
-    def __init__(self, dry_run: bool = False) -> None:
+    def __init__(self, dry_run: bool = False, shut_down_status: bool = False) -> None:
         super().__init__("http://netbox.example.com", "0123456789abcdef0123", dry_run=dry_run)
+        self.choices = {"active", "reserved", "deprecated"} | ({"shutdown"} if shut_down_status else set())
         self.db: dict[str, dict[int, dict[str, Any]]] = {}
         self.next_id = 1
         self.writes = 0
@@ -69,6 +70,8 @@ class FakeNetBox(NetBox):
         if k == "parent":
             return ipaddress.ip_interface(obj["address"]).ip in ipaddress.ip_network(v)
         if isinstance(v, list):  # NetBox: a repeated filter matches any of the values
+            if k == "status" and set(v) - self.choices:  # NetBox: "Select a valid choice"
+                raise NetBoxError(f"NetBox GET {path} returned HTTP 400: status {v} is not a valid choice")
             return obj.get(k) in v
         if k == "address":  # NetBox: without a mask, matches the host whatever the mask
             if "/" in v:
@@ -83,6 +86,9 @@ class FakeNetBox(NetBox):
         found = [self._view(path, o) for o in self._table(path).values()
                  if all(self._match(path, o, k, v) for k, v in params.items())]
         return found[::-1] if newest_first else found
+
+    def status_choices(self, path: str) -> set[str]:  # NetBox: OPTIONS, with FIELD_CHOICES
+        return self.choices
 
     def get(self, path: str) -> dict[str, Any]:
         table, obj_id = path.strip("/").rsplit("/", 1)
@@ -657,3 +663,39 @@ def test_stale_interface_is_flagged_for_review_and_cleared_when_back(disc):
                 if j["assigned_object_type"] == "dcim.interface"]) == 1
     sync_discovery(nb, disc, "DC1")
     assert _tag(nb, "gai-needs-review") not in intf["tags"]
+
+
+def test_shut_down_status_when_netbox_has_it(disc):
+    nb = FakeNetBox(shut_down_status=True)
+    sync_discovery(nb, disc, "DC1")
+    sync_discovery(nb, _with(disc, "dmz-app", shutdown=True), "DC1")
+    for path, key in (("ipam/ip-addresses", {"address": "10.20.20.1/24"}),
+                      ("ipam/prefixes", {"prefix": "10.20.20.0/24"}), ("ipam/vlans", {"vid": 220})):
+        assert nb.find(path, **key)["status"] == "shutdown"
+    loc = locate_ip(nb, "10.20.20.30")
+    assert loc.firewall == "FW-DC1-EDGE01" and "is shut down" in loc.note
+    sync_discovery(nb, disc, "DC1")
+    assert nb.find("ipam/prefixes", prefix="10.20.20.0/24")["status"] == "active"
+
+
+def test_reserved_written_before_the_status_existed_becomes_shut_down(disc):
+    nb = FakeNetBox()
+    sync_discovery(nb, _with(disc, "dmz-app", shutdown=True), "DC1")
+    assert nb.find("ipam/prefixes", prefix="10.20.20.0/24")["status"] == "reserved"
+    nb.choices.add("shutdown")  # deploy/netbox/gai_choices.py loaded, NetBox restarted
+    rep = sync_discovery(nb, _with(disc, "dmz-app", shutdown=True), "DC1")
+    assert nb.find("ipam/prefixes", prefix="10.20.20.0/24")["status"] == "shutdown"
+    assert nb.find("ipam/ip-addresses", address="10.20.20.1/24")["status"] == "shutdown"
+    assert rep.deprecated == [] and rep.held == []
+
+
+def test_dmz_shut_with_the_new_status_still_moves(disc):
+    nb = FakeNetBox(shut_down_status=True)
+    sync_discovery(nb, disc, "DC1")
+    other = _other_firewall(disc)
+    for i in other.config.interfaces:
+        if i.nameif != "dmz-app":
+            i.nameif = None
+    sync_discovery(nb, _with(disc, "dmz-app", shutdown=True), "DC1")
+    assert sync_discovery(nb, other, "DC1").held == []
+    assert locate_ip(nb, "10.20.20.30").firewall == "FW-DC1-CORE01"

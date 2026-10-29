@@ -171,7 +171,7 @@ All scripts live in the `scripts/` folder. Every one of them explains itself:
 - **In plain words:** takes a discovery file and writes that firewall's interfaces, addresses,
   networks (DMZs) and VLANs into NetBox. Only differences are written, and nothing is ever
   deleted: what has gone is marked "deprecated" for a person to review, and a DMZ that is shut
-  down is marked "reserved" (it goes back to "active" after `no shutdown`).
+  down is marked "Shut down" (it goes back to "active" after `no shutdown`).
 - **When a DMZ moves** to another firewall, NetBox follows it once the old place has it shut
   down or removed (how-to 07, Part D2).
 - **It asks before sharing:** if another device in NetBox already uses the same network, it

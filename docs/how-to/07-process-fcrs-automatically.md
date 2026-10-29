@@ -221,15 +221,39 @@ deploy/systemd/user/install-timers.sh
 ## Part D2. When a DMZ is shut down, removed or moved
 
 The sync reads each firewall's configuration and writes what it finds. In NetBox, a **status**
-says how a network stands: `active` (in use), `reserved` (configured but shut down) and
-`deprecated` (removed). Nothing is ever deleted, so you can always see where a network was.
+says how a network stands: **Active** (in use), **Shut down** (configured but shut down) and
+**Deprecated** (removed). Nothing is ever deleted, so you can always see where a network was.
+
+**Shut down** is a status GAI adds to NetBox (NetBox itself has none for this). Until it is
+turned on (below), GAI writes **Reserved** instead, which works the same way; turning it on
+changes those to Shut down at the next sync.
+
+### Turn on the Shut down status (once)
+
+The file `deploy/netbox/gai_choices.py` adds it; `install.sh` mounts it into NetBox. A NetBox
+installed before this change needs its two containers re-created once to load it:
+
+```
+sudo gaictl start netbox netbox-worker
+```
+
+- **Why:** re-creates the NetBox containers with the new file (data is kept: it lives in
+  Postgres). NetBox is unavailable for about a minute.
+- **Expected:** `GAI started: netbox netbox-worker`. Then in NetBox open any prefix, click
+  **Edit**: the **Status** list now has **Shut down**.
+- **Check from the VM:** `docker exec gai-netbox-1 ls /etc/netbox/config/` lists `gai_choices.py`.
+- **If NetBox does not come back:** `sudo gaictl logs netbox`. An error naming `gai_choices.py`
+  means the file was edited by hand: `git checkout deploy/netbox/gai_choices.py` and run the
+  command again.
+- **To remove it later:** only once no object uses the status any more (filter Status: Shut down
+  shows nothing), or NetBox shows those objects with an unknown status.
 
 | On the firewall | What the next sync writes in NetBox |
 | --- | --- |
-| `shutdown` on a DMZ interface or SVI, or on the physical interface its sub-interfaces use | The interface becomes `enabled: false`; its addresses, network (prefix) and VLAN become `reserved`, and the prefix comments say `Shut down on <firewall>`. FCRs for that DMZ still go to that firewall, which reports the segment is shut down (decision: needs an engineer). |
+| `shutdown` on a DMZ interface or SVI, or on the physical interface its sub-interfaces use | The interface becomes `enabled: false`; its addresses, network (prefix) and VLAN become **Shut down**, and the prefix comments say `Shut down on <firewall>`. FCRs for that DMZ still go to that firewall, which reports the segment is shut down (decision: needs an engineer). |
 | `no shutdown` | Everything goes back to `active`. |
 | The DMZ is removed (`no nameif`, or the sub-interface deleted) | Its addresses, prefix and VLAN become `deprecated`; the interface is listed as `stale`. FCRs for it are no longer sent to that firewall. |
-| Moved to another firewall (same or another site): removed or shut down on the old one, configured on the new one | The new firewall takes the prefix (and its site), the VLAN and, when the gateway address moved too, that address: the change line says `moved from <old firewall>`. No approval is needed. The old firewall's shut interface keeps its address as `reserved` (or, if the address moved, the sync notes it is in use on the new one). |
+| Moved to another firewall (same or another site): removed or shut down on the old one, configured on the new one | The new firewall takes the prefix (and its site), the VLAN and, when the gateway address moved too, that address: the change line says `moved from <old firewall>`. No approval is needed. The old firewall's shut interface keeps its address as **Shut down** (or, if the address moved, the sync notes it is in use on the new one). |
 | Configured on the new firewall **before** it is shut down or removed on the old one | Both firewalls have it up, so the new one shows `NEEDS APPROVAL` until the old one is shut down or removed; the next sync after that moves it on its own. |
 | Moved from a core switch to a firewall | GAI does not read switches. If NetBox still shows the switch's address (for example its SVI `Vlan220`) as `active`, the DMZ waits with `NEEDS APPROVAL ... also used in NetBox by <switch>`. After the cut-over, open that address in NetBox and set its **Status** to `Deprecated` (or remove it from the switch interface); the next sync puts the DMZ on the firewall. If the firewall uses the same gateway address, also clear its **Interface assignment** so GAI can attach it to the firewall. |
 | Moved from a firewall to a core switch | The firewall's sync marks it `deprecated`. FCRs for it are then decided by the firewalls' routes. Record the switch's SVI in NetBox by hand if you want NetBox to show where it lives now. |
@@ -244,8 +268,8 @@ scripts/netbox-devices-sync.py --device <host>
 - **Why:** runs the sync for one device now (lab: load the credentials first, B2).
 - **Expected:** lines like `updated prefix 10.20.20.0/24 (dmz-app) (comments, status)` for a
   shut-down DMZ, or `... (moved from FW-OLD)` for a move, and the block ends `-> OK`.
-- **To check in NetBox:** **IPAM > Prefixes**, filter **Status: Reserved** shows every shut-down
-  DMZ; **Status: Deprecated** shows removed ones.
+- **To check in NetBox:** **IPAM > Prefixes**, filter **Status: Shut down** (Reserved before it
+  is turned on) shows every shut-down DMZ; **Status: Deprecated** shows removed ones.
 - **If a DMZ stays `active` after `shutdown`:** the sync has not run since (check
   `systemctl --user list-timers gai-netbox-sync.timer`), or the device failed to log in (its
   block ends `-> FAILED`: read the error).

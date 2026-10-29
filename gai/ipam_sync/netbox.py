@@ -18,12 +18,13 @@ containing the IP, then the firewall interface holding an active address in that
 Sync never deletes. What the firewall no longer reports is marked ``deprecated`` (addresses,
 prefixes and VLANs) or listed as stale (interfaces) for a person to review; if it comes back, the
 next sync makes it active again. An interface that is shut down (or whose physical parent is) is
-``enabled: false`` and its addresses, prefix and VLAN are ``reserved``: still the firewall's, not in
-service; ``no shutdown`` makes them active again. Objects that already existed in NetBox are
-adopted (tagged), and their human-written descriptions are kept.
+``enabled: false`` and its addresses, prefix and VLAN are ``shutdown`` ("Shut down", the status
+deploy/netbox/gai_choices.py adds to NetBox; ``reserved`` on a NetBox without it): still the
+firewall's, not in service; ``no shutdown`` makes them active again. Objects that already existed
+in NetBox are adopted (tagged), and their human-written descriptions are kept.
 
 A network moved to another firewall follows it without approval once the old place has it shut
-down or removed (reserved or deprecated in NetBox): the new firewall takes over the prefix (its
+down or removed (shut down or deprecated in NetBox): the new firewall takes over the prefix (its
 site too), the VLAN and, when the gateway address moved with it, the address. While both firewalls
 have it up, the second one waits for a person, as for any shared network.
 
@@ -37,6 +38,7 @@ still counts as approved and is replaced with ``Approved``.)
 """
 from __future__ import annotations
 
+import builtins
 import ipaddress
 import re
 from typing import Any
@@ -58,6 +60,8 @@ LEGACY_SHARED_TAG = "gai-shared"  # earlier versions' approval tag: read as Appr
 APPROVE_HOW = ("in NetBox open the prefix, click Edit, add the tag Approved and Save "
                "(or several at once: IPAM > Prefixes, filter Tag gai-needs-review, select, Edit Selected)")
 ACTIVE, RESERVED, DEPRECATED = "active", "reserved", "deprecated"
+SHUTDOWN = "shutdown"  # "Shut down": added to NetBox by deploy/netbox/gai_choices.py
+SHUT = (SHUTDOWN, RESERVED)  # statuses meaning "shut down": GAI writes reserved when NetBox lacks the choice
 
 
 class NetBoxError(Exception):
@@ -124,6 +128,25 @@ class NetBox:
 
     def status(self) -> dict[str, Any]:
         return self.get("status/")
+
+    def status_choices(self, path: str) -> set[str]:
+        """The status values NetBox accepts for this object type (custom FIELD_CHOICES included)."""
+        cache: dict[str, set[str]] = self.__dict__.setdefault("_choices", {})
+        if path not in cache:
+            try:
+                found = self._req("OPTIONS", path)["actions"]["POST"]["status"]["choices"]
+                cache[path] = {str(c["value"]) for c in found}
+            except (NetBoxError, KeyError, TypeError):
+                cache[path] = {ACTIVE, RESERVED, DEPRECATED}
+        return cache[path]
+
+    def shut_status(self, path: str) -> str:
+        """``shutdown`` when NetBox has the GAI status choice, else ``reserved``."""
+        return SHUTDOWN if SHUTDOWN in self.status_choices(path) else RESERVED
+
+    def in_use(self, path: str) -> builtins.list[str]:  # ``list`` here is the method above
+        """Status filter for "still configured": active or shut down (only values NetBox accepts)."""
+        return [ACTIVE, *(s for s in SHUT if s in self.status_choices(path))]
 
 
 def connect(url: str | None, token_ref: str, dry_run: bool = False) -> NetBox:
@@ -287,21 +310,21 @@ def _owner(obj: dict[str, Any]) -> str | None:
 def _ours(obj: dict[str, Any] | None, device: str, live: bool = True) -> bool:
     """True when GAI may (re)write this object's description, name and status for ``device``.
 
-    A network another firewall has shut down (``reserved``) passes to a firewall where it is
+    A network another firewall has shut down passes to a firewall where it is
     ``live``; two firewalls that both have it shut down leave it with the first.
     """
     if obj is None:
         return True
     status = _value(obj.get("status"))
     return (not obj.get("description") or _owner(obj) == device or status == DEPRECATED
-            or (live and status == RESERVED))
+            or (live and status in SHUT))
 
 
 def _taken_over(obj: dict[str, Any], device: str, live: bool) -> str | None:
     """The firewall a GAI object moves from, when ``device`` takes it over from a shut or removed place."""
     owner = _owner(obj)
     status = _value(obj.get("status"))
-    if owner in (None, device) or not (status == DEPRECATED or (live and status == RESERVED)):
+    if owner in (None, device) or not (status == DEPRECATED or (live and status in SHUT)):
         return None
     return owner
 
@@ -509,7 +532,7 @@ def _sync_vlan(s: _Syncer, intf: AsaInterface, device: str,
     existing = s.nb.first("ipam/vlans/", vid=intf.vlan, site_id=site_obj["id"])
     name = (intf.nameif or str(intf.vlan))[:64]
     desc = f"{intf.nameif} on {device}"
-    status = RESERVED if down else ACTIVE
+    status = s.nb.shut_status("ipam/vlans/") if down else ACTIVE
     return s.ensure("ipam/vlans/", {},
                     {"site": site_obj["id"], "vid": intf.vlan, "name": name, "status": status,
                      "description": desc, "tags": s.tags()},
@@ -580,12 +603,12 @@ def _ask_review(s: _Syncer, seg: Segment, device: str, existing: dict[str, Any] 
 def _clashes(nb: NetBox, network: str, device: str, existing: dict[str, Any] | None) -> list[str]:
     """Other devices or networks NetBox already has inside this network.
 
-    Addresses that are deprecated (removed) or that GAI reserved (shut down on their firewall) do
+    Addresses that are deprecated (removed) or that GAI marked shut down on their firewall do
     not count: the network has left that place, or is leaving it.
     """
     out: list[str] = []
     for ip in nb.list("ipam/ip-addresses/", parent=network):
-        if _value(ip.get("status")) == DEPRECATED or (_value(ip.get("status")) == RESERVED and _gai(ip)):
+        if _value(ip.get("status")) == DEPRECATED or (_value(ip.get("status")) in SHUT and _gai(ip)):
             continue
         obj = ip.get("assigned_object") or {}
         host = ip["address"].split("/")[0]
@@ -636,7 +659,7 @@ def _sync_prefix(s: _Syncer, intf: AsaInterface, seg: Segment, device: str, site
     comments = f"GAI: {seg.summary()}"
     role = s.roles.get(seg.kind)
     tags = s.tags() + ([s.approved_tag_id] if shared and s.approved_tag_id else [])
-    status = RESERVED if down else ACTIVE
+    status = s.nb.shut_status("ipam/prefixes/") if down else ACTIVE
     if down:
         comments += f" Shut down on {device}."
     compare: dict[str, Any] = {}
@@ -697,13 +720,13 @@ def _sync_ip(s: _Syncer, address: str, nb_if: dict[str, Any] | None, desc: str,
     mine = next((f for f in found if on_interface(f, nb_if["id"])), None)
     free = next((f for f in found if not f.get("assigned_object_id")), None)
     taken = next((f for f in found if f.get("assigned_object_id") and f is not mine), None)
-    status = RESERVED if down else ACTIVE
+    status = s.nb.shut_status("ipam/ip-addresses/") if down else ACTIVE
     data = {"address": address, "status": status, "assigned_object_type": "dcim.interface",
             "assigned_object_id": nb_if["id"], "description": desc, "tags": s.tags()}
     target = mine or free
     if target is None and taken is not None:
         was = _value(taken.get("status"))
-        if _gai(taken) and (was == DEPRECATED or (was == RESERVED and not down)):
+        if _gai(taken) and (was == DEPRECATED or (was in SHUT and not down)):
             target = taken
             label += f" (moved from {_device_of(taken) or '?'})"
         else:
@@ -732,12 +755,13 @@ def _mark_stale(s: _Syncer, device: dict[str, Any], name: str, site_obj: dict[st
                    "the firewall. Its addresses are deprecated. If it was removed for good, delete this "
                    "interface in NetBox; if it comes back, GAI clears this tag by itself.")
     gone: set[int] = set()
-    for ip in nb.list("ipam/ip-addresses/", device_id=device["id"], tag=TAG, status=[ACTIVE, RESERVED]):
+    for ip in nb.list("ipam/ip-addresses/", device_id=device["id"], tag=TAG,
+                      status=nb.in_use("ipam/ip-addresses/")):
         if ip["address"] not in current_ips:
             gone.add(ip["id"])
             s.deprecate("ipam/ip-addresses/", ip,
                         f"IP {ip['address']} on {name} (no longer configured on the firewall)")
-    for pfx in nb.list("ipam/prefixes/", tag=TAG, status=[ACTIVE, RESERVED]):
+    for pfx in nb.list("ipam/prefixes/", tag=TAG, status=nb.in_use("ipam/prefixes/")):
         if _owner(pfx) != name or pfx["prefix"] in current_prefixes:
             continue
         others = [ip for ip in nb.list("ipam/ip-addresses/", parent=pfx["prefix"], tag=TAG, status=ACTIVE)
@@ -752,7 +776,7 @@ def _mark_stale(s: _Syncer, device: dict[str, Any], name: str, site_obj: dict[st
         if not nb.dry_run:
             nb.update("ipam/prefixes/", pfx["id"], {"description": ""})
     if site_obj:
-        for vlan in nb.list("ipam/vlans/", site_id=site_obj["id"], tag=TAG, status=[ACTIVE, RESERVED]):
+        for vlan in nb.list("ipam/vlans/", site_id=site_obj["id"], tag=TAG, status=nb.in_use("ipam/vlans/")):
             if _owner(vlan) == name and vlan["vid"] not in current_vlans:
                 s.deprecate("ipam/vlans/", vlan,
                             f"VLAN {vlan['vid']} ({vlan.get('name')}) at {site_obj['name']} "
@@ -785,9 +809,9 @@ def locate_ip(nb: NetBox, ip: str) -> Location:
         # Filtering on a tag NetBox doesn't have is an HTTP 400, so say what to do instead.
         return Location(ip=ip, found=False, note=f"{ip}: NetBox has no GAI data yet: run "
                         "scripts/netbox-ipam-sync.py for the firewalls first.")
-    # A shut-down (reserved) network still belongs to its firewall, so FCRs for it go there and
-    # the flow check reports it shut down rather than GAI guessing a route.
-    prefixes = nb.list("ipam/prefixes/", contains=str(addr), tag=TAG, status=[ACTIVE, RESERVED])
+    # A shut-down network still belongs to its firewall, so FCRs for it go there and the flow
+    # check reports it shut down rather than GAI guessing a route.
+    prefixes = nb.list("ipam/prefixes/", contains=str(addr), tag=TAG, status=nb.in_use("ipam/prefixes/"))
     if not prefixes:
         return Location(ip=ip, found=False,
                         note=f"{ip} is not on a network directly connected to any firewall GAI knows "
@@ -800,7 +824,8 @@ def locate_ip(nb: NetBox, ip: str) -> Location:
     loc = Location(ip=ip, found=True, prefix=best["prefix"],
                    site=scope.get("name") if isinstance(scope, dict) else None,
                    vlan=(best.get("vlan") or {}).get("vid"))
-    holders = nb.list("ipam/ip-addresses/", parent=best["prefix"], tag=TAG, status=[ACTIVE, RESERVED])
+    holders = nb.list("ipam/ip-addresses/", parent=best["prefix"], tag=TAG,
+                      status=nb.in_use("ipam/ip-addresses/"))
     holders.sort(key=lambda h: _value(h.get("status")) != ACTIVE)  # where it is up comes first
     attached: list[tuple[str, dict[str, Any]]] = []
     for h in holders:
