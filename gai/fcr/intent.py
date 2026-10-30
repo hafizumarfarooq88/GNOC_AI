@@ -36,18 +36,40 @@ class FcrIssue(BaseModel):
     problem: str
 
 
+Scope = Literal["internal", "ours_public", "external", ""]
+
+
 class FcrFlow(BaseModel):
     row: int | None = None
-    source: str  # "10.10.0.25" or "10.10.0.0/24"
+    source: str  # "10.10.0.25" or "10.10.0.0/24"; a name until fcr-destinations-check.py runs
     destination: str
     protocol: str = "tcp"  # tcp, udp, icmp, ip
     port: str = "any"  # "443", "8000-8080", "any"
     description: str = ""
     as_written: str = ""  # "source | destination | service" from the document
+    name: str = ""  # the FQDN the destination (or source) was resolved from
+    scope: Scope = ""  # of the destination: internal, ours_public (our public ranges), external
+    resolved: bool = True  # False while source or destination is still a name
 
     def flow_arg(self) -> str:
         """The `--flow` value for run-all-asa-fcr-steps.py."""
         return f"{self.source},{self.destination},{self.protocol},{self.port}"
+
+
+class NameResolution(BaseModel):
+    """How one name in the FCR was resolved: the evidence the review shows."""
+
+    name: str
+    rows: list[int] = Field(default_factory=list)
+    servers: list[str] = Field(default_factory=list)  # the DNS servers asked
+    resolved_at: str = ""
+    queries: int = 0
+    cnames: list[str] = Field(default_factory=list)  # the alias chain, first to last
+    ttl: int | None = None  # the lowest TTL seen
+    ips: list[str] = Field(default_factory=list)  # every address any query returned
+    scopes: dict[str, str] = Field(default_factory=dict)  # ip -> internal, ours_public, external
+    highlights: list[str] = Field(default_factory=list)  # what the engineer should look at
+    problem: str = ""  # why the name gave no flows (it goes to an engineer)
 
 
 class FcrIntent(BaseModel):
@@ -60,6 +82,7 @@ class FcrIntent(BaseModel):
     assets: list[dict[str, str]] = Field(default_factory=list)  # the asset (baseline security) table
     issues: list[FcrIssue] = Field(default_factory=list)
     notes: list[str] = Field(default_factory=list)  # free text outside the flows table
+    resolutions: list[NameResolution] = Field(default_factory=list)  # names, by fcr-destinations-check.py
     source_file: str = ""
     read_by: str = "fcr-word-intent-import.py"  # or the agent that reviewed it
 
@@ -116,7 +139,51 @@ def parse_address(value: str) -> tuple[str | None, str | None, bool]:
         if "/" in m.group(1) and str(net.network_address) != m.group(1).split("/")[0]:
             return str(net), f"{m.group(1)} is not a network boundary; using {net}", True
         return (str(net.network_address) if net.prefixlen == 32 else str(net)), None, False
-    return None, f"{v!r} is not an IP address or network (a name must be given as its IP)", False
+    return None, f"{v!r} is not an IP address, network or DNS name", False
+
+
+_HOST = re.compile(r"^(?=.{1,253}$)(?:[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9])?\.)+[a-z][a-z0-9-]{0,62}$")
+URL_PORTS = {"https": 443, "http": 80, "ftp": 21, "sftp": 22, "ssh": 22}
+
+
+class Name(BaseModel):
+    """A DNS name (or the host of a URL) written where an address was expected."""
+
+    host: str
+    port: int | None = None  # from the URL: written, or the scheme's default
+    port_assumed: bool = False  # the port came from the scheme, not the URL itself
+    problems: list[tuple[str, bool]] = Field(default_factory=list)  # (problem, is_assumption)
+
+
+def parse_name(value: str) -> tuple[Name | None, str | None]:
+    """(name, problem) for `api.example.com`, `https://api.example.com:8443/v1` or `*.example.com`.
+
+    A name needs at least one dot and a last label starting with a letter, so words like "web01"
+    or "N/A" are not taken as names. A wildcard can't be resolved: an engineer handles it.
+    """
+    v = re.sub(r"\s*\(.*\)\s*$", "", value.strip()).strip()
+    port: int | None = None
+    assumed = False
+    problems: list[tuple[str, bool]] = []
+    if m := re.match(r"^([a-z][a-z0-9+.-]*)://([^/?#\s]+)([^\s]*)$", v, re.I):
+        scheme, netloc, rest = m.group(1).lower(), m.group(2), m.group(3)
+        host, _, written = netloc.rpartition("@")[2].partition(":")
+        if written:
+            if not written.isdigit() or not 0 < int(written) < 65536:
+                return None, f"{v!r}: {written!r} is not a port"
+            port = int(written)
+        elif scheme in URL_PORTS:
+            port, assumed = URL_PORTS[scheme], True
+        if rest.strip("/"):
+            problems.append((f"{v!r}: the path {rest!r} is dropped: the ASA filters on the host only", True))
+    else:
+        host = v
+    host = host.lower().rstrip(".")
+    if host.startswith("*"):
+        return None, f"{v!r} is a wildcard name: it can't be resolved, an engineer handles this row"
+    if not _HOST.match(host):
+        return None, None
+    return Name(host=host, port=port, port_assumed=assumed, problems=problems), None
 
 
 # --------------------------------------------------------------------------------------------
@@ -197,6 +264,7 @@ def flows_from_row(row: int, source: str, destination: str, service: str, protoc
                    description: str = "") -> tuple[list[FcrFlow], list[FcrIssue]]:
     """Every source x destination x service combination one table row asks for."""
     issues: list[FcrIssue] = []
+    names: dict[str, Name] = {}  # host -> the name as read, for the flows and the URL port
 
     def addresses(field: str, text: str) -> list[str]:
         out: list[str] = []
@@ -205,6 +273,15 @@ def flows_from_row(row: int, source: str, destination: str, service: str, protoc
             issues.append(FcrIssue(severity="error", row=row, field=field, text=text, problem="empty"))
         for v in values:
             net, problem, assumed = parse_address(v)
+            if net is None:
+                name, name_problem = parse_name(v)
+                if name:
+                    names[name.host] = name
+                    issues.extend(FcrIssue(severity="warning" if a else "error", row=row, field=field,
+                                           text=v, problem=p) for p, a in name.problems)
+                    out.append(name.host)
+                    continue
+                problem, assumed = name_problem or problem, False
             if problem:
                 issues.append(FcrIssue(severity="warning" if assumed else "error", row=row, field=field,
                                        text=v, problem=problem))
@@ -214,6 +291,21 @@ def flows_from_row(row: int, source: str, destination: str, service: str, protoc
 
     srcs = addresses("source", source)
     dsts = addresses("destination", destination)
+    written_service = service
+    url_ports = {(n.port, n.port_assumed, h) for h, n in names.items() if h in dsts and n.port}
+    if not " ".join(service.split()) and url_ports:  # no service written: the URL's port
+        service = ", ".join(sorted({f"tcp {port}" for port, _, _ in url_ports}))
+        for port, assumed_port, host in sorted(url_ports):
+            if assumed_port:
+                issues.append(FcrIssue(severity="warning", row=row, field="service", text=host,
+                                       problem=f"no service written: tcp/{port} from the URL's scheme"))
+    else:
+        for port, _, host in sorted(url_ports):
+            if not re.search(rf"\b{port}\b", service) and not any(
+                    ASA_PORT_NAMES.get(w) == port for w in re.findall(r"[a-z][a-z0-9-]*", service.lower())):
+                issues.append(FcrIssue(severity="warning", row=row, field="service", text=service,
+                                       problem=f"the URL for {host} uses port {port}, the service column "
+                                               "says otherwise: the service column is used"))
     services: list[tuple[str, str]] = []
     hint = protocol
     for v in split_values(service) or [""]:
@@ -233,9 +325,10 @@ def flows_from_row(row: int, source: str, destination: str, service: str, protoc
             issues.append(FcrIssue(severity="warning" if assumed else "error", row=row, field="service",
                                    text=v, problem=problem))
         services += [s for s in found if s not in services]
-    as_written = " | ".join(" ".join(x.split()) for x in (source, destination, service))
+    as_written = " | ".join(" ".join(x.split()) for x in (source, destination, written_service))
     flows = [FcrFlow(row=row, source=s, destination=d, protocol=p, port=port, description=description,
-                     as_written=as_written)
+                     as_written=as_written, name=d if d in names else s if s in names else "",
+                     resolved=s not in names and d not in names)
              for s in srcs for d in dsts for p, port in services]
     return flows, issues
 
@@ -249,6 +342,10 @@ def validate(intent: FcrIntent) -> list[FcrIssue]:
         issues.append(FcrIssue(severity="error", field="flows", text="", problem="no flows to check"))
     seen: set[tuple[str, str, str, str]] = set()
     for f in intent.flows:
+        if not f.resolved:
+            issues.append(FcrIssue(severity="error", row=f.row, field="destination", text=f.name,
+                                   problem="name not resolved yet: run scripts/fcr-destinations-check.py"))
+            continue
         for field, value in (("source", f.source), ("destination", f.destination)):
             try:
                 ipaddress.IPv4Network(value, strict=True)

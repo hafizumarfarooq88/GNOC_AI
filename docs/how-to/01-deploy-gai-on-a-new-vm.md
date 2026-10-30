@@ -301,6 +301,37 @@ sudo gaictl doctor
 - **Purpose:** runs every health check and prints `[ OK ]` or `FAILED` for each.
 - Expect: `All checks passed`.
 
+### D2a. Check the VM uses the company DNS servers
+
+```bash
+resolvectl dns
+resolvectl query <an internal server name>
+```
+
+- **Purpose:** GAI resolves the DNS names and URLs in FCRs with the VM's own DNS servers (not the
+  `127.0.0.53` stub, but the servers behind it), so they must be the same as the firewalls'
+  (`show running-config dns` on an ASA).
+- **Expected:** the first command lists the company DNS servers for the VM's network interface;
+  the second returns the server's internal address.
+- **If it shows public resolvers** (Cloudflare's or Google's) or the internal name fails: set the
+  servers in the netplan file (`ls /etc/netplan/`), under the interface:
+
+  ```yaml
+        nameservers:
+          addresses: [<DNS 1>, <DNS 2>]
+          search: [<company domain>]
+  ```
+
+  then apply and check again:
+
+  ```bash
+  sudo netplan apply
+  resolvectl dns
+  ```
+
+  `netplan apply` can drop your SSH session for a few seconds if the file has a mistake; run it
+  from the VM console if you can.
+
 ### D3. Open NetBox from your laptop
 
 With `GAI_BIND_ADDR=127.0.0.1`, NetBox is only reachable through an SSH tunnel (below).

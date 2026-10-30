@@ -4,6 +4,7 @@
 This is exactly what the GAI agent does for an ASA firewall change request, without any AI:
 
   0. fcr-word-intent-import.py        read the FCR Word document (with --fcr-file)
+     fcr-destinations-check.py      resolve DNS names and URLs; internal, our public range or internet
      fcr-intent-validate.py           check the request before touching the firewall
   1. asa-firewall-login-check.py      log in, identify the firewall
   2. asa-firewall-config-collect.py   read interfaces, routes, ACLs, objects
@@ -12,7 +13,8 @@ This is exactly what the GAI agent does for an ASA firewall change request, with
   4. asa-fcr-coverage-check.py        already allowed? which rule? or where a new rule goes
   5. asa-packet-tracer-validate.py    the ASA's own verdict, compared with GAI's
   6. asa-change-commands-generate.py  one configuration for the whole FCR, reusing existing objects,
-                                      with rollback and checks, for the engineer to approve
+                                      with rollback and checks, for the engineer to approve; an
+                                      internet host gets the deny-to-private-ranges + permit-any pair
   7. fcr-reviewer-pack-export.py      the evidence report (<FCR>_<date>_<time>UTC_evidence.docx and
                                       _review.md, plus _config.txt and _rollback.txt if a change is needed)
 
@@ -103,10 +105,16 @@ def _intake(args: argparse.Namespace, steps: Steps) -> tuple[FcrIntent | None, P
     out.mkdir(parents=True, exist_ok=True)
     if staged.resolve() != target.resolve():
         target.write_text(staged.read_text(encoding="utf-8"), encoding="utf-8")
+    nb = (["--no-netbox"] if args.skip_netbox else
+          [*(["--netbox-url", args.netbox_url] if args.netbox_url else []), "--token-ref", args.token_ref])
+    ok, _ = steps.run("Resolve names and classify destinations (internal or internet)",
+                      "fcr-destinations-check.py", ["--input", str(target), *nb])
+    if not ok:
+        return intent, target, "the names in the request could not be resolved (see above)"
     ok, _ = steps.run("Check the request", "fcr-intent-validate.py", ["--input", str(target)])
     if not ok:
         return intent, target, "the request has problems to fix first (see above)"
-    return intent, target, None
+    return _read_intent(target) or intent, target, None
 
 
 def main(args: argparse.Namespace) -> RunResult:
@@ -119,7 +127,8 @@ def main(args: argparse.Namespace) -> RunResult:
         intent, intent_file, error = _intake(args, steps)
         if error:
             return _failed(started, args.fcr_file, error)
-    flows = [parse_flow(f.flow_arg()) for f in (intent.flows if intent else [])] + list(args.flow or [])
+    flows = [{**parse_flow(f.flow_arg()), "name": f.name, "scope": f.scope}
+             for f in (intent.flows if intent else [])] + list(args.flow or [])
     fcr = args.fcr or (intent.fcr_id if intent else None)
     if not fcr or not flows:
         return _failed(started, args.host, "give --fcr-file, or --fcr with at least one --flow")
@@ -165,7 +174,9 @@ def main(args: argparse.Namespace) -> RunResult:
         check_p, trace_p = (out / f"flow{i}-{kind}.json" for kind in ("check", "trace"))
         ok_c, _ = steps.run("Is it already allowed? Which rule?", "asa-fcr-coverage-check.py",
                             ["--input", str(disc_path), "--src", f["src"], "--dst", f["dst"],
-                             "--proto", f["proto"], "--port", f["port"], "--output", str(check_p)])
+                             "--proto", f["proto"], "--port", f["port"], "--output", str(check_p),
+                             *(["--name", f["name"]] if f.get("name") else []),
+                             *(["--scope", f["scope"]] if f.get("scope") else [])])
         ok_t, _ = steps.run("Validate with packet-tracer on the ASA", "asa-packet-tracer-validate.py",
                             [*dev, "--input", str(check_p), "--discovery", str(disc_path),
                              "--output", str(trace_p)])

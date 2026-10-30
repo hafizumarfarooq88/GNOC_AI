@@ -35,7 +35,8 @@ NAME = "asa-fcr-coverage-check"
 
 def main(args: argparse.Namespace) -> RunResult:
     started = now()
-    flow = Flow(source=args.src, destination=args.dst, protocol=args.proto.lower(), port=args.port)
+    flow = Flow(source=args.src, destination=args.dst, protocol=args.proto.lower(), port=args.port,
+                name=args.name or "", scope=args.scope or "")
     disc = load(args.input)
     check = check_flow(flow, disc.config, disc.routes, disc.acls)
     if args.output:
@@ -66,6 +67,10 @@ def make_parser() -> argparse.ArgumentParser:
     parser.add_argument("--dst", required=True, help="Destination IP or network")
     parser.add_argument("--proto", default="tcp", help="tcp, udp, icmp or ip (default tcp)")
     parser.add_argument("--port", default="any", help="Destination port: 443, https, 8000-8080, any")
+    parser.add_argument("--name", help="The DNS name the destination was resolved from (shown in the review)")
+    parser.add_argument("--scope", choices=["internal", "ours_public", "external"],
+                        help="Where the destination is (from fcr-destinations-check.py); external "
+                             "destinations reached by the default route get the internet pattern")
     parser.add_argument("--output", help="Write the full check result as JSON here")
     return parser
 

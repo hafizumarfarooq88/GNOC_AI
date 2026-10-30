@@ -4,13 +4,15 @@
 For each Word FCR (.docx) dropped in the inbox (default input/fcr/), without any AI:
 
   1. fcr-word-intent-import.py      read the document
-  2. fcr-intent-validate.py         check the request
-  3. netbox-ip-address-check.py     where NetBox places each address: which device, which DMZ
-  4. pick the devices on the flows' paths: a flow between DMZs of two firewalls is checked on
+  2. fcr-destinations-check.py    resolve DNS names and URLs with the VM's DNS; classify each
+                                    destination as internal, our public range or the internet
+  3. fcr-intent-validate.py         check the request
+  4. netbox-ip-address-check.py     where NetBox places each address: which device, which DMZ
+  5. pick the devices on the flows' paths: a flow between DMZs of two firewalls is checked on
      both; a device with no login details or no GAI scripts yet (FTD, IOS, NX-OS) is reported
-  5. run-all-asa-fcr-steps.py       on each ASA: discovery, coverage check, packet-tracer, the
+  6. run-all-asa-fcr-steps.py       on each ASA: discovery, coverage check, packet-tracer, the
                                     configuration for the on-shift engineer, the evidence report
-  6. <FCR>_<date>_<time>UTC_summary.md: one page listing every device, its decision and its report
+  7. <FCR>_<date>_<time>UTC_summary.md: one page listing every device, its decision and its report
 
 Then the document moves to processed/ (or failed/, with a .reason.txt saying why), so the
 inbox only shows what is waiting. Word's lock files (~$...) and files still being copied (changed
@@ -145,12 +147,18 @@ def process(f: Path, args: argparse.Namespace, inv: Inventory, steps: Steps) -> 
     folder.mkdir(parents=True, exist_ok=True)
     intent_file = folder / "intent.json"
     intent_file.write_text(staged.read_text(encoding="utf-8"), encoding="utf-8")
+    nb = [*(["--netbox-url", inv.netbox_url] if inv.netbox_url else []), "--token-ref", inv.token_ref]
+    ok, _ = steps.run("Resolve names and classify destinations (internal or internet)",
+                      "fcr-destinations-check.py",
+                      ["--input", str(intent_file), *(["--no-netbox"] if args.skip_netbox else nb)])
+    if not ok:
+        return DeviceResult(device=f.name, status="failed",
+                            error="the names in the request could not be resolved (see the step above)")
     ok, _ = steps.run("Check the request", "fcr-intent-validate.py", ["--input", str(intent_file)])
     if not ok:
         return DeviceResult(device=f.name, status="failed",
                             error="the request has problems the requester must fix (see the step above)")
-
-    nb = [*(["--netbox-url", inv.netbox_url] if inv.netbox_url else []), "--token-ref", inv.token_ref]
+    intent = FcrIntent.model_validate(read_json(intent_file))  # names are now addresses
     flows = [(fl.source, fl.destination) for fl in intent.flows]
     if args.all_devices:
         sel = Selection(runs=[DeviceRun(name=d.name or d.host, device=d, flows=list(range(1, len(flows) + 1)),

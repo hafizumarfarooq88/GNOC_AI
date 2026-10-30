@@ -97,10 +97,29 @@ All scripts live in the `scripts/` folder. Every one of them explains itself:
 - **In plain words:** opens the FCR Word document and copies out what matters: the FCR number,
   who asked, the reason, and every flow (from, to, protocol, port). It turns the form into a
   tidy list GAI can work with, saved as `intent.json`.
-- **It also tells you** what it could not use (a computer name instead of an address, a "deny"
+- **It also tells you** what it could not use (a short computer name with no dot, a "deny"
   or "remove" row) and what it had to assume (no protocol given, so TCP).
+- **Names and web addresses** (`api.vendor.com`, `https://api.vendor.com/login`) are kept for
+  the next tool to look up.
 - **Touches a firewall?** No.
 - **Example:** `scripts/fcr-word-intent-import.py --input input/fcr/FCR-1234.docx`
+
+#### `fcr-destinations-check.py`: look up names, and say what is inside and what is the internet
+
+- **In plain words:** the older firewalls (ASA) only understand addresses, not names. This tool
+  looks each name up in DNS (the internet's phone book), using the same DNS servers as the
+  firewalls, five times in a row, because big websites answer with different addresses each
+  time. Every address it gets becomes its own flow.
+- **Then it sorts every destination** into one of three: **internal** (our private networks),
+  **ours_public** (our own public addresses, from NetBox) or **external** (somewhere on the
+  internet).
+- **Why it matters:** for an internet destination, GNOC's ASA rule is "block this source from all
+  internal networks on that port, then allow it to anywhere on the internet on that port". The
+  report flags this in red (**INTERNET**), because it allows more than the one website.
+- **It hands to an engineer** a name that doesn't exist, or one that gives both internal and
+  internet addresses.
+- **Touches a firewall?** No.
+- **Example:** `scripts/fcr-destinations-check.py --input output/fcr/1234/intent.json`
 
 #### `fcr-intent-validate.py`: check the request makes sense
 
@@ -347,8 +366,9 @@ The same as 6.5, one tool at a time. Useful to understand GAI, or to redo one st
 `1234` with the FCR number and `fw1` with any short name for the firewall.
 
 ```bash
-# 1. Read the form and check it
+# 1. Read the form, look up any names, and check it
 scripts/fcr-word-intent-import.py --input input/fcr/FCR-1234.docx --output output/fcr/1234/intent.json
+scripts/fcr-destinations-check.py --input output/fcr/1234/intent.json
 scripts/fcr-intent-validate.py --input output/fcr/1234/intent.json
 
 # 2. Where do the addresses live? (which firewall)
@@ -495,8 +515,10 @@ the same steps print in your terminal. To keep a copy, add `2>&1 | tee run.log` 
   GAI then says "an engineer checks this one", but it has no scripts for them yet.
 - **It only adds permits.** FCR rows that ask to deny, remove or change a rule are listed for an
   engineer to do by hand.
-- **Addresses, not names.** A computer name in the form (instead of an IP address) is reported
-  back to the requester.
+- **Short names.** A full DNS name or web address is looked up, but a short computer name with no
+  dot (`jump-host01`) is reported back to the requester.
+- **Website names on the ASA.** The ASA can't limit a rule to one website: an internet rule allows
+  any internet host on that port. Limiting by web address is for the edge firewall (FTD), later.
 - **No Jira yet.** FCRs come in as Word documents in the inbox.
 
 ## 8. When something goes wrong
@@ -506,7 +528,9 @@ the same steps print in your terminal. To keep a copy, add `2>&1 | tee run.log` 
 | `Credential '<name>' not found` | The username/password for that name is not loaded | Run the three lines in section 5 again; check the names in the credentials file |
 | Login fails, `could not read the device` | Wrong address or password, or the firewall cannot be reached | Try 6.1 and read its message |
 | `NEEDS APPROVAL` | A network is used by two devices in NetBox | A person decides (6.2) |
-| `not an IP address` | The form has a computer name instead of an address | Ask the requester for the address |
+| `not an IP address, network or DNS name` | The form has a short computer name instead of an address | Ask the requester for the full name or the address |
+| `the name does not exist (NXDOMAIN)` | DNS doesn't know the name: a typo, or the VM uses the wrong DNS servers | Check the spelling; ask an admin to check `resolvectl dns` (how-to 01, D2a) |
+| A red **INTERNET** note in the report | The rule allows the source to any internet host on that port | Approve only if that is fine for this source |
 | `NetBox places neither address on a network ...` | GAI can't tell which firewall to check | Tell it: run 6.5 with `--host` |
 | The form stays in the inbox | It is still being copied, or it is Word's `~$` file | Wait a minute |
 | The form went to `failed/` | Read the `.reason.txt` next to it | Fix the form and copy it in again |

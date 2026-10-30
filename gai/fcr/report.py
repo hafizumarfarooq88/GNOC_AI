@@ -156,6 +156,22 @@ def _rule_rows(plan: FcrPlan) -> list[list[str]]:
             for i, r in enumerate(plan.rules, 1)]
 
 
+def _dns_rows(intent: FcrIntent) -> list[list[str]]:
+    """Name, addresses (with where each is), aliases, TTL, how it was asked, what to check."""
+    rows = []
+    for r in intent.resolutions:
+        ips = ", ".join(f"{ip} ({r.scopes.get(ip, '?')})" for ip in r.ips) or "-"
+        queries = f"{r.queries} quer{'y' if r.queries == 1 else 'ies'}"
+        asked = f"{queries} to {', '.join(r.servers)} at {r.resolved_at}"
+        check = r.problem or "; ".join(r.highlights) or "-"
+        rows.append([r.name, ips, " -> ".join(r.cnames) or "-", "-" if r.ttl is None else f"{r.ttl} s", asked,
+                     check])
+    return rows
+
+
+DNS_HEADER = ["Name", "Addresses", "Alias of", "TTL", "Asked", "Check"]
+
+
 def _assets(intent: FcrIntent) -> list[tuple[str, str]]:
     """(IP address, the rest of its row) for each asset in the baseline security table."""
     return [(a.get("IP Address", "-"),
@@ -180,6 +196,15 @@ def render_markdown(b: RunBundle) -> str:
             out += ["", "**Needs the requester / assumptions made:**", ""]
             out += [f"- {x.severity}: row {x.row or '-'} {x.field} `{x.text}`: {x.problem}"
                     for x in intent.issues]
+        if intent.resolutions:
+            out += ["", "## Names resolved (DNS)", "",
+                    "Looked up with the GAI VM's DNS servers (the same as the firewalls'). Names marked "
+                    "**check** answer with several, changing or CDN addresses: confirm them before "
+                    "approving.",
+                    "", "| " + " | ".join(DNS_HEADER) + " |", "|" + " --- |" * len(DNS_HEADER)]
+            out += ["| " + " | ".join([f"`{row[0]}`", *row[1:5],
+                                       row[5] if row[5] == "-" else f"**check:** {row[5]}"]) + " |"
+                    for row in _dns_rows(intent)]
     if b.agent_notes:
         out += ["", "## How the AI agent read the request", "", b.agent_notes.strip()]
     plan = b.plan
@@ -191,6 +216,7 @@ def render_markdown(b: RunBundle) -> str:
                 "| # | ACL | Where | New rule | Flows |", "| --- | --- | --- | --- | --- |"]
         out += [f"| {' | '.join(row[:3])} | `{row[3]}` | {row[4]} |" for row in _rule_rows(plan)]
         out += [""] + [f"> **{note}**" for note in _denied_notes(plan)] if plan.previously_denied else []
+        out += [""] + [f"> **{note}**" for note in plan.internet] if plan.internet else []
         out += ["", "**Objects:**", ""] + [f"- {o}" for o in plan.objects]
         out += ["", "Apply this block as it is: objects are defined once and insertions are ordered so line "
                 "numbers stay correct.", "", _fence(plan.commands), "", "### Rollback", "",
@@ -282,6 +308,11 @@ def render_docx(b: RunBundle, path: str | Path) -> Path:
             for x in b.intent.issues:
                 doc.add_paragraph(f"{x.severity}: row {x.row or '-'} {x.field} '{x.text}': {x.problem}",
                                   style="List Bullet")
+        if b.intent.resolutions:
+            doc.add_heading("Names resolved (DNS)", level=2)
+            doc.add_paragraph("Looked up with the GAI VM's DNS servers (the same as the firewalls'). Check "
+                              "the names with several, changing or CDN addresses before approving.")
+            _table(doc, DNS_HEADER, _dns_rows(b.intent))
     if b.agent_notes:
         doc.add_heading("How the AI agent read the request", level=2)
         for line in b.agent_notes.strip().splitlines():
@@ -329,7 +360,7 @@ def render_docx(b: RunBundle, path: str | Path) -> Path:
     if plan is not None and plan.commands:
         doc.add_paragraph(plan.reason)
         _table(doc, ["#", "ACL", "Where", "New rule", "Flows"], _rule_rows(plan))
-        for note in _denied_notes(plan):
+        for note in [*_denied_notes(plan), *plan.internet]:
             _status_line(doc, note, False)
         doc.add_paragraph("Objects:")
         for o in plan.objects:

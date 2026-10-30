@@ -33,7 +33,8 @@ comments.
 
 ```
 <inbox>/*.docx ──(every minute)──> fcr-inbox-poll.py
-                                     ├─ fcr-word-intent-import.py, fcr-intent-validate.py
+                                     ├─ fcr-word-intent-import.py, fcr-destinations-check.py,
+                                     │  fcr-intent-validate.py       read, resolve names, check
                                      ├─ netbox-ip-address-check.py   which device, which DMZ
                                      └─ run-all-asa-fcr-steps.py     once per ASA on the path
                                    output/fcr/<FCR>/<FCR>_<date>_<time>UTC_summary.md
@@ -195,8 +196,8 @@ deploy/systemd/user/install-timers.sh
 
 ## Part C. What each FCR produces
 
-- **The steps** (in the job log): `Read the FCR Word document`, `Check the request`, `Where
-  NetBox places each address`, then one `Check and prepare the FCR on <device>` per device, and a
+- **The steps** (in the job log): `Read the FCR Word document`, `Resolve names and classify
+  destinations (internal or internet)`, `Check the request`, `Where NetBox places each address`, then one `Check and prepare the FCR on <device>` per device, and a
   table with `ok` and the decision per device.
 - **`output/fcr/<FCR>/<FCR>_<date>_<time>UTC_summary.md`:** every device checked, the flows on its
   path, its decision and its evidence report; why each device was picked; anything for an
@@ -311,6 +312,54 @@ clears by itself (journal: `no longer waiting`).
   they never need the tag.
 - Tags `gai-needs-review` and `Approved` are created by the first sync. `gai-shared`, used by
   earlier versions, counts as approved and is replaced with `Approved` on the next sync.
+
+## Part D4. DNS names, URLs and internet destinations
+
+FCRs may name a destination (`api.vendor.example`) or give a URL. The ASAs can't match names, so
+GAI resolves each name with the VM's DNS, makes one flow per address, and decides per
+destination: an internal address gets a normal rule; an internet host the ASA reaches by its
+default route gets GNOC's internet pattern (deny the source to the private ranges, then permit
+any on the port). How-to 06, "DNS names and URLs", explains the rules. Three things make it work.
+
+### The VM uses the same DNS servers as the firewalls
+
+```bash
+resolvectl dns
+```
+
+- **Purpose:** lists the DNS servers the VM asks. GAI asks these (not the `127.0.0.53` stub),
+  so a name resolves for GAI as it does for the firewalls and users.
+- **Expected:** the company DNS servers, the same as `show running-config dns` on the ASAs.
+- **If they differ:** set the VM's DNS servers (how-to 01, D2a). Public resolvers (Cloudflare's
+  or Google's) can't resolve internal names, which then go to an engineer as
+  `the name does not exist`.
+
+### Our public ranges are in NetBox
+
+A public address inside one of our own ranges is not the internet: GAI gives it a normal rule and
+a note to check NAT. GAI knows our ranges from NetBox: any prefix recorded there counts (the
+firewalls' outside networks already are, from the sync). To add the other ranges once:
+
+1. In NetBox: **IPAM › Prefixes › Add**.
+2. **Prefix:** the range, for example `203.0.113.0/24`. **Status:** Active. **Description:**
+   "Our public range" (optional: add the tag `our-public-range` so people can filter on it).
+3. **Create.**
+
+Check it: `scripts/fcr-destinations-check.py` reports such an address as `ours_public`.
+
+### Each ASA has the private-ranges object-group
+
+The deny in the internet pattern uses the object-group already on the ASA that holds exactly
+`10.0.0.0 255.0.0.0`, `172.16.0.0 255.240.0.0` and `192.168.0.0 255.255.0.0`, whatever its
+name. GAI never creates or changes it. If an ASA has none, internet flows on that ASA go to an
+engineer with `no object-group with exactly the private ranges`.
+
+### What the approver sees
+
+- **Names resolved (DNS)** in the report: the servers asked, the time, aliases, TTL and every
+  address with its class. **check** marks several or changing addresses, a CDN or a short TTL.
+- A red **INTERNET** note on each internet rule: the source can reach any internet host on that
+  port, not only the named one.
 
 ## Part E. Keep the credentials in OpenBao instead of jobs.env
 

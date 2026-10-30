@@ -46,6 +46,8 @@ class Flow(BaseModel):
     destination: str
     protocol: str = "tcp"  # tcp, udp, icmp, ip
     port: str = "any"  # 443, https, 8000-8080, any
+    name: str = ""  # the DNS name the destination was resolved from (fcr-destinations-check.py)
+    scope: str = ""  # of the destination: internal, ours_public or external (an internet host)
 
     def src_net(self) -> ipaddress.IPv4Network:
         return ipaddress.IPv4Network(self.source, strict=False)

@@ -32,6 +32,9 @@ from gai.asa.flow import Flow, FlowCheck, RuleRef, ace_relation
 from gai.asa.objects import ANY_PORTS, Catalog, Service, norm_networks, norm_services
 
 Net = ipaddress.IPv4Network
+# What the GNOC "private subnets" object-group holds: the deny in front of an internet permit.
+PRIVATE = [ipaddress.IPv4Network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")]
+ANY = ipaddress.IPv4Network("0.0.0.0/0")
 
 
 class PreparedChange(BaseModel):
@@ -152,11 +155,22 @@ class _Objects:
         self._memo["svc", canon] = fields
         return fields
 
-    def ace(self, srcs: Iterable[Net], dsts: Iterable[Net], services: Iterable[Service], acl: str) -> str:
+    def ace(self, srcs: Iterable[Net], dsts: Iterable[Net], services: Iterable[Service], acl: str,
+            action: str = "permit") -> str:
         src = self.network(srcs, acl, "SRC")
         dst = self.network(dsts, acl, "DST")
         proto, ports = self.service(services, acl)
-        return f"extended permit {proto} {src} {dst}{ports}"
+        return f"extended {action} {proto} {src} {dst}{ports}"
+
+    def private_group(self, acl: str) -> str | None:
+        """The existing object-group holding exactly the RFC 1918 ranges; GAI never creates it."""
+        found = [n for n in self.cat.find_networks(PRIVATE, acl) if self.cat.is_group(n)]
+        return found[0] if found else None
+
+    def internet_aces(self, srcs: Iterable[Net], services: Iterable[Service], acl: str) -> list[str]:
+        """The GNOC internet pattern: deny the sources to the private ranges, then permit any."""
+        srcs, services = list(srcs), list(services)
+        return [self.ace(srcs, PRIVATE, services, acl, "deny"), self.ace(srcs, [ANY], services, acl)]
 
     def definitions(self) -> list[str]:
         return [line for lines in self.new.values() for line in lines]
@@ -195,6 +209,56 @@ def trace_command(check: FlowCheck, avoid: set[str] | None = None) -> str | None
     lo, _ = flow.port_range()
     port = lo if lo else 443
     return f"packet-tracer input {check.ingress_interface} {proto} {s} 40000 {d} {port}"
+
+
+def _service_text(flow: Flow) -> str:
+    return _service_words(_flow_service(flow)).replace(" destination", "")
+
+
+def is_internet(check: FlowCheck) -> bool:
+    """An internet host: classified external, and the ASA reaches it by its default route."""
+    route = check.egress_route
+    return check.flow.scope == "external" and route is not None and route.prefix == "0.0.0.0/0"
+
+
+def internet_note(source: str, destinations: list[str], name: str, service: str, group: str | None) -> str:
+    """The warning an internet rule carries: it opens the port to every internet host."""
+    named = f" ({name})" if name else ""
+    hosts = ", ".join(destinations)
+    are = "is an internet host" if len(destinations) == 1 else "are internet hosts"
+    return (f"INTERNET: {hosts}{named} {are} "
+            f"reached by the default route, so the rule allows {source} to ANY internet host on {service}, "
+            "not only these (the ASA can't match names; the edge firewall can limit it by URL). The deny to "
+            f"{group or 'the private ranges'} in front of it keeps internal addresses blocked.")
+
+
+def scope_notes(check: FlowCheck, group: str | None) -> list[str]:
+    """What the review says about where the destination is, and which rule that gives."""
+    f, route = check.flow, check.egress_route
+    named = f" ({f.name})" if f.name else ""
+    if is_internet(check):
+        return [internet_note(f.source, [f.destination], f.name, _service_text(f), group)]
+    if f.scope == "external" and route is not None:
+        return [f"{f.destination}{named} is a public address reached through {route.interface} by the "
+                f"specific route {route.prefix} (not the internet): a rule to this exact address."]
+    if f.scope == "ours_public":
+        return [f"{f.destination}{named} is one of our own public addresses: ACLs match real addresses, so "
+                "check whether NAT translates it before approving."]
+    return []
+
+
+def earlier_private_permits(disc: Discovery, check: FlowCheck, acl: str, before: int | None) -> list[str]:
+    """Lines above the new rules that already let this source reach internal addresses on the port."""
+    f = check.flow
+    out: list[str] = []
+    for a in disc.acls.get(acl, []):
+        if before is not None and a.line >= before:
+            break
+        probes = [f.model_copy(update={"destination": str(n)}) for n in PRIVATE]
+        if a.action == "permit" and any(ace_relation(a, p) != "none" for p in probes):
+            out.append(f"{acl} line {a.line} already allows {f.source} to internal addresses on this port "
+                       f"(`{a.text}`): the new deny does not restrict that")
+    return out[:3]
 
 
 def own_addresses(disc: Discovery) -> set[str]:
@@ -325,8 +389,22 @@ def prepare(disc: Discovery, check: FlowCheck, fcr_id: str, description: str = "
 
     objs = _Objects(catalog or Catalog(disc), fcr_id)
     flow = check.flow
+    internet = is_internet(check)
+    group = objs.private_group(stages[0].acl) if internet else None
+    if internet and group is None:
+        return PreparedChange(status="needs_engineer", warnings=warnings,
+                              reason=f"{flow.destination} is an internet host, but {disc.name} has no "
+                                     "object-group with exactly the private ranges (10.0.0.0/8, "
+                                     "172.16.0.0/12, 192.168.0.0/16) for the deny in front of the internet "
+                                     "permit: an engineer prepares this rule.")
+    warnings += scope_notes(check, group)
+    if internet:
+        for st in stages:
+            warnings += earlier_private_permits(disc, check, st.acl, st.insert_before_line)
+    src, svc = [flow.src_net()], [_flow_service(flow)]
     blocks = [_Block(acl=st.acl, kind=st.kind, insert_before_line=st.insert_before_line,
-                     aces=[objs.ace([flow.src_net()], [flow.dst_net()], [_flow_service(flow)], st.acl)],
+                     aces=objs.internet_aces(src, svc, st.acl) if internet else
+                     [objs.ace(src, [flow.dst_net()], svc, st.acl)],
                      notes=[denied_note(st.deny, fcr_id)] if st.deny else [])
               for st in stages]
     commands, rollback = _render(objs, blocks, _remark(fcr_id, description))
@@ -336,7 +414,9 @@ def prepare(disc: Discovery, check: FlowCheck, fcr_id: str, description: str = "
         pre.insert(0, trace)
         post.insert(0, trace)
     return PreparedChange(
-        status="ready", reason=f"Add one permit to {' and one to '.join(_where(b) for b in blocks)}.",
+        status="ready", reason=(f"Add the internet pattern (deny to {group}, then permit any) to "
+                                f"{' and to '.join(_where(b) for b in blocks)}." if internet else
+                                f"Add one permit to {' and one to '.join(_where(b) for b in blocks)}."),
         commands=commands, rollback=rollback, pre_checks=pre, post_checks=post, warnings=warnings,
         objects=objs.notes, denied_by=[st.deny for st in stages if st.deny],
     )
@@ -385,6 +465,7 @@ class FcrPlan(BaseModel):
     pre_checks: list[str] = Field(default_factory=list)
     post_checks: list[str] = Field(default_factory=list)
     previously_denied: list[DeniedRule] = Field(default_factory=list)  # explicit denies the permits go above
+    internet: list[str] = Field(default_factory=list)  # flows opened to any internet host: approve knowingly
 
 
 _Atom = tuple[Net, Net, Service]
@@ -462,7 +543,11 @@ def plan_fcr(disc: Discovery, checks: list[FlowCheck], fcr_id: str, description:
     own = own_addresses(disc)
     plan = FcrPlan(fcr=fcr_id, status="no_change", reason="")
     atoms: dict[_Place, dict[_Atom, set[int]]] = {}
+    inet: dict[_Place, dict[_Atom, set[int]]] = {}  # internet flows: (source, any, service)
     flows: dict[_Atom, Flow] = {}
+    inet_flows: dict[_Atom, Flow] = {}
+    # (source, name, service) -> the flows and hosts of one INTERNET note
+    inet_notes: dict[tuple[str, str, str], tuple[list[int], list[str]]] = {}
     denies: dict[tuple[str, int], DeniedRule] = {}
     for n, check in zip(numbers or range(1, len(checks) + 1), checks, strict=True):
         ch = prepare(disc, check, fcr_id, description, cat)
@@ -470,26 +555,46 @@ def plan_fcr(disc: Discovery, checks: list[FlowCheck], fcr_id: str, description:
                       warnings=ch.warnings, trace=trace_command(check, own))
         if ch.status == "ready":
             f = check.flow
+            internet = is_internet(check)
+            if internet:
+                nums, hosts = inet_notes.setdefault((f.source, f.name, _service_text(f)), ([], []))
+                nums.append(n)
+                hosts += [f.destination] if f.destination not in hosts else []
             for st in _stages(check):
-                stage = atoms.setdefault((st.acl, st.kind, st.insert_before_line), {})
-                atom = (f.src_net(), f.dst_net(), _flow_service(f))
+                place = (st.acl, st.kind, st.insert_before_line)
+                stage = (inet if internet else atoms).setdefault(place, {})
+                atom = (f.src_net(), ANY if internet else f.dst_net(), _flow_service(f))
                 stage.setdefault(atom, set()).add(n)
-                flows[atom] = f
+                if internet:
+                    inet_flows[atom] = f.model_copy(update={"destination": "0.0.0.0/0"})
+                else:
+                    flows[atom] = f
                 if st.deny:
                     denies.setdefault((st.deny.acl, st.deny.line), DeniedRule(
                         rule=st.deny, flows=[], note=denied_note(st.deny, fcr_id))).flows.append(n)
         plan.flows.append(fp)
     _lift(disc, atoms, flows)
+    _lift(disc, inet, inet_flows)
+    group = objs.private_group(next((p[0] for p in inet), ""))
+    plan.internet = [f"Flow {', '.join(map(str, nums))}: {internet_note(src, hosts, name, svc, group)}"
+                     for (src, name, svc), (nums, hosts) in inet_notes.items()]
 
     blocks: list[_Block] = []
-    for (acl, kind, line), stage in atoms.items():
-        here = {n for fl in stage.values() for n in fl}
+    for place in dict.fromkeys([*atoms, *inet]):
+        acl, kind, line = place
+        stage, net_stage = atoms.get(place, {}), inet.get(place, {})
+        here = {n for st in (stage, net_stage) for fl in st.values() for n in fl}
         block = _Block(acl=acl, kind=kind, insert_before_line=line, aces=[],
                        notes=[d.note for (a, _), d in denies.items() if a == acl and here & set(d.flows)])
         for srcs, dsts, svcs, fl in consolidate(stage):
             block.aces.append(objs.ace(srcs, dsts, svcs, acl))
             plan.rules.append(PlannedRule(acl=acl, where=kind, insert_before_line=line, ace=block.aces[-1],
                                           flows=sorted(fl)))
+        for srcs, _, svcs, fl in consolidate(net_stage):  # the deny to the private ranges, then any
+            for ace in objs.internet_aces(srcs, svcs, acl):
+                block.aces.append(ace)
+                plan.rules.append(PlannedRule(acl=acl, where=kind, insert_before_line=line, ace=ace,
+                                              flows=sorted(fl)))
         blocks.append(block)
     for fp in plan.flows:
         fp.rules = [i for i, r in enumerate(plan.rules) if fp.flow in r.flows]
@@ -509,6 +614,10 @@ def plan_fcr(disc: Discovery, checks: list[FlowCheck], fcr_id: str, description:
         plan.pre_checks = traces + checks_acl
         plan.post_checks = traces + checks_acl
         parts.append(f"{counts['ready']} need {len(plan.rules)} new rule(s) in " + ", ".join(acls))
+        if inet_notes:
+            n_inet = sum(len(nums) for nums, _ in inet_notes.values())
+            parts.append(f"{n_inet} flow(s) go to internet hosts: the rules allow ANY internet host on those "
+                         "ports (deny to the private ranges first)")
         for d in plan.previously_denied:
             parts.append(f"flow {', '.join(map(str, d.flows))} previously denied by {d.rule.acl} line "
                          f"{d.rule.line}: the new permit goes just above it")

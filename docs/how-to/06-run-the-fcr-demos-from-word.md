@@ -88,9 +88,58 @@ In the cells:
 | `443` with no protocol | TCP, reported as an assumption |
 | `TCP/UDP`, or `TCP` and `UDP` on two lines, in the Protocol column (or `TCP/UDP 53`) | One flow for TCP and one for UDP |
 | A Protocol (`TCP`) but no port | Every port of that protocol, reported as an assumption |
-| A host name (`jump-host01`) or an address range | **Not used**: reported as "needs the requester" |
+| A DNS name (`api.vendor.example`) or a URL (`https://api.vendor.example/login`) | Resolved with the GAI VM's DNS (see "DNS names and URLs" below) |
+| A URL with no service written | The URL's port: `https` is TCP 443, `http` TCP 80, `https://host:8443` TCP 8443 (reported as an assumption) |
+| A short host name with no dot (`jump-host01`), a wildcard (`*.vendor.example`) or an address range | **Not used**: reported as "needs the requester" |
 
 Every row becomes one flow per source × destination × service.
+
+#### DNS names and URLs
+
+The ASAs are legacy firewalls: their access lists can't match a name or a URL, only addresses.
+So `fcr-destinations-check.py` does this before anything else:
+
+1. **Resolve the name** with the GAI VM's own DNS servers (the same as the firewalls'). The host of
+   a URL is resolved; the path (`/login`) is dropped and reported, because the ASA can't filter on
+   it. Each name is asked 5 times, 2 seconds apart: SaaS and CDN names answer with different
+   addresses each time, and every address seen becomes its own flow.
+2. **Classify every destination**, whether it came from a name or was written as an address:
+
+   | Destination | Means | ASA rule GAI prepares |
+   | --- | --- | --- |
+   | `internal` | RFC 1918 (10/8, 172.16/12, 192.168/16) | A normal rule to the exact address |
+   | `ours_public` | A public address inside one of our prefixes in NetBox | A normal rule, with a note to check NAT |
+   | `external`, reached by the ASA's **default route** | An internet host | The **internet pattern** (below) |
+   | `external`, reached by a **specific route** | A client's public network over MPLS or VPN | A normal rule to the exact address |
+
+3. **The internet pattern** is GNOC's standard for internet access on the ASA, in this order:
+
+   ```
+   access-list <ACL> extended deny tcp <source> object-group <private ranges group> eq <port>
+   access-list <ACL> extended permit tcp <source> any4 eq <port>
+   ```
+
+   The deny keeps the source away from every internal address on that port; the permit then
+   allows **any** internet host on it, because the ASA can't limit it to the name. GAI uses the
+   object-group already on the ASA that holds **exactly** 10.0.0.0/8, 172.16.0.0/12 and
+   192.168.0.0/16 (whatever it is called). If the ASA has no such group, GAI does not create one:
+   the flow goes to an engineer. If the source already has this pair for that port, the flow is
+   reported as already allowed and nothing is added.
+
+The report shows the DNS evidence in **Names resolved (DNS)**: the servers asked, the time, the
+alias chain, the TTL and every address with its class. It marks **check** where the answer needs
+a look: several addresses, answers that changed between queries, a CDN, or a short TTL. Each
+internet rule carries a red **INTERNET** note so the approver knows it opens the port to any
+internet host.
+
+Sent to an engineer instead (an error on that row; the other rows carry on):
+
+| The name | Why |
+| --- | --- |
+| Does not exist, or no DNS server answers | GAI has no address to use |
+| Resolves to both internal and public addresses | GAI can't tell which rule applies |
+| Is a source and resolves to a public address | GAI only prepares rules from internal sources |
+| Is internal with more than 8 addresses | Unusual: check it is the right name |
 
 The sample `tests/fixtures/fcr/FCR-2001-sample.docx` follows this layout. Open it in Word to see
 it; `tests/fixtures/fcr/make_sample_fcr.py` rebuilds it.
@@ -132,13 +181,22 @@ scripts/fcr-word-intent-import.py --input $FCR --output $RUN/intent.json
 - **Say:** the script took the flows from the table exactly; it refused to guess the IP of
   `jump-host01`, and it does not read the free-text note (demo 2 does).
 
-### B2. Check the request
+### B2. Resolve names, then check the request
 
 ```bash
+scripts/fcr-destinations-check.py --input $RUN/intent.json --no-netbox
 scripts/fcr-intent-validate.py --input $RUN/intent.json
 ```
 
-- **Expected:** `ready: every flow has valid addresses, protocol and port`.
+- **Purpose:** the first command resolves any DNS name or URL in the flows (with the VM's DNS) and
+  marks each destination internal, ours_public or external; it rewrites `intent.json` with the
+  addresses and the DNS evidence. `--no-netbox` keeps the demo offline (every public address then
+  counts as external). The second checks the result.
+- **Expected:** the first prints `DNS servers: ...` and `5 flow(s): 5 internal, 0 ours_public,
+  0 external` (the sample has no names). The second prints `ready: every flow has valid
+  addresses, protocol and port`.
+- **If it fails** with `no DNS server`: the VM has no DNS configured; give one with
+  `--dns-server <IP>`, or fix the VM's DNS (how-to 01, D2a).
 
 ### B3. Log in and discover the firewall
 
@@ -232,7 +290,7 @@ scripts/fcr-reviewer-pack-export.py --run-dir $RUN
 scripts/run-all-asa-fcr-steps.py --fcr-file $FCR $DEV --skip-netbox
 ```
 
-- **Expected:** 16 numbered steps, each showing the exact command it ran: reading and checking
+- **Expected:** 17 numbered steps, each showing the exact command it ran: reading, resolving and checking
   the request, login, discovery, two steps per flow, the configuration for the whole FCR, and the
   report. Then a table: flow 1 new rules in two ACLs, flow 2 already allowed, flow 3 outbound
   rule only (shared with flow 1 in `dmz-app_access_out`, through a new group of both sources),
@@ -354,7 +412,11 @@ AI agent** and has a section **How the AI agent read the request**.
 | `mentioned outside the flows table but in no flow` | The summary or justification names an address that is not in the rule table. Ask the requester whether a row is missing. |
 | `holds a run of <other file> (same FCR number): this run goes to ...` | Two documents carry the same Unique ID. GAI keeps the first run's evidence and writes this one to `output/fcr/<FCR>_<file name>/`. Ask the service desk for the correct number if they are different requests. |
 | `using the file name` as the FCR number | The Unique ID is empty. Name the file after the ticket (`FCR-1234.docx`), or give `--fcr FCR-1234` to `run-all-asa-fcr-steps.py`. |
-| A row reported as `not an IP address` | Expected for host names: put the IP in the document, or let the agent list it as "needs the requester". |
+| A row reported as `not an IP address, network or DNS name` | Expected for short host names with no dot (`jump-host01`): write the full DNS name or the IP in the document, or let the agent list it as "needs the requester". |
+| `the name does not exist (NXDOMAIN)` | The name is misspelt, or the VM's DNS isn't the company's (how-to 01, D2a). Check with `resolvectl query <name>`. |
+| `resolves to external and internal addresses` | Split DNS, or the name points at a load balancer with both. An engineer decides which address the rule uses. |
+| `no object-group with exactly the private ranges` | That ASA has no group holding exactly 10.0.0.0/8, 172.16.0.0/12 and 192.168.0.0/16, so GAI can't write the internet pattern. An engineer adds the rule (and may create the group). |
+| An **INTERNET** note on a rule | Expected for internet hosts: the rule allows the source to any internet host on that port. Approve only if that is acceptable; the edge firewall limits it by URL. |
 | `fcr-intent-validate.py` fails | Read the listed rows; fix the document (or `intent-reviewed.json`) and run again. |
 | The agent asks permission for a command that is not a GAI script | Answer **No**; it must only run `scripts/...`. |
 | A new object-group is named `..._2` | An object-group with GAI's name already exists with other contents; GAI never changes it. Approve as is, or rename before applying. |
