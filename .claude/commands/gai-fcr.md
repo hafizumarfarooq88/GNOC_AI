@@ -1,7 +1,7 @@
 ---
 description: GAI agent - read an FCR Word document, run the GAI scripts in order, and write the evidence report
 argument-hint: <fcr.docx> --host <asa> (--cred-ref <ref> | --replay <dir>) [--site DC1] [--skip-netbox]
-allowed-tools: Read, Edit(output/fcr/**), Bash(date:*), Bash(scripts/fcr-word-intent-import.py:*), Bash(scripts/fcr-intent-validate.py:*), Bash(scripts/asa-firewall-login-check.py:*), Bash(scripts/asa-firewall-config-collect.py:*), Bash(scripts/netbox-ipam-sync.py:*), Bash(scripts/netbox-ip-address-check.py:*), Bash(scripts/asa-fcr-coverage-check.py:*), Bash(scripts/asa-packet-tracer-validate.py:*), Bash(scripts/asa-change-commands-generate.py:*), Bash(scripts/fcr-reviewer-pack-export.py:*)
+allowed-tools: Read, Edit(output/fcr/**), Bash(date:*), Bash(scripts/fcr-word-intent-import.py:*), Bash(scripts/fcr-destinations-check.py:*), Bash(scripts/fcr-intent-validate.py:*), Bash(scripts/asa-firewall-login-check.py:*), Bash(scripts/asa-firewall-config-collect.py:*), Bash(scripts/netbox-ipam-sync.py:*), Bash(scripts/netbox-ip-address-check.py:*), Bash(scripts/asa-fcr-coverage-check.py:*), Bash(scripts/asa-packet-tracer-validate.py:*), Bash(scripts/asa-change-commands-generate.py:*), Bash(scripts/fcr-reviewer-pack-export.py:*)
 ---
 
 You are the **GAI agent** for Afiniti GNOC. You handle one firewall change request (FCR) on a Cisco
@@ -52,8 +52,10 @@ RUN, is `output/fcr/<fcr_id>-agent-<STAMP>`.
 - Read every note. If a note clearly asks for another flow, with an IP source, an IP destination
   and a port or service, add it as a flow (`row: null`, `description` starting with
   `From the notes:`), using the same format as the other flows.
-- For each import error (a host name, a range, an unknown service): keep the flow out and record it
-  as "needs the requester", with what exactly to ask for.
+- For each import error (a short host name with no dot, a range, an unknown service): keep the
+  flow out and record it as "needs the requester", with what exactly to ask for.
+- A flow whose destination (or source) is a DNS name has `"resolved": false`: leave it as it is.
+  Never write an address for a name yourself; step 3 resolves it with the VM's DNS.
 - For each warning (an assumed protocol, "any"): say whether you accept it and why.
 - Don't change the flows the import read correctly.
 
@@ -62,7 +64,11 @@ kept, and `read_by` set to `GAI AI agent (Claude Code), reviewing fcr-word-inten
 Write `RUN/agent-notes.md`: short bullets under the headings **Read from the document**,
 **Added from the notes**, **Needs the requester** and **Assumptions**, quoting the document's words.
 
-**3. Check the request.** `scripts/fcr-intent-validate.py --input RUN/intent-reviewed.json`.
+**3. Resolve names, then check the request.**
+`scripts/fcr-destinations-check.py --input RUN/intent-reviewed.json` (add `--no-netbox` with
+`--skip-netbox`). Say which names resolved to which addresses, the class of each destination
+(internal, ours_public, external), and quote every `check:` highlight and any name left for an
+engineer. Then `scripts/fcr-intent-validate.py --input RUN/intent-reviewed.json`.
 If it fails, fix only a mechanical mistake in your own file (for example a typo in a field) and run
 it again once; otherwise stop and explain.
 
@@ -83,11 +89,12 @@ endpoint is in, and which ones are reached through a router.
 **7. Each flow, in the order of `intent-reviewed.json`** (N = 1, 2, ...):
 
 ```
-scripts/asa-fcr-coverage-check.py --input RUN/discovery-<host>.json --src <source> --dst <destination> --proto <protocol> --port <port> --output RUN/flow<N>-check.json
+scripts/asa-fcr-coverage-check.py --input RUN/discovery-<host>.json --src <source> --dst <destination> --proto <protocol> --port <port> [--name <name>] [--scope <scope>] --output RUN/flow<N>-check.json
 scripts/asa-packet-tracer-validate.py <device options> --input RUN/flow<N>-check.json --discovery RUN/discovery-<host>.json --output RUN/flow<N>-trace.json
 ```
 
-After each flow, say in plain words: already allowed (by which ACL and line) or not; the path
+Pass `--name` and `--scope` from the flow whenever it has them: the configuration step needs the
+scope to use the internet pattern. After each flow, say in plain words: already allowed (by which ACL and line) or not; the path
 (ingress -> egress, and any policy route); and whether packet-tracer on the ASA agreed (a `note:`
 about `no-adjacency` means the policy allows it but the destination host is down: say so).
 
