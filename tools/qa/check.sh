@@ -94,6 +94,19 @@ howto_gate() {
 }
 gate "G8 how-to updated" howto_gate
 
+# G9. OPA policy tests (gai.approval and system.authz).
+opa_gate() {
+  local opa_image
+  opa_image=$(grep '^OPA_IMAGE=' deploy/versions.env | cut -d= -f2)
+  if have opa; then
+    opa test -v deploy/opa
+  else
+    docker run --rm -v "$ROOT/deploy/opa:/policies:ro" --entrypoint /opa "$opa_image" test -v /policies
+  fi
+}
+if have opa || docker_up; then gate "G9 opa policy tests" opa_gate
+else skip "G9 opa policy tests" "opa CLI and Docker daemon not available"; fi
+
 printf '\n================ QA SUMMARY ================\n'
 for g in "${PASS[@]}"; do printf 'PASS  %s\n' "$g"; done
 for g in "${SKIP[@]}"; do printf 'SKIP  %s\n' "$g"; done
