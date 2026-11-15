@@ -3,9 +3,11 @@
 | | |
 | --- | --- |
 | Master plan | [PORTAL-PLAN.md](PORTAL-PLAN.md), Phase 0 |
-| Written by | Claude |
-| Built by | Antigravity (T3, T4, T6, T7 application code); Claude (T1, T2, T5, T8, T9: installer, stack, database, CI gates) |
-| Audited by | Claude, against `docs/qa/QA_AUDIT.md` |
+| Planned by | Claude |
+| Built by | **Antigravity, every task (T1–T9)** |
+| Audited and fixed by | Claude, against `docs/qa/QA_AUDIT.md` (B1–B10); Claude fixes code errors and bugs |
+| Escalated to Claude | None (record task, reason and date here if Antigravity fails a task or Hafiz asks Claude to build it) |
+| Prerequisite | Lab VM resized to 8 vCPU / 32 GB RAM / 200 GB disk (full stack decided 2026-11-15) |
 | Exit gate | Section "T10" below, signed by Hafiz |
 | Changes firewalls | No |
 
@@ -26,7 +28,7 @@ T7 (CI: web + security gates) ── T8 (backup/restore) ── T9 (docs) ──
 
 ---
 
-## T1 — Stack: Caddy, Keycloak, Temporal (Claude)
+## T1 — Stack: Caddy, Keycloak, Temporal, OPA (Antigravity)
 
 **Files:** `deploy/compose.yaml` (new services), `deploy/versions.env` (pinned images),
 `deploy/caddy/Caddyfile`, `deploy/keycloak/gai-realm.json` (realm import),
@@ -35,8 +37,12 @@ T7 (CI: web + security gates) ── T8 (backup/restore) ── T9 (docs) ──
 - Caddy terminates TLS for `portal`, `auth` (Keycloak) and `api` on the bind address; internal
   CA by default, ACME or a corporate certificate as options in `gai.env`.
 - Keycloak: realm `gai`, client `gai-portal` (public, PKCE) and `gai-api` (confidential);
-  groups `gai-requester`, `gai-engineer`, `gai-approver`, `gai-implementer`,
-  `gai-change-manager`, `gai-auditor`, `gai-admin`. Its database is a separate Postgres database.
+  groups (PORTAL-PLAN §3, decided 2026-11-15) `gai-engineer`, `gai-senior` (Senior engineer),
+  `gai-principal` (Principal engineer), `gai-hod`, `gai-change-manager`, `gai-auditor`,
+  `gai-admin`. `gai-senior`, `gai-principal` and `gai-hod` carry the `final-approver`
+  permission. Its database is a separate Postgres database.
+- Step-up: a Keycloak authentication flow `gai-step-up` (re-enter OTP) whose `acr` value the API
+  checks on final approval, immediate changes, NetBox reservations and the kill switch (WP-12, WP-21).
 - **Local users first.** No AD, SSO provider, Jira or external MFA service is needed for this
   phase. Users live in Keycloak's own user store:
   `gaictl user-add <name> --role <role> [--email …]` (prints a one-time password, forces a change
@@ -45,10 +51,19 @@ T7 (CI: web + security gates) ── T8 (backup/restore) ── T9 (docs) ──
 - **MFA built in:** TOTP with any authenticator app (QR code at first login), WebAuthn security
   keys optional. `GAI_PORTAL_MFA=optional|required` in `gai.env`: `optional` is the lab default,
   `required` is mandatory before the production gate (T10 step 6).
-- **AD/LDAP later, no code change:** federation is documented and off by default; turning it on
-  is Keycloak configuration. Local users remain as break-glass accounts.
+- **On-prem AD over LDAPS later (decided 2026-11-15), no code change:** the realm export
+  contains a disabled LDAP user-federation provider (`ldaps://`, port 636, `Use Truststore SPI:
+  always`, connection pooling, read-only edit mode, periodic changed-users sync) and a
+  group-ldap-mapper that maps AD groups named in `gai.env` (`GAI_AD_GROUP_ENGINEER=…` etc.) to
+  the GAI groups. `gaictl ldap-test` checks the bind and a user lookup without enabling it.
+  Turning it on is Keycloak configuration. Local users remain as break-glass accounts. Entra ID
+  (OIDC identity provider) is documented as an alternative, not built.
 - Temporal server with Postgres persistence (its own databases), namespace `gai`, Temporal UI
   bound to localhost only (engineers reach it through the portal later).
+- OPA server (pinned image) with a `gai` policy bundle loaded from `deploy/opa/`; Release 1
+  policies are fixed rules (separation of duties, final-approver roles, immediate-change second
+  approver). The API asks OPA `data.gai.approval.allow`; the database triggers stay the last line
+  of defence. The policy builder UI is Phase 8.
 - All secrets generated into OpenBao, never in `gai.env`.
 
 **Acceptance criteria**
@@ -59,9 +74,9 @@ T7 (CI: web + security gates) ── T8 (backup/restore) ── T9 (docs) ──
    `GAI_PORTAL_MFA=required`, enrol TOTP) at first login; `user-disable` ends their sessions.
 4. Second install run changes nothing (idempotent) and `shellcheck` is clean.
 
-## T2 — Tamper-evident audit log (Claude)
+## T2 — Tamper-evident audit log (Antigravity)
 
-**Files:** `db/migrations/versions/0003_audit_chain.py`, `gai/db.py` (`audit()` computes the
+**Files:** `db/migrations/versions/0004_audit_chain.py` (0003 is `approval_integrity`, already released), `gai/db.py` (`audit()` computes the
 chain), `scripts/gai-audit-chain-verify.py`, `tests/db/test_audit_chain.py`, `docs/database.md`.
 
 - Add `prev_hash` and `row_hash` to `gai.audit_log`. `row_hash = sha256(prev_hash || canonical
@@ -107,7 +122,7 @@ client), `web/e2e/` (Playwright), `web/package.json` with exact versions and `pa
 2. axe-core: no serious or critical violations on every page.
 3. Lighthouse performance ≥ 90 on the shell.
 
-## T5 — Observability (Claude)
+## T5 — Observability: Prometheus, Grafana, Loki (Antigravity)
 
 **Files:** `deploy/compose.yaml` (Prometheus, Grafana, Loki, OpenTelemetry collector, or the
 Apache-licensed alternatives if Hafiz chooses them), `deploy/grafana/` (dashboards),
@@ -138,7 +153,7 @@ with real data in the lab.
 2. A script not on the allowlist is refused and audited.
 3. The step lines arrive on the Valkey channel in order.
 
-## T7 — CI gates for the portal (Claude)
+## T7 — CI gates for the portal (Antigravity)
 
 **Files:** `.github/workflows/ci.yml`, `tools/qa/check.sh` (new gates), `tests/guards/` (new
 guards only; nothing weakened).
@@ -150,7 +165,7 @@ guards only; nothing weakened).
 
 **Acceptance criteria:** each gate fails on a planted problem (test branch) and passes on `main`.
 
-## T8 — Backup and restore (Claude)
+## T8 — Backup and restore (Antigravity)
 
 **Files:** `bin/gaictl` (`backup`, `restore`), `docs/operations.md`.
 
@@ -161,7 +176,7 @@ guards only; nothing weakened).
 **Acceptance criteria:** restore on a second VM gives a working portal with the same users,
 audit chain intact (T2 verify passes), and NetBox data. RPO 15 min with WAL archiving enabled.
 
-## T9 — Documentation (Claude)
+## T9 — Documentation (Antigravity)
 
 - `docs/how-to/01-deploy-gai-on-a-new-vm.md`: the new services, certificates, first admin user.
 - New `docs/how-to/08-operate-the-portal.md`: users and roles, MFA reset, certificates, backups,

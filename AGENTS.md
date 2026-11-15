@@ -6,6 +6,10 @@ and ask; do not pick one yourself.
 
 ## How work reaches you
 
+- **You build every task.** Claude plans (work packages, task specs, kickoff prompts), audits
+  every pull request (`docs/qa/QA_AUDIT.md`) and fixes the code errors and bugs it finds. Claude
+  builds a task only if you have failed it (reported it Blocked, or failed the audit twice on the
+  same finding) or Hafiz asks Claude directly; the work package then says "Escalated to Claude".
 - Claude writes each work package in `docs/workpackages/WP-NN-*.md`. Do **only** the tasks in the
   work package you were given, in the order listed. Each task has: goal, files, interface,
   tests and acceptance criteria. Acceptance criteria are the definition of done.

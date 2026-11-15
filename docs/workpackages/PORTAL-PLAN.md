@@ -4,9 +4,10 @@
 | --- | --- |
 | What | The interactive web portal for firewall change requests: intake, review, approval, scheduling, execution, verification, rollback, history and audit |
 | Written by | Claude (research, plan, QA audit) |
-| Built by | Antigravity CLI (application code), Claude (installer, database, portal integration), one work package per phase |
+| Built by | **Antigravity CLI builds everything** (code, scripts, migrations, installer, CI, tests), one task and one PR at a time |
+| Planned, audited and fixed by | Claude: plans every work package, audits every PR (`docs/qa/QA_AUDIT.md` B1–B10), fixes code errors and bugs. Claude builds only when Antigravity has failed a task or Hafiz asks |
 | Owner | Hafiz (product owner, phase sign-off) |
-| Status | Plan for review. Phase 0 and Phase 1 have task-level work packages (WP-10, WP-11) |
+| Status | Revised 2026-11-15 (Release 1 scope). Task-level work packages: WP-10, WP-11, WP-12, WP-20, WP-21 |
 
 ## 1. Goal
 
@@ -21,6 +22,19 @@ ServiceNow with Itential), plus capabilities they do not offer as standard (sect
 - **Operationally sound:** nothing reaches a firewall without a recorded approval of that exact
   plan, inside its window (or as an approved urgent change), with proof before and after and an
   automatic rollback.
+
+**How FCRs reach GAI (2026-11-15).** The business approval stays on email: the requester sends
+the FCR, the HOD approves or rejects, InfoSec reviews and approves or rejects, and the Service Desk
+raises a ticket in Jira Service Management and assigns it to GNOC. GAI therefore receives an FCR
+that is **already business-approved**: an engineer uploads the Word FCR with the SD ticket, the email
+subject, the GCR ticket number and the GNOC CR number, and attaches the approval emails. The
+approvals inside the portal are the **technical approval of GAI's configuration**: engineer review
+(approve, reject or send back for re-work), then final approval by a Senior engineer, Principal
+engineer or HOD. A web request form for requesters is in the backlog, not Release 1.
+
+**Release 1** (phases 0–3b, section 9) also brings device configuration management
+(CatTools-style backups, show commands and compare, for every NetBox device), and the IPAM planner
+and public IP tracker.
 
 The rules that already govern GAI stay in force: deterministic Python makes and checks every
 firewall change; no LLM in the write path; every job is a script in `scripts/` that runs by hand
@@ -55,20 +69,20 @@ Every capability below is in scope. The column on the right says in which phase 
 
 ## 3. Who uses it (roles)
 
-Roles are Keycloak groups mapped to permissions in GAI. Admins can create custom roles.
+Roles are Keycloak groups mapped to permissions in GAI (revised 2026-11-15). Admins can create
+custom roles. With AD over LDAPS (Phase 4), AD groups map to these groups.
 
-| Role | Can |
+| Role (Keycloak group) | Can |
 | --- | --- |
-| Requester | Submit and follow their own FCRs; answer clarification questions |
-| Engineer | Everything a requester can, plus review plans, edit drafts, run read-only checks |
-| Approver | Approve, reject or send back plans (never their own) |
-| Implementer | Start, pause, stop and roll back executions; run urgent changes once approved |
-| Change manager | Manage change windows, freezes and the calendar; reschedule changes |
-| Auditor | Read everything, export evidence and audit trails; cannot change anything |
-| Admin | Settings, approval policies, roles, integrations, kill switch |
+| GNOC engineer (`gai-engineer`) | Upload FCRs, run GAI, review outputs, approve / reject / send back for re-work, apply scheduled changes by hand and set the implementation status, run backups and show commands, use the IPAM planner and reserve |
+| Senior engineer (`gai-senior`), Principal engineer (`gai-principal`), HOD (`gai-hod`) | Everything an engineer can, plus **final approval** (any one of them), second approval of immediate changes, backup schedules and command sets |
+| Change manager (`gai-change-manager`) | Change windows, freezes, the calendar, rescheduling |
+| Auditor (`gai-auditor`) | Read everything, export evidence and audit trails; cannot change anything |
+| Admin (`gai-admin`) | Users, roles, settings, integrations, kill switch |
 
-Separation of duties is enforced by the system, not by trust: the requester and the plan's
-author cannot approve it; urgent changes need a second approver (configurable).
+Separation of duties is enforced by OPA, the API **and** database triggers: the uploader and the
+plan's reviewer can't give its final approval; an immediate change needs a second, different final
+approver, a reason and step-up MFA.
 
 ## 4. What GAI adds that the leaders do not offer as standard
 
@@ -136,17 +150,28 @@ other products are from their public material; confirm in vendor demos before qu
 
 Every image and package is pinned (`deploy/versions.env`, `pyproject.toml`, `package-lock.json`).
 
+### 5a. Platform module contract
+
+Every platform GAI supports is one package, `gai/drivers/<platform>.py` (connection, OS
+detection, read-only guard), plus `gai/<platform>/` when it has FCR logic. Each package declares
+its **capabilities**: `backup`, `show`, `discover`, `coverage`, `plan`, `trace`, `apply`, `verify`,
+`rollback`. The portal shows only what a platform declares. Adding Catalyst, Nexus, ISR/ASR or
+Mellanox FCR modules later means a new package and its scripts, with no portal change. Release 1
+platforms for `backup` and `show`: IOS/IOS-XE, NX-OS, ASA, Onyx, FTD, FMC (WP-20). For the FCR
+capabilities: ASA (today), with FMC/FTD in Phase 6 and the others in Phase 7.
+
 ### Data model additions (new migrations; the existing rules in `docs/database.md` stay)
 
 | Table | Purpose | Phase |
 | --- | --- | --- |
-| `runs`, `run_steps`, `artifacts` | Every job run, each step with its command, timings and output, and each file with its sha256 | 1 |
-| `fcr_forms`, `fcr_custom_fields` | Admin-defined request forms and fields | 2 |
-| `approval_policies`, `approval_requests`, `approval_votes` | Configurable approval chains; multiple votes per plan; delegation | 3 |
-| `change_windows`, `freezes`, `window_overrides` | Default, per-site, per-device, one-off windows and freezes, versioned | 3 |
-| `schedules` | When each approved plan is due to run, and why that slot | 3 |
-| `notifications`, `subscriptions` | Who is told what, how | 3 |
-| `execution_steps`, `execution_locks` | Per-step execution state; one change per device at a time | 4 |
+| `runs`, `run_steps`, `artifacts`, `fcr_attachments`; intake columns on `fcrs` (SD ticket, email subject, GCR no., GNOC CR no.) | Every job run, each step and file with its sha256; the uploaded FCR and approval emails | 1 |
+| `approvals.stage`, `plan_corrections`, `change_windows`, `freezes`, `schedules`, `implementation_status_events` | Review and final approval, re-work, windows, scheduling, implementation status per GCR/CR | 2 |
+| `backup_jobs`, `backup_job_devices`, `config_versions`, `show_command_sets`, `show_outputs`, `backup_schedules` | Device configuration management | 3 |
+| `device_facts`, `ipam_reservations`, `public_ip_usage` | IPAM planner and public IP tracker | 3b |
+| `fcr_forms`, `fcr_custom_fields` | Admin-defined request forms and fields | backlog |
+| `approval_policies` | Policy builder (approval rules as data) | 8 |
+| `notifications`, `subscriptions` | Who is told what, how (portal, email, Teams) | 2 |
+| `execution_steps`, `execution_locks` | Per-step execution state; one change per device at a time | 5 |
 | `rule_lifecycle` | Expiry, recertification due dates, owners per rule | 7 |
 | `audit_log.prev_hash`, `audit_log.row_hash` | Tamper-evident chain (D6) | 0 |
 
@@ -171,6 +196,20 @@ Intake ─► Validate ─► Locate (NetBox) ─► Analyse (coverage + packet-
                                     any check fails ─► automatic rollback ─► verify rollback
                                                                               ▼
                              Close: evidence pack, Jira updated, post-implementation review (urgent)
+```
+
+**Release 1 flow (2026-11-15).** The diagram above is the target. In Release 1 the *Execute* box
+is done **by hand by the engineer** from GAI's implementation pack, and GAI runs the post-check:
+
+```
+Upload (Word FCR + SD ticket + email subject + GCR no. + GNOC CR no. + approval emails)
+ → GAI run → Engineer review: approve | reject | re-work (structured corrections → v2 → diff)
+ → Final approval (Senior / Principal / HOD; not the uploader or reviewer)
+ → Schedule: next window | chosen window | immediate (2nd approver, reason, step-up MFA)
+ → Implementation pack → engineer applies → status per device:
+   Pending implementation (default) | Implemented (needs a passing post-check) |
+   Partially implemented | Deferred | Failed / Rolled back | Cancelled
+ → Closed, evidence pack ZIP
 ```
 
 Change types (ITIL): **Standard** (pre-approved by policy, e.g. a flow inside one DMZ on an
@@ -213,8 +252,8 @@ Every phase goes through the same six stages. A phase is not done until its exit
 | Stage | What happens | Who | Output |
 | --- | --- | --- | --- |
 | 1. Plan | Task-level work package (`WP-NN`), reviewed | Claude writes, Hafiz approves | Work package |
-| 2. Build | One task, one PR; tests first; `tools/qa/check.sh` green | Antigravity (app), Claude (installer, DB, integration) | Merged PRs |
-| 3. Audit | Every PR audited against `docs/qa/QA_AUDIT.md` | Claude | Audit reports |
+| 2. Build | One task, one PR; tests first; `tools/qa/check.sh` green | Antigravity (every task) | Merged PRs |
+| 3. Audit | Every PR audited against `docs/qa/QA_AUDIT.md` (B1–B10); Claude fixes code errors and bugs | Claude | Audit reports |
 | 4. Lab test | Scripted acceptance scenarios on the lab firewalls, fault injection, restore drill, UAT with two engineers | Hafiz + engineers, Claude prepares the scripts | Lab test report |
 | 5. Production validation | Pilot in production under the phase's rules (shadow, pilot device, limited users), measured against the phase's criteria | Hafiz, GNOC | Validation report |
 | 6. Exit gate | Go/no-go: all criteria met, no open critical or high findings, docs updated, rollback tested | Hafiz signs; GNOC manager co-signs phases 3, 4, 6 | Signed gate; next phase starts |
@@ -255,20 +294,27 @@ and database migrations have working downgrades).
 
 ## 9. Phases
 
-| Phase | Name | Changes firewalls? | Work package |
-| --- | --- | --- | --- |
-| 0 | Platform foundation | No | WP-10 (task level) |
-| 1 | Visibility: the read-only portal | No | WP-11 (task level) |
-| 2 | Intake and self-service | No | WP-12 |
-| 3 | Approvals, policies and the change calendar | No (scheduling runs as a dry run) | WP-13 |
-| 4 | Execution: ASA | **Yes** (lab, then a production pilot) | WP-14 |
-| 5 | Integrations: Jira, ServiceNow, Teams, SIEM | No | WP-15 |
-| 6 | Execution: FMC / FTD | **Yes** | WP-16 |
-| 7 | Lifecycle and intelligence | Yes (removals, through Phase 4's engine) | WP-17 |
-| 8 | Scale, high availability and more vendors | Yes (new platforms) | WP-18 |
+| Phase | Name | Changes devices? | Work package | Release |
+| --- | --- | --- | --- | --- |
+| 0 | Platform foundation (Keycloak local users + MFA, Caddy, API, web shell, Temporal, OPA, Prometheus/Grafana/Loki, audit chain, backups) | No | [WP-10](WP-10-portal-platform.md) | 1 |
+| 1 | Intake and visibility: upload with references, run recording, live console, outputs in the browser, downloads and ZIP | No | [WP-11](WP-11-portal-visibility.md) | 1 |
+| 2 | Review, re-work, final approval, change windows, scheduling, implementation pack, implementation status, post-check, notifications (portal, email, Teams) | No (manual apply) | [WP-12](WP-12-review-approval-scheduling.md) | 1 |
+| 3 | Device configuration management: backups and show commands for IOS/IOS-XE, NX-OS, ASA, Onyx, FTD, FMC; schedules, run-now, select-all; compare; drift | No | [WP-20](WP-20-device-config-management.md) | 1 |
+| 3b | IPAM planner (free VLANs, free subnets with VLANs, NetBox reservation) and public IP tracker | NetBox only | [WP-21](WP-21-ipam-planner-and-public-ip.md) | 1 |
+| 4 | AD over LDAPS; Jira Service Management integration (read the SD ticket, post status and evidence); SIEM | No | WP-13 | 2 |
+| 5 | Automated execution: ASA | **Yes** | WP-14 | 2 |
+| 6 | Automated execution: FMC / FTD | **Yes** | WP-16 | 3 |
+| 7 | FCR modules for Catalyst, Nexus, ISR/ASR, Mellanox (every hop of a flow) | **Yes** | WP-17 | 3 |
+| 8 | Lifecycle and intelligence, approval policy builder, read-only AI copilot, scale and HA | Yes (removals) | WP-18 | later |
+| backlog | Web request form for requesters, self-service "is my flow open?" (the old Phase 2) | No | — | — |
 
-Phases 2 and 5 can overlap with the phase before them once its lab gate has passed, because
-they do not touch firewalls. Phases 4 and 6 never overlap with anything else in production.
+Phases 2 and 3 can be built in parallel (Phase 3 is read-only on devices). Phase 3b needs Phase 3's
+backups. Phases 5 and 6 never overlap with anything else in production.
+
+The phase descriptions below were written before the 2026-11-15 revision. Where a section says
+otherwise, the table above and the work packages win. The mapping: old Phase 2 → backlog; old
+Phase 3 → Phase 2 (fixed approval rules instead of the policy builder; manual apply instead of a dry
+run); old Phase 4 → Phase 5; old Phase 5 → Phase 4; old Phase 7 → Phase 8.
 
 ---
 
@@ -339,7 +385,7 @@ fixed or accepted; no wrong "already allowed" verdict.
 
 ---
 
-### Phase 2 — Intake and self-service
+### Backlog (was Phase 2) — Web request form and self-service
 
 **Goal:** requests start in the portal (and still from Word and Jira), and requesters can answer
 "is my flow open?" themselves.
@@ -368,7 +414,9 @@ by the self-service check.
 
 ---
 
-### Phase 3 — Approvals, policies and the change calendar
+### Phase 2 (was Phase 3) — Review, approvals and the change calendar
+
+**Revised 2026-11-15:** see [WP-12](WP-12-review-approval-scheduling.md). Release 1 uses fixed approval rules in OPA (the builder below moves to Phase 8), the engineer applies changes by hand from the implementation pack instead of a dry run, and implementation status is tracked per GCR / GNOC CR.
 
 **Goal:** approvals and scheduling happen in the portal with full control and flexibility. The
 execution step is a **dry run** in this phase: it records what it would apply, where and when.
@@ -405,7 +453,25 @@ engineer applied, every scheduled time was inside the right window, zero policy 
 
 ---
 
-### Phase 4 — Execution: ASA
+### Phase 3 — Device configuration management (new, 2026-11-15)
+
+**Goal:** CatTools-style backups, show commands and compare for every device in NetBox, from day
+one: IOS/IOS-XE switches and routers, NX-OS, ASA, Mellanox Onyx, FTD and FMC. Scheduled, per device
+(**Back up now**), and for a selection or all (**Back up selected**). A version is stored only when
+it changed; any two dates can be compared; drift that matches no FCR is flagged. Read-only on
+every device. Task level: [WP-20](WP-20-device-config-management.md).
+
+### Phase 3b — IPAM planner and public IP tracker (new, 2026-11-15)
+
+**Goal:** free VLANs per data centre in a range (1–1000, 1–3000 or custom); free subnets of a
+chosen size inside a chosen range, each offered with the site's free VLANs; reservation of the
+chosen pair in NetBox (status Reserved); public IP usage on interfaces and NAT, with free and drift
+lists. Each answer is checked against NetBox and the latest device backups. Writes only to NetBox.
+Task level: [WP-21](WP-21-ipam-planner-and-public-ip.md).
+
+---
+
+### Phase 5 (was Phase 4) — Execution: ASA
 
 **Goal:** approved changes are applied to ASA firewalls by GAI, verified and rolled back
 automatically when needed.
@@ -439,7 +505,9 @@ rolled back automatically, no incident caused by GAI.
 
 ---
 
-### Phase 5 — Integrations
+### Phase 4 (was Phase 5) — Integrations
+
+**Revised 2026-11-15:** also on-prem AD over LDAPS (Keycloak federation, AD groups → GAI roles). The ticketing system is Jira Service Management: read the SD ticket from its key and post the status, implementation status and evidence back.
 
 **Goal:** GAI fits into the systems GNOC already uses.
 
@@ -471,7 +539,7 @@ rollback; deployment windows per FMC domain; one change per FTD HA pair at a tim
 
 ---
 
-### Phase 7 — Lifecycle and intelligence
+### Phase 8 (was Phase 7) — Lifecycle and intelligence
 
 **Goal:** keep the rule base healthy and make reviews faster.
 
@@ -487,7 +555,9 @@ rollback; deployment windows per FMC domain; one change per FTD HA pair at a tim
 
 ---
 
-### Phase 8 — Scale, high availability and more vendors
+### Phase 8 (continued) — Scale, high availability and more vendors
+
+FCR modules for Catalyst, Nexus, ISR/ASR and Mellanox are now **Phase 7** (WP-17), built on the platform module contract (§5a).
 
 **Goal:** production-grade resilience and coverage beyond Cisco ASA/FTD.
 
@@ -517,3 +587,13 @@ multi-tenant views per region.
 | 5 | ~~Production server~~ **Decided 2026-10-23:** build and validate every phase on the lab VM with the PNETLab ASAs and FMC/FTD (section 8.1); production is a later track | — |
 | 6 | Shadow-mode target in Phase 1 (≥ 95 % agreement, 40 FCRs) | As written |
 | 7 | Who co-signs the Phase 3, 4 and 6 gates | GNOC manager and Security |
+| 8 | **Decided 2026-11-15:** business approval stays on email; GAI starts from the uploaded approved FCR with SD ticket, email subject, GCR no., GNOC CR no. and the approval emails | — |
+| 9 | **Decided:** Release 1 doesn't push to devices; schedule + implementation pack + manual apply + GAI post-check; implementation status per GCR/CR (default Pending implementation) | — |
+| 10 | **Decided:** final approval by any one Senior / Principal / HOD; immediate changes need a second approver, a reason and step-up MFA | — |
+| 11 | **Decided:** re-work = structured corrections; the agent layer may propose corrections, which the engineer confirms | — |
+| 12 | **Decided:** full stack in Phase 0 (Keycloak, Temporal, OPA, Prometheus/Grafana/Loki); lab VM resized to 8 vCPU / 32 GB first | — |
+| 13 | **Decided:** local users first, then on-prem AD over LDAPS; Entra ID is an option later | — |
+| 14 | **Decided:** Service Desk is Jira Service Management (manual reference in Release 1, integration in Phase 4); notifications in the portal, by email and in Teams | — |
+| 15 | **Decided:** device configuration management with our own scripts (no Oxidized), every platform from day one: IOS/IOS-XE, NX-OS, ASA, Onyx (Cumulus detected), FTD running-config, FMC policy export, FMC system backup check | — |
+| 16 | **Decided:** IPAM planner (VLANs 1–1000 / 1–3000 per DC, subnets in a chosen range and size with free VLANs, reservation in NetBox) and public IP tracker in Release 1 | — |
+| 17 | **Decided:** Claude plans, audits and fixes; Antigravity builds every task | — |

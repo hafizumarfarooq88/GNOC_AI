@@ -4,9 +4,10 @@
 | --- | --- |
 | Master plan | [PORTAL-PLAN.md](PORTAL-PLAN.md), Phase 1 |
 | Depends on | WP-10 exit gate signed |
-| Written by | Claude |
-| Built by | Antigravity (T2–T8); Claude (T1 migration, T9 docs) |
-| Audited by | Claude, against `docs/qa/QA_AUDIT.md` |
+| Planned by | Claude |
+| Built by | **Antigravity, every task (T1–T9)** |
+| Audited and fixed by | Claude, against `docs/qa/QA_AUDIT.md` (B1–B10); Claude fixes code errors and bugs |
+| Escalated to Claude | None |
 | Exit gate | T10 (lab) and T11 (production shadow), signed by Hafiz |
 | Changes firewalls | No. Every action in this phase is read-only on firewalls |
 
@@ -29,9 +30,9 @@ T1 (runs in the DB) ─ T2 (recording + import) ─ T3 (read API) ─┬─ T4 (
 
 ---
 
-## T1 — Runs, steps and artifacts in the database (Claude)
+## T1 — Runs, steps, artifacts, intake references and FCR states in the database (Antigravity)
 
-**Files:** `db/migrations/versions/0004_runs.py`, `docs/database.md`, `tests/db/test_runs.py`.
+**Files:** `db/migrations/versions/0005_runs_and_intake.py`, `docs/database.md`, `tests/db/test_runs.py`.
 
 - `gai.runs`: id, kind (`fcr_inbox`, `fcr_device`, `netbox_sync`, `script`), parent run, FCR,
   device, started/finished, status, trigger (`timer`, `portal`, `cli`), actor, summary JSON.
@@ -40,8 +41,26 @@ T1 (runs in the DB) ─ T2 (recording + import) ─ T3 (read API) ─┬─ T4 (
 - `gai.artifacts`: run, kind (`config`, `rollback`, `review`, `evidence`, `summary`, `trace`,
   `check`, `discovery`, `log`), path, sha256, size, created.
 - Rows of a finished run cannot change (trigger), like plans and approvals.
+- **Intake references** (decided 2026-11-15: business approval happens on email before GAI;
+  GAI receives the approved FCR). New columns on `gai.fcrs`:
+  `source text NOT NULL DEFAULT 'jira' CHECK (source IN ('word_upload','inbox','jira'))`,
+  `sd_ticket text` (the Jira Service Management key, e.g. `SD-12345`, pattern
+  `^[A-Z][A-Z0-9]+-[0-9]+$`), `email_subject text` (≤ 500 chars), `gcr_number text`,
+  `gnoc_cr_number text`, `uploaded_by text`, `fcr_number text` (from the Word form).
+  `jira_key` becomes nullable (a Word upload has no GNOC Jira key); a CHECK requires `jira_key`
+  for `source='jira'` and `sd_ticket`, `gcr_number`, `gnoc_cr_number` for `source='word_upload'`.
+  `UNIQUE (gnoc_cr_number)` (partial index, where not null). Indexes on `sd_ticket` and
+  `gcr_number` for search. Upgrade: existing rows get `source='jira'`.
+- `gai.fcr_attachments`: id, fcr, kind (`fcr_word`, `approval_email`, `other`), original name
+  (display only), stored name (generated UUID), media type (by magic bytes), size, sha256,
+  uploaded by, uploaded at. Rows never change; files live under `/var/lib/gai-jobs/uploads/`.
+- FCR statuses reused for this phase: `received` (uploaded), `analyzing`, `awaiting_approval`
+  (shown as "In review"), `no_change_needed`. WP-12 adds the review, approval and implementation
+  states.
 
-**Acceptance criteria:** migration up/down/up; a finished run's rows reject UPDATE and DELETE.
+**Acceptance criteria:** migration up/down/up; a finished run's rows reject UPDATE and DELETE;
+a Word-upload FCR without a GNOC CR number is rejected by the database; a second FCR with the same
+GNOC CR number is rejected; existing rows survive the upgrade with `source='jira'`.
 
 ## T2 — Recording every run, and importing past runs (Antigravity)
 
@@ -119,14 +138,32 @@ change shows exactly the changed lines.
 
 **Files:** `gai/api/routes/actions.py`, `web/src/features/actions/`.
 
-- Upload a Word FCR (stored in the inbox; the run starts and its console opens), re-run the
+- **Upload an approved FCR** (form, decided 2026-11-15): the Word FCR (.docx, required); the **SD
+  ticket** (Jira SM key), the **email subject** of the approval thread, the **GCR ticket number** and
+  the **GNOC CR number** (all four required); one or more **approval emails** (.msg, .eml or .pdf,
+  required: evidence of HOD and InfoSec approval); free-text notes. The form checks the GNOC CR number
+  for duplicates as you type (it links to the existing FCR). Files are checked by magic bytes and
+  size (Word ≤ 10 MB, each email ≤ 25 MB); .docx with macros (`vbaProject.bin`) or external
+  relationships is refused. The Word file is imported by `scripts/fcr-word-intent-import.py` and the
+  emails' sender, date and subject are extracted in the worker for display; the run starts and its
+  console opens. Re-run the
   analysis of an FCR, run the NetBox sync now, check one flow (source, destination, service,
   firewall). All through the worker (WP-10 T6) using the existing scripts.
 - One job at a time per device (the existing job lock); a busy device shows who holds it.
-- Permissions: `fcr.submit` (requester+), `fcr.analyse`, `netbox.sync`, `flow.check` (engineer+).
+- Permissions: `fcr.submit` (engineer+), `fcr.analyse`, `netbox.sync`, `flow.check` (engineer+).
   Every action audited.
 
+- **Download:** each file individually, or **Download all** as a ZIP (`GET /fcrs/{id}/evidence.zip`):
+  every artifact of the latest run, the uploaded Word FCR and approval emails, `manifest.json`
+  (path, kind, sha256, size, run, created) and `references.txt` (SD ticket, email subject, GCR, GNOC
+  CR). The ZIP is streamed (no temp file larger than 1 file at a time) and the download is audited.
+- Reference fields are shown in the FCR page header and the queue columns, and are searchable
+  (`GET /search?q=` matches SD ticket, GCR and GNOC CR numbers).
+
 **Acceptance criteria:** each action produces the same files as the same script run by hand;
+the ZIP's manifest hashes match the stored artifacts; a .docx with a macro, a renamed .exe and a
+file over the limit are refused with a plain message; a duplicate GNOC CR number is refused with a
+link to the existing FCR;
 no action can reach a script outside the allowlist; a second sync while one runs is refused
 with the holder's name.
 
@@ -137,7 +174,7 @@ with the holder's name.
 
 **Acceptance criteria:** every number matches a SQL query in the test; loads < 1.5 s.
 
-## T9 — Documentation (Claude)
+## T9 — Documentation (Antigravity)
 
 - New `docs/how-to/09-use-the-portal.md` (engineers and requesters), screenshots from the lab.
 - Plain-words guide: the portal section.

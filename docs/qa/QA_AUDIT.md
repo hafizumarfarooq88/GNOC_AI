@@ -76,9 +76,94 @@ versions; negative tests exist for each guard; no network access in unit tests
 
 **B8. Docs** — `docs/` reflects what the code does; how-to commands were actually run.
 
-Claude then fixes what it finds: small fixes are committed to the PR branch with a note per
-finding; larger ones go back to Antigravity as a numbered fix list in the same format as a
-work-package task.
+**B9. Portal: web, API and worker** (every portal PR; market standard: OWASP ASVS 4.0 Level 2,
+WCAG 2.2 AA, OpenAPI contract-first). Claude marks each line pass, finding, or n/a with a reason.
+
+*Authentication and session*
+- Every route except `/health` requires a valid Keycloak token. Expired, wrongly signed,
+  wrong-audience, wrong-issuer and `alg=none` tokens are rejected, each with a test.
+- Tokens are never stored in `localStorage`; refresh is silent; sign-out ends the Keycloak session.
+- Step-up MFA (`acr`/`auth_time` claim no older than 5 min) is checked server-side on final
+  approval, immediate changes, reservation writes and the kill switch.
+
+*Authorisation*
+- Every endpoint declares one permission (`require(...)`), and there is a test **per role** for
+  allowed and denied (generated table test: route × role → expected status). A new route without
+  an entry in that table fails the guard test.
+- Object-level checks (an engineer can't act on an item outside their scope; IDOR tests with
+  another user's IDs).
+- Separation of duties is enforced in the **database and** the API: the uploader and the reviewer can't
+  give the final approval; the second approver of an immediate change is a different person;
+  tests for every pair.
+- An approval is bound to the plan sha256. Changing any plan byte voids it (DB trigger test).
+
+*Input, files and output*
+- Pydantic models with `extra="forbid"` on every request body; limits on sizes, list lengths and
+  string lengths; IP/CIDR/VLAN fields are validated with `ipaddress`, not regex.
+- Uploads: allowlisted types by magic bytes, not by extension (.docx, .msg, .eml, .pdf); size
+  limit; .docx macros and external relationships refused; .msg/.eml parsed in the worker, never
+  in the API process; stored under a generated name, never the user's file name.
+- Downloads: an artifact is served by ID only, the path is resolved from the database, and
+  traversal tests (`../`, encoded, symlink) fail. `Content-Disposition: attachment` and
+  `X-Content-Type-Options: nosniff` are set.
+- Device output and file content are rendered as text (Monaco read-only); no `dangerouslySetInnerHTML`
+  on any data (lint rule).
+- Security headers through Caddy: CSP without `unsafe-inline`/`unsafe-eval`, HSTS, frame-ancestors
+  none, Referrer-Policy, Permissions-Policy. CORS is limited to the portal origin; cookies are
+  `Secure; HttpOnly; SameSite=Strict`; state-changing requests are CSRF-safe.
+
+*Jobs, devices and secrets*
+- The API never imports `gai.secrets` or device drivers (guard). Only the worker reaches devices.
+- A job runs only allowlisted scripts with arguments built as a list (no shell), validated by
+  the script's own parser. Device names and command-set names come from the database, never raw from the request.
+- Show commands: each one is matched against the platform allowlist **in the script** (not only in
+  the UI); `configure`, `write`, `copy`, `reload`, `delete`, `debug`, `clear`, `|` to `redirect`/`tee`
+  and line breaks are refused, each with a test.
+- One job per device (joblock), a timeout per device, bounded parallelism. A failed device doesn't stop
+  the batch. A cancel stops cleanly and closes the session.
+- NetBox writes happen only in the `netbox-*-reserve.py` scripts, re-check under a lock, and
+  are idempotent (guard and race test with two concurrent reservers).
+
+*Live updates, performance, reliability*
+- SSE streams require auth, are scoped to what the user may read, resume with `Last-Event-ID`
+  and close on sign-out.
+- Pagination on every list endpoint (max page size); no N+1 queries (query-count test); p95 API
+  latency < 300 ms on the seeded data set (k6).
+- Temporal workflows are deterministic (no I/O, time or random outside activities; replay
+  test). Killing the worker mid-run resumes or fails safe.
+- Every non-GET request writes an audit row, which a test checks per mutating endpoint.
+
+*Web UI quality*
+- TypeScript `strict`, ESLint (react, hooks, jsx-a11y, security) with zero warnings; the generated
+  API client is in sync with the OpenAPI document (CI diff check).
+- Every screen has loading, empty, error and permission-denied states (Storybook or component tests).
+- Playwright covers each user journey named in the task; axe-core has no serious or critical
+  violations; it can be operated by keyboard only; it works at 1280 px and tablet width.
+
+*Test strength (applies to Python and TypeScript)*
+- Coverage floors: `gai/api`, `gai/worker`, `gai/drivers`, `gai/ipam` ≥ 90 % lines; `web/src` ≥ 80 %.
+  Coverage never drops below the floor on `main`.
+- **Mutation testing** (mutmut for Python, Stryker for TypeScript) on RBAC, separation of duties,
+  approval binding, scheduling and window maths, the show-command allowlist and the IPAM
+  free-space maths: mutation score ≥ 80 %, and surviving mutants are listed in the audit.
+- Property-based tests (Hypothesis) for subnet/VLAN availability and config normalisation.
+
+*Supply chain*
+- Exact versions in `pyproject.toml`, `package-lock.json`, `deploy/versions.env`; Trivy (high and
+  above fail), gitleaks, a licence check, Semgrep (`p/owasp-top-ten`, `p/python`, `p/typescript`), and
+  a ZAP baseline against the running stack on every release PR.
+
+**B10. Code review** — Claude reads every changed line as a senior reviewer: logic errors,
+off-by-one and boundary cases, error handling and exit codes, resource leaks (sessions, files,
+DB connections), concurrency and race conditions, time zones, idempotency, dead or duplicated
+code, naming and readability. Each bug Claude fixes gets a regression test in the same commit
+that fails without the fix.
+
+Claude then fixes what it finds: code errors and bugs are fixed by Claude on the PR branch,
+each with a regression test and a note per finding. Missing features, missing acceptance
+criteria and larger rework go back to Antigravity as a numbered fix list in the same format as
+a work-package task. If Antigravity fails the same finding twice, Claude may take the task over
+and records "Escalated to Claude: reason, date" in the work package.
 
 ## C. Findings: severity, report and merge rule
 
@@ -103,10 +188,18 @@ Date: YYYY-MM-DD   Commit audited: <sha>   Result: PASS | PASS WITH FOLLOW-UPS |
 | # | Criterion | Proven by | Verdict |
 
 ## Findings
-| ID | Severity | Area (B1–B8) | File:line | Finding | Fix | Status (fixed by Claude / returned / follow-up) |
+| ID | Severity | Area (B1–B10) | File:line | Finding | Fix | Status (fixed by Claude / returned / follow-up) |
+
+## Code review (B10)
+| ID | File:line | Bug or error | Fix commit | Regression test |
+
+## Portal checklist (B9, portal PRs only)
+| Item | Verdict | Evidence (test name, report link) |
 
 ## Mutation checks
 | Mutation | Expected failing test | Result |
+
+Mutation score (tool run): <score> — surviving mutants: <list or none>
 
 ## Follow-ups carried forward
 ```
