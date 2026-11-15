@@ -57,6 +57,13 @@ preflight() {
   ok "Preflight passed"
 }
 
+ensure_firewall_ports() {
+  if [[ "${GAI_BIND_ADDR:-127.0.0.1}" != "127.0.0.1" ]] && command -v ufw >/dev/null 2>&1; then
+    ufw allow 80/tcp >/dev/null
+    ufw allow 443/tcp >/dev/null
+  fi
+}
+
 # ---------------------------------------------------------------- 2. base packages
 install_base() {
   log "Installing base packages and Docker"
@@ -81,11 +88,9 @@ install_base() {
   fi
 
   ufw allow OpenSSH >/dev/null
-  if [[ "${GAI_BIND_ADDR:-127.0.0.1}" != "127.0.0.1" ]]; then
-    ufw allow "${NETBOX_PORT:-8000}/tcp" >/dev/null
-  fi
+  ensure_firewall_ports
   ufw --force enable >/dev/null
-  ok "Firewall (ufw) enabled: SSH$( [[ "${GAI_BIND_ADDR:-127.0.0.1}" != "127.0.0.1" ]] && echo " and NetBox port ${NETBOX_PORT:-8000}")"
+  ok "Firewall (ufw) enabled: SSH$( [[ "${GAI_BIND_ADDR:-127.0.0.1}" != "127.0.0.1" ]] && echo " and Caddy HTTP/HTTPS ports 80, 443")"
 }
 
 # ---------------------------------------------------------------- 3. secrets
@@ -113,9 +118,9 @@ setup_openbao() {
     if ! val="$(secret_get "$name")"; then
       secret_put "$name" "$(gen_secret "$(secret_length "$name")")"; created=$((created + 1))
     elif (( ${#val} < $(secret_min_length "$name") )); then
-      # Installers before 2026-10-16 made these 40 characters long; NetBox never started with them.
+      # Installers before 2026-10-16 made NetBox secrets 40 chars; longer keys/client secrets are required.
       secret_put "$name" "$(gen_secret "$(secret_length "$name")")"; replaced=$((replaced + 1))
-      warn "Regenerated $name: it was shorter than NetBox's minimum of $(secret_min_length "$name") characters."
+      warn "Regenerated $name: it was shorter than minimum of $(secret_min_length "$name") characters."
     fi
   done
   ok "Secrets ready in OpenBao ($created generated, $replaced regenerated, $(( ${#GAI_SECRETS[@]} - created - replaced )) existing)"
@@ -123,27 +128,59 @@ setup_openbao() {
 }
 
 # ---------------------------------------------------------------- 4. databases
+setup_temporal_schema() {
+  log "Ensuring Temporal PostgreSQL schemas (temporal and temporal_visibility)"
+  local db schema_dir has_ver
+  for db in temporal temporal_visibility; do
+    if [[ "$db" == "temporal" ]]; then
+      schema_dir="/etc/temporal/schema/postgresql/v12/temporal/versioned"
+    else
+      schema_dir="/etc/temporal/schema/postgresql/v12/visibility/versioned"
+    fi
+    has_ver="$(docker exec gai-postgres-1 psql -U postgres -d "$db" -tAc \
+      "SELECT 1 FROM information_schema.tables WHERE table_schema='public' AND table_name='schema_version'" | tr -d '[:space:]')"
+    if [[ "$has_ver" != "1" ]]; then
+      compose --profile tools run --rm -T temporal-admin \
+        temporal-sql-tool --plugin postgres12 --ep postgres -p 5432 -u temporal --db "$db" setup-schema -v 0.0
+    fi
+    compose --profile tools run --rm -T temporal-admin \
+      temporal-sql-tool --plugin postgres12 --ep postgres -p 5432 -u temporal --db "$db" update-schema -d "$schema_dir"
+  done
+  ok "Temporal schemas ready"
+}
+
 setup_databases() {
   log "Starting PostgreSQL and Valkey"
   compose up -d postgres valkey
   wait_healthy postgres 180
   wait_healthy valkey 120
-  local gai_pw netbox_pw
-  gai_pw="$(secret_get GAI_DB_PASSWORD)"; netbox_pw="$(secret_get NETBOX_DB_PASSWORD)"
+  local gai_pw netbox_pw keycloak_pw temporal_pw
+  gai_pw="$(secret_get GAI_DB_PASSWORD)"
+  netbox_pw="$(secret_get NETBOX_DB_PASSWORD)"
+  keycloak_pw="$(secret_get KEYCLOAK_DB_PASSWORD)"
+  temporal_pw="$(secret_get TEMPORAL_DB_PASSWORD)"
   # Roles and databases; idempotent, and passwords are re-applied so OpenBao stays the source of truth.
   docker exec -i gai-postgres-1 psql -v ON_ERROR_STOP=1 -U postgres -q \
-    -v gai_pw="$gai_pw" -v netbox_pw="$netbox_pw" <<'SQL'
-SELECT 'CREATE ROLE gai LOGIN'    WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'gai')    \gexec
-SELECT 'CREATE ROLE netbox LOGIN' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'netbox') \gexec
-ALTER ROLE gai    PASSWORD :'gai_pw';
-ALTER ROLE netbox PASSWORD :'netbox_pw';
-SELECT 'CREATE DATABASE gai OWNER gai'       WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'gai')    \gexec
-SELECT 'CREATE DATABASE netbox OWNER netbox' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'netbox') \gexec
+    -v gai_pw="$gai_pw" -v netbox_pw="$netbox_pw" \
+    -v keycloak_pw="$keycloak_pw" -v temporal_pw="$temporal_pw" <<'SQL'
+SELECT 'CREATE ROLE gai LOGIN'      WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'gai')      \gexec
+SELECT 'CREATE ROLE netbox LOGIN'   WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'netbox')   \gexec
+SELECT 'CREATE ROLE keycloak LOGIN' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'keycloak') \gexec
+SELECT 'CREATE ROLE temporal LOGIN' WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'temporal') \gexec
+ALTER ROLE gai      PASSWORD :'gai_pw';
+ALTER ROLE netbox   PASSWORD :'netbox_pw';
+ALTER ROLE keycloak PASSWORD :'keycloak_pw';
+ALTER ROLE temporal PASSWORD :'temporal_pw';
+SELECT 'CREATE DATABASE gai OWNER gai'                         WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'gai')                 \gexec
+SELECT 'CREATE DATABASE netbox OWNER netbox'                   WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'netbox')              \gexec
+SELECT 'CREATE DATABASE keycloak OWNER keycloak'               WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'keycloak')            \gexec
+SELECT 'CREATE DATABASE temporal OWNER temporal'               WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'temporal')            \gexec
+SELECT 'CREATE DATABASE temporal_visibility OWNER temporal'    WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'temporal_visibility') \gexec
 \c gai
 CREATE EXTENSION IF NOT EXISTS vector;
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 SQL
-  ok "Databases gai and netbox ready"
+  ok "Databases gai, netbox, keycloak, temporal, temporal_visibility ready"
 
   log "Building gai-tools and running database migrations"
   compose --profile tools build tools
@@ -151,9 +188,234 @@ SQL
   compose --profile tools run --rm tools \
     sh -c 'psql -h postgres -U gai -d gai -v ON_ERROR_STOP=1 -q -f db/seed/settings.sql'
   ok "GAI schema at $(compose --profile tools run --rm tools alembic -c db/alembic.ini current 2>/dev/null | tail -1)"
+
+  setup_temporal_schema
 }
 
-# ---------------------------------------------------------------- 5. NetBox and Batfish
+# ---------------------------------------------------------------- 5. Services (NetBox, Batfish, OPA, Temporal, Keycloak, Caddy)
+setup_temporal_namespace() {
+  if ! compose --profile tools run --rm -T temporal-admin \
+      temporal operator namespace describe --namespace gai >/dev/null 2>&1; then
+    compose --profile tools run --rm -T temporal-admin \
+      temporal operator namespace create --retention 30d gai >/dev/null
+    ok "Temporal namespace 'gai' created (30d retention)"
+  else
+    ok "Temporal namespace 'gai' already exists"
+  fi
+}
+
+setup_keycloak_master_ctl_client() {
+  local token="$1" ctl_secret cid payload sa_uid admin_role
+  ctl_secret="$(secret_get KEYCLOAK_ADMIN_CLIENT_SECRET)" || die "KEYCLOAK_ADMIN_CLIENT_SECRET missing."
+  cid="$(kc_api "$token" GET "/admin/realms/master/clients?clientId=gai-ctl-admin" \
+    | jq -r '.[] | select(.clientId == "gai-ctl-admin") | .id' | head -n1)"
+  payload="$(jq -n --arg sec "$ctl_secret" '{
+    clientId: "gai-ctl-admin",
+    name: "GAI CLI Admin Client",
+    enabled: true,
+    protocol: "openid-connect",
+    publicClient: false,
+    clientAuthenticatorType: "client-secret",
+    standardFlowEnabled: false,
+    implicitFlowEnabled: false,
+    directAccessGrantsEnabled: false,
+    serviceAccountsEnabled: true,
+    secret: $sec
+  }')"
+  if [[ -z "$cid" ]]; then
+    kc_api "$token" POST "/admin/realms/master/clients" "$payload" >/dev/null
+    cid="$(kc_api "$token" GET "/admin/realms/master/clients?clientId=gai-ctl-admin" \
+      | jq -er '.[] | select(.clientId == "gai-ctl-admin") | .id' | head -n1)"
+  else
+    kc_api "$token" PUT "/admin/realms/master/clients/${cid}" "$payload" >/dev/null
+  fi
+  sa_uid="$(kc_api "$token" GET "/admin/realms/master/clients/${cid}/service-account-user" | jq -er '.id')"
+  admin_role="$(kc_api "$token" GET "/admin/realms/master/roles/admin" | jq -c '{id, name}')"
+  if ! kc_api "$token" GET "/admin/realms/master/users/${sa_uid}/role-mappings/realm" \
+      | jq -e '.[] | select(.name == "admin")' >/dev/null; then
+    kc_api "$token" POST "/admin/realms/master/users/${sa_uid}/role-mappings/realm" "[$admin_role]" >/dev/null
+  fi
+}
+
+setup_keycloak() {
+  log "Synchronizing Keycloak realm 'gai', groups, clients, and MFA rules"
+  portal_env_defaults
+  local token
+  if ! token="$(kc_client_token)"; then
+    token="$(kc_password_token)" || die "Failed to authenticate to Keycloak admin API on $(kc_admin_url)."
+  fi
+  setup_keycloak_master_ctl_client "$token"
+  token="$(kc_client_token)" || die "Failed to authenticate using gai-ctl-admin client credentials."
+
+  # 1. Realm security headers, token lifetimes, LoA map, single gai-browser flow.
+  local realm_json realm_patch csp
+  realm_json="$(kc_api "$token" GET "/admin/realms/gai")"
+  csp="frame-src 'self'; frame-ancestors 'self' https://${GAI_PORTAL_HOST}; object-src 'none';"
+  realm_patch="$(jq -c --arg csp "$csp" '
+    .accessTokenLifespan = 300
+    | .ssoSessionIdleTimeout = 1800
+    | .ssoSessionMaxLifespan = 28800
+    | .browserFlow = "gai-browser"
+    | .bruteForceProtected = true
+    | .browserSecurityHeaders = ((.browserSecurityHeaders // {}) + {
+        xFrameOptions: "SAMEORIGIN",
+        contentSecurityPolicy: $csp,
+        xContentTypeOptions: "nosniff",
+        referrerPolicy: "strict-origin-when-cross-origin",
+        strictTransportSecurity: "max-age=31536000; includeSubDomains"
+      })
+    | .attributes = ((.attributes // {}) + {"acr.loa.map": "{\"loa-1\":1,\"gai-step-up\":2}"})
+  ' <<<"$realm_json")"
+  kc_api "$token" PUT "/admin/realms/gai" "$realm_patch" >/dev/null
+
+  # 2. Required action CONFIGURE_TOTP defaultAction follows GAI_PORTAL_MFA=optional|required.
+  local totp_default="false" totp_cfg totp_patch
+  [[ "$GAI_PORTAL_MFA" == "required" ]] && totp_default="true"
+  totp_cfg="$(kc_api "$token" GET "/admin/realms/gai/authentication/required-actions/CONFIGURE_TOTP")"
+  totp_patch="$(jq -c --argjson def "$totp_default" '.enabled = true | .defaultAction = $def' <<<"$totp_cfg")"
+  kc_api "$token" PUT "/admin/realms/gai/authentication/required-actions/CONFIGURE_TOTP" "$totp_patch" >/dev/null
+
+  # 3. Ensure default-roles-gai grants zero realm roles so ungrouped users get zero role claims (AC 3).
+  local default_composites
+  default_composites="$(kc_api "$token" GET "/admin/realms/gai/roles/default-roles-gai/composites")"
+  if jq -e 'length > 0' <<<"$default_composites" >/dev/null; then
+    kc_api "$token" DELETE "/admin/realms/gai/roles/default-roles-gai/composites" "$default_composites" >/dev/null
+  fi
+
+  # 4. Ensure all 7 GAI roles + final-approver exist, and 7 groups have expected role mappings.
+  local role
+  for role in "${GAI_ROLES[@]}" final-approver; do
+    if ! kc_api "$token" GET "/admin/realms/gai/roles/${role}" >/dev/null 2>&1; then
+      kc_api "$token" POST "/admin/realms/gai/roles" "$(jq -n --arg r "$role" '{name: $r}')" >/dev/null
+    fi
+  done
+
+  local gid role_obj fa_obj current_roles
+  fa_obj="$(kc_api "$token" GET "/admin/realms/gai/roles/final-approver" | jq -c '{id, name}')"
+  for role in "${GAI_ROLES[@]}"; do
+    gid="$(kc_group_id "$token" "$role" || true)"
+    if [[ -z "$gid" ]]; then
+      kc_api "$token" POST "/admin/realms/gai/groups" "$(jq -n --arg g "$role" '{name: $g}')" >/dev/null
+      gid="$(kc_group_id "$token" "$role")"
+    fi
+    role_obj="$(kc_api "$token" GET "/admin/realms/gai/roles/${role}" | jq -c '{id, name}')"
+    current_roles="$(kc_api "$token" GET "/admin/realms/gai/groups/${gid}/role-mappings/realm")"
+    if ! jq -e --arg r "$role" '.[] | select(.name == $r)' <<<"$current_roles" >/dev/null; then
+      kc_api "$token" POST "/admin/realms/gai/groups/${gid}/role-mappings/realm" "[$role_obj]" >/dev/null
+    fi
+    if is_final_approver_role "$role"; then
+      if ! jq -e '.[] | select(.name == "final-approver")' <<<"$current_roles" >/dev/null; then
+        kc_api "$token" POST "/admin/realms/gai/groups/${gid}/role-mappings/realm" "[$fa_obj]" >/dev/null
+      fi
+    fi
+  done
+
+  # 5. Sync gai-portal redirect URIs / web origins and gai-api client secret from OpenBao.
+  local portal_cid portal_json portal_patch api_cid api_secret api_json api_patch
+  portal_cid="$(kc_api "$token" GET "/admin/realms/gai/clients?clientId=gai-portal" \
+    | jq -er '.[] | select(.clientId == "gai-portal") | .id' | head -n1)"
+  portal_json="$(kc_api "$token" GET "/admin/realms/gai/clients/${portal_cid}")"
+  portal_patch="$(jq -c --arg h "https://${GAI_PORTAL_HOST}" '
+    .rootUrl = $h
+    | .redirectUris = [$h + "/*"]
+    | .webOrigins = [$h]
+    | .fullScopeAllowed = false
+    | .attributes = ((.attributes // {}) + {"pkce.code.challenge.method": "S256", "post.logout.redirect.uris": ($h + "/*")})
+  ' <<<"$portal_json")"
+  kc_api "$token" PUT "/admin/realms/gai/clients/${portal_cid}" "$portal_patch" >/dev/null
+
+  api_cid="$(kc_api "$token" GET "/admin/realms/gai/clients?clientId=gai-api" \
+    | jq -er '.[] | select(.clientId == "gai-api") | .id' | head -n1)"
+  api_secret="$(secret_get KEYCLOAK_API_CLIENT_SECRET)" || die "KEYCLOAK_API_CLIENT_SECRET missing."
+  api_json="$(kc_api "$token" GET "/admin/realms/gai/clients/${api_cid}")"
+  api_patch="$(jq -c --arg sec "$api_secret" '.publicClient = false | .secret = $sec' <<<"$api_json")"
+  kc_api "$token" PUT "/admin/realms/gai/clients/${api_cid}" "$api_patch" >/dev/null
+
+  # 6. Create break-glass gai-admin user ONCE if absent (never reset existing user password/MFA).
+  local ga_uid ga_pw ga_gid
+  ga_uid="$(kc_user_id "$token" "gai-admin")"
+  if [[ -z "$ga_uid" ]]; then
+    ga_pw="$(secret_get GAI_ADMIN_PASSWORD)" || die "GAI_ADMIN_PASSWORD missing."
+    kc_api "$token" POST "/admin/realms/gai/users" \
+      '{"username":"gai-admin","enabled":true,"requiredActions":["UPDATE_PASSWORD","CONFIGURE_TOTP"]}' >/dev/null
+    ga_uid="$(kc_user_id "$token" "gai-admin")"
+    [[ -n "$ga_uid" ]] || die "Failed to look up newly created gai-admin user."
+    kc_api "$token" PUT "/admin/realms/gai/users/${ga_uid}/reset-password" \
+      "$(jq -n --arg pw "$ga_pw" '{type: "password", value: $pw, temporary: false}')" >/dev/null
+    ga_gid="$(kc_group_id "$token" "gai-admin")"
+    kc_api "$token" PUT "/admin/realms/gai/users/${ga_uid}/groups/${ga_gid}" >/dev/null
+    ok "Created break-glass Keycloak user 'gai-admin' (requires password change + TOTP on first login)"
+  fi
+
+  # 7. Ensure dedicated disabled ungrouped probe user gai-doctor-probe exists with zero groups/creds.
+  local probe_uid probe_groups g_rem
+  probe_uid="$(kc_user_id "$token" "gai-doctor-probe")"
+  if [[ -z "$probe_uid" ]]; then
+    kc_api "$token" POST "/admin/realms/gai/users" \
+      '{"username":"gai-doctor-probe","enabled":false,"requiredActions":[]}' >/dev/null
+    probe_uid="$(kc_user_id "$token" "gai-doctor-probe")"
+  else
+    kc_api "$token" PUT "/admin/realms/gai/users/${probe_uid}" '{"enabled":false,"requiredActions":[]}' >/dev/null
+    probe_groups="$(kc_api "$token" GET "/admin/realms/gai/users/${probe_uid}/groups")"
+    for g_rem in $(jq -r '.[].id' <<<"$probe_groups"); do
+      kc_api "$token" DELETE "/admin/realms/gai/users/${probe_uid}/groups/${g_rem}" >/dev/null
+    done
+  fi
+
+  # 8. Condition 5: re-apply CONFIGURE_TOTP to every final-approver group member lacking OTP/WebAuthn.
+  local fa_uid updated_fa=0
+  for role in "${GAI_FINAL_APPROVER_ROLES[@]}"; do
+    gid="$(kc_group_id "$token" "$role")"
+    while IFS= read -r fa_uid; do
+      [[ -z "$fa_uid" ]] && continue
+      if ! kc_user_has_mfa "$token" "$fa_uid"; then
+        kc_ensure_configure_totp "$token" "$fa_uid"
+        updated_fa=$((updated_fa + 1))
+      fi
+    done < <(kc_api "$token" GET "/admin/realms/gai/groups/${gid}/members?max=500" \
+      | jq -r '.[].id')
+  done
+
+  # 9. Keep disabled LDAPS federation config aligned with gai.env (never enabling it automatically).
+  local ldap_comp ldap_id ldap_patch
+  ldap_comp="$(kc_api "$token" GET "/admin/realms/gai/components?type=org.keycloak.storage.UserStorageProvider" \
+    | jq -c '[.[] | select(.name == "ad-ldaps")][0] // empty')"
+  if [[ -n "$ldap_comp" ]] && [[ -n "${GAI_AD_URL:-}${GAI_AD_BASE_DN:-}${GAI_AD_BIND_DN:-}" ]]; then
+    ldap_id="$(jq -r '.id' <<<"$ldap_comp")"
+    ldap_patch="$(jq -c \
+      --arg url "${GAI_AD_URL:-ldaps://ad.example.com:636}" \
+      --arg base "${GAI_AD_BASE_DN:-OU=Users,DC=example,DC=com}" \
+      --arg bind "${GAI_AD_BIND_DN:-CN=svc-gai-ldap,OU=ServiceAccounts,DC=example,DC=com}" '
+      .config.enabled = ["false"]
+      | .config.connectionUrl = [$url]
+      | .config.usersDn = [$base]
+      | .config.bindDn = [$bind]
+    ' <<<"$ldap_comp")"
+    kc_api "$token" PUT "/admin/realms/gai/components/${ldap_id}" "$ldap_patch" >/dev/null
+  fi
+
+  ok "Keycloak realm 'gai' synced (MFA mode: ${GAI_PORTAL_MFA}, final-approvers checked: ${updated_fa} requiring TOTP)"
+}
+
+export_caddy_root_ca() {
+  portal_env_defaults
+  [[ "$GAI_TLS_MODE" == "internal" ]] || return 0
+  local cid crt="/data/caddy/pki/authorities/local/root.crt"
+  cid="gai-caddy-1"
+  # Ensure Caddy has initialized its local root CA.
+  for _ in $(seq 1 15); do
+    if docker exec "$cid" test -s "$crt" 2>/dev/null; then
+      break
+    fi
+    sleep 1
+  done
+  docker cp "${cid}:${crt}" "$GAI_ETC/caddy-root.crt"
+  chmod 644 "$GAI_ETC/caddy-root.crt"
+  install -m 644 "$GAI_ETC/caddy-root.crt" /usr/local/share/ca-certificates/gai-caddy-root.crt
+  update-ca-certificates >/dev/null
+  ok "Exported Caddy internal root CA to $GAI_ETC/caddy-root.crt and system trust store"
+}
+
 setup_services() {
   log "Starting NetBox (first start runs its migrations; can take up to 15 minutes)"
   # NetBox alone first: `up` of the worker would give up as soon as NetBox reports unhealthy.
@@ -165,12 +427,26 @@ setup_services() {
   compose up -d batfish
   wait_healthy batfish 120
   ok "Batfish is running"
+
+  log "Starting OPA, Temporal, Temporal UI, Keycloak, and Caddy"
+  compose up -d opa temporal
+  wait_healthy opa 60
+  wait_healthy temporal 240
+  setup_temporal_namespace
+  compose up -d temporal-ui keycloak
+  wait_healthy temporal-ui 60
+  wait_healthy keycloak 240
+  setup_keycloak
+  compose up -d caddy
+  wait_healthy caddy 60
+  export_caddy_root_ca
+  ok "Platform stack (OPA, Temporal, Keycloak, Caddy) is up"
 }
 
 # ---------------------------------------------------------------- 6. scheduled FCR jobs
 setup_automation() {
   log "Setting up the scheduled FCR jobs (inbox every minute, NetBox sync every 30 minutes)"
-  local user="${GAI_JOBS_USER:-gai}" req t nb_addr
+  local user="${GAI_JOBS_USER:-gai}" req t
   getent group "$GAI_JOBS_GROUP" >/dev/null || groupadd --system "$GAI_JOBS_GROUP"
   if ! id "$user" >/dev/null 2>&1; then
     [[ "$user" == gai ]] || die "GAI_JOBS_USER=$user (gai.env) is not a user on this VM."
@@ -203,10 +479,8 @@ setup_automation() {
     warn "List your devices in $GAI_JOBS_ETC/devices.toml (the example's addresses are placeholders)."
   fi
   if [[ ! -f "$GAI_JOBS_ETC/jobs.env" ]]; then
-    # NetBox listens on GAI_BIND_ADDR; 0.0.0.0 (every interface) includes 127.0.0.1.
-    nb_addr="${GAI_BIND_ADDR:-127.0.0.1}"
-    [[ "$nb_addr" == "0.0.0.0" ]] && nb_addr=127.0.0.1
-    ( umask 077; sed -e "s/@NETBOX_ADDR@/$nb_addr/" -e "s/@NETBOX_PORT@/${NETBOX_PORT:-8000}/" \
+    # NetBox is bound on loopback 127.0.0.1:${NETBOX_PORT:-8000}.
+    ( umask 077; sed -e "s/@NETBOX_ADDR@/127.0.0.1/" -e "s/@NETBOX_PORT@/${NETBOX_PORT:-8000}/" \
         "$GAI_ROOT/deploy/jobs.env.example" > "$GAI_JOBS_ETC/jobs.env" )
     warn "Fill in the credentials in $GAI_JOBS_ETC/jobs.env (root only)."
   fi
@@ -237,12 +511,15 @@ health_check() {
 }
 
 summary() {
-  local addr="${GAI_BIND_ADDR:-127.0.0.1}"
-  [[ "$addr" == "0.0.0.0" ]] && addr="$(hostname -I | awk '{print $1}')"
+  portal_env_defaults
   cat <<EOF
 
-GAI foundation is installed.
-  NetBox:        http://$addr:${NETBOX_PORT:-8000}   (user: admin, password: sudo gaictl secret NETBOX_ADMIN_PASSWORD)
+GAI platform stack is installed.
+  Portal:        https://${GAI_PORTAL_HOST}   (placeholder until WP-10 T4)
+  Auth (OIDC):   https://${GAI_AUTH_HOST}/realms/gai/.well-known/openid-configuration
+  NetBox:        https://${GAI_NETBOX_HOST}   (user: admin, password: sudo gaictl secret NETBOX_ADMIN_PASSWORD)
+  Break-glass:   gai-admin (password: sudo gaictl secret GAI_ADMIN_PASSWORD)
+  Root CA cert:  $GAI_ETC/caddy-root.crt   (when GAI_TLS_MODE=internal)
   FCR inbox:     $GAI_JOBS/input/fcr   (results in $GAI_JOBS/output/fcr; how-to 07)
   Devices:       $GAI_JOBS_ETC/devices.toml   Credentials: $GAI_JOBS_ETC/jobs.env (root only)
   Job logs:      journalctl -u gai-fcr-inbox -f
@@ -295,6 +572,7 @@ case "$MODE" in
   upgrade)
     load_config
     log "Upgrading to $(git -C "$GAI_ROOT" describe --tags --always 2>/dev/null || echo unknown)"
+    ensure_firewall_ports
     # In this process, so the OpenBao token it loads is still set for setup_databases.
     start_core
     do_backup
