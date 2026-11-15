@@ -1,9 +1,15 @@
 """Sanitize fixture files (JSON and text) to remove secrets, public IPs, and proprietary names.
 
 Rules:
-- IPv4 addresses mapped consistently into 198.51.100.0/24 or 10.0.0.0/8 (preserving masks and wildcards).
+- IPv4 addresses mapped consistently, keeping the network structure: each private /16 to its own
+  10.N.0.0/16 and each public /24 to its own /24 in 172.16.0.0/12, host bits kept, so a subnet
+  still contains its hosts and gateways (masks, wildcards, multicast and RFC 5737 kept as is).
 - Hostnames and FQDNs mapped to host-N.example.com.
 - Object/rule/policy/zone names mapped to stable NAME_<6 hex of sha256> (preserving Cisco built-ins).
+  In ASA text, every name the configuration defines (nameif, objects, object-groups, ACLs,
+  route-maps, tunnel-groups, policies, users...) is learned first and replaced everywhere it
+  appears, in every file of one recording, as ZONE_/OBJ_/ACL_/RM_/NAME_<6 hex>.
+- Descriptions, remarks, serial numbers, activation keys, keys and certificate data -> REDACTED.
 - UUIDs mapped consistently to new valid UUIDs.
 - Sensitive fields (passwords, serial numbers, smart account names, banners, remarks) -> REDACTED.
 - Refuses to write and exits non-zero if any public IPv4 or secret pattern remains after sanitizing.
@@ -136,6 +142,46 @@ SECRET_ALLOW = re.compile(
 
 UUID_RE = re.compile(r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\b")
 IPV4_RE = re.compile(r"(?<![\d.])(\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3})(?![\d.])")
+TOKEN_RE = re.compile(r"[A-Za-z0-9_.\-/+@#$]+")
+_MAPPED_NAME_RE = re.compile(r"^(?:NAME|ZONE|OBJ|ACL|RM)_[0-9a-f]{6}$")
+_RFC5737 = ("198.51.100.", "192.0.2.", "203.0.113.")
+_SHARED = ipaddress.ip_network("100.64.0.0/10")
+
+# ASA words that must never be treated as a learned name, even if something is called that.
+ASA_KEYWORDS = {
+    "access-list", "any4", "any6", "echo", "echo-reply", "eq", "gt", "lt", "neq", "range", "host", "object",
+    "object-group", "interface", "line", "in", "out", "log", "inactive", "remark", "network", "service",
+    "protocol", "icmp-type", "time-range", "user", "security-group", "fqdn", "subnet", "nat", "match",
+    "set", "route-map", "global_policy", "inspection_default", "class-default", "preset_dns_map",
+    "dfltgrppolicy", "defaultragroup", "defaultl2lgroup", "defaultwebvpngroup", "local", "none", "enable",
+    "redacted",
+}
+
+# Lines (or the part after a keyword) whose free text is replaced by REDACTED.
+_REDACT_LINE = [
+    (re.compile(r"^(\s*description\s+).*$"), r"\1REDACTED"),
+    (re.compile(r"\b(remark\s+).*$"), r"\1REDACTED"),
+    (re.compile(r"(?i)^([:\s]*Serial Number:\s*).*$"), r"\1REDACTED"),
+    (re.compile(r"(?i)^([:\s]*Running (?:Permanent |Timebased )?Activation Key:\s*).*$"), r"\1REDACTED"),
+    (re.compile(r"(?i)^(Configuration last modified by )\S+(.*)$"), r"\1REDACTED\2"),
+    (re.compile(r"^(\s*key)\s+\S+.*$"), r"\1 REDACTED"),
+    (re.compile(r"(?i)\b(ntp authentication-key\s+\d+\s+\S+)\s+\S+"), r"\1 REDACTED"),
+    (re.compile(r"(?i)\b(ikev[12] (?:local|remote)-authentication pre-shared-key)\s+\S+"), r"\1 REDACTED"),
+    (re.compile(r"^(\s+)(?:[0-9a-fA-F]{8}\s*){2,}$"), r"\1REDACTED"),  # certificate hex data
+]
+
+# Where the ASA configuration defines a name: (pattern, prefix of the mapped name).
+_ASA_NAME_DEFS = [
+    (re.compile(r"^\s*nameif\s+(\S+)", re.M), "ZONE"),
+    (re.compile(r"^object(?:-group)?\s+\S+\s+(\S+)", re.M), "OBJ"),
+    (re.compile(r"^access-list\s+(\S+)\s", re.M), "ACL"),
+    (re.compile(r"^route-map\s+(\S+)\s", re.M), "RM"),
+    (re.compile(r"^(?:tunnel-group|group-policy|time-range|aaa-server|username|crypto (?:dynamic-)?map"
+                r"|crypto ipsec (?:ikev[12] ipsec-proposal|transform-set)|class-map(?:\s+type\s+\S+)?"
+                r"(?:\s+match-\S+)?|policy-map(?:\s+type\s+\S+)?|ldap attribute-map|webvpn import"
+                r"|crypto ca trustpoint|monitor-interface)\s+(\S+)", re.M), "NAME"),
+    (re.compile(r"^name\s+\S+\s+(\S+)", re.M), "NAME"),
+]
 
 
 class SanitizationRefusalError(Exception):
@@ -151,6 +197,8 @@ class Sanitizer:
         self.uuid_map: dict[str, str] = {}
         self.hostname_map: dict[str, str] = {}
         self.name_map: dict[str, str] = {}
+        self.asa_names: dict[str, str] = {}  # raw name the ASA config defines -> mapped name
+        self._blocks: dict[str, dict[str, int]] = {"private": {}, "public": {}}
 
     def map_uuid(self, raw_uuid: str) -> str:
         lower_uuid = raw_uuid.lower()
@@ -163,6 +211,23 @@ class Sanitizer:
             self.uuid_map[lower_uuid] = mapped
         return self.uuid_map[lower_uuid]
 
+    def _slot(self, kind: str, block: str, size: int, avoid: int | None = None) -> int:
+        """A stable slot for an address block; distinct blocks never share one within a recording.
+
+        ``avoid`` is the slot that would map the block onto itself (a real address left unchanged).
+        """
+        taken = self._blocks[kind]
+        if block not in taken:
+            seed = f"{self.salt}:{kind}:{block}".encode()
+            slot = int.from_bytes(hashlib.md5(seed, usedforsecurity=False).digest()[:4], "big") % size
+            used = set(taken.values()) | ({avoid} if avoid is not None else set())
+            if len(used) >= size:
+                raise SanitizationRefusalError(f"Too many distinct {kind} address blocks to map")
+            while slot in used:
+                slot = (slot + 1) % size
+            taken[block] = slot
+        return taken[block]
+
     def map_ipv4(self, raw_ip: str) -> str:
         if raw_ip in PRESERVED_IPS:
             return raw_ip
@@ -170,7 +235,7 @@ class Sanitizer:
         if raw_ip in self.ip_map:
             return self.ip_map[raw_ip]
 
-        if raw_ip.startswith(("198.51.100.", "192.0.2.", "203.0.113.", "10.254.")):
+        if raw_ip.startswith(_RFC5737):
             self.ip_map[raw_ip] = raw_ip
             return raw_ip
 
@@ -179,16 +244,17 @@ class Sanitizer:
         except ValueError:
             return raw_ip
 
-        seed = f"{self.salt}:ip:{raw_ip}".encode()
-        num = int.from_bytes(hashlib.md5(seed, usedforsecurity=False).digest()[:4], "big")
-        octets = [int(p) for p in raw_ip.split(".")]
-        last_octet = octets[3]
+        o = [int(p) for p in raw_ip.split(".")]
+        if o[0] == 0 or o[0] >= 224 or ip_obj.is_loopback or ip_obj.is_link_local:
+            return raw_ip  # wildcards, masks, multicast, loopback: not identifying
 
-        if ip_obj.is_private:
-            o3 = (num >> 8) % 254 + 1
-            mapped = f"10.254.{o3}.{last_octet}"
+        # Keep the host part so every subnet still contains its own hosts and gateways.
+        if ip_obj.is_private or ip_obj in _SHARED:
+            avoid = o[1] - 1 if o[0] == 10 else None
+            mapped = f"10.{self._slot('private', f'{o[0]}.{o[1]}', 255, avoid) + 1}.{o[2]}.{o[3]}"
         else:
-            mapped = f"198.51.100.{last_octet if 1 <= last_octet <= 254 else (num % 240) + 10}"
+            k = self._slot("public", f"{o[0]}.{o[1]}.{o[2]}", 4096)
+            mapped = f"172.{16 + k // 256}.{k % 256}.{o[3]}"
 
         self.ip_map[raw_ip] = mapped
         return mapped
@@ -217,7 +283,31 @@ class Sanitizer:
         self.name_map[raw_name] = mapped
         return mapped
 
+    def learn_asa_names(self, text: str) -> None:
+        """Remember every name an ASA configuration defines, so all outputs replace it the same way."""
+        if m := re.search(r"(?im)^hostname\s+(\S+)", text):
+            raw = m.group(1)
+            if not raw.lower().endswith(".example.com"):
+                self.asa_names[raw] = self.map_hostname(raw)
+        for pattern, prefix in _ASA_NAME_DEFS:
+            for raw in pattern.findall(text):
+                low = raw.lower()
+                if (raw in self.asa_names or low in CISCO_BUILTINS or low in ASA_KEYWORDS
+                        or _MAPPED_NAME_RE.match(raw) or raw.isdigit()):
+                    continue
+                h = hashlib.sha256(f"{self.salt}:name:{raw}".encode()).hexdigest()[:6]
+                self.asa_names[raw] = f"{prefix}_{h}"
+
+    def _replace_names(self, line: str) -> str:
+        if not self.asa_names:
+            return line
+        return TOKEN_RE.sub(lambda m: self.asa_names.get(m.group(0), m.group(0)), line)
+
     def sanitize_text(self, text: str) -> str:
+        self.learn_asa_names(text)
+        if m := re.search(r"(?m)^(\S+) up \d+ (?:sec|min|hour|day|week|year)", text):  # show version
+            if not m.group(1).lower().endswith(".example.com") and m.group(1) not in self.asa_names:
+                self.asa_names[m.group(1)] = self.map_hostname(m.group(1))
         lines: list[str] = []
         for line in text.splitlines():
             if line.startswith((": Saved", ": Written by")):
@@ -255,10 +345,15 @@ class Sanitizer:
                 line,
             )
 
+            for pattern, repl in _REDACT_LINE:
+                line = pattern.sub(repl, line)
+
             m_host = re.match(r"(?i)^(hostname\s+)(\S+)", line)
             if m_host:
                 new_h = self.map_hostname(m_host.group(2))
                 line = f"{m_host.group(1)}{new_h}"
+            else:
+                line = self._replace_names(line)
 
             line = UUID_RE.sub(lambda m: self.map_uuid(m.group(0)), line)
             line = IPV4_RE.sub(lambda m: self.map_ipv4(m.group(0)), line)
@@ -309,6 +404,11 @@ class Sanitizer:
                         f"Refusing output: possible unredacted secret found: {m.group(0)!r}"
                     )
 
+        if self.asa_names:
+            for token in TOKEN_RE.findall(text):
+                if token in self.asa_names and token != self.asa_names[token]:
+                    raise SanitizationRefusalError(f"Refusing output: configuration name {token!r} left in")
+
         for raw in IPV4_RE.findall(text):
             try:
                 ip = ipaddress.ip_address(raw)
@@ -322,9 +422,13 @@ class Sanitizer:
                 )
 
 
-def sanitize_content(content: str, is_json: bool | None = None) -> str:
-    """Sanitize content string (JSON or plain text) and return sanitized string."""
-    sanitizer = Sanitizer()
+def sanitize_content(content: str, is_json: bool | None = None, sanitizer: Sanitizer | None = None) -> str:
+    """Sanitize content string (JSON or plain text) and return sanitized string.
+
+    Pass one ``sanitizer`` for every file of a recording so names and addresses map the same way
+    in all of them.
+    """
+    sanitizer = sanitizer or Sanitizer()
     if is_json is None:
         trimmed = content.strip()
         is_json = (trimmed.startswith("{") and trimmed.endswith("}")) or (

@@ -13,8 +13,13 @@ dependencies = [
     "psycopg[binary]==3.2.10",
     "requests==2.32.5",
     "netmiko==4.8.0",
+    # paramiko 5 dropped the SHA-1 "ssh-rsa" host key, the only one many ASAs offer
+    "paramiko==4.0.0",
     "pynetbox==7.9.0",
     "pyyaml==6.0.3",
+    "python-docx==1.2.0",
+    # DNS names in FCRs: aliases and TTLs (the standard library can't show them); ISC licence
+    "dnspython==2.8.0",
 ]
 
 [project.optional-dependencies]

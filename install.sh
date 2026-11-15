@@ -62,7 +62,7 @@ install_base() {
   log "Installing base packages and Docker"
   export DEBIAN_FRONTEND=noninteractive
   apt-get update -q
-  apt-get install -y -q ca-certificates curl gnupg jq git ufw openssl
+  apt-get install -y -q ca-certificates curl gnupg jq git ufw openssl python3-venv
   if ! command -v docker >/dev/null || ! docker compose version >/dev/null 2>&1; then
     install -m 0755 -d /etc/apt/keyrings
     curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
@@ -167,7 +167,70 @@ setup_services() {
   ok "Batfish is running"
 }
 
-# ---------------------------------------------------------------- 6. health check
+# ---------------------------------------------------------------- 6. scheduled FCR jobs
+setup_automation() {
+  log "Setting up the scheduled FCR jobs (inbox every minute, NetBox sync every 30 minutes)"
+  local user="${GAI_JOBS_USER:-gai}" req t nb_addr
+  getent group "$GAI_JOBS_GROUP" >/dev/null || groupadd --system "$GAI_JOBS_GROUP"
+  if ! id "$user" >/dev/null 2>&1; then
+    [[ "$user" == gai ]] || die "GAI_JOBS_USER=$user (gai.env) is not a user on this VM."
+    useradd --system --gid "$GAI_JOBS_GROUP" --home-dir "$GAI_JOBS" --no-create-home \
+      --shell /usr/sbin/nologin gai
+  fi
+  usermod -aG "$GAI_JOBS_GROUP" "$user"
+  # The engineer running the installer may drop FCRs in the inbox and read the results.
+  if [[ -n "${SUDO_USER:-}" && "$SUDO_USER" != root ]]; then usermod -aG "$GAI_JOBS_GROUP" "$SUDO_USER"; fi
+  runuser -u "$user" -- test -r "$GAI_ROOT/scripts/fcr-inbox-poll.py" \
+    || die "User $user cannot read $GAI_ROOT. Set GAI_JOBS_USER=<your user> in gai.env (GAI in a home folder), or keep GAI in a folder everyone can read, such as /opt/gai."
+
+  install -d -m 2770 -o "$user" -g "$GAI_JOBS_GROUP" "$GAI_JOBS" "$GAI_JOBS/input" "$GAI_JOBS/input/fcr" \
+    "$GAI_JOBS/output"
+  install -d -m 750 -o root -g "$GAI_JOBS_GROUP" "$GAI_JOBS_ETC"
+
+  # Python for the scripts, with the versions pinned in pyproject.toml.
+  [[ -x "$GAI_VENV/bin/python" ]] || python3 -m venv "$GAI_VENV"
+  req="$(mktemp)"
+  python3 -c 'import sys, tomllib; print("\n".join(tomllib.load(open(sys.argv[1], "rb"))["project"]["dependencies"]))' \
+    "$GAI_ROOT/pyproject.toml" > "$req"
+  "$GAI_VENV/bin/pip" install -q --disable-pip-version-check -r "$req" \
+    || die "Installing the Python packages failed (internet or proxy access to pypi.org needed)."
+  rm -f "$req"
+  ok "Python for the scripts in $GAI_VENV"
+
+  # Settings, created once and never overwritten.
+  if [[ ! -f "$GAI_JOBS_ETC/devices.toml" ]]; then
+    install -m 640 -o root -g "$GAI_JOBS_GROUP" "$GAI_ROOT/deploy/devices.example.toml" "$GAI_JOBS_ETC/devices.toml"
+    warn "List your devices in $GAI_JOBS_ETC/devices.toml (the example's addresses are placeholders)."
+  fi
+  if [[ ! -f "$GAI_JOBS_ETC/jobs.env" ]]; then
+    # NetBox listens on GAI_BIND_ADDR; 0.0.0.0 (every interface) includes 127.0.0.1.
+    nb_addr="${GAI_BIND_ADDR:-127.0.0.1}"
+    [[ "$nb_addr" == "0.0.0.0" ]] && nb_addr=127.0.0.1
+    ( umask 077; sed -e "s/@NETBOX_ADDR@/$nb_addr/" -e "s/@NETBOX_PORT@/${NETBOX_PORT:-8000}/" \
+        "$GAI_ROOT/deploy/jobs.env.example" > "$GAI_JOBS_ETC/jobs.env" )
+    warn "Fill in the credentials in $GAI_JOBS_ETC/jobs.env (root only)."
+  fi
+  chown root:root "$GAI_JOBS_ETC/jobs.env"
+  chmod 600 "$GAI_JOBS_ETC/jobs.env"
+
+  # A read-only OpenBao token for the day the credentials move there (how-to 07 Part F).
+  bao_jobs_token "$GAI_JOBS_ETC/bao-jobs.token" "$user"
+
+  for t in "${GAI_JOB_TIMERS[@]}"; do
+    sed -e "s#@GAI_ROOT@#$GAI_ROOT#g" -e "s#@GAI_JOBS_USER@#$user#g" -e "s#@GAI_JOBS_ETC@#$GAI_JOBS_ETC#g" \
+        -e "s#@GAI_JOBS@#$GAI_JOBS#g" -e "s#@GAI_VENV@#$GAI_VENV#g" \
+        "$GAI_ROOT/deploy/systemd/$t.service" > "/etc/systemd/system/$t.service"
+    install -m 644 "$GAI_ROOT/deploy/systemd/$t.timer" "/etc/systemd/system/$t.timer"
+  done
+  systemctl daemon-reload
+  for t in "${GAI_JOB_TIMERS[@]}"; do systemctl enable --now "$t.timer" >/dev/null; done
+  ok "Timers on: gai-fcr-inbox (every minute), gai-netbox-sync (every 30 minutes), running as $user"
+  if [[ -n "${SUDO_USER:-}" && -e "$(getent passwd "$SUDO_USER" | cut -d: -f6)/.config/systemd/user/gai-fcr-inbox.timer" ]]; then
+    warn "$SUDO_USER also has the lab's own timers: remove them so only one inbox runs: deploy/systemd/user/install-timers.sh --remove"
+  fi
+}
+
+# ---------------------------------------------------------------- 7. health check
 health_check() {
   log "Health check"
   "$GAI_ROOT/bin/gaictl" doctor
@@ -180,6 +243,9 @@ summary() {
 
 GAI foundation is installed.
   NetBox:        http://$addr:${NETBOX_PORT:-8000}   (user: admin, password: sudo gaictl secret NETBOX_ADMIN_PASSWORD)
+  FCR inbox:     $GAI_JOBS/input/fcr   (results in $GAI_JOBS/output/fcr; how-to 07)
+  Devices:       $GAI_JOBS_ETC/devices.toml   Credentials: $GAI_JOBS_ETC/jobs.env (root only)
+  Job logs:      journalctl -u gai-fcr-inbox -f
   Status:        sudo gaictl status
   Health:        sudo gaictl doctor
   Install log:   $LOG_FILE
@@ -222,6 +288,7 @@ case "$MODE" in
     setup_databases
     setup_services
     install_gaictl
+    setup_automation
     health_check
     summary
     ;;
@@ -235,6 +302,7 @@ case "$MODE" in
     compose pull --quiet
     setup_services
     install_gaictl
+    setup_automation
     health_check
     ok "Upgrade complete"
     ;;
@@ -252,8 +320,13 @@ case "$MODE" in
     else
       compose --profile tools down
     fi
+    for t in "${GAI_JOB_TIMERS[@]}"; do
+      systemctl disable --now "$t.timer" 2>/dev/null || true
+      rm -f "/etc/systemd/system/$t.service" "/etc/systemd/system/$t.timer"
+    done
     systemctl disable --now gai.service 2>/dev/null || true
     rm -f /usr/local/bin/gaictl /etc/systemd/system/gai.service
+    # Kept: the FCRs and their results ($GAI_JOBS), the settings ($GAI_JOBS_ETC), the gai user.
     ok "GAI removed$( (( PURGE )) && echo ' with all data' || echo '; data volumes kept')"
     ;;
 esac

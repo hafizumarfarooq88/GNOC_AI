@@ -8,6 +8,8 @@
 #   gaictl stop                   stop the whole stack (data is kept)
 #   gaictl unseal                 unseal OpenBao after a reboot (manual-unseal mode)
 #   gaictl secret <NAME>          print one generated secret (e.g. NETBOX_ADMIN_PASSWORD)
+#   gaictl cred-put <ref>         store a device or NetBox credential in OpenBao (asks for it)
+#   gaictl cred-list              list the stored credential references (names only)
 #   gaictl support-bundle         logs + versions + health, secrets removed, for troubleshooting
 set -Eeuo pipefail
 
@@ -16,7 +18,7 @@ set -Eeuo pipefail
 
 SERVICES=(openbao postgres valkey netbox netbox-worker batfish)
 
-usage() { sed -n '2,11p' "$(readlink -f "$0")"; exit "${1:-0}"; }
+usage() { sed -n '2,13p' "$(readlink -f "$0")"; exit "${1:-0}"; }
 
 cmd_status() {
   load_config
@@ -78,6 +80,18 @@ PY
   ok "All checks passed"
 }
 
+cmd_cred_put() {
+  local ref="$1" user pass again
+  [[ "$ref" =~ ^[a-z0-9][a-z0-9_-]{0,63}$ ]] || die "A reference is lowercase letters, digits, - and _ (e.g. asa-lab)."
+  read -r -p "Username for $ref: " user
+  read -r -s -p "Password for $ref: " pass; echo >&2
+  read -r -s -p "Password again: " again; echo >&2
+  [[ -n "$user" && -n "$pass" ]] || die "Username and password are both needed."
+  [[ "$pass" == "$again" ]] || die "The passwords differ; nothing stored."
+  cred_put "$ref" "$user" "$pass"
+  ok "Stored $ref in OpenBao (secret/gai/creds/$ref). The scripts read it when GAI_SECRETS_BACKEND=openbao."
+}
+
 cmd_support_bundle() {
   load_config
   local out; out="$GAI_LIB/support-bundle-$(date +%Y%m%d-%H%M%S).tgz"
@@ -119,6 +133,8 @@ case "$cmd" in
   stop)           require_root; load_config; compose --profile tools down; ok "GAI stopped (data kept)" ;;
   unseal)         require_root; load_config; bao_unseal; render_stack_env ;;
   secret)         require_root; load_config; [[ $# -eq 1 ]] || usage 1; bao_login_token; secret_get "$1"; echo ;;
+  cred-put)       require_root; load_config; [[ $# -eq 1 ]] || usage 1; bao_login_token; cmd_cred_put "$1" ;;
+  cred-list)      require_root; load_config; bao_login_token; cred_list ;;
   support-bundle) require_root; cmd_support_bundle ;;
   -h|--help|help) usage 0 ;;
   *)              usage 1 ;;

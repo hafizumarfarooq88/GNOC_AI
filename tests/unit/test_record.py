@@ -86,7 +86,10 @@ def test_record_asa_outputs_mocked(tmp_path):
     out_dir = tmp_path / "fixtures" / "asa"
 
     mock_conn = MagicMock()
-    mock_conn.send_command.side_effect = lambda cmd: f"Output for {cmd}\ninterface GigabitEthernet0/0\n"
+    outputs = {"show running-config": "hostname CORP-FW1\ninterface GigabitEthernet0/0\n nameif CORP_DMZ\n",
+               "show version": "CORP-FW1 up 2 days 1 hour\nOutput for show version\n",
+               "show nameif": "GigabitEthernet0/0   CORP_DMZ   50\n"}
+    mock_conn.send_command.side_effect = lambda cmd, **kw: outputs[cmd]
 
     with patch("netmiko.ConnectHandler", return_value=mock_conn):
         res = record_asa_outputs(
@@ -101,6 +104,11 @@ def test_record_asa_outputs_mocked(tmp_path):
     show_ver_file = out_dir / "show_version.txt"
     assert show_ver_file.exists()
     assert "Output for show version" in show_ver_file.read_text(encoding="utf-8")
+    # Names learned from the running configuration are replaced in every file; the configuration
+    # itself was not asked for, so it is not written.
+    assert not (out_dir / "show_running-config.txt").exists()
+    text = show_ver_file.read_text(encoding="utf-8") + (out_dir / "show_nameif.txt").read_text(encoding="utf-8")
+    assert "CORP" not in text and "ZONE_" in text
 
 
 @responses.activate

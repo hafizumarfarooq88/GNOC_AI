@@ -5,8 +5,12 @@ and Docker. They are updated with every release that changes how GAI is installe
 
 | Guide | Use it to |
 | --- | --- |
+| [00 – GAI in plain words](00-gai-in-plain-words.md) | Start here: what GAI is, what every script does in plain language, and how to do each task by hand |
 | [01 – Deploy GAI on a new VM](01-deploy-gai-on-a-new-vm.md) | Build a GAI server from an empty VM: prepare Ubuntu, get the code, install, verify |
 | 02 – Run the collectors in the lab | *Written in WP-01 task T10* |
 | [03 – Set up the coding agents on the lab VM](03-set-up-coding-agents-on-the-lab-vm.md) | Install Antigravity CLI, Claude Code and their tools under a restricted user, lab VM only |
+| [05 – Run the ASA FCR demo](05-run-the-asa-fcr-demo.md) | Show GAI logging in to an ASA, discovering it, updating NetBox, checking FCR flows, validating with packet-tracer and preparing the configuration |
+| [06 – Run the FCR demos from a Word document](06-run-the-fcr-demos-from-word.md) | Read an FCR .docx and run GAI's scripts by hand (no AI), or let the GAI agent (Claude Code) do it, ending with the Word evidence report |
+| [07 – Process FCRs automatically from an inbox folder](07-process-fcrs-automatically.md) | Drop FCRs in a folder and let GAI find the right firewalls in NetBox and prepare them on each, every minute, without AI; keep NetBox up to date from every device |
 
 Also see [../operations.md](../operations.md) for day-to-day operations, backups and restore.

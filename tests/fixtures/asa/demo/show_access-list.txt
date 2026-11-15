@@ -1,0 +1,32 @@
+access-list cached ACL log flows: total 0, denied 0 (deny-flow-max 4096)
+            alert-interval 300
+access-list inside_access_in; 11 elements; name hash: 0x433a1af1
+access-list inside_access_in line 1 remark Web clients to DMZ web servers
+access-list inside_access_in line 2 extended permit tcp object-group WEB_CLIENTS object-group DMZ_WEB_SERVERS object-group WEB_PORTS (hitcnt=152) 0x2a4fb1c3
+  access-list inside_access_in line 2 extended permit tcp 10.10.0.0 255.255.255.0 host 10.20.10.10 eq www (hitcnt=40) 0x8e3b1a10
+  access-list inside_access_in line 2 extended permit tcp 10.10.0.0 255.255.255.0 host 10.20.10.10 eq https (hitcnt=88) 0x1c0e2f44
+  access-list inside_access_in line 2 extended permit tcp 10.10.0.0 255.255.255.0 host 10.20.10.11 eq www (hitcnt=3) 0x5d7a9b02
+  access-list inside_access_in line 2 extended permit tcp 10.10.0.0 255.255.255.0 host 10.20.10.11 eq https (hitcnt=21) 0x77e0c1d9
+  access-list inside_access_in line 2 extended permit tcp host 10.40.1.20 host 10.20.10.10 eq www (hitcnt=0) 0x0b3c5e6f
+  access-list inside_access_in line 2 extended permit tcp host 10.40.1.20 host 10.20.10.10 eq https (hitcnt=0) 0x4a1d2c3b
+  access-list inside_access_in line 2 extended permit tcp host 10.40.1.20 host 10.20.10.11 eq www (hitcnt=0) 0x9f8e7d6c
+  access-list inside_access_in line 2 extended permit tcp host 10.40.1.20 host 10.20.10.11 eq https (hitcnt=0) 0x3e2d1c0b
+access-list inside_access_in line 3 extended deny tcp any object DMZ_APP_DB eq sqlnet (hitcnt=7) 0x6b5a4f3e
+  access-list inside_access_in line 3 extended deny tcp any host 10.20.20.50 eq sqlnet (hitcnt=7) 0x6b5a4f3e
+access-list inside_access_in line 4 extended deny ip any any (hitcnt=1290) 0xd2c1b0a9
+access-list dmz-web_access_in; 2 elements; name hash: 0x51e2a7c0
+access-list dmz-web_access_in line 1 remark Web tier to app tier
+access-list dmz-web_access_in line 2 extended permit tcp host 10.20.10.10 host 10.20.20.30 eq 8443 (hitcnt=512) 0x1a2b3c4d
+access-list dmz-web_access_in line 3 extended deny ip any any (hitcnt=4) 0x5e6f7a8b
+access-list outside_access_in; 2 elements; name hash: 0x6892a938
+access-list outside_access_in line 1 extended permit tcp any object DMZ_WEB_01 eq https (hitcnt=20311) 0xa1b2c3d4
+  access-list outside_access_in line 1 extended permit tcp any host 10.20.10.10 eq https (hitcnt=20311) 0xa1b2c3d4
+access-list outside_access_in line 2 extended permit tcp host 203.0.113.10 host 10.20.20.30 eq 8443 (hitcnt=0) 0x3c4d5e6f
+access-list dmz-app_access_out; 2 elements; name hash: 0x7d8e9fa0
+access-list dmz-app_access_out line 1 remark Only the web tier reaches the app servers
+access-list dmz-app_access_out line 2 extended permit tcp 10.20.10.0 255.255.255.0 host 10.20.20.30 eq 8443 (hitcnt=498) 0x2b3c4d5e
+access-list dmz-app_access_out line 3 extended deny ip any any (hitcnt=61) 0x6f7a8b9c
+access-list PBR_BACKUP; 1 elements; name hash: 0x1f2e3d4c
+access-list PBR_BACKUP line 1 extended permit tcp 10.20.10.0 255.255.255.0 10.50.0.0 255.255.0.0 eq 873 (hitcnt=36) 0x5b6c7d8e
+access-list OSPF_REDIST; 1 elements; name hash: 0x9a8b7c6d
+access-list OSPF_REDIST line 1 standard permit 10.50.0.0 255.255.0.0 (hitcnt=0) 0x0e1f2a3b

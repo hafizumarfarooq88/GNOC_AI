@@ -10,6 +10,12 @@ GAI_RUN=/run/gai
 GAI_STACK_ENV="$GAI_RUN/stack.env"
 GAI_BAO_INIT="$GAI_ETC/openbao-init.json"
 COMPOSE_FILE="$GAI_ROOT/deploy/compose/docker-compose.yml"
+# Scheduled FCR jobs (fcr-inbox-poll.py, netbox-devices-sync.py): settings, work folders, Python.
+GAI_JOBS_ETC=/etc/gai-jobs              # jobs.env (root only), devices.toml, bao-jobs.token
+GAI_JOBS=/var/lib/gai-jobs              # input/fcr (the inbox) and output/
+GAI_VENV="$GAI_JOBS/venv"
+GAI_JOBS_GROUP=gai                      # the job user and the engineers who drop FCRs
+GAI_JOB_TIMERS=(gai-fcr-inbox gai-netbox-sync)
 
 # Secrets GAI generates and keeps in OpenBao (kv path secret/gai/<name>, field "value").
 GAI_SECRETS=(POSTGRES_SUPERUSER_PASSWORD GAI_DB_PASSWORD NETBOX_DB_PASSWORD VALKEY_PASSWORD
@@ -156,6 +162,33 @@ bao_login_token() {
 
 secret_get() { bao_exec kv get -field=value "secret/gai/$1" 2>/dev/null; }
 secret_put() { printf '%s' "$2" | bao_exec --stdin kv put "secret/gai/$1" value=- >/dev/null; }
+
+# Device credentials the scripts read (gai/secrets.py, GAI_SECRETS_BACKEND=openbao):
+# secret/gai/creds/<ref> with the fields username and password.
+cred_put() {
+  local ref="$1" user="$2" pass="$3"
+  # The password goes in on stdin (printf is a builtin), never on a command line.
+  printf '%s' "$pass" | jq -Rs --arg u "$user" '{username: $u, password: .}' \
+    | bao_exec --stdin kv put "secret/gai/creds/$ref" - >/dev/null
+}
+cred_list() { bao_exec kv list -format=json secret/gai/creds 2>/dev/null | jq -r '.[]' || true; }
+
+# A token that may only read secret/gai/creds/*, for the scheduled jobs. Periodic: each job run
+# renews it (deploy/systemd/gai-job), so it lasts while the timers run; if it lapses (VM off for
+# 30 days), install.sh --upgrade makes a new one.
+bao_jobs_token() {
+  local file="$1" owner="$2"
+  printf 'path "secret/data/gai/creds/*" {\n  capabilities = ["read"]\n}\n' \
+    | bao_exec --stdin policy write gai-jobs-read - >/dev/null
+  if [[ -s "$file" ]] && printf 'X-Vault-Token: %s\n' "$(<"$file")" \
+       | curl -sf -H @- http://127.0.0.1:8200/v1/auth/token/lookup-self >/dev/null; then
+    return 0
+  fi
+  ( umask 077; bao_exec token create -orphan -period=720h -policy=gai-jobs-read \
+      -display-name=gai-jobs -field=token > "$file" )
+  chown "$owner" "$file"
+  chmod 600 "$file"
+}
 
 # Twice as many random bytes as characters needed, so enough remain after removing + / =.
 gen_secret() { openssl rand -base64 $(( ${1:-40} * 2 )) | tr -dc 'A-Za-z0-9' | head -c "${1:-40}"; }

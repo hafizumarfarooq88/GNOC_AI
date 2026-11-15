@@ -9,7 +9,7 @@ with `#` are comments and don't need to be typed.
 | **Applies to** | GAI foundation release (build step 1) |
 | **Time needed** | About 45 minutes, most of it waiting for downloads |
 | **You need** | VM console or SSH access, a GitHub login to the GNOC_AI repo, internet access from the VM |
-| **Last updated** | 2026-10-17 |
+| **Last updated** | 2026-10-21 |
 
 **Conventions in this guide**
 
@@ -199,6 +199,7 @@ What to set:
 | `NETBOX_PORT` | Port for NetBox | `8000` |
 | `BATFISH_HEAP` | Memory for Batfish | `6g` with 32 GB RAM, `3g` with 16 GB |
 | `GAI_REACH_CHECK` | Firewall `ip:port` pairs the installer test-connects to (warnings only) | Your lab FMC `:443` and ASA `:22` |
+| `GAI_JOBS_USER` | The user the scheduled FCR jobs run as. `gai` is created for you. It must be able to read the GAI folder: keep `gai` when GAI is in `/opt/gai`; if GAI is in your home folder (some lab VMs), put your own user name | `gai` |
 
 `gai.env` holds no passwords. GAI generates them during install and stores them in
 OpenBao.
@@ -226,7 +227,14 @@ sudo ./install.sh --config gai.env
      installer waits up to 15 minutes.
   6. **`gaictl` and auto-start:** installs the `gaictl` command and a service that starts
      GAI after every reboot.
-  7. **Health check:** runs `gaictl doctor`.
+  7. **Scheduled FCR jobs:** creates the `gai` user and group (and adds you to the group),
+     a Python environment for GAI's scripts in `/var/lib/gai-jobs/venv`, the FCR inbox
+     `/var/lib/gai-jobs/input/fcr`, and the settings folder `/etc/gai-jobs` with
+     `devices.toml` (your devices) and `jobs.env` (their credentials, root only). Both are
+     created once and never overwritten. It then turns on two timers: the inbox every minute
+     and the NetBox sync every 30 minutes. They do nothing useful until you fill in the two
+     files: how-to 07, Part A.
+  8. **Health check:** runs `gaictl doctor`.
 - It ends with **"GAI foundation is installed."** and a summary.
 - Total time is usually 15 to 30 minutes, mostly downloading images. Don't close the SSH
   window. If the connection drops, reconnect and run the same command again; it picks up
@@ -293,6 +301,37 @@ sudo gaictl doctor
 - **Purpose:** runs every health check and prints `[ OK ]` or `FAILED` for each.
 - Expect: `All checks passed`.
 
+### D2a. Check the VM uses the company DNS servers
+
+```bash
+resolvectl dns
+resolvectl query <an internal server name>
+```
+
+- **Purpose:** GAI resolves the DNS names and URLs in FCRs with the VM's own DNS servers (not the
+  `127.0.0.53` stub, but the servers behind it), so they must be the same as the firewalls'
+  (`show running-config dns` on an ASA).
+- **Expected:** the first command lists the company DNS servers for the VM's network interface;
+  the second returns the server's internal address.
+- **If it shows public resolvers** (Cloudflare's or Google's) or the internal name fails: set the
+  servers in the netplan file (`ls /etc/netplan/`), under the interface:
+
+  ```yaml
+        nameservers:
+          addresses: [<DNS 1>, <DNS 2>]
+          search: [<company domain>]
+  ```
+
+  then apply and check again:
+
+  ```bash
+  sudo netplan apply
+  resolvectl dns
+  ```
+
+  `netplan apply` can drop your SSH session for a few seconds if the file has a mistake; run it
+  from the VM console if you can.
+
 ### D3. Open NetBox from your laptop
 
 With `GAI_BIND_ADDR=127.0.0.1`, NetBox is only reachable through an SSH tunnel (below).
@@ -320,6 +359,55 @@ ssh -L 8000:127.0.0.1:8000 <your-user>@<vm-ip>
 
 In your browser, go to **http://localhost:8000** and log in as `admin` with the
 password from above.
+
+### D3a. See OpenBao in a browser
+
+OpenBao (the vault that holds GAI's passwords) has a web page where you can see its status,
+the stored secrets and the access rules. Its port is published on the VM only
+(`127.0.0.1:8200`), never on the network, and it has no HTTPS yet, so you reach it through a
+tunnel, like NetBox above. The tunnel encrypts the traffic.
+
+**Option 1, VS Code** (if you use VS Code Remote-SSH to the VM):
+
+1. In the VS Code window connected to the VM, open the **Ports** tab (next to Terminal).
+2. Click **Forward a Port** and type `8200`.
+3. VS Code shows a local address such as `localhost:8200`. In your browser, open
+   **http://localhost:8200/ui** (use the port VS Code shows).
+
+**Option 2, a terminal on your laptop** (PowerShell or Windows Terminal, **not** a terminal
+that is already on the VM):
+
+```powershell
+ssh -L 18200:127.0.0.1:8200 <your-user>@<vm-ip>
+```
+
+- **Purpose:** forwards port 18200 on your laptop to OpenBao on the VM. Keep the window open.
+  Then open **http://localhost:18200/ui**.
+
+**Check the tunnel first:** `http://localhost:<port>/v1/sys/health` shows a line of text with
+`"sealed":false`. If that works, the tunnel is fine.
+
+**Sign in:** choose method **Token**. For a first look, an administrator can use the root token,
+on the VM:
+
+```bash
+sudo jq -r .root_token /etc/gai/openbao-init.json
+```
+
+- The root token can do **everything** in OpenBao. Copy it straight into the sign-in box; never
+  save it in a file, send it by email or chat, or paste it into an AI assistant. Sign out when
+  you are done. (Personal, time-limited tokens are planned, so the root token will not be needed.)
+- Where things are: **Secrets** → `secret/` → `gai/` (`creds/` holds device credentials);
+  **Policies** (for example `gai-jobs-read`, what the scheduled jobs may read).
+
+**If it fails**
+
+| You see | It means | Do this |
+| --- | --- | --- |
+| `bind [127.0.0.1]:…: Permission denied` | The `ssh -L` command ran **on the VM** (a VS Code terminal on the VM is on the VM), or your laptop's security software blocks port forwarding | Run it in a terminal on your laptop, or use Option 1 |
+| `404 Not Found` on `/ui` | The web page is switched off in the running OpenBao (installs before 2026-10-29) | On the VM: `sudo gaictl restart openbao` |
+| `"sealed":true` | OpenBao is locked after a reboot | On the VM: `sudo gaictl unseal` |
+| The page does not load at all | The tunnel window was closed | Open the tunnel again |
 
 ### D4. Reboot test
 
@@ -349,7 +437,8 @@ sudo ./install.sh --upgrade
 
 - `git pull` downloads the new code.
 - `--upgrade` takes a backup first, then applies database changes, updates the
-  containers and runs the health check.
+  containers, updates the scripts' Python packages and the FCR job timers, and runs the health
+  check. Your `devices.toml` and `jobs.env` are kept as they are.
 
 ---
 
@@ -384,6 +473,18 @@ The network blocks SSH to GitHub. Use a read-only token over HTTPS instead:
 ### "Run as root (sudo)"
 
 You forgot `sudo` at the start of the command. Run it again with `sudo`.
+
+### "User gai cannot read /…"
+
+The scheduled FCR jobs run as `GAI_JOBS_USER` (default `gai`), and that user can't open the GAI
+folder, usually because GAI was cloned into a home folder. Either clone it to `/opt/gai` (B5),
+or set `GAI_JOBS_USER=<your user name>` in `gai.env` and run the installer again.
+
+### "Installing the Python packages failed"
+
+The installer downloads the scripts' Python packages from pypi.org. Check the VM reaches the
+internet (`curl -sI https://pypi.org | head -1` should print `HTTP/2 200`). Behind a proxy, set
+`export https_proxy=http://<proxy>:<port>` and run `sudo -E ./install.sh --upgrade`.
 
 ### "Ubuntu 24.04 required"
 

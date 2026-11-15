@@ -5,8 +5,10 @@
   one access/NAT/prefilter/intrusion policy per FTD HA pair).
 - Firewall changes and validation are deterministic Python. Never add LLM calls to
   `fwexpert/`, `fpa/`, `asa/`, `ftd/` or `collectors/`.
-- Hafiz owns the LangGraph agent layer (`agents/`). Claude owns the database (`db/`),
-  the scripts, FPA, the installer and the portal.
+- Hafiz owns the LangGraph agent layer (`agents/`). Claude plans, audits (QA) and fixes code
+  errors and bugs; Antigravity CLI builds everything (code, scripts, migrations, installer, CI,
+  tests). Claude develops only when Antigravity has failed a task or Hafiz explicitly asks, and
+  the work package records it under "Escalated to Claude".
 - Every schema change is a new Alembic migration in `db/migrations/versions/`. Never edit a
   released migration. Run `tests/db` against Postgres + pgvector before committing.
 - No secrets, customer configs or real IPs in the repo. Use RFC 5737 / private ranges in tests.

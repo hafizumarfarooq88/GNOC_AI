@@ -1,0 +1,58 @@
+Phase: 1
+Type: ACCESS-LIST
+Subtype: 
+Result: ALLOW
+Elapsed time: 4000 ns
+Config:
+Implicit Rule
+Additional Information:
+MAC Access list
+
+Phase: 2
+Type: ROUTE-LOOKUP
+Subtype: No ECMP load balancing
+Result: ALLOW
+Elapsed time: 4000 ns
+Config:
+Additional Information:
+Destination is locally connected. No ECMP load balancing.
+Found next-hop 10.20.20.30 using egress ifc  dmz-app(vrfid:0)
+
+Phase: 3
+Type: ACCESS-LIST
+Subtype: log
+Result: ALLOW
+Elapsed time: 4000 ns
+Config:
+access-group outside_access_in in interface outside
+access-list outside_access_in extended permit tcp host 203.0.113.10 host 10.20.20.30 eq 8443
+Additional Information:
+
+Phase: 4
+Type: NAT
+Subtype: per-session
+Result: ALLOW
+Elapsed time: 4000 ns
+Config:
+Additional Information:
+
+Phase: 5
+Type: ACCESS-LIST
+Subtype: log
+Result: DROP
+Elapsed time: 4000 ns
+Config:
+access-group dmz-app_access_out out interface dmz-app
+access-list dmz-app_access_out extended deny ip any any
+Additional Information:
+
+Result:
+input-interface: outside(vrfid:0)
+input-status: up
+input-line-status: up
+output-interface: dmz-app(vrfid:0)
+output-status: up
+output-line-status: up
+Action: drop
+Time Taken: 60000 ns
+Drop-reason: (acl-drop) Flow is denied by configured rule, Drop-location: frame 0x00005581b1c2a8b5 flow (NA)/NA

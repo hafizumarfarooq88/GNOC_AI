@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# Run one GAI job script from a systemd timer.
+#   gai-job <python> <repo> <work-dir> <env-file|-> <script> [args...]
+# <env-file> is sourced first (the lab's per-user timers use ~/.config/gai/lab.env); "-" when
+# systemd already loaded the settings (EnvironmentFile=, the system timers). Paths the scripts
+# write (input/fcr, output/) are relative to <work-dir>. With GAI_SECRETS_BACKEND=openbao, the
+# OpenBao token in BAO_TOKEN_FILE is renewed first, so it never lapses while the timers run.
+set -Eeuo pipefail
+
+python="$1"
+repo="$2"
+work="$3"
+env_file="$4"
+script="$5"
+shift 5
+
+if [[ "$env_file" != "-" ]]; then
+  if [[ ! -r "$env_file" ]]; then
+    echo "gai-job: cannot read $env_file (the credentials file)" >&2
+    exit 2
+  fi
+  set -a
+  # shellcheck source=/dev/null
+  . "$env_file"
+  set +a
+fi
+
+if [[ "${GAI_SECRETS_BACKEND:-env}" == "openbao" && -r "${BAO_TOKEN_FILE:-}" ]]; then
+  # The token goes to curl on stdin (printf is a builtin), never on a command line.
+  printf 'X-Vault-Token: %s\n' "$(<"$BAO_TOKEN_FILE")" \
+    | curl -sf -X POST -H @- "${BAO_ADDR:-http://127.0.0.1:8200}/v1/auth/token/renew-self" >/dev/null \
+    || echo "gai-job: could not renew the OpenBao token (is OpenBao sealed? sudo gaictl status)" >&2
+fi
+
+cd "$work"
+export PYTHONPATH="$repo${PYTHONPATH:+:$PYTHONPATH}"
+exec "$python" "$repo/scripts/$script" "$@"

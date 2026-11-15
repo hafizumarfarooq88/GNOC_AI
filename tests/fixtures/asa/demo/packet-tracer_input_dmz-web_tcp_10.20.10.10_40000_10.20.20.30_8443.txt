@@ -1,0 +1,66 @@
+Phase: 1
+Type: ACCESS-LIST
+Subtype: 
+Result: ALLOW
+Elapsed time: 4000 ns
+Config:
+Implicit Rule
+Additional Information:
+MAC Access list
+
+Phase: 2
+Type: ROUTE-LOOKUP
+Subtype: No ECMP load balancing
+Result: ALLOW
+Elapsed time: 4000 ns
+Config:
+Additional Information:
+Destination is locally connected. No ECMP load balancing.
+Found next-hop 10.20.20.30 using egress ifc  dmz-app(vrfid:0)
+
+Phase: 3
+Type: ACCESS-LIST
+Subtype: log
+Result: ALLOW
+Elapsed time: 4000 ns
+Config:
+access-group dmz-web_access_in in interface dmz-web
+access-list dmz-web_access_in extended permit tcp host 10.20.10.10 host 10.20.20.30 eq 8443
+Additional Information:
+
+Phase: 4
+Type: NAT
+Subtype: per-session
+Result: ALLOW
+Elapsed time: 4000 ns
+Config:
+Additional Information:
+
+Phase: 5
+Type: ACCESS-LIST
+Subtype: log
+Result: ALLOW
+Elapsed time: 4000 ns
+Config:
+access-group dmz-app_access_out out interface dmz-app
+access-list dmz-app_access_out extended permit tcp 10.20.10.0 255.255.255.0 host 10.20.20.30 eq 8443
+Additional Information:
+
+Phase: 6
+Type: FLOW-CREATION
+Subtype: 
+Result: ALLOW
+Elapsed time: 4000 ns
+Config:
+Additional Information:
+New flow created with id 1305, packet dispatched to next module
+
+Result:
+input-interface: dmz-web(vrfid:0)
+input-status: up
+input-line-status: up
+output-interface: dmz-app(vrfid:0)
+output-status: up
+output-line-status: up
+Action: allow
+Time Taken: 60000 ns
