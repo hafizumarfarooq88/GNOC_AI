@@ -67,6 +67,40 @@ Every capability below is in scope. The column on the right says in which phase 
 | M19 | REST API for everything | All | 0 onwards |
 | M20 | Multi-vendor support | All | 6 (FTD), 8 (others) |
 
+### 2a. Competitor research, 2026-11-15
+
+A five-part review of Tufin, AlgoSec, FireMon (Skybox shut down in February 2025), Cisco Security
+Cloud Control, the config backup tools (SolarWinds NCM, CatTools, ManageEngine, BackBox, Unimus,
+rConfig, Oxidized), the IPAM suites (Infoblox, BlueCat, EfficientIP, NetBox Labs) and the network
+model platforms (Forward, IP Fabric, NetBrain, Itential, Gluware, Batfish).
+
+**Where GAI is ahead** (none of these appear in any vendor's public material): approval bound to
+the sha256 of the plan; packet-tracer proof on the live ASA; FMC 6.6.4/7.0 policy handling with
+the FMC policy export and system-backup check; drift matched to a change request; an IPAM planner
+checked against firewall routes, ACL objects and NAT with a locked reservation; on-prem with no
+per-device licence.
+
+**Added to Release 1** (decided 2026-11-15, items 18–21 in §11):
+
+| Addition | Why | Where |
+| --- | --- | --- |
+| Business reason, rule owner and access expiry captured at intake | Recertification and expiry need them later; PCI 6.5.1 asks for the reason | WP-11 T1, T7 |
+| FCR / GNOC CR / GCR numbers and expiry in every ASA rule remark | Every later lifecycle feature (expiry sweeps, recertification, drift matching) reads it | WP-12 T12 |
+| Deterministic impact summary and back-out plan inside the hashed plan; reviewer's risk rating and security-impact statement | PCI DSS 4.0 6.5.1, NIST 800-53 CM-4 | WP-12 T12 |
+| Post-implementation review sign-off; emergency path; retrospective registration of incident changes | ISO 27001:2022 A.8.32 | WP-12 T13 |
+| Change-record export mapped to PCI / ISO / NIST | Audit evidence per change | WP-12 T14 |
+| Change speed and quality metrics | Every vendor reports lead time | WP-12 T9 |
+| Drift resolution and a config-integrity evidence report | PCI DSS 4.0 1.2.8 | WP-20 T1, T8 |
+| VLAN and subnet finders built on NetBox's available-vlans / available-prefixes | Standard in every IPAM; less code to own | WP-21 T3, T4 |
+| Engineer findings: report a gap or mistake, optionally with their own config; GAI checks it deterministically (coverage, nothing extra, no collateral change, quality checks, compare with GAI's plan); a valid config becomes an engineer-authored plan version with the normal approvals; a GAI defects register and accuracy metric | Engineers must be able to correct GAI and prove it; GAI learns from every confirmed mistake | WP-12 T15 |
+
+**Recommended next, after Release 1** (not decided yet): rule cleanup analytics (shadowed,
+redundant, unused by hit count, in `fwexpert/`), recertification campaigns and expiry sweeps, rule
+removal requests, a zone-matrix risk check, a Batfish-style "nothing outside the requested traffic
+changed" proof for ASA, syslog-triggered backups, Jira write-back of evidence, and a read-only MCP
+server over the scripts (in `agents/`). **Later:** automated push with automatic rollback, CVE
+matching, ServiceNow. **Not planned:** other firewall vendors, cloud security groups, DNS/DHCP.
+
 ## 3. Who uses it (roles)
 
 Roles are Keycloak groups mapped to permissions in GAI (revised 2026-11-15). Admins can create
@@ -543,6 +577,10 @@ rollback; deployment windows per FMC domain; one change per FTD HA pair at a tim
 
 **Goal:** keep the rule base healthy and make reviews faster.
 
+The competitor research (§2a) recommends moving cleanup, recertification and expiry, removal
+requests, the zone matrix and the Batfish proof forward to right after Release 1; the rule remark
+metadata they need is already in Release 1 (WP-12 T12). To be decided when Release 1 closes.
+
 **Scope**
 - Temporary access with automatic removal (D14); rule recertification campaigns with owners and
   reminders; rule removal requests.
@@ -597,3 +635,7 @@ multi-tenant views per region.
 | 15 | **Decided:** device configuration management with our own scripts (no Oxidized), every platform from day one: IOS/IOS-XE, NX-OS, ASA, Onyx (Cumulus detected), FTD running-config, FMC policy export, FMC system backup check | — |
 | 16 | **Decided:** IPAM planner (VLANs 1–1000 / 1–3000 per DC, subnets in a chosen range and size with free VLANs, reservation in NetBox) and public IP tracker in Release 1 | — |
 | 17 | **Decided:** Claude plans, audits and fixes; Antigravity builds every task | — |
+| 18 | **Decided 2026-11-15:** audit-ready change records in Release 1: business reason, rule owner and access expiry at intake; impact summary, risk rating, security impact and back-out plan bound to the plan hash; post-implementation review; emergency and retrospective path; change-record export (§2a) | — |
+| 19 | **Decided 2026-11-15:** every ASA rule remark carries the FCR, GNOC CR and GCR numbers and the expiry date (format in WP-12 T12) | — |
+| 20 | **Decided 2026-11-15:** NetBox stays the IPAM; GAI adds the device cross-check, pairing, locked reservation and public IP tracker on top, using NetBox's available-vlans / available-prefixes lookups; drift resolution and a PCI 1.2.8 evidence report in WP-20 | — |
+| 21 | **Decided 2026-11-15:** engineer findings and engineer-authored configuration in Release 1 (WP-12 T15): ASA first, FTD/FMC with Phase 6; the check is deterministic; the author can't approve their own config | — |

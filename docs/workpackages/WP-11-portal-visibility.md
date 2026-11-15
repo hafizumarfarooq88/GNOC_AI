@@ -47,6 +47,12 @@ T1 (runs in the DB) ─ T2 (recording + import) ─ T3 (read API) ─┬─ T4 (
   `sd_ticket text` (the Jira Service Management key, e.g. `SD-12345`, pattern
   `^[A-Z][A-Z0-9]+-[0-9]+$`), `email_subject text` (≤ 500 chars), `gcr_number text`,
   `gnoc_cr_number text`, `uploaded_by text`, `fcr_number text` (from the Word form).
+  **Rule metadata** (added 2026-11-15 after the competitor research; it feeds the ASA remark in
+  WP-12 T12 and the later recertification and expiry work): `business_reason text` (why the access
+  is needed; from the Word form, or typed in the upload form), `rule_owner text` (the application
+  or business owner who answers for the access at recertification), `access_until date` (the date
+  the access may be removed; NULL = permanent). A CHECK requires `business_reason` and `rule_owner`
+  for `source='word_upload'`, and `access_until` > the upload date when set.
   `jira_key` becomes nullable (a Word upload has no GNOC Jira key); a CHECK requires `jira_key`
   for `source='jira'` and `sd_ticket`, `gcr_number`, `gnoc_cr_number` for `source='word_upload'`.
   `UNIQUE (gnoc_cr_number)` (partial index, where not null). Indexes on `sd_ticket` and
@@ -60,7 +66,8 @@ T1 (runs in the DB) ─ T2 (recording + import) ─ T3 (read API) ─┬─ T4 (
 
 **Acceptance criteria:** migration up/down/up; a finished run's rows reject UPDATE and DELETE;
 a Word-upload FCR without a GNOC CR number is rejected by the database; a second FCR with the same
-GNOC CR number is rejected; existing rows survive the upgrade with `source='jira'`.
+GNOC CR number is rejected; existing rows survive the upgrade with `source='jira'`; a Word-upload
+FCR without a business reason or rule owner is rejected, and so is an `access_until` in the past.
 
 ## T2 — Recording every run, and importing past runs (Antigravity)
 
@@ -141,7 +148,9 @@ change shows exactly the changed lines.
 - **Upload an approved FCR** (form, decided 2026-11-15): the Word FCR (.docx, required); the **SD
   ticket** (Jira SM key), the **email subject** of the approval thread, the **GCR ticket number** and
   the **GNOC CR number** (all four required); one or more **approval emails** (.msg, .eml or .pdf,
-  required: evidence of HOD and InfoSec approval); free-text notes. The form checks the GNOC CR number
+  required: evidence of HOD and InfoSec approval); the **business reason**, the **rule owner** and
+  **access needed until** (a date, or "permanent"), prefilled from the Word form when it has them
+  (reason and owner required); free-text notes. The form checks the GNOC CR number
   for duplicates as you type (it links to the existing FCR). Files are checked by magic bytes and
   size (Word ≤ 10 MB, each email ≤ 25 MB); .docx with macros (`vbaProject.bin`) or external
   relationships is refused. The Word file is imported by `scripts/fcr-word-intent-import.py` and the

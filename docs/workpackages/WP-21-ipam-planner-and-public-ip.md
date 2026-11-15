@@ -83,12 +83,20 @@ Hypothesis tests for range expansion (`vlan 10-20,30`).
   VLAN groups / tags".
 - Used = NetBox VLANs at the site (every status, including Reserved and Deprecated) ∪ VLANs found on
   the site's devices (T2) ∪ the excluded list (1, 1002–1005, and an admin list in `gai.settings`).
+- **NetBox first** (changed 2026-11-15 after the competitor research: free-VLAN and free-prefix
+  lookups are standard in every IPAM, so GAI reuses NetBox's): when the site has a NetBox VLAN group
+  whose VID ranges cover the asked range, the NetBox free list comes from
+  `GET /api/ipam/vlan-groups/{id}/available-vlans/`; GAI then removes the device VLANs and the
+  excluded list. When there's no such group, GAI computes it from the VLAN list (same result,
+  tested on the same fixture). GAI's own value is the device cross-check, the drift list and the
+  pairing, not the gap arithmetic.
 - Output per site: the free VIDs compressed into ranges (`204–219, 301, 340–399`), the count, and a
   **drift list**: VLANs on a device but not in NetBox (with device and line), and NetBox VLANs on no
   device. JSON and plain text (`--format text|json`).
 
 **Acceptance criteria:** property test: free ∩ used = ∅, and free ∪ used = the range; drift found
-for a fixture VLAN that's on a switch but not in NetBox.
+for a fixture VLAN that's on a switch but not in NetBox; the NetBox `available-vlans` path and the
+computed path give the same list on the same fixture (a recorded NetBox response in CI).
 
 ## T4 — Subnet finder (Antigravity)
 
@@ -101,8 +109,13 @@ for a fixture VLAN that's on a switch but not in NetBox.
 - Free space = the parent minus NetBox prefixes and IP ranges inside it (every status, at **any**
   site, because addresses are global) minus device facts that overlap (interface networks, routes
   other than default/summary routes, NAT, ACL objects with a /32 host inside the candidate counted
-  as "referenced"; each overlap is a reason). The calculation uses `ipaddress` (no NetBox
-  available-prefixes call is needed for correctness; it's used only as a cross-check in the lab test).
+  as "referenced"; each overlap is a reason).
+- **NetBox first** (changed 2026-11-15): when the parent exists as a NetBox prefix (usually a
+  container), the free blocks come from `GET /api/ipam/prefixes/{id}/available-prefixes/`, split
+  into the wanted length; IP ranges inside the parent and prefixes in other VRFs that GAI treats as
+  global are then removed with `ipaddress`. When the parent isn't in NetBox, GAI computes the free
+  space from the prefix list with `ipaddress`. Both paths give the same candidates on the same
+  fixture (a test), and the device-fact subtraction is the same for both.
 - Each candidate is returned with **the free VLANs of the site** (T3), the nearest neighbours (the
   prefixes before and after it), and any warning (for example "a route on DC1-CORE01 covers this
   /27 via 10.32.0.0/20"). A candidate with a hard overlap is never offered.

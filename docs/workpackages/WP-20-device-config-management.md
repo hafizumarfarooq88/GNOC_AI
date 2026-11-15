@@ -69,7 +69,11 @@ T11 (docs) ─ T12 (lab gate)
 - `gai.backup_schedules`: id, name, kind, command set, selector (jsonb: site, role, platform,
   tags, device ids), `rrule`, tz, retention override, enabled, created by. Versioned like windows.
 - `gai.retention_policy` settings: keep every version for 90 days, then one per week for 1 year,
-  then one per month; never delete the latest 10 versions or any version linked to an FCR.
+  then one per month; never delete the latest 10 versions, any version linked to an FCR, or any
+  version with a drift resolution (PCI evidence).
+- `gai.drift_resolutions` (T8): id, config version, `resolution` (`linked_fcr`, `expected`,
+  `reverted`), fcr, reverted-by version, reason, resolved by, resolved at. Append-only; CHECKs
+  require the fcr for `linked_fcr` and the reason for `expected`.
 
 **Acceptance criteria:** up/down/up; rows are immutable; a command set containing `configure
 terminal` or `reload` is refused by the database.
@@ -212,14 +216,28 @@ fixtures for FMC 6.6.4 and 7.0.x.
 - Diff: unified and side by side, with section-aware context (an IOS/NX-OS/ASA/Onyx block is the
   top-level line and its indented children; FMC JSON by rule/object id).
 - **Drift:** for each changed version, the added and removed lines are matched against the plans
-  of FCRs implemented in that interval (the GAI remark, object names, the plan's lines). Unmatched
-  changes set `drift=true`, notify (WP-12 T8 channels) and appear in the "Unexpected changes" report.
+  of FCRs implemented in that interval (the GAI remark read with `gai/remark.py` from WP-12 T12,
+  object names, the plan's lines). Unmatched changes set `drift=true`, notify (WP-12 T8 channels)
+  and appear in the "Unexpected changes" report.
+- **Drift resolution** (added 2026-11-15): an engineer resolves each drift as *linked to FCR X*
+  (including a retrospective FCR, WP-12 T13), *expected, no FCR needed* (reason required; for
+  example a password rotation) or *reverted* (with the version that shows it). Resolutions are
+  stored in `gai.drift_resolutions` (T1: id, config version, resolution, fcr, reason, resolved by,
+  resolved at; append-only) and audited. Unresolved drift older than 7 days is escalated to the
+  final-approver roles.
+- **Config-integrity evidence report** (added 2026-11-15; PCI DSS 4.0 1.2.8 asks that configuration
+  files stay consistent with the active configuration, and 1.2.2 that changes follow the change
+  process): `scripts/device-drift-evidence-report.py --from <date> --to <date> [--site X]` lists,
+  per device, every changed version with its matched FCR / GCR / GNOC CR or its drift resolution,
+  the backup coverage (days with a successful backup / days in the period) and any startup ≠
+  running mismatch (IOS, NX-OS, ASA). CSV and PDF; the portal offers the same report.
 - `device-config-diff.py --device X --from <date|version> --to <date|version>` runs by hand.
 
 **Acceptance criteria:** normalisation property tests (a timestamp-only change produces no new
 version); masking tests for every secret pattern per platform (a fixture line for each); diff of two
 fixture versions shows exactly the changed lines; drift is false when the change matches a fixture
-FCR plan and true otherwise.
+FCR plan and true otherwise; a drift can't be resolved "expected" without a reason; the evidence
+report run by hand equals the portal download, and an unresolved drift shows as unresolved.
 
 ## T9 — Fan-out runner, schedules and run-now (Antigravity)
 
