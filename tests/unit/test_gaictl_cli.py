@@ -150,3 +150,22 @@ def test_migrate_netbox_url_to_loopback(
     assert res.returncode == 0
     assert env.read_text(encoding="utf-8") == "# jobs\n" + after + "GAI_CRED_NETBOX_USERNAME=api\n"
     assert bool(res.stdout.strip()) is changed
+
+
+def test_compose_bootstrap_ignores_stale_stack_env_and_upgrade_runs_setup_openbao(
+    tmp_path: pathlib.Path,
+) -> None:
+    stale_env = tmp_path / "stack.env"
+    stale_env.write_text("POSTGRES_SUPERUSER_PASSWORD=old\n", encoding="utf-8")
+    res = _lib(
+        'GAI_RUN="$1"; GAI_STACK_ENV="$2"; GAI_BOOTSTRAP_OPENBAO=1 compose --profile tools config --quiet',
+        str(tmp_path),
+        str(stale_env),
+    )
+    assert res.returncode == 0, res.stderr
+
+    inst_text = (ROOT / "install.sh").read_text(encoding="utf-8")
+    upgrade_section = inst_text.split("  upgrade)", 1)[1].split("  backup)", 1)[0]
+    assert "setup_openbao" in upgrade_section
+    assert upgrade_section.index("setup_openbao") < upgrade_section.index("setup_databases")
+

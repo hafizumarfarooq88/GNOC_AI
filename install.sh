@@ -98,7 +98,7 @@ setup_openbao() {
   log "Starting OpenBao (secrets)"
   install -d -m 700 "$GAI_ETC" "$GAI_RUN"
   install -d -m 750 "$GAI_LIB"
-  compose up -d openbao
+  GAI_BOOTSTRAP_OPENBAO=1 compose up -d openbao
   wait_for_bao
   if ! bao_initialized; then
     log "Initializing OpenBao"
@@ -595,8 +595,8 @@ case "$MODE" in
     load_config
     log "Upgrading to $(git -C "$GAI_ROOT" describe --tags --always 2>/dev/null || echo unknown)"
     ensure_firewall_ports
-    # In this process, so the OpenBao token it loads is still set for setup_databases.
-    start_core
+    # In this process, so OpenBao generates any newly added secrets and renders stack.env before DB setup.
+    setup_openbao
     do_backup
     setup_databases
     compose pull --quiet

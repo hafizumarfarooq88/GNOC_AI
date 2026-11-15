@@ -134,7 +134,7 @@ render_caddy_tls() {
 compose() {
   portal_env_defaults
   local args=(--project-directory "$GAI_ROOT/deploy/compose" -f "$COMPOSE_FILE")
-  if [[ -f "$GAI_STACK_ENV" ]]; then
+  if [[ "${GAI_BOOTSTRAP_OPENBAO:-0}" != "1" && -f "$GAI_STACK_ENV" ]]; then
     args+=(--env-file "$GAI_STACK_ENV")
   else
     local boot_dir="$GAI_RUN"
@@ -143,32 +143,30 @@ compose() {
     install -d -m 755 "$boot_dir/custom-tls" 2>/dev/null || true
     [[ -f "$boot_dir/tls-mode.caddy" ]] || printf '(gai_tls) {\n\ttls internal\n}\n' > "$boot_dir/tls-mode.caddy"
     local boot_env="$boot_dir/.bootstrap.env"
-    if [[ ! -f "$boot_env" ]]; then
-      local tmp; tmp="$(mktemp "$boot_dir/.boot.XXXXXX" 2>/dev/null || mktemp)"
-      chmod 600 "$tmp"
-      {
-        grep -vE '^\s*(#|$)' "$GAI_ROOT/deploy/versions.env"
-        echo "GAI_BIND_ADDR=${GAI_BIND_ADDR:-127.0.0.1}"
-        echo "NETBOX_PORT=${NETBOX_PORT:-8000}"
-        echo "TEMPORAL_UI_PORT=${TEMPORAL_UI_PORT}"
-        echo "KEYCLOAK_ADMIN_PORT=${KEYCLOAK_ADMIN_PORT}"
-        echo "GAI_DOMAIN=${GAI_DOMAIN}"
-        echo "GAI_PORTAL_HOST=${GAI_PORTAL_HOST}"
-        echo "GAI_AUTH_HOST=${GAI_AUTH_HOST}"
-        echo "GAI_API_HOST=${GAI_API_HOST}"
-        echo "GAI_NETBOX_HOST=${GAI_NETBOX_HOST}"
-        echo "GAI_TLS_MODE=${GAI_TLS_MODE}"
-        echo "GAI_PORTAL_MFA=${GAI_PORTAL_MFA}"
-        echo "GAI_ACME_EMAIL=${GAI_ACME_EMAIL}"
-        echo "GAI_ACME_CA=${GAI_ACME_CA}"
-        echo "BATFISH_HEAP=${BATFISH_HEAP:-6g}"
-        local s
-        for s in "${GAI_SECRETS[@]}"; do
-          echo "$s=bootstrap"
-        done
-      } > "$tmp"
-      mv "$tmp" "$boot_env"
-    fi
+    local tmp; tmp="$(mktemp "$boot_dir/.boot.XXXXXX" 2>/dev/null || mktemp)"
+    chmod 600 "$tmp"
+    {
+      grep -vE '^\s*(#|$)' "$GAI_ROOT/deploy/versions.env"
+      echo "GAI_BIND_ADDR=${GAI_BIND_ADDR:-127.0.0.1}"
+      echo "NETBOX_PORT=${NETBOX_PORT:-8000}"
+      echo "TEMPORAL_UI_PORT=${TEMPORAL_UI_PORT}"
+      echo "KEYCLOAK_ADMIN_PORT=${KEYCLOAK_ADMIN_PORT}"
+      echo "GAI_DOMAIN=${GAI_DOMAIN}"
+      echo "GAI_PORTAL_HOST=${GAI_PORTAL_HOST}"
+      echo "GAI_AUTH_HOST=${GAI_AUTH_HOST}"
+      echo "GAI_API_HOST=${GAI_API_HOST}"
+      echo "GAI_NETBOX_HOST=${GAI_NETBOX_HOST}"
+      echo "GAI_TLS_MODE=${GAI_TLS_MODE}"
+      echo "GAI_PORTAL_MFA=${GAI_PORTAL_MFA}"
+      echo "GAI_ACME_EMAIL=${GAI_ACME_EMAIL}"
+      echo "GAI_ACME_CA=${GAI_ACME_CA}"
+      echo "BATFISH_HEAP=${BATFISH_HEAP:-6g}"
+      local s
+      for s in "${GAI_SECRETS[@]}"; do
+        echo "$s=bootstrap"
+      done
+    } > "$tmp"
+    mv "$tmp" "$boot_env"
     args+=(--env-file "$boot_env")
   fi
   docker compose "${args[@]}" "$@"
@@ -357,7 +355,7 @@ render_stack_env() {
 start_core() {
   # OpenBao up and unsealed, and /run/gai/stack.env rendered. Leaves BAO_TOKEN set in this shell.
   install -d -m 700 "$GAI_RUN"
-  compose up -d openbao
+  GAI_BOOTSTRAP_OPENBAO=1 compose up -d openbao
   wait_for_bao
   bao_unseal
   render_stack_env
