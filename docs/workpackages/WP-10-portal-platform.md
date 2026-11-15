@@ -109,18 +109,33 @@ chain), `scripts/gai-audit-chain-verify.py`, `tests/db/test_audit_chain.py`, `do
 
 ## T4 — Web shell (Antigravity)
 
-**Files:** `web/` (Vite + React + TypeScript, Mantine, TanStack Router and Query, generated API
-client), `web/e2e/` (Playwright), `web/package.json` with exact versions and `package-lock.json`.
+**Files:** `web/` (Vite + React 18 + TypeScript, Tailwind CSS v3, shadcn/ui `new-york` on Radix,
+Lucide, TanStack Router and Query, generated API client), `web/components.json`,
+`web/tailwind.config.ts`, `web/src/styles/globals.css`, `web/src/lib/utils.ts` (`cn()`),
+`web/src/lib/status.ts` + `web/src/components/StatusBadge.tsx`, `web/src/styles/ag-grid.css`,
+`tools/qa/web-design-guard.sh`, `web/e2e/` (Playwright), `web/package.json` with exact versions and
+`package-lock.json`.
+
+The look is fixed by [docs/design/design-system.md](../design/design-system.md) (decision 22): the
+Agentic ERP's tokens and `globals.css`, with GAI's `--primary` = deep blue `#045081`. Add shadcn
+components only with `npx shadcn@2.3.0 add <component>`.
 
 - Sign-in through Keycloak (OIDC code + PKCE), silent token refresh, sign-out.
-- Layout: top bar (search, user menu), left navigation (sections greyed out until their phase),
-  dark/light mode, command palette (Ctrl+K), keyboard-shortcut help (?), error and 403 pages,
-  "About" with version and build.
+- Layout (design system §6): the sticky charcoal top bar with the menus Home, My queue, Changes,
+  Devices, IPAM, System (hidden when the role can't use them, greyed with "coming in phase N" until
+  their phase), search (Ctrl K), notifications and the role pill; the `max-w-7xl` page container;
+  light default with optional dark mode (§7); command palette (Ctrl+K), keyboard-shortcut help (?),
+  error and 403 pages, "About" with version and build.
+- `StatusBadge` and the one status table (§3), with a word and an icon on every badge.
+- AG Grid, Monaco and FullCalendar themes mapped to the tokens, so third-party widgets match.
 
 **Acceptance criteria**
 1. Playwright: sign-in, sign-out, token refresh, role-based navigation, 403 page.
-2. axe-core: no serious or critical violations on every page.
+2. axe-core: no serious or critical violations on every page, light and dark.
 3. Lighthouse performance ≥ 90 on the shell.
+4. Design-system checks (design system §9): every API status value has a badge mapping; the
+   contrast test passes (text ≥ 4.5:1, non-text ≥ 3:1, light and dark); `web-design-guard.sh`
+   fails on `shadcn@latest` or a lost `--primary` override, and runs in `tools/qa/check.sh`.
 
 ## T5 — Observability: Prometheus, Grafana, Loki (Antigravity)
 

@@ -137,6 +137,11 @@ WCAG 2.2 AA, OpenAPI contract-first). Claude marks each line pass, finding, or n
 - TypeScript `strict`, ESLint (react, hooks, jsx-a11y, security) with zero warnings; the generated
   API client is in sync with the OpenAPI document (CI diff check).
 - Every screen has loading, empty, error and permission-denied states (Storybook or component tests).
+- The look follows `docs/design/design-system.md`: tokens and `StatusBadge` only (no hand-picked
+  hex colours or status classes in pages; grep for `#[0-9a-fA-F]{6}` and `bg-(red|amber|emerald)-`
+  outside `globals.css`, `tailwind.config.ts` and `status.ts`); primary actions deep blue, brand red
+  only in the logo and active menu; shadcn components added with `shadcn@2.3.0`; the contrast test
+  passes in light and dark.
 - Playwright covers each user journey named in the task; axe-core has no serious or critical
   violations; it can be operated by keyboard only; it works at 1280 px and tablet width.
 

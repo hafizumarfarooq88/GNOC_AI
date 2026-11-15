@@ -167,7 +167,7 @@ other products are from their public material; confirm in vendor demos before qu
 
 | Decision | Choice | Licence | Why, and what was considered |
 | --- | --- | --- | --- |
-| Web UI | React + TypeScript + Vite; Mantine components; TanStack Router and Query | MIT | The most widely supported stack for rich, interactive enterprise UIs. Server-rendered HTMX was considered: simpler, but not enough for drag-and-drop calendars, diff editors and live dashboards. |
+| Web UI | React 18 + TypeScript + Vite (static single-page app); **Tailwind CSS v3 + shadcn/ui (new-york, Radix primitives, CLI pinned to `shadcn@2.3.0`) + Lucide icons**; TanStack Router and Query | MIT | The same design system as the Agentic ERP (decision 22, [design system](../design/design-system.md)). Mantine was the first choice and is replaced. Next.js (the ERP's framework) was considered: not needed for a client-heavy console, and its route handlers would offer a second path to the database. Server-rendered HTMX was considered: not enough for calendars, diff editors and live dashboards. |
 | Data grids | AG Grid Community | MIT | Filtering, grouping, saved views, export, millions of rows |
 | Config and diff viewer | Monaco editor (diff mode) | MIT | Same editor as VS Code; side-by-side before/after with syntax colouring |
 | Calendar | FullCalendar standard (month/week/day/list); vis-timeline for the per-device timeline | MIT | The premium FullCalendar resource views are commercial; vis-timeline covers that need for free |
@@ -270,7 +270,7 @@ Managed in the portal's calendar by change managers, stored in the database, eve
 | Security | OWASP ASVS 4.0 Level 2; dependency and image scanning (Trivy) and secret scanning (gitleaks) in CI; DAST baseline (OWASP ZAP) on every release; penetration test before Phase 4 goes to production |
 | Access | SSO + MFA; least privilege; firewall credentials only in the worker, never in the API or browser |
 | Accessibility | WCAG 2.2 AA (axe-core in CI, keyboard-only walkthrough at each lab gate) |
-| UX | Every action within 2 clicks of the FCR page; keyboard shortcuts and command palette; dark mode; responsive down to tablet; plain-language messages with a next step |
+| UX | The shared design system ([docs/design/design-system.md](../design/design-system.md)): charcoal top bar, deep-blue primary actions, one status-colour table; every action within 2 clicks of the FCR page; keyboard shortcuts and command palette; light default with optional dark mode; responsive down to tablet; plain-language messages with a next step |
 | Performance | Page loads < 1.5 s (p95) and API < 300 ms (p95) at 50 concurrent users and 100,000 FCRs (k6) |
 | Reliability | Portal availability 99.9 %; a worker or server restart never loses an approval, schedule or run (Temporal durability tested by killing processes mid-run) |
 | Safety | Zero changes without an approval of the exact plan; zero routine changes outside a window; kill switch stops all new executions within 5 s |
@@ -639,3 +639,4 @@ multi-tenant views per region.
 | 19 | **Decided 2026-11-15:** every ASA rule remark carries the FCR, GNOC CR and GCR numbers and the expiry date (format in WP-12 T12) | — |
 | 20 | **Decided 2026-11-15:** NetBox stays the IPAM; GAI adds the device cross-check, pairing, locked reservation and public IP tracker on top, using NetBox's available-vlans / available-prefixes lookups; drift resolution and a PCI 1.2.8 evidence report in WP-20 | — |
 | 21 | **Decided 2026-11-15:** engineer findings and engineer-authored configuration in Release 1 (WP-12 T15): ASA first, FTD/FMC with Phase 6; the check is deterministic; the author can't approve their own config | — |
+| 22 | **Decided 2026-11-15:** the portal uses the Agentic ERP's design system (Tailwind v3, shadcn/ui, Radix, Lucide, the ERP colour tokens, Lato, charcoal top bar, KPI strip) on GAI's own architecture: Vite single-page app, FastAPI as the only path to the database, Keycloak. Primary actions are deep blue `#045081`; brand red only for the logo and the active menu. Details: [design system](../design/design-system.md) | — |
