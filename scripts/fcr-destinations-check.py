@@ -4,9 +4,12 @@
 The legacy ASAs can't match names in access lists, so each name (or the host of a URL) is looked
 up with the GAI VM's own DNS servers, several times, and becomes one flow per address seen. Every
 destination is then classified: internal (RFC 1918), ours_public (a public address inside a prefix
-recorded in NetBox) or external (an internet host). The ASA plan uses that: an external
-destination the ASA reaches by its default route gets the internet pattern (deny to the private
-ranges, then permit any on the port), anything else a rule to the exact address.
+recorded in NetBox) or external (any other class A, B or C address). A destination that is no host
+(class D or E, loopback, link-local, carrier-grade NAT space, or partly private and partly public)
+goes to an engineer. The ASA plan follows the route: an external destination the ASA reaches only
+by its default route gets the internet pattern (deny to the private ranges, then permit any on the
+port); one a specific route or policy route-map sends somewhere, and anything else, a rule to the
+exact address.
 
 The intent file is rewritten with the resolved flows and the DNS evidence (servers, aliases,
 TTL, every address) that the review shows. A name GAI can't use (it does not exist, it resolves

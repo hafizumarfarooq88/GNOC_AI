@@ -3,10 +3,17 @@
 The legacy ASAs can't match names in access lists, so a name becomes one flow per address it
 resolves to. Each destination is then classified, which decides the ASA rule:
 
-- ``internal``: RFC 1918 (the ranges the GNOC "private subnets" object-group holds);
+- ``internal``: private, the RFC 1918 range of its class (A: 10.0.0.0/8, B: 172.16.0.0/12,
+  C: 192.168.0.0/16; ``gai.ipclass``), the ranges the GNOC "private subnets" object-group holds;
 - ``ours_public``: a public address inside a prefix recorded in NetBox (our own ranges);
-- ``external``: anything else, an internet host. When the ASA reaches it by its default route,
-  the plan uses the internet pattern (deny to the private ranges, then permit any on that port).
+- ``external``: any other class A, B or C address, a public host. The ASA plan then follows the
+  route: reached only by the default route, it is an internet host and gets the internet pattern
+  (deny to the private ranges, then permit any on that port); sent by a specific route or a policy
+  route-map, it gets a rule to that exact address.
+
+A destination that is no host at all (class D multicast, class E, loopback, link-local, the
+carrier-grade NAT space, or a network that is partly private and partly public) is never
+classified: its flow goes to an engineer.
 
 A name is looked up several times, because SaaS and CDN names answer with different addresses
 each time; every address seen becomes a flow. Anything GAI can't decide safely (no answer, a mix
@@ -24,11 +31,11 @@ from typing import TYPE_CHECKING
 from pydantic import BaseModel, Field
 
 from gai.fcr.intent import FcrFlow, FcrIntent, FcrIssue, NameResolution, Scope
+from gai.ipclass import PRIVATE, not_a_host
 
 if TYPE_CHECKING:
     from gai.ipam_sync.netbox import NetBox
 
-PRIVATE = [ipaddress.IPv4Network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")]
 MAX_INTERNAL_IPS = 8  # more addresses than this for an internal name is unusual: an engineer looks
 SHORT_TTL = 300
 # Name suffixes of content-delivery and cloud front ends: their addresses are shared and change.
@@ -235,7 +242,12 @@ def resolve_intent(intent: FcrIntent, lookup: Lookup, classify: Classifier, serv
         for s in ends["source"]:
             for d in ends["destination"]:
                 g = f.model_copy(update={"source": s, "destination": d, "resolved": True})
-                g.scope = classify(ipaddress.IPv4Network(d, strict=False))
+                net = ipaddress.IPv4Network(d, strict=False)
+                if why := not_a_host(net):
+                    issue(f, "destination", d,
+                          why + ": GAI prepares no rule to it, an engineer handles this row")
+                    continue
+                g.scope = classify(net)
                 flows.append(g)
     intent.flows = flows
     kept = [r for r in intent.resolutions if r.name not in done]

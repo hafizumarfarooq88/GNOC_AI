@@ -1,0 +1,18 @@
+# Reviewed exceptions to the "no public IPv4 addresses" guard (tests/guards/test_repo_guards.py).
+# One address per line. Only addresses that are no one's real host belong here.
+# Reviewed by Claude, 2026-11-15: the edges of the IPv4 address classes and of their RFC 1918
+# private ranges, used by gai/ipclass.py, tests/unit/test_ipclass.py and how-to 06.
+9.255.255.255     # last class A address before 10.0.0.0/8
+11.0.0.0          # first class A address after 10.0.0.0/8
+100.63.255.255    # last address before the carrier-grade NAT space 100.64.0.0/10
+100.128.0.0       # first address after 100.64.0.0/10
+128.0.0.0         # first class B address
+172.0.0.0         # 172.0.0.0/8: a network that is partly private, partly public
+172.15.255.255    # last class B address before 172.16.0.0/12
+172.32.0.0        # first class B address after 172.16.0.0/12
+191.255.255.255   # last class B address
+192.0.0.0         # first class C address
+192.160.0.0       # 192.160.0.0/12: a network that is partly private, partly public
+192.167.255.255   # last class C address before 192.168.0.0/16
+192.169.0.0       # first class C address after 192.168.0.0/16
+223.255.255.255   # last class C address

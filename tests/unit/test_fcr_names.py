@@ -159,6 +159,23 @@ def test_plain_addresses_are_classified_too():
     assert [f.scope for f in intent.flows] == ["external", "ours_public", "internal"]
 
 
+@pytest.mark.parametrize("dest,why", [
+    ("224.0.0.10", "class D (multicast)"),
+    ("240.1.2.3", "class E (reserved)"),
+    ("127.0.0.1", "loopback"),
+    ("169.254.10.10", "link-local"),
+    ("100.64.1.1", "carrier-grade NAT"),
+    ("172.0.0.0/8", "partly private (172.16.0.0/12)"),
+])
+def test_a_destination_that_is_no_host_goes_to_an_engineer(dest, why):
+    intent = FcrIntent(fcr_id="FCR-1", flows=[
+        FcrFlow(row=1, source="10.10.0.30", destination=dest, port="443"),
+        FcrFlow(row=2, source="10.10.0.30", destination="203.0.113.7", port="443")])
+    resolve(intent, {})
+    assert [f.destination for f in intent.flows] == ["203.0.113.7"]
+    assert any(i.row == 1 and why in i.problem and i.severity == "error" for i in intent.issues)
+
+
 def test_resolving_twice_keeps_one_record_per_name():
     intent = FcrIntent(fcr_id="FCR-1", flows=[named("api.example.com")])
     resolve(intent, {"api.example.com": [Answer(ips=["203.0.113.10"])]})
@@ -230,13 +247,45 @@ def test_an_existing_pair_already_allows_the_host(tmp_path):
     assert prepare(disc, c, "FCR-7").status == "no_change"
 
 
-def test_a_public_address_with_a_specific_route_gets_an_exact_rule(tmp_path):
-    # 10.0.0.0/8 is routed to the inside: give it the external scope to stand for an MPLS client range.
-    disc, c = checked(lab(tmp_path), "10.40.1.50", src="10.20.10.10", scope="external")
+def routed(path: Path, line: str) -> Path:
+    """Add a route to the lab ASA's routing table, after its default route."""
+    rt = path / "show_route.txt"
+    text = rt.read_text()
+    anchor = "S*       0.0.0.0 0.0.0.0 [1/0] via 198.51.100.1, outside\n"
+    assert anchor in text
+    rt.write_text(text.replace(anchor, anchor + line + "\n"))
+    return path
+
+
+def test_a_public_address_with_a_specific_route_follows_it_and_gets_an_exact_rule(tmp_path):
+    # A client's public network over MPLS: the ASA routes 192.0.2.0/24 to the inside, not the internet.
+    disc, c = checked(routed(lab(tmp_path), "S        192.0.2.0 255.255.255.0 [1/0] via 10.10.0.254, inside"),
+                      "192.0.2.50", src="10.20.10.10")
+    assert c.egress_route is not None and c.egress_route.prefix == "192.0.2.0/24"
+    assert not is_internet(c)
+    ch = prepare(disc, c, "FCR-7")
+    assert any("host 192.0.2.50" in x for x in ch.commands)
+    assert not any("any4" in x or "PRIVATE_NETS" in x for x in ch.commands)
+    assert any("class C, public (outside 192.168.0.0/16)" in w and "specific route 192.0.2.0/24" in w
+               for w in ch.warnings)
+
+
+def test_a_public_address_only_the_default_route_reaches_gets_the_internet_pattern(tmp_path):
+    disc, c = checked(lab(tmp_path), "192.0.2.77", src="10.20.10.10")
+    assert c.egress_route is not None and c.egress_route.prefix == "0.0.0.0/0"
+    assert is_internet(c)
+    ch = prepare(disc, c, "FCR-7")
+    assert any("object-group PRIVATE_NETS" in x for x in ch.commands)
+    assert any("any4" in x for x in ch.commands)
+    assert any(w.startswith("INTERNET:") and "default route" in w for w in ch.warnings)
+
+
+def test_a_private_address_gets_an_exact_rule(tmp_path):
+    disc, c = checked(lab(tmp_path), "10.40.1.50", src="10.20.10.10", scope="internal")
     assert not is_internet(c)
     ch = prepare(disc, c, "FCR-7")
     assert any("host 10.40.1.50" in x for x in ch.commands)
-    assert any("by the specific route" in w for w in ch.warnings)
+    assert not any("any4" in x for x in ch.commands)
 
 
 def test_internal_and_internet_flows_share_one_plan(tmp_path):

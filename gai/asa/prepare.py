@@ -30,10 +30,10 @@ from pydantic import BaseModel, Field
 from gai.asa.discovery import Discovery
 from gai.asa.flow import Flow, FlowCheck, RuleRef, ace_relation
 from gai.asa.objects import ANY_PORTS, Catalog, Service, norm_networks, norm_services
+from gai.ipclass import PRIVATE, describe
 
 Net = ipaddress.IPv4Network
 # What the GNOC "private subnets" object-group holds: the deny in front of an internet permit.
-PRIVATE = [ipaddress.IPv4Network(n) for n in ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")]
 ANY = ipaddress.IPv4Network("0.0.0.0/0")
 
 
@@ -216,7 +216,13 @@ def _service_text(flow: Flow) -> str:
 
 
 def is_internet(check: FlowCheck) -> bool:
-    """An internet host: classified external, and the ASA reaches it by its default route."""
+    """An internet host: a public address (classified external) the ASA reaches only by its default route.
+
+    The address is checked first (``gai.ipclass``: class A, B or C outside that class's private
+    range), then the route: when a specific route or a policy route-map sends it somewhere (a
+    client's network over MPLS or VPN, for example), the ASA follows that route and the plan gets
+    a rule to that exact address, not the internet pattern.
+    """
     route = check.egress_route
     return check.flow.scope == "external" and route is not None and route.prefix == "0.0.0.0/0"
 
@@ -227,8 +233,9 @@ def internet_note(source: str, destinations: list[str], name: str, service: str,
     hosts = ", ".join(destinations)
     are = "is an internet host" if len(destinations) == 1 else "are internet hosts"
     return (f"INTERNET: {hosts}{named} {are} "
-            f"reached by the default route, so the rule allows {source} to ANY internet host on {service}, "
-            "not only these (the ASA can't match names; the edge firewall can limit it by URL). The deny to "
+            f"(public, no specific route: the ASA sends it by the default route), so the rule allows "
+            f"{source} to ANY internet host on {service}, not only these (the ASA can't match names; "
+            "the Cisco FTD at the edge can limit it by URL). The deny to "
             f"{group or 'the private ranges'} in front of it keeps internal addresses blocked.")
 
 
@@ -239,8 +246,11 @@ def scope_notes(check: FlowCheck, group: str | None) -> list[str]:
     if is_internet(check):
         return [internet_note(f.source, [f.destination], f.name, _service_text(f), group)]
     if f.scope == "external" and route is not None:
-        return [f"{f.destination}{named} is a public address reached through {route.interface} by the "
-                f"specific route {route.prefix} (not the internet): a rule to this exact address."]
+        how = (f"the policy route-map {check.policy_route.route_map} {check.policy_route.seq}"
+               if route.code == "PBR" and check.policy_route else f"the specific route {route.prefix}")
+        return [f"{f.destination}{named} is a public address ({describe(f.dst_net())}) that {how} sends "
+                f"through {route.interface}, not the default route (not the internet): a rule to this "
+                "exact address."]
     if f.scope == "ours_public":
         return [f"{f.destination}{named} is one of our own public addresses: ACLs match real addresses, so "
                 "check whether NAT translates it before approving."]

@@ -107,10 +107,33 @@ So `fcr-destinations-check.py` does this before anything else:
 
    | Destination | Means | ASA rule GAI prepares |
    | --- | --- | --- |
-   | `internal` | RFC 1918 (10/8, 172.16/12, 192.168/16) | A normal rule to the exact address |
+   GAI first reads the address **class**, then the private range of that class (RFC 1918):
+
+   | Class | Addresses | Private range | The rest of the class |
+   | --- | --- | --- | --- |
+   | A | 0.0.0.0 – 127.255.255.255 | 10.0.0.0/8 | public |
+   | B | 128.0.0.0 – 191.255.255.255 | 172.16.0.0/12 | public |
+   | C | 192.0.0.0 – 223.255.255.255 | 192.168.0.0/16 | public |
+   | D, E | 224.0.0.0 and above | — | multicast / reserved: not a host |
+
+   Loopback (127/8), link-local (169.254/16), "this network" (0/8), the carrier-grade NAT space
+   (100.64/10), class D and E, and a network that is partly private and partly public (for
+   example 172.0.0.0/8) are no hosts: GAI prepares no rule for them, and the row goes to an
+   engineer. Every other destination is classified:
+
+   | Destination | Means | ASA rule GAI prepares |
+   | --- | --- | --- |
+   | `internal` | Private: inside the private range of its class | A normal rule to the exact address |
    | `ours_public` | A public address inside one of our prefixes in NetBox | A normal rule, with a note to check NAT |
-   | `external`, reached by the ASA's **default route** | An internet host | The **internet pattern** (below) |
-   | `external`, reached by a **specific route** | A client's public network over MPLS or VPN | A normal rule to the exact address |
+   | `external`, reached only by the ASA's **default route** | An internet host | The **internet pattern** (below) |
+   | `external`, reached by a **specific route** or a **policy route-map** | For example a client's public network over MPLS or VPN | A normal rule to the exact address, through that route |
+
+   For a public address GAI looks up the ASA's route to it, as the ASA does: a policy route-map on
+   the source interface first, then the longest matching route. When a specific route or the
+   route-map sends it somewhere, GAI follows it. Only when nothing but the default route
+   (`0.0.0.0 0.0.0.0`) matches is the address an internet host. The review says which: "class C,
+   public (outside 192.168.0.0/16) that the specific route 192.0.2.0/24 sends through inside", or
+   a red **INTERNET** note naming the default route.
 
 3. **The internet pattern** is GNOC's standard for internet access on the ASA, in this order:
 

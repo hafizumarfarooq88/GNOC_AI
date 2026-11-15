@@ -317,9 +317,11 @@ clears by itself (journal: `no longer waiting`).
 
 FCRs may name a destination (`api.vendor.example`) or give a URL. The ASAs can't match names, so
 GAI resolves each name with the VM's DNS, makes one flow per address, and decides per
-destination: an internal address gets a normal rule; an internet host the ASA reaches by its
-default route gets GNOC's internet pattern (deny the source to the private ranges, then permit
-any on the port). How-to 06, "DNS names and URLs", explains the rules. Three things make it work.
+destination: an internal (private) address gets a normal rule to that address; a public address
+the ASA reaches only by its default route is an internet host and gets GNOC's internet pattern
+(deny the source to the private ranges, then permit any on the port); a public address a specific
+route or a policy route-map sends somewhere gets a rule to that exact address. How-to 06, "DNS
+names and URLs", explains the address classes and the rules. Three things make it work.
 
 ### The VM uses the same DNS servers as the firewalls
 

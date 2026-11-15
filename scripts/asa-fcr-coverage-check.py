@@ -70,7 +70,8 @@ def make_parser() -> argparse.ArgumentParser:
     parser.add_argument("--name", help="The DNS name the destination was resolved from (shown in the review)")
     parser.add_argument("--scope", choices=["internal", "ours_public", "external"],
                         help="Where the destination is (from fcr-destinations-check.py); external "
-                             "destinations reached by the default route get the internet pattern")
+                             "destinations the ASA reaches only by its default route get the internet "
+                             "pattern; a specific route or policy route-map gets an exact rule")
     parser.add_argument("--output", help="Write the full check result as JSON here")
     return parser
 
