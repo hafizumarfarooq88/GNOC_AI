@@ -15,7 +15,7 @@ GAI_JOBS_ETC=/etc/gai-jobs              # jobs.env (root only), devices.toml, ba
 GAI_JOBS=/var/lib/gai-jobs              # input/fcr (the inbox) and output/
 GAI_VENV="$GAI_JOBS/venv"
 GAI_JOBS_GROUP=gai                      # the job user and the engineers who drop FCRs
-GAI_JOB_TIMERS=(gai-fcr-inbox gai-netbox-sync)
+GAI_JOB_TIMERS=(gai-fcr-inbox gai-netbox-sync gai-audit-chain-verify)
 
 # Secrets GAI generates and keeps in OpenBao (kv path secret/gai/<name>, field "value").
 GAI_SECRETS=(POSTGRES_SUPERUSER_PASSWORD GAI_DB_PASSWORD NETBOX_DB_PASSWORD VALKEY_PASSWORD

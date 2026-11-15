@@ -21,15 +21,16 @@ def migrated():
 
 def test_audit_writes_a_system_row_and_commits():
     with connect(URL) as conn:
-        row_id = audit(conn, "fmc-inventory-collect", "collector.fmc", "manager", 7,
-                       {"devices": 2})
-    assert row_id > 0
+        entry = audit(conn, "fmc-inventory-collect", "collector.fmc", "manager", 7,
+                      {"devices": 2})
+    assert entry.id > 0
+    assert len(entry.row_hash) == 64
     with connect(URL) as conn:
         row = conn.execute(
-            "SELECT actor_type, actor, action, object_type, object_id, detail "
-            "FROM gai.audit_log WHERE id = %s", (row_id,)).fetchone()
+            "SELECT actor_type, actor, action, object_type, object_id, detail, row_hash "
+            "FROM gai.audit_log WHERE id = %s", (entry.id,)).fetchone()
     assert row == ("system", "fmc-inventory-collect", "collector.fmc", "manager", "7",
-                   {"devices": 2})
+                   {"devices": 2}, entry.row_hash)
 
 
 def test_connect_rolls_back_on_error():

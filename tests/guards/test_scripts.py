@@ -17,7 +17,7 @@ INDEX = ROOT / "docs" / "scripts" / "README.md"
 
 PLATFORMS = r"(?:asa-to-fmc|fmc|ftd|asa|netbox|jira|fcr|gai)"
 ACTIONS = ("collect|check|snapshot|sync|poll|record|register|plan|generate|validate|apply|"
-           "rollback|migrate|export|import")
+           "rollback|migrate|export|import|verify")
 NAME_RE = re.compile(rf"^(?:{PLATFORMS}-[a-z0-9]+(?:-[a-z0-9]+)*-(?:{ACTIONS})"
                      r"|run-all-[a-z0-9]+(?:-[a-z0-9]+)*)\.py$")
 WRITE_ACTIONS = ("-apply.py", "-rollback.py", "-migrate.py")

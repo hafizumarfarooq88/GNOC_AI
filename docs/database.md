@@ -19,7 +19,7 @@ database. NetBox has its own database, and LangGraph's checkpoint tables go in a
 | `plans`, `plan_changes` | Proposed change set with every API body or CLI block, its inverse, dry-run output, risk score and rejected options |
 | `approvals` | The engineer's decision, tied to the exact plan hash they saw |
 | `executions`, `execution_checks`, `rollbacks` | What was pushed, which IDs were created, pre/post checks, rollbacks |
-| `audit_log` | Every action by people, agents and the system, including downloads |
+| `audit_log` | Every action by people, agents and the system, including downloads, linked in a tamper-evident SHA-256 hash chain (`chain_seq`, `prev_hash`, `row_hash`) |
 | `settings` | GNOC policy: naming prefix, batch size, edit rules, license re-check age, Jira mode |
 | `knowledge_chunks` | Past FCRs and runbooks with embeddings, for agent retrieval |
 
@@ -43,7 +43,26 @@ These hold no matter which code writes to the database. Each has a test in `test
 - **Execution requires an approval.** An execution row can't be inserted unless its
   approval is "approved" and belongs to the same plan, and its plan, approval and device
   can't be changed afterwards.
-- **The audit log is append-only.** UPDATE, DELETE and TRUNCATE are blocked.
+- **The audit log is append-only and hash-chained.** UPDATE, DELETE and TRUNCATE are blocked.
+  Every insert runs a `BEFORE INSERT` trigger (`audit_log_chain`) that takes a
+  transaction-scoped advisory lock (`pg_advisory_xact_lock`), assigns `chain_seq` as the
+  previous row's `chain_seq + 1` (`1` for the first row), sets `prev_hash` to the previous
+  row's `row_hash` (64 hex zeros for the first row), and computes
+  `row_hash = sha256(prev_hash || canonical JSON of the row)`, where the canonical JSON is
+  PostgreSQL's `jsonb_build_object(...)` over `id`, `chain_seq`, `at` (UTC ISO-8601 with
+  microseconds), `actor_type`, `actor`, `action`, `object_type`, `object_id`, `fcr_id` and
+  `detail`.
+  - **Call `gai.db.audit()` as the last write in a transaction:** because the trigger's
+    advisory lock is held until the transaction commits or rolls back, placing `audit()` at
+    the end of the transaction keeps the lock hold time minimal.
+  - **Use `READ COMMITTED` for audit writers:** under `REPEATABLE READ` or `SERIALIZABLE`, a
+    transaction whose snapshot started before another transaction committed will not see that
+    just-committed audit row; `UNIQUE (chain_seq)` then rejects the insert with an error
+    rather than allowing a fork in the chain.
+  - **Daily verification:** `scripts/gai-audit-chain-verify.py` walks the chain in `chain_seq`
+    order, recomputes every row's canonical JSON and `row_hash` in Python, checks against the
+    saved head in `/var/lib/gai-jobs/audit-chain-anchor.json` (detecting edits, middle
+    deletions and tail truncation), and exits `1` naming the first broken row.
 - **Every FTD has a manager.** An FTD device can't exist without its FMC.
 - **Seed data never overwrites GNOC's changes.** Re-running the seed keeps values GNOC
   has edited.

@@ -18,7 +18,7 @@ gets the same result. Every script is in `scripts/` and explains itself with `--
 | --- | --- | --- |
 | `collect`, `check`, `snapshot`, `record`, `poll`, `export` | No | Reads and records |
 | `sync`, `import`, `register` | No (writes GAI or NetBox only) | Updates GAI's own data |
-| `plan`, `generate`, `validate` | No | Works out or verifies a change |
+| `plan`, `generate`, `validate`, `verify` | No | Works out or verifies a change or audit trail |
 | `apply`, `rollback`, `migrate` | **Yes** | Dry run by default; needs `--execute` |
 
 Every script supports `--dry-run`, `--json` and `--help`, and exits 0 (success), 1 (failure)
@@ -44,6 +44,7 @@ or 2 (some devices failed).
 | `run-all-asa-fcr-steps.py` | No | Runs all the steps above for one FCR (from `--fcr-file` or `--flow`) and writes the evidence report | Handling an ASA FCR end to end |
 | `netbox-devices-sync.py` | No (writes NetBox) | Logs in to every device in the inventory (`~/.config/gai/devices.toml`), reads it and updates NetBox from it (interfaces, addresses, DMZs, VLANs); records each device's name; never approves shared networks | On a timer every 30 minutes, and after adding a device (how-to 07) |
 | `fcr-inbox-poll.py` | No | Processes each new FCR .docx in the inbox folder: reads and checks it, asks NetBox which devices its addresses are on, runs `run-all-asa-fcr-steps.py` on each ASA on the path, writes a summary per FCR, files the document in `processed/` or `failed/` | On a timer every minute (how-to 07) |
+| `gai-audit-chain-verify.py` | No | Walks `gai.audit_log` in `chain_seq` order, recomputes every row's canonical JSON and `row_hash`, checks for gaps and tail truncation against `/var/lib/gai-jobs/audit-chain-anchor.json`, and exits 1 naming the first broken row | Daily on a timer (`gai-audit-chain-verify.timer`), and before audits or after a restore |
 
 ## Manual FCR runbook without AI (target, filled in as scripts are built)
 

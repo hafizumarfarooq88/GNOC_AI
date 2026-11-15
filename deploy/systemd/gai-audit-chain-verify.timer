@@ -1,0 +1,10 @@
+[Unit]
+Description=GAI: verify the audit_log hash chain every day
+
+[Timer]
+OnCalendar=*-*-* 03:15:00
+Persistent=true
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

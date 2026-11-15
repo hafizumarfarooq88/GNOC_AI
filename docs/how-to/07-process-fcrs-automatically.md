@@ -436,6 +436,77 @@ journalctl -u gai-netbox-sync -n 20 --no-pager
 - **If it shows `Permission denied (status 403)`:** the token lapsed: `sudo ./install.sh
   --upgrade` makes a new one.
 
+## Part F. Daily audit-log hash-chain verification
+
+Every row in `gai.audit_log` carries a sequence number (`chain_seq`), the SHA-256 hash of the row
+before it (`prev_hash`), and its own hash (`row_hash`). A daily systemd timer
+(`gai-audit-chain-verify.timer`, running at 03:15 local time) checks every row from the start of
+the table to the latest head and saves the verified head in
+`/var/lib/gai-jobs/audit-chain-anchor.json` (`output/audit-chain-anchor.json` on the lab VM). If
+any row was edited, deleted from the middle, or deleted from the end (tail truncation), the script
+stops with exit code `1` and names the broken row.
+
+### F1. Run the verification script by hand
+
+On the lab VM (with your virtual environment and database URL loaded):
+
+```bash
+scripts/gai-audit-chain-verify.py
+```
+
+- **Purpose:** walks `gai.audit_log` in `chain_seq` order, recomputes every row's canonical JSON
+  and SHA-256 hash in Python, compares against the saved anchor file, and updates the anchor file
+  when the chain is intact. Add `--dry-run` to check without updating the anchor file, or `--json`
+  for machine-readable JSON output.
+- **Expected output:** exit code `0` and a summary table showing `ok` with the row count, head
+  `chain_seq`, and head `row_hash`:
+  ```text
+  DEVICE                    STATUS     CHANGES                             ERROR
+  -------------------------------------------------------------------------------------
+  gai.audit_log             ok         rows=42 head_chain_seq=42 head_row_hash=... -
+  ```
+- **If it fails (exit code `1`):**
+  - `row_hash mismatch at row id=<id> (chain_seq=<n>)`: a row's columns were modified after insert.
+  - `prev_hash mismatch at row id=<id> (chain_seq=<n>)`: the chain link before row `<id>` was
+    altered.
+  - `chain_seq gap before row id=<id> (chain_seq=<n>): missing chain_seq <m>`: one or more rows
+    were deleted from the middle of `gai.audit_log`.
+  - `tail truncation detected: current head chain_seq=<n> is lower than anchored chain_seq=<m>`:
+    rows at the end of `gai.audit_log` were deleted (or an older database backup was restored
+    without updating the anchor).
+  - `anchor hash mismatch at chain_seq=<m>`: the row at the previously anchored sequence number no
+    longer has the hash recorded during the last verification.
+  - **What to do if it fails:** treat it as a security or data-integrity incident. Do **not**
+    delete `/var/lib/gai-jobs/audit-chain-anchor.json` to silence the error. Save a support bundle
+    (`sudo gaictl support-bundle`), compare `gai.audit_log` against the latest database backup in
+    `/var/lib/gai/backups/`, and report the named `id` and `chain_seq` to the GNOC lead and
+    Security. (Only after an intentional, authorised database restore to an earlier point in time
+    should an administrator remove the old anchor file and re-run `gai-audit-chain-verify.py`.)
+
+### F2. Check or trigger the daily timer
+
+On a GAI server installed with `install.sh` (on the lab VM, add `--user` after `systemctl` and
+`journalctl`):
+
+```bash
+systemctl list-timers gai-audit-chain-verify.timer
+sudo systemctl start gai-audit-chain-verify.service
+journalctl -u gai-audit-chain-verify.service -n 25 --no-pager
+```
+
+- **Purpose:**
+  1. `systemctl list-timers gai-audit-chain-verify.timer` shows when the daily verification last
+     ran and when it will run next.
+  2. `sudo systemctl start gai-audit-chain-verify.service` runs the verification job immediately.
+  3. `journalctl -u gai-audit-chain-verify.service -n 25 --no-pager` prints the output of the most
+     recent run.
+- **Expected output:** `list-timers` shows the next `03:15:00` trigger; `systemctl start` finishes
+  with no error; `journalctl` shows `gai.audit_log` with status `ok` and `Deactivated successfully`.
+- **If `systemctl start` fails:** run `journalctl -u gai-audit-chain-verify.service -n 50 --no-pager`
+  to see whether `GAI_DATABASE_URL` is missing/unreachable (check `sudo gaictl status` to ensure
+  `postgres` is healthy) or whether the chain check itself reported a tampered or missing row (see
+  F1 above).
+
 ## Troubleshooting
 
 | What you see | What to do |
