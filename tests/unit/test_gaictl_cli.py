@@ -76,3 +76,77 @@ def test_validate_gai_role_helper(role: str, ok: bool) -> None:
         text=True,
     )
     assert (res.returncode == 0) is ok
+
+
+def _lib(script: str, *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        ["bash", "-c", f'source "$1" && shift && {script}', "_", str(LIB_SH), *args],
+        capture_output=True,
+        text=True,
+    )
+
+
+def test_gen_policy_password_meets_realm_policy_without_tr_errors() -> None:
+    # QA WP-10 T1: the special-character set '@#%_-+=' was a reversed tr range, so every
+    # password fell back to a fixed "@#" and printed a tr error into user-add's output.
+    res = _lib('for i in $(seq 1 50); do p="$(gen_policy_password)"; echo "$p"; done')
+    assert res.returncode == 0
+    assert res.stderr == ""
+    passwords = res.stdout.split()
+    assert len(passwords) == 50
+    assert len(set(passwords)) == 50
+    assert len({p[6:8] for p in passwords}) > 1, "special characters must be random, not a fixed fallback"
+    for p in passwords:
+        assert len(p) == 20
+        assert _lib('meets_kc_password_policy "$1"', p).returncode == 0, p
+
+
+@pytest.mark.parametrize(
+    ("password", "ok"),
+    [
+        ("Ab1@efghijkl", True),
+        ("Abcdefghij1234567890Abcdefghij1234567890", False),  # gen_secret style: no special
+        ("ab1@efghijkl", False),
+        ("AB1@EFGHIJKL", False),
+        ("Abc@efghijkl", False),
+        ("Ab1@efg", False),
+        ("", False),
+    ],
+)
+def test_meets_kc_password_policy(password: str, ok: bool) -> None:
+    assert (_lib('meets_kc_password_policy "$1"', password).returncode == 0) is ok
+
+
+def test_gai_admin_password_is_generated_to_the_realm_policy() -> None:
+    # QA WP-10 T1: GAI_ADMIN_PASSWORD came from gen_secret (letters and digits only); Keycloak
+    # refused it (invalidPasswordMinSpecialCharsMessage) and a fresh install stopped.
+    res = _lib('gen_named_secret GAI_ADMIN_PASSWORD')
+    assert res.returncode == 0
+    assert _lib('meets_kc_password_policy "$1"', res.stdout).returncode == 0
+    other = _lib('gen_named_secret NETBOX_SECRET_KEY').stdout
+    assert len(other) == 64 and other.isalnum()
+
+
+@pytest.mark.parametrize(
+    ("before", "after", "changed"),
+    [
+        ("NETBOX_URL=http://10.0.0.253:8000\n", "NETBOX_URL=http://127.0.0.1:8000\n", True),
+        ("  NETBOX_URL=http://192.0.2.10:8000/\n", "  NETBOX_URL=http://127.0.0.1:8000\n", True),
+        ("NETBOX_URL=http://127.0.0.1:8000\n", "NETBOX_URL=http://127.0.0.1:8000\n", False),
+        ("NETBOX_URL=http://localhost:8000\n", "NETBOX_URL=http://localhost:8000\n", False),
+        ("NETBOX_URL=https://netbox.example.net\n", "NETBOX_URL=https://netbox.example.net\n", False),
+        ("NETBOX_URL=http://192.0.2.10:9000\n", "NETBOX_URL=http://192.0.2.10:9000\n", False),
+        ("GAI_CRED_X_USERNAME=api\n", "GAI_CRED_X_USERNAME=api\n", False),
+    ],
+)
+def test_migrate_netbox_url_to_loopback(
+    tmp_path: pathlib.Path, before: str, after: str, changed: bool
+) -> None:
+    # QA WP-10 T1: NetBox moved to 127.0.0.1, but an existing jobs.env kept http://<vm-ip>:8000
+    # and the NetBox sync job would fail after the upgrade.
+    env = tmp_path / "jobs.env"
+    env.write_text("# jobs\n" + before + "GAI_CRED_NETBOX_USERNAME=api\n", encoding="utf-8")
+    res = _lib('migrate_netbox_url_to_loopback "$1" 8000', str(env))
+    assert res.returncode == 0
+    assert env.read_text(encoding="utf-8") == "# jobs\n" + after + "GAI_CRED_NETBOX_USERNAME=api\n"
+    assert bool(res.stdout.strip()) is changed

@@ -139,3 +139,45 @@ test_empty_or_invalid_input_denied if {
 		"change": {"uploader": "alice.eng"},
 	}
 }
+
+test_missing_uploader_or_reviewer_fails_closed if {
+	not approval.allow with input as {
+		"action": "review",
+		"actor": {"username": "alice.eng", "roles": ["gai-engineer"]},
+	}
+	not approval.allow with input as {
+		"action": "final_approve",
+		"actor": {"username": "sam.senior", "roles": ["gai-senior", "final-approver"]},
+		"change": {},
+	}
+	not approval.allow with input as {
+		"action": "final_approve",
+		"actor": {"username": "sam.senior", "roles": ["gai-senior", "final-approver"]},
+		"change": {"uploader": "alice.eng"},
+	}
+	not approval.allow with input as {
+		"action": "second_approve",
+		"actor": {"username": "hod.two", "roles": ["gai-hod", "final-approver"]},
+		"change": {"uploader": "alice.eng", "final_approver": "sam.senior"},
+		"schedule": {"mode": "immediate"},
+	}
+}
+
+test_separation_of_duties_ignores_username_case if {
+	not approval.allow with input as {
+		"action": "review",
+		"actor": {"username": "Alice.Eng", "roles": ["gai-engineer"]},
+		"change": {"uploader": "alice.eng"},
+	}
+	not approval.allow with input as {
+		"action": "final_approve",
+		"actor": {"username": "BOB.ENG", "roles": ["gai-senior", "final-approver"]},
+		"change": {"uploader": "alice.eng", "reviewer": "bob.eng"},
+	}
+	not approval.allow with input as {
+		"action": "second_approve",
+		"actor": {"username": "Sam.Senior", "roles": ["gai-hod", "final-approver"]},
+		"change": {"uploader": "alice.eng", "reviewer": "bob.eng", "final_approver": "sam.senior"},
+		"schedule": {"mode": "immediate"},
+	}
+}

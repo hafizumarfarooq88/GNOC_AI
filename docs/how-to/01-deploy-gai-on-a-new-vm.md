@@ -481,7 +481,23 @@ sudo ./install.sh --upgrade
 - `git pull` downloads the new code.
 - `--upgrade` takes a backup first, then applies database changes, updates the
   containers, updates the scripts' Python packages and the FCR job timers, and runs the health
-  check. Your `devices.toml` and `jobs.env` are kept as they are.
+  check. Your `devices.toml` and `jobs.env` are kept as they are, with one exception below.
+
+**Upgrading to the portal stack (WP-10 T1) from an older release.** NetBox now listens only on
+the VM itself (`127.0.0.1:8000`); from your laptop you open it at `https://netbox.<domain>`. If
+your `jobs.env` still sends the jobs to the old LAN address (`NETBOX_URL=http://<vm-ip>:8000`),
+the upgrade changes that line to `http://127.0.0.1:8000` and prints:
+
+```
+[WARN] jobs.env: NETBOX_URL changed from http://<vm-ip>:8000 to http://127.0.0.1:8000 (NetBox now listens on loopback only).
+```
+
+- **Purpose:** without the change the NetBox sync job couldn't reach NetBox after the upgrade.
+- **What to do:** nothing; the warning is a record of the change. Any other `NETBOX_URL` (for
+  example an HTTPS name) is left as it is.
+- **If the NetBox sync job still fails** (`journalctl -u gai-netbox-sync -n 20` shows
+  `NetBox update failed`): check the line with `sudo grep NETBOX_URL /etc/gai-jobs/jobs.env`.
+  It should be `NETBOX_URL=http://127.0.0.1:8000`. Edit it with `sudo nano /etc/gai-jobs/jobs.env`.
 
 ---
 

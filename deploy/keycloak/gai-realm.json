@@ -195,6 +195,21 @@
       "fullScopeAllowed": false
     }
   ],
+  "scopeMappings": [
+    {
+      "client": "gai-portal",
+      "roles": [
+        "gai-engineer",
+        "gai-senior",
+        "gai-principal",
+        "gai-hod",
+        "gai-change-manager",
+        "gai-auditor",
+        "gai-admin",
+        "final-approver"
+      ]
+    }
+  ],
   "browserFlow": "gai-browser",
   "authenticationFlows": [
     {

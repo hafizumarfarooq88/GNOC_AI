@@ -117,7 +117,13 @@ PY
     uid="$(kc_user_id "$token" "gai-doctor-probe" 2>/dev/null)" || return 1
     [[ -n "$uid" ]] || return 1
     tok="$(kc_api "$token" GET "/admin/realms/gai/clients/${cid}/evaluate-scopes/generate-example-access-token?userId=${uid}&scope=profile%20email" 2>/dev/null)" || return 1
-    jq -e '((.realm_access.roles // []) | length == 0) and ((.groups // []) | length == 0)' <<<"$tok"
+    jq -e '((.realm_access.roles // []) | length == 0) and ((.groups // []) | length == 0)' <<<"$tok" >/dev/null || return 1
+    # Positive control: a grouped user (gai-admin) must get its role, or "zero roles" proves nothing
+    # (gai-portal's scope mappings decide which realm roles reach the token).
+    uid="$(kc_user_id "$token" "gai-admin" 2>/dev/null)" || return 1
+    [[ -n "$uid" ]] || return 1
+    tok="$(kc_api "$token" GET "/admin/realms/gai/clients/${cid}/evaluate-scopes/generate-example-access-token?userId=${uid}&scope=profile%20email" 2>/dev/null)" || return 1
+    jq -e '(.realm_access.roles // []) | index("gai-admin") != null' <<<"$tok" >/dev/null
   }
   temporal_ok() {
     compose --profile tools run --rm -T temporal-admin \
@@ -178,7 +184,7 @@ PY
   check "HTTP redirects to HTTPS"          http_redirect_ok
   check "Keycloak realm gai OIDC ready"    kc_oidc_ok
   check "Keycloak /admin/ and bypass probes blocked (403/404)" kc_admin_blocked_ok
-  check "Ungrouped Keycloak user (gai-doctor-probe) gets zero roles" kc_ungrouped_zero_roles_ok
+  check "Keycloak roles: gai-doctor-probe gets none, gai-admin gets gai-admin" kc_ungrouped_zero_roles_ok
   check "NetBox isolated from temporal:7233 and opa:8181" netbox_isolated_ok
   check "Temporal cluster healthy & namespace gai registered" temporal_ok
   check "OPA approval policy loaded & policy PUT refused" opa_ok
@@ -411,7 +417,8 @@ cmd_ldap_test() {
 
   if [[ -n "$lookup_user" ]]; then
     validate_gai_username "$lookup_user" || die "Invalid lookup username '$lookup_user'."
-    ok "Lookup syntax verified for '$lookup_user' under $base (AD federation remains disabled until enabled in Keycloak)"
+    # Keycloak's testLDAPConnection API has no user search; the lookup comes with AD federation (WP-13).
+    warn "User lookup for '$lookup_user' was NOT run: it needs AD federation (WP-13). Connection and bind were tested."
   fi
 }
 

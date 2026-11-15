@@ -255,3 +255,22 @@ def test_deploy_lib_secrets_include_portal_secrets_and_no_secrets_in_examples() 
     inst_text = (ROOT / "install.sh").read_text(encoding="utf-8")
     for marker in ("gai-doctor-probe", "CONFIGURE_TOTP", "final-approver", "setup_temporal_schema"):
         assert marker in inst_text
+
+
+def test_portal_client_scope_maps_every_gai_role_into_the_token() -> None:
+    # QA WP-10 T1: gai-portal has fullScopeAllowed=false and no scope mappings, so Keycloak put no
+    # realm role in any token (realm_access was null even for a gai-engineer member).
+    realm = json.loads((ROOT / "deploy" / "keycloak" / "gai-realm.json").read_text(encoding="utf-8"))
+    portal = next(c for c in realm["clients"] if c["clientId"] == "gai-portal")
+    assert portal["fullScopeAllowed"] is False
+    mapped = {r for m in realm.get("scopeMappings", []) if m.get("client") == "gai-portal" for r in m["roles"]}
+    realm_roles = {r["name"] for r in realm["roles"]["realm"]}
+    expected = {
+        "gai-engineer", "gai-senior", "gai-principal", "gai-hod",
+        "gai-change-manager", "gai-auditor", "gai-admin", "final-approver",
+    }
+    assert mapped == expected
+    assert expected <= realm_roles
+    # install.sh re-applies the mappings on existing realms (--import-realm skips them).
+    install = (ROOT / "install.sh").read_text(encoding="utf-8")
+    assert "/scope-mappings/realm" in install

@@ -9,15 +9,16 @@ default allow := false
 review_roles := {"gai-engineer", "gai-senior", "gai-principal", "gai-hod"}
 final_approver_roles := {"gai-senior", "gai-principal", "gai-hod"}
 
-actor_username := object.get(object.get(input, "actor", {}), "username", "")
+# Usernames compare case-insensitively ("Bob" and "bob" are the same person for separation of duties).
+actor_username := lower(object.get(object.get(input, "actor", {}), "username", ""))
 
 actor_roles := {r | some r in object.get(object.get(input, "actor", {}), "roles", [])}
 
-uploader := object.get(object.get(input, "change", {}), "uploader", "")
+uploader := lower(object.get(object.get(input, "change", {}), "uploader", ""))
 
-reviewer := object.get(object.get(input, "change", {}), "reviewer", "")
+reviewer := lower(object.get(object.get(input, "change", {}), "reviewer", ""))
 
-first_approver := object.get(object.get(input, "change", {}), "final_approver", "")
+first_approver := lower(object.get(object.get(input, "change", {}), "final_approver", ""))
 
 schedule_mode := object.get(object.get(input, "schedule", {}), "mode", "")
 
@@ -37,6 +38,17 @@ deny contains "unsupported approval action" if {
 
 deny contains "actor username is required" if {
 	actor_username == ""
+}
+
+# Fail closed: separation of duties can't be checked without the people it compares.
+deny contains "change uploader is required" if {
+	input.action in {"review", "final_approve", "second_approve"}
+	uploader == ""
+}
+
+deny contains "change reviewer is required before final or second approval" if {
+	input.action in {"final_approve", "second_approve"}
+	reviewer == ""
 }
 
 deny contains "reviewer must hold a review role" if {

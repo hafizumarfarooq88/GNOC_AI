@@ -284,19 +284,40 @@ bao_jobs_token() {
 # Twice as many random bytes as characters needed, so enough remain after removing + / =.
 gen_secret() { openssl rand -base64 $(( ${1:-40} * 2 )) | tr -dc 'A-Za-z0-9' | head -c "${1:-40}"; }
 
-# Password guaranteed to meet Keycloak passwordPolicy (length >= 12, upper, lower, digit, special).
+# N random characters from a tr character set, read from /dev/urandom.
+rand_chars() { LC_ALL=C tr -dc "$1" </dev/urandom 2>/dev/null | head -c "$2" || true; }
+
+# 20-character password that meets the realm gai passwordPolicy (length >= 12, upper, lower,
+# digit, special). The special set puts '-' last: inside the set it would make a reversed range.
 gen_policy_password() {
-  local u l d s tail
-  u="$(openssl rand -base64 32 | tr -dc '[:upper:]' | head -c 2)"
-  l="$(openssl rand -base64 32 | tr -dc '[:lower:]' | head -c 2)"
-  d="$(openssl rand -base64 32 | tr -dc '[:digit:]' | head -c 2)"
-  s="$(openssl rand -base64 32 | tr -dc '@#%_-+=' | head -c 2)"
-  [[ -z "$u" ]] && u="AB"
-  [[ -z "$l" ]] && l="cd"
-  [[ -z "$d" ]] && d="42"
-  [[ -z "$s" ]] && s="@#"
-  tail="$(gen_secret 14)"
-  printf '%s%s%s%s%s' "$u" "$l" "$d" "$s" "$tail" | head -c 20
+  printf '%s%s%s%s%s' "$(rand_chars 'A-Z' 2)" "$(rand_chars 'a-z' 2)" "$(rand_chars '0-9' 2)" \
+    "$(rand_chars '@#%_+=-' 2)" "$(rand_chars 'A-Za-z0-9' 12)"
+}
+
+# True when $1 meets the realm gai passwordPolicy (Keycloak refuses any other password).
+meets_kc_password_policy() {
+  local p="${1:-}"
+  (( ${#p} >= 12 )) && [[ "$p" =~ [A-Z] && "$p" =~ [a-z] && "$p" =~ [0-9] && "$p" =~ [^A-Za-z0-9] ]]
+}
+
+# Generate the value for one GAI_SECRETS entry. GAI_ADMIN_PASSWORD is a Keycloak user password,
+# so it must meet the realm password policy; everything else is a plain alphanumeric secret.
+gen_named_secret() {
+  case "$1" in
+    GAI_ADMIN_PASSWORD) gen_policy_password ;;
+    *) gen_secret "$(secret_length "$1")" ;;
+  esac
+}
+
+# NetBox is bound to 127.0.0.1 since WP-10 T1. Rewrite a NETBOX_URL that still points at the
+# old LAN binding (http://<vm-ip>:<port>) in a jobs env file. Prints the old URL when changed.
+migrate_netbox_url_to_loopback() {
+  local file="$1" port="${2:-8000}" cur
+  cur="$(grep -E '^[[:space:]]*NETBOX_URL=' "$file" | tail -1 | sed -E 's/^[[:space:]]*NETBOX_URL=//')" || return 0
+  [[ "$cur" =~ ^http://([^/:]+):${port}/?$ ]] || return 0
+  [[ "${BASH_REMATCH[1]}" == "127.0.0.1" || "${BASH_REMATCH[1]}" == "localhost" ]] && return 0
+  sed -i -E "s#^([[:space:]]*NETBOX_URL=).*#\\1http://127.0.0.1:${port}#" "$file"
+  printf '%s\n' "$cur"
 }
 
 render_stack_env() {

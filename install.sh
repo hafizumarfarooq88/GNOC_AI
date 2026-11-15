@@ -116,11 +116,16 @@ setup_openbao() {
   local name val created=0 replaced=0
   for name in "${GAI_SECRETS[@]}"; do
     if ! val="$(secret_get "$name")"; then
-      secret_put "$name" "$(gen_secret "$(secret_length "$name")")"; created=$((created + 1))
+      secret_put "$name" "$(gen_named_secret "$name")"; created=$((created + 1))
     elif (( ${#val} < $(secret_min_length "$name") )); then
       # Installers before 2026-10-16 made NetBox secrets 40 chars; longer keys/client secrets are required.
-      secret_put "$name" "$(gen_secret "$(secret_length "$name")")"; replaced=$((replaced + 1))
+      secret_put "$name" "$(gen_named_secret "$name")"; replaced=$((replaced + 1))
       warn "Regenerated $name: it was shorter than minimum of $(secret_min_length "$name") characters."
+    elif [[ "$name" == GAI_ADMIN_PASSWORD ]] && ! meets_kc_password_policy "$val"; then
+      # Only the first password of gai-admin (changed at first sign-in); Keycloak refuses
+      # one without a special character, and the user is never created with it.
+      secret_put "$name" "$(gen_named_secret "$name")"; replaced=$((replaced + 1))
+      warn "Regenerated $name: it did not meet the Keycloak password policy."
     fi
   done
   ok "Secrets ready in OpenBao ($created generated, $replaced regenerated, $(( ${#GAI_SECRETS[@]} - created - replaced )) existing)"
@@ -197,7 +202,7 @@ setup_temporal_namespace() {
   if ! compose --profile tools run --rm -T temporal-admin \
       temporal operator namespace describe --namespace gai >/dev/null 2>&1; then
     compose --profile tools run --rm -T temporal-admin \
-      temporal operator namespace create --retention 30d gai >/dev/null
+      temporal operator namespace create --namespace gai --retention 30d >/dev/null
     ok "Temporal namespace 'gai' created (30d retention)"
   else
     ok "Temporal namespace 'gai' already exists"
@@ -324,6 +329,18 @@ setup_keycloak() {
   ' <<<"$portal_json")"
   kc_api "$token" PUT "/admin/realms/gai/clients/${portal_cid}" "$portal_patch" >/dev/null
 
+  # gai-portal has fullScopeAllowed=false, so only realm roles in its scope reach the token's
+  # realm_access.roles (what T3 authorises on). Without this every user has zero roles.
+  local want_scope have_scope missing_scope
+  want_scope="$(for role in "${GAI_ROLES[@]}" final-approver; do
+      kc_api "$token" GET "/admin/realms/gai/roles/${role}"; done | jq -sc '[.[] | {id, name}]')"
+  have_scope="$(kc_api "$token" GET "/admin/realms/gai/clients/${portal_cid}/scope-mappings/realm")"
+  missing_scope="$(jq -c --argjson have "$have_scope" \
+    '[.[] | select(.name as $n | ($have | map(.name) | index($n)) == null)]' <<<"$want_scope")"
+  if jq -e 'length > 0' <<<"$missing_scope" >/dev/null; then
+    kc_api "$token" POST "/admin/realms/gai/clients/${portal_cid}/scope-mappings/realm" "$missing_scope" >/dev/null
+  fi
+
   api_cid="$(kc_api "$token" GET "/admin/realms/gai/clients?clientId=gai-api" \
     | jq -er '.[] | select(.clientId == "gai-api") | .id' | head -n1)"
   api_secret="$(secret_get KEYCLOAK_API_CLIENT_SECRET)" || die "KEYCLOAK_API_CLIENT_SECRET missing."
@@ -332,18 +349,18 @@ setup_keycloak() {
   kc_api "$token" PUT "/admin/realms/gai/clients/${api_cid}" "$api_patch" >/dev/null
 
   # 6. Create break-glass gai-admin user ONCE if absent (never reset existing user password/MFA).
-  local ga_uid ga_pw ga_gid
+  # One POST with the password and the group: Keycloak creates all of it or nothing, so a refused
+  # password can't leave a gai-admin with no password and no group that later runs skip.
+  local ga_uid ga_pw
   ga_uid="$(kc_user_id "$token" "gai-admin")"
   if [[ -z "$ga_uid" ]]; then
     ga_pw="$(secret_get GAI_ADMIN_PASSWORD)" || die "GAI_ADMIN_PASSWORD missing."
-    kc_api "$token" POST "/admin/realms/gai/users" \
-      '{"username":"gai-admin","enabled":true,"requiredActions":["UPDATE_PASSWORD","CONFIGURE_TOTP"]}' >/dev/null
-    ga_uid="$(kc_user_id "$token" "gai-admin")"
-    [[ -n "$ga_uid" ]] || die "Failed to look up newly created gai-admin user."
-    kc_api "$token" PUT "/admin/realms/gai/users/${ga_uid}/reset-password" \
-      "$(jq -n --arg pw "$ga_pw" '{type: "password", value: $pw, temporary: false}')" >/dev/null
-    ga_gid="$(kc_group_id "$token" "gai-admin")"
-    kc_api "$token" PUT "/admin/realms/gai/users/${ga_uid}/groups/${ga_gid}" >/dev/null
+    kc_api "$token" POST "/admin/realms/gai/users" "$(jq -n --arg pw "$ga_pw" '{
+        username: "gai-admin", enabled: true,
+        requiredActions: ["UPDATE_PASSWORD", "CONFIGURE_TOTP"],
+        groups: ["gai-admin"],
+        credentials: [{type: "password", value: $pw, temporary: false}]
+      }')" >/dev/null || die "Keycloak refused to create gai-admin (see: sudo gaictl logs keycloak)."
     ok "Created break-glass Keycloak user 'gai-admin' (requires password change + TOTP on first login)"
   fi
 
@@ -483,6 +500,11 @@ setup_automation() {
     ( umask 077; sed -e "s/@NETBOX_ADDR@/127.0.0.1/" -e "s/@NETBOX_PORT@/${NETBOX_PORT:-8000}/" \
         "$GAI_ROOT/deploy/jobs.env.example" > "$GAI_JOBS_ETC/jobs.env" )
     warn "Fill in the credentials in $GAI_JOBS_ETC/jobs.env (root only)."
+  else
+    # Installs before WP-10 T1 pointed the jobs at NetBox on the LAN address, which is now closed.
+    local old_nb
+    old_nb="$(migrate_netbox_url_to_loopback "$GAI_JOBS_ETC/jobs.env" "${NETBOX_PORT:-8000}")"
+    [[ -z "$old_nb" ]] || warn "jobs.env: NETBOX_URL changed from $old_nb to http://127.0.0.1:${NETBOX_PORT:-8000} (NetBox now listens on loopback only)."
   fi
   chown root:root "$GAI_JOBS_ETC/jobs.env"
   chmod 600 "$GAI_JOBS_ETC/jobs.env"
