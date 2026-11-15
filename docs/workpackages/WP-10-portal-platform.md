@@ -214,10 +214,35 @@ audit chain intact (T2 verify passes), and NetBox data. RPO 15 min with WAL arch
 
 ## Kickoff prompt for Antigravity
 
-> Read `AGENTS.md`, `CLAUDE.md`, `docs/workpackages/PORTAL-PLAN.md`,
-> `docs/workpackages/WP-10-portal-platform.md` and `docs/qa/QA_AUDIT.md`. Work on **WP-10 task
-> T3 only**, on branch `wp-10/t03-api-skeleton`. First write your implementation plan to
-> `docs/workpackages/plans/WP-10-T03.md`, commit it, then **wait for my approval**. After
-> approval: tests first, implement, `tools/qa/check.sh --quick` until `RESULT: PASS`, open a pull
-> request with `.github/pull_request_template.md` filled in. Record anything the work package
-> can't resolve under **Blocked** and stop. Do not start another task.
+Start with **T2**: it needs only Postgres, so it can run before the lab VM is resized. T1 waits
+for the resize (Prerequisite above). Order after T2: T5, T7, then T1 (after the resize), T3, T4,
+T6, T8, T9. For each later task reuse this prompt with the task, branch and plan file changed.
+
+> Read `AGENTS.md`, `CLAUDE.md`, `docs/workpackages/README.md`, `docs/workpackages/PORTAL-PLAN.md`,
+> `docs/workpackages/WP-10-portal-platform.md`, `docs/design/design-system.md` and
+> `docs/qa/QA_AUDIT.md` (sections A, B and B9).
+>
+> Working model: you build; Claude plans, audits every pull request and fixes bugs. Do not change
+> the plan or the scope. If the work package does not answer a question, record it under
+> **Blocked** in your plan file and stop.
+>
+> Work on **WP-10 task T2 only** (tamper-evident audit log), on a new branch
+> `wp-10/t02-audit-chain` created from the latest `main`.
+>
+> 1. Write your implementation plan to `docs/workpackages/plans/WP-10-T02.md`: the files you will
+>    touch, the migration (`0004_audit_chain.py`, `down_revision` = `0003_approval_integrity`), the
+>    trigger and advisory-lock design, the canonical-JSON rule for `row_hash`, the tests you will
+>    write (named), and how you will meet each acceptance criterion. Commit it and **stop**. Wait
+>    for approval before writing code.
+> 2. After approval: tests first (`tests/db/test_audit_chain.py`, covering all three acceptance
+>    criteria, including 1,000 concurrent inserts and a tampered row detected by
+>    `scripts/gai-audit-chain-verify.py` with exit code 1), then implement.
+> 3. Update `docs/database.md` and the matching `docs/how-to/` guide for the verify script and its
+>    daily timer (each command, its purpose, the expected output, what to do if it fails).
+> 4. Run `source .venv/bin/activate && tools/qa/check.sh` (the full gate; G7 database must run,
+>    not be skipped) until it prints `RESULT: PASS`.
+> 5. Open a pull request into `main` with `.github/pull_request_template.md` filled in.
+>
+> Rules: never edit a released migration; never weaken `tests/guards/`; no secrets, customer
+> configs or real IP addresses (use RFC 5737 or private ranges); every new script is runnable by
+> hand and named `<platform>-<subject>-<action>.py`. Do not start another task.
