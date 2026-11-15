@@ -137,183 +137,177 @@ def compute_audit_row_hash(prev_hash: str, canonical_json: str) -> str:
     return hashlib.sha256((prev_hash + canonical_json).encode("utf-8")).hexdigest()
 
 
+def _read_anchor(anchor_file: Path) -> tuple[int, str]:
+    """Return (chain_seq, row_hash) from the anchor file; raise ValueError if it is malformed."""
+    doc = json.loads(anchor_file.read_text(encoding="utf-8"))
+    if not isinstance(doc, dict):
+        raise ValueError("anchor file is not a JSON object")
+    seq = doc.get("chain_seq")
+    row_hash = doc.get("row_hash")
+    if not isinstance(seq, int) or isinstance(seq, bool) or seq < 0:
+        raise ValueError("anchor chain_seq is missing or not a non-negative integer")
+    if not isinstance(row_hash, str):
+        raise ValueError("anchor row_hash is missing or not a string")
+    return seq, row_hash
+
+
 def verify_audit_chain(
     conn: psycopg.Connection[Any],
     anchor_path: Path | str | None = DEFAULT_ANCHOR_PATH,
     dry_run: bool = False,
 ) -> AuditChainVerification:
-    """Walk gai.audit_log in chain_seq order, verify hashes and anchor, and update the anchor."""
+    """Walk gai.audit_log in chain_seq order, verify hashes and anchor, and update the anchor.
+
+    Rows are streamed through a server-side cursor, so memory use does not grow with the
+    table. Any failure to read or write the anchor file is reported as a failed verification:
+    a missing anchor update silently disables tail-truncation detection.
+    """
     anchor_file = Path(anchor_path) if anchor_path is not None else None
-    cur = conn.execute(
-        """
-        SELECT id, chain_seq, at, actor_type, actor, action,
-               object_type, object_id, fcr_id, detail::text AS detail_text,
-               prev_hash, row_hash
-          FROM gai.audit_log
-         ORDER BY chain_seq ASC
-        """
-    )
+    anchor_str = str(anchor_file) if anchor_file else None
+
+    def failed(error: str, row_id: int | None = None, seq: int | None = None) -> AuditChainVerification:
+        return AuditChainVerification(
+            ok=False,
+            row_count=row_count,
+            head_chain_seq=head_seq,
+            head_row_hash=head_hash,
+            broken_row_id=row_id,
+            broken_chain_seq=seq,
+            error=error,
+            anchor_path=anchor_str,
+        )
 
     expected_seq = 1
     expected_prev = GENESIS_PREV_HASH
     row_count = 0
     head_seq = 0
     head_hash = GENESIS_PREV_HASH
-    hashes_by_seq: dict[int, str] = {}
 
-    for row in cur:
-        (
-            row_id,
-            chain_seq,
-            at,
-            actor_type,
-            actor,
-            action,
-            object_type,
-            object_id,
-            fcr_id,
-            detail_text,
-            prev_hash,
-            row_hash,
-        ) = row
-
-        if chain_seq != expected_seq:
-            missing = (
-                f"{expected_seq}"
-                if chain_seq == expected_seq + 1
-                else f"{expected_seq}..{chain_seq - 1}"
-            )
-            return AuditChainVerification(
-                ok=False,
-                row_count=row_count,
-                head_chain_seq=head_seq,
-                head_row_hash=head_hash,
-                broken_row_id=int(row_id),
-                broken_chain_seq=int(chain_seq),
-                error=(
-                    f"chain_seq gap before row id={row_id} (chain_seq={chain_seq}): "
-                    f"missing chain_seq {missing}"
-                ),
-                anchor_path=str(anchor_file) if anchor_file else None,
-            )
-
-        if prev_hash != expected_prev:
-            return AuditChainVerification(
-                ok=False,
-                row_count=row_count,
-                head_chain_seq=head_seq,
-                head_row_hash=head_hash,
-                broken_row_id=int(row_id),
-                broken_chain_seq=int(chain_seq),
-                error=(
-                    f"prev_hash mismatch at row id={row_id} (chain_seq={chain_seq}): "
-                    f"expected {expected_prev}, found {prev_hash}"
-                ),
-                anchor_path=str(anchor_file) if anchor_file else None,
-            )
-
-        canonical = canonical_audit_row_json(
-            row_id=int(row_id),
-            chain_seq=int(chain_seq),
-            at=at,
-            actor_type=str(actor_type),
-            actor=str(actor),
-            action=str(action),
-            object_type=str(object_type) if object_type is not None else None,
-            object_id=str(object_id) if object_id is not None else None,
-            fcr_id=int(fcr_id) if fcr_id is not None else None,
-            detail_text=str(detail_text) if detail_text is not None else None,
-        )
-        computed_hash = compute_audit_row_hash(str(prev_hash), canonical)
-        if row_hash != computed_hash:
-            return AuditChainVerification(
-                ok=False,
-                row_count=row_count,
-                head_chain_seq=head_seq,
-                head_row_hash=head_hash,
-                broken_row_id=int(row_id),
-                broken_chain_seq=int(chain_seq),
-                error=(
-                    f"row_hash mismatch at row id={row_id} (chain_seq={chain_seq}): "
-                    f"expected {computed_hash}, found {row_hash}"
-                ),
-                anchor_path=str(anchor_file) if anchor_file else None,
-            )
-
-        row_count += 1
-        head_seq = int(chain_seq)
-        head_hash = str(row_hash)
-        hashes_by_seq[head_seq] = head_hash
-        expected_prev = head_hash
-        expected_seq += 1
-
-    # Check tail truncation and anchor consistency if an anchor file already exists
-    if anchor_file is not None and anchor_file.is_file():
+    anchor: tuple[int, str] | None = None
+    if anchor_file is not None and anchor_file.exists():
         try:
-            anchor_doc = json.loads(anchor_file.read_text(encoding="utf-8"))
-            anchor_seq = int(anchor_doc.get("chain_seq", 0))
-            anchor_hash = str(anchor_doc.get("row_hash", ""))
-        except (OSError, ValueError, TypeError) as exc:
-            return AuditChainVerification(
-                ok=False,
-                row_count=row_count,
-                head_chain_seq=head_seq,
-                head_row_hash=head_hash,
-                error=f"unreadable anchor file {anchor_file}: {exc}",
-                anchor_path=str(anchor_file),
-            )
+            anchor = _read_anchor(anchor_file)
+        except (OSError, ValueError) as exc:
+            return failed(f"unreadable anchor file {anchor_file}: {exc}")
+    hash_at_anchor: str | None = None
 
+    with conn.transaction(), conn.cursor(name="gai_audit_chain_walk") as cur:
+        cur.itersize = 5000
+        cur.execute(
+            """
+            SELECT id, chain_seq, at, actor_type, actor, action,
+                   object_type, object_id, fcr_id, detail::text AS detail_text,
+                   prev_hash, row_hash
+              FROM gai.audit_log
+             ORDER BY chain_seq ASC
+            """
+        )
+        for row in cur:
+            (
+                row_id,
+                chain_seq,
+                at,
+                actor_type,
+                actor,
+                action,
+                object_type,
+                object_id,
+                fcr_id,
+                detail_text,
+                prev_hash,
+                row_hash,
+            ) = row
+
+            if chain_seq != expected_seq:
+                missing = (
+                    f"{expected_seq}"
+                    if chain_seq == expected_seq + 1
+                    else f"{expected_seq}..{chain_seq - 1}"
+                )
+                return failed(
+                    f"chain_seq gap before row id={row_id} (chain_seq={chain_seq}): "
+                    f"missing chain_seq {missing}",
+                    int(row_id),
+                    int(chain_seq),
+                )
+
+            if prev_hash != expected_prev:
+                return failed(
+                    f"prev_hash mismatch at row id={row_id} (chain_seq={chain_seq}): "
+                    f"expected {expected_prev}, found {prev_hash}",
+                    int(row_id),
+                    int(chain_seq),
+                )
+
+            canonical = canonical_audit_row_json(
+                row_id=int(row_id),
+                chain_seq=int(chain_seq),
+                at=at,
+                actor_type=str(actor_type),
+                actor=str(actor),
+                action=str(action),
+                object_type=str(object_type) if object_type is not None else None,
+                object_id=str(object_id) if object_id is not None else None,
+                fcr_id=int(fcr_id) if fcr_id is not None else None,
+                detail_text=str(detail_text) if detail_text is not None else None,
+            )
+            computed_hash = compute_audit_row_hash(str(prev_hash), canonical)
+            if row_hash != computed_hash:
+                return failed(
+                    f"row_hash mismatch at row id={row_id} (chain_seq={chain_seq}): "
+                    f"expected {computed_hash}, found {row_hash}",
+                    int(row_id),
+                    int(chain_seq),
+                )
+
+            row_count += 1
+            head_seq = int(chain_seq)
+            head_hash = str(row_hash)
+            if anchor is not None and head_seq == anchor[0]:
+                hash_at_anchor = head_hash
+            expected_prev = head_hash
+            expected_seq += 1
+
+    # Tail truncation and rewrite detection against the saved anchor
+    if anchor is not None:
+        anchor_seq, anchor_hash = anchor
         if head_seq < anchor_seq:
-            return AuditChainVerification(
-                ok=False,
-                row_count=row_count,
-                head_chain_seq=head_seq,
-                head_row_hash=head_hash,
-                broken_chain_seq=head_seq,
-                error=(
-                    f"tail truncation detected: current head chain_seq={head_seq} is lower than "
-                    f"anchored chain_seq={anchor_seq} in {anchor_file}"
-                ),
-                anchor_path=str(anchor_file),
+            return failed(
+                f"tail truncation detected: current head chain_seq={head_seq} is lower than "
+                f"anchored chain_seq={anchor_seq} in {anchor_file}",
+                seq=head_seq,
+            )
+        if anchor_seq > 0 and hash_at_anchor != anchor_hash:
+            return failed(
+                f"anchor hash mismatch at chain_seq={anchor_seq}: "
+                f"anchored {anchor_hash}, found {hash_at_anchor}",
+                seq=anchor_seq,
             )
 
-        if anchor_seq > 0 and hashes_by_seq.get(anchor_seq) != anchor_hash:
-            return AuditChainVerification(
-                ok=False,
-                row_count=row_count,
-                head_chain_seq=head_seq,
-                head_row_hash=head_hash,
-                broken_chain_seq=anchor_seq,
-                error=(
-                    f"anchor hash mismatch at chain_seq={anchor_seq}: "
-                    f"anchored {anchor_hash}, found {hashes_by_seq.get(anchor_seq)}"
-                ),
-                anchor_path=str(anchor_file),
-            )
-
-    # Save updated anchor unless --dry-run
+    # Save the updated anchor unless --dry-run. A failed write is a failed run.
     if not dry_run and anchor_file is not None:
+        tmp_anchor = anchor_file.with_suffix(".tmp")
+        payload = {
+            "chain_seq": head_seq,
+            "row_hash": head_hash,
+            "row_count": row_count,
+            "verified_at": datetime.datetime.now(datetime.UTC).isoformat(),
+        }
         try:
             anchor_file.parent.mkdir(parents=True, exist_ok=True)
-            tmp_anchor = anchor_file.with_suffix(".tmp")
-            payload = {
-                "chain_seq": head_seq,
-                "row_hash": head_hash,
-                "row_count": row_count,
-                "verified_at": datetime.datetime.now(datetime.UTC).isoformat(),
-            }
             tmp_anchor.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
             tmp_anchor.replace(anchor_file)
-        except OSError:
-            # When run by an unprivileged user without write access to /var/lib/gai-jobs,
-            # only fail if an explicit non-default anchor path was given.
-            if anchor_file != DEFAULT_ANCHOR_PATH:
-                raise
+        except OSError as exc:
+            return failed(
+                f"chain verified but the anchor file {anchor_file} could not be written ({exc}); "
+                "tail truncation can't be detected until it is. Fix the permissions, pass "
+                "--anchor-file, or use --dry-run to verify without updating the anchor"
+            )
 
     return AuditChainVerification(
         ok=True,
         row_count=row_count,
         head_chain_seq=head_seq,
         head_row_hash=head_hash,
-        anchor_path=str(anchor_file) if anchor_file else None,
+        anchor_path=anchor_str,
     )

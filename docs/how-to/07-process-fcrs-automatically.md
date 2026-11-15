@@ -476,7 +476,14 @@ scripts/gai-audit-chain-verify.py
     without updating the anchor).
   - `anchor hash mismatch at chain_seq=<m>`: the row at the previously anchored sequence number no
     longer has the hash recorded during the last verification.
-  - **What to do if it fails:** treat it as a security or data-integrity incident. Do **not**
+  - `unreadable anchor file <path>`: the anchor file is damaged or isn't GAI's format. Treat it
+    like the errors above, because an edited anchor can hide deleted rows.
+  - `chain verified but the anchor file <path> could not be written`: the chain is intact, but the
+    job user can't write the anchor file, so deleted rows at the end would go unnoticed. When you
+    run it by hand as your own user, add `--dry-run` (checks without saving) or
+    `--anchor-file <a path you can write>`. On a server, check the folder's owner with
+    `ls -ld /var/lib/gai-jobs`; `sudo ./install.sh --upgrade` sets it back.
+  - **What to do if it fails** (all the other messages): treat it as a security or data-integrity incident. Do **not**
     delete `/var/lib/gai-jobs/audit-chain-anchor.json` to silence the error. Save a support bundle
     (`sudo gaictl support-bundle`), compare `gai.audit_log` against the latest database backup in
     `/var/lib/gai/backups/`, and report the named `id` and `chain_seq` to the GNOC lead and

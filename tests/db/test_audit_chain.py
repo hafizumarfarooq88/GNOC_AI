@@ -513,3 +513,44 @@ def test_thousand_concurrent_inserts_produce_valid_chain(
     anchor = tmp_path / "concurrent-anchor.json"
     res = _run_verify_script(anchor_file=anchor)
     assert res.returncode == 0, res.stdout + res.stderr
+
+
+def test_unwritable_anchor_fails_instead_of_passing_silently(
+    db: psycopg.Connection[Any], tmp_path: pathlib.Path
+) -> None:
+    """QA regression (PR #8): if the anchor can't be written, the run fails (exit 1) rather than
+    reporting OK with tail-truncation detection silently switched off.
+    """
+    _wipe_audit_log(db)
+    audit(db, "u1", "a1")
+    blocker = tmp_path / "not-a-directory"
+    blocker.write_text("x", encoding="utf-8")
+    anchor = blocker / "audit-chain-anchor.json"  # parent is a file, so every write fails
+
+    res = _run_verify_script(anchor_file=anchor)
+    assert res.returncode == 1, res.stdout + res.stderr
+    assert "could not be written" in res.stdout
+
+    # --dry-run never writes the anchor, so the same path passes
+    assert _run_verify_script("--dry-run", anchor_file=anchor).returncode == 0
+
+
+@pytest.mark.parametrize(
+    "content",
+    ["[]", '"text"', "{}", '{"chain_seq": "3", "row_hash": "ab"}', '{"chain_seq": 2}', "not json"],
+)
+def test_malformed_anchor_file_is_reported(
+    db: psycopg.Connection[Any], tmp_path: pathlib.Path, content: str
+) -> None:
+    """QA regression (PR #8): a malformed anchor file is a clean failure (exit 1), never a
+    crash and never a silent pass.
+    """
+    _wipe_audit_log(db)
+    audit(db, "u1", "a1")
+    anchor = tmp_path / "anchor.json"
+    anchor.write_text(content, encoding="utf-8")
+
+    res = _run_verify_script(anchor_file=anchor)
+    assert res.returncode == 1, res.stdout + res.stderr
+    assert "unreadable anchor file" in res.stdout
+    assert "Traceback" not in res.stderr
