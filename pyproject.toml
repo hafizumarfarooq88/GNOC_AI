@@ -30,6 +30,7 @@ dev = [
     "types-requests==2.33.0.20261006",
     "types-PyYAML==6.0.12.20260906",
     "responses==0.26.3",
+    "hypothesis==6.170.15",
 ]
 
 [tool.setuptools.packages.find]

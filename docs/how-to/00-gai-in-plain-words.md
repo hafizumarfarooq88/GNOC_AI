@@ -253,6 +253,15 @@ All scripts live in the `scripts/` folder. Every one of them explains itself:
 - **Touches a firewall?** Reads only.
 - **Example:** `scripts/fcr-inbox-poll.py`
 
+#### `gai-audit-chain-verify.py`: check that the audit log has not been tampered with
+
+- **In plain words:** every action in GAI's database audit log is chained to the row before it
+  with a digital fingerprint (SHA-256 hash). This script checks the whole chain from start to
+  finish, compares it against the last saved head (`/var/lib/gai-jobs/audit-chain-anchor.json`),
+  and fails with the row number if any row was edited or deleted. A timer runs it once a day.
+- **Touches a firewall?** No. It reads the GAI database only.
+- **Example:** `scripts/gai-audit-chain-verify.py`
+
 ### For developers and testing
 
 #### `asa-command-outputs-record.py` and `fmc-api-responses-record.py`

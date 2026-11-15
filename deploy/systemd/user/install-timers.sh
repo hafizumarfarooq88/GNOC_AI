@@ -12,7 +12,7 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo="$(cd "$here/../../.." && pwd)"
 env_file="${HOME}/.config/gai/lab.env"
 units_dir="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
-timers=(gai-fcr-inbox gai-netbox-sync)
+timers=(gai-fcr-inbox gai-netbox-sync gai-audit-chain-verify)
 
 case "${1:-}" in
   --env) env_file="$2" ;;

@@ -1,0 +1,13 @@
+[Unit]
+Description=GAI: verify the tamper-evident audit_log hash chain and update the anchor file
+After=gai.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=@GAI_JOBS_USER@
+Group=gai
+UMask=0007
+EnvironmentFile=@GAI_JOBS_ETC@/jobs.env
+ExecStart=@GAI_ROOT@/deploy/systemd/gai-job @GAI_VENV@/bin/python @GAI_ROOT@ @GAI_JOBS@ - gai-audit-chain-verify.py
+TimeoutStartSec=30m

@@ -1,0 +1,7 @@
+[Unit]
+Description=GAI: verify the tamper-evident audit_log hash chain and update the anchor file
+
+[Service]
+Type=oneshot
+ExecStart=@GAI_REPO@/deploy/systemd/gai-job @GAI_REPO@/.venv/bin/python @GAI_REPO@ @GAI_REPO@ @GAI_ENV@ gai-audit-chain-verify.py --anchor-file @GAI_REPO@/output/audit-chain-anchor.json
+TimeoutStartSec=30m
