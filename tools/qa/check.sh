@@ -58,7 +58,8 @@ compose_ok() {
     # shellcheck source=deploy/versions.env
     . deploy/versions.env
     for v in POSTGRES_SUPERUSER_PASSWORD GAI_DB_PASSWORD NETBOX_DB_PASSWORD VALKEY_PASSWORD \
-             NETBOX_SECRET_KEY NETBOX_API_TOKEN_PEPPER NETBOX_ADMIN_PASSWORD; do export "$v=qa"; done
+             NETBOX_SECRET_KEY NETBOX_API_TOKEN_PEPPER NETBOX_ADMIN_PASSWORD \
+             KEYCLOAK_DB_PASSWORD TEMPORAL_DB_PASSWORD KEYCLOAK_ADMIN_PASSWORD; do export "$v=qa"; done
     docker compose -f deploy/compose/docker-compose.yml --profile tools config --quiet )
 }
 if have docker; then gate "G6 compose config" compose_ok; else skip "G6 compose config" "docker not available"; fi

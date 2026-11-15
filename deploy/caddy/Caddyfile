@@ -1,0 +1,60 @@
+# GAI reverse proxy and TLS terminator.
+# TLS mode snippet (gai_tls) is rendered to /run/gai/tls-mode.caddy at start-up.
+import /etc/caddy/tls-mode.caddy
+
+(gai_common_headers) {
+	header {
+		-Server
+		Strict-Transport-Security "max-age=31536000; includeSubDomains"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+	}
+}
+
+http://{$GAI_PORTAL_HOST}, http://{$GAI_AUTH_HOST}, http://{$GAI_API_HOST}, http://{$GAI_NETBOX_HOST} {
+	redir https://{host}{uri} permanent
+}
+
+{$GAI_PORTAL_HOST} {
+	import gai_tls
+	import gai_common_headers
+	header {
+		X-Frame-Options "DENY"
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self' https://{$GAI_AUTH_HOST} https://{$GAI_API_HOST}; frame-ancestors 'none'; base-uri 'self'; form-action 'self'"
+	}
+	root * /srv/portal-placeholder
+	file_server
+}
+
+{$GAI_API_HOST} {
+	import gai_tls
+	import gai_common_headers
+	header {
+		X-Frame-Options "DENY"
+		Content-Security-Policy "default-src 'none'; frame-ancestors 'none'"
+		Cache-Control "no-store"
+	}
+	header Content-Type "application/json"
+	respond `{"status":"unavailable","detail":"GAI API skeleton is deployed in WP-10 T3"}` 503
+}
+
+{$GAI_NETBOX_HOST} {
+	import gai_tls
+	import gai_common_headers
+	header {
+		X-Frame-Options "SAMEORIGIN"
+		Content-Security-Policy "frame-ancestors 'self'"
+	}
+	reverse_proxy netbox:8080
+}
+
+{$GAI_AUTH_HOST} {
+	import gai_tls
+	import gai_common_headers
+	@kc_admin {
+		path /admin /admin/* /realms/master /realms/master/*
+	}
+	respond @kc_admin 403
+	reverse_proxy keycloak:8080
+}
