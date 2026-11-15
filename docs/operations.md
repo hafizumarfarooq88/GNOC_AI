@@ -22,8 +22,10 @@ Choosing between the two is an open GNOC decision. Until it's made, keep a copy 
 | --- | --- |
 | `sudo gaictl status` | Quick view of every service |
 | `sudo gaictl doctor` | Something looks wrong; it names the failing check |
-| `sudo gaictl logs <service>` | Read one service's logs: `openbao`, `postgres`, `valkey`, `netbox`, `netbox-worker`, `batfish` |
+| `sudo gaictl logs <service>` | Read one service's logs: `openbao`, `postgres`, `valkey`, `netbox`, `netbox-worker`, `batfish`, `opa`, `temporal`, `temporal-ui`, `keycloak`, `caddy` |
 | `sudo gaictl restart <service>` | Restart one service; data is kept |
+| `sudo gaictl user-add` / `user-list` / `user-disable` / `user-reset` | Create, list, disable, or reset portal users in Keycloak (how-to 08) |
+| `sudo gaictl ldap-test [<user>]` | Test LDAPS connectivity and bind without enabling AD federation |
 | `sudo gaictl support-bundle` | Collect everything (secrets removed) to attach in chat |
 
 Install and upgrade logs are in `/var/log/gai/`.
@@ -35,6 +37,8 @@ Install and upgrade logs are in `/var/log/gai/`.
 | `OpenBao unsealed ... FAILED` | VM rebooted in manual-unseal mode | `sudo gaictl unseal` then `sudo gaictl start` |
 | `Stack secrets rendered ... FAILED` | `/run/gai` is cleared on reboot | `sudo gaictl start` |
 | `netbox healthy ... FAILED` right after install | First start still running migrations | Wait 2 to 5 minutes, run `doctor` again |
+| `keycloak healthy ... FAILED` | Keycloak still starting up after DB migration | Wait 1–2 minutes and inspect `sudo gaictl logs keycloak` |
+| `OPA approval policy loaded ... FAILED` | Policy files or authz rule problem | Run `docker exec gai-opa-1 /opa test /policies` or check `sudo gaictl logs opa` |
 | `Batfish answers ... FAILED` | Not enough memory | Lower `BATFISH_HEAP` in `/etc/gai/gai.env`, then `sudo gaictl restart batfish` |
 | `Disk usage ... above 85%` | Old images or backups | `docker image prune`, and remove old folders in `/var/lib/gai/backups/` |
 
@@ -66,15 +70,17 @@ Install and upgrade logs are in `/var/log/gai/`.
 A single `--restore` command will replace these steps in a later release. Test the
 procedure on the lab VM before relying on it.
 
-## Reaching NetBox
+## Reaching NetBox, Portal, and Admin UIs
 
-With the default `GAI_BIND_ADDR=127.0.0.1`, NetBox listens only on the VM. To reach it,
-open an SSH tunnel from your laptop:
+External access goes through Caddy HTTPS (`https://portal.<domain>`, `https://auth.<domain>`,
+`https://netbox.<domain>`, default domain `gai.internal`). Raw service ports are bound only to
+`127.0.0.1` on the VM; if `GAI_BIND_ADDR=127.0.0.1`, reach NetBox over an SSH tunnel:
 
 ```
 ssh -L 8000:127.0.0.1:8000 <user>@<lab-vm>
 ```
 
-Then browse to http://localhost:8000. The username is `admin`; get the password with
-`sudo gaictl secret NETBOX_ADMIN_PASSWORD`. The web portal, with HTTPS and single
-sign-on, replaces this in a later step.
+Then browse to http://localhost:8000 (or `https://netbox.gai.internal` when Caddy is exposed).
+NetBox username is `admin`; get the password with `sudo gaictl secret NETBOX_ADMIN_PASSWORD`.
+Temporal UI (`127.0.0.1:8088`) and Keycloak Admin Console (`127.0.0.1:8089`) also require SSH tunnels
+(see [how-to 08](how-to/08-operate-the-portal.md)).

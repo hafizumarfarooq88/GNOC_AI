@@ -51,6 +51,10 @@ Three promises hold for every script:
 | **Credential reference** | The *name* of a username and password, for example `asa-lab`. Scripts are given the name; the password itself is kept elsewhere and never printed |
 | **Inbox** | A folder: drop an FCR in it and GAI processes it on its own |
 | **Timer** | Linux's built-in scheduler. It runs GAI's automatic jobs every minute or every 30 minutes |
+| **Caddy** | The HTTPS front door for the GAI portal, sign-in page, and NetBox (`portal.<domain>`, `auth.<domain>`, `netbox.<domain>`). It hides internal ports and blocks public admin URLs |
+| **Keycloak** | GAI's login and multi-factor authentication (MFA) server. It checks passwords and authenticator codes and issues short-lived login tokens with each engineer's role |
+| **Temporal** | The workflow engine that runs long multi-step GAI jobs reliably and remembers where each job reached across restarts |
+| **OPA** | Open Policy Agent: a dedicated rule checker that enforces who is allowed to review, final-approve, or second-approve an emergency change |
 
 ## 3. The big picture
 
