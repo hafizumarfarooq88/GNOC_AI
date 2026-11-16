@@ -227,7 +227,9 @@ def test_temporal_server_config_and_dynamicconfig() -> None:
     server_text = (ROOT / "deploy" / "temporal" / "config" / "server.yaml").read_text(encoding="utf-8")
     assert server_text.startswith("# enable-template: true")
     assert "postgres12" in server_text
-    assert "TEMPORAL_DB_PASSWORD" in server_text
+    assert 'env "TEMPORAL_DB_PASSWORD"' in server_text
+    assert 'env "BIND_ON_IP"' in server_text
+    assert ".Env." not in server_text
     assert "temporal_visibility" in server_text
 
     dyn = yaml.safe_load((ROOT / "deploy" / "temporal" / "dynamicconfig" / "gai.yaml").read_text(encoding="utf-8"))
