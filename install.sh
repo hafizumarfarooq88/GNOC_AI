@@ -210,7 +210,7 @@ setup_temporal_namespace() {
 }
 
 setup_keycloak_master_ctl_client() {
-  local token="$1" ctl_secret cid payload sa_uid admin_role
+  local token="$1" ctl_secret cid payload sa_uid admin_role scope_id
   ctl_secret="$(secret_get KEYCLOAK_ADMIN_CLIENT_SECRET)" || die "KEYCLOAK_ADMIN_CLIENT_SECRET missing."
   cid="$(kc_api "$token" GET "/admin/realms/master/clients?clientId=gai-ctl-admin" \
     | jq -r '.[] | select(.clientId == "gai-ctl-admin") | .id' | head -n1)"
@@ -225,6 +225,9 @@ setup_keycloak_master_ctl_client() {
     implicitFlowEnabled: false,
     directAccessGrantsEnabled: false,
     serviceAccountsEnabled: true,
+    defaultClientScopes: ["basic", "roles", "kc-admin-api"],
+    optionalClientScopes: [],
+    attributes: {"client.use.lightweight.access.token.enabled": "true"},
     secret: $sec
   }')"
   if [[ -z "$cid" ]]; then
@@ -233,6 +236,12 @@ setup_keycloak_master_ctl_client() {
       | jq -er '.[] | select(.clientId == "gai-ctl-admin") | .id' | head -n1)"
   else
     kc_api "$token" PUT "/admin/realms/master/clients/${cid}" "$payload" >/dev/null
+  fi
+  if ! kc_api "$token" GET "/admin/realms/master/clients/${cid}/default-client-scopes" \
+      | jq -e '.[] | select(.name == "kc-admin-api")' >/dev/null; then
+    scope_id="$(kc_api "$token" GET "/admin/realms/master/client-scopes" \
+      | jq -er '.[] | select(.name == "kc-admin-api") | .id' | head -n1)"
+    kc_api "$token" PUT "/admin/realms/master/clients/${cid}/default-client-scopes/${scope_id}" "{}" >/dev/null
   fi
   sa_uid="$(kc_api "$token" GET "/admin/realms/master/clients/${cid}/service-account-user" | jq -er '.id')"
   admin_role="$(kc_api "$token" GET "/admin/realms/master/roles/admin" | jq -c '{id, name}')"
@@ -246,7 +255,7 @@ setup_keycloak() {
   log "Synchronizing Keycloak realm 'gai', groups, clients, and MFA rules"
   portal_env_defaults
   local token
-  if ! token="$(kc_client_token)"; then
+  if ! token="$(kc_client_token)" || ! kc_api "$token" GET "/admin/realms/gai" >/dev/null 2>&1; then
     token="$(kc_password_token)" || die "Failed to authenticate to Keycloak admin API on $(kc_admin_url)."
   fi
   setup_keycloak_master_ctl_client "$token"
@@ -417,15 +426,17 @@ setup_keycloak() {
 export_caddy_root_ca() {
   portal_env_defaults
   [[ "$GAI_TLS_MODE" == "internal" ]] || return 0
-  local cid crt="/data/caddy/pki/authorities/local/root.crt"
-  cid="gai-caddy-1"
-  # Ensure Caddy has initialized its local root CA.
+  local cid="gai-caddy-1" crt="/data/caddy/pki/authorities/local/root.crt" caddy_ip="${GAI_BIND_ADDR:-127.0.0.1}"
+  [[ "$caddy_ip" == "0.0.0.0" ]] && caddy_ip="127.0.0.1"
+  # Ensure Caddy has initialized its local root CA (a TLS probe triggers creation if lazy).
   for _ in $(seq 1 15); do
     if docker exec "$cid" test -s "$crt" 2>/dev/null; then
       break
     fi
+    curl -sk --max-time 2 --resolve "${GAI_PORTAL_HOST}:443:${caddy_ip}" "https://${GAI_PORTAL_HOST}/" >/dev/null 2>&1 || true
     sleep 1
   done
+  docker exec "$cid" test -s "$crt" 2>/dev/null || die "Caddy internal root CA not found at $crt."
   docker cp "${cid}:${crt}" "$GAI_ETC/caddy-root.crt"
   chmod 644 "$GAI_ETC/caddy-root.crt"
   install -m 644 "$GAI_ETC/caddy-root.crt" /usr/local/share/ca-certificates/gai-caddy-root.crt

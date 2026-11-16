@@ -68,12 +68,14 @@ PY
       *) return 1 ;;
     esac
   }
+  local caddy_ip="${GAI_BIND_ADDR:-127.0.0.1}"
+  [[ "$caddy_ip" == "0.0.0.0" ]] && caddy_ip="127.0.0.1"
   caddy_curl() {
     local host="$1" url="$2" extra=()
     if [[ "$GAI_TLS_MODE" == "internal" && -s "$GAI_ETC/caddy-root.crt" ]]; then
       extra=(--cacert "$GAI_ETC/caddy-root.crt")
     fi
-    curl -fsS "${extra[@]}" --resolve "${host}:443:127.0.0.1" --resolve "${host}:80:127.0.0.1" "$url"
+    curl -fsS "${extra[@]}" --resolve "${host}:443:${caddy_ip}" --resolve "${host}:80:${caddy_ip}" "$url"
   }
   portal_https_ok() {
     local code
@@ -87,7 +89,7 @@ PY
   }
   http_redirect_ok() {
     local out code loc
-    out="$(curl -sS --resolve "${GAI_PORTAL_HOST}:80:127.0.0.1" -o /dev/null -w '%{http_code}\t%{redirect_url}' "http://${GAI_PORTAL_HOST}/" 2>/dev/null || true)"
+    out="$(curl -sS --resolve "${GAI_PORTAL_HOST}:80:${caddy_ip}" -o /dev/null -w '%{http_code}\t%{redirect_url}' "http://${GAI_PORTAL_HOST}/" 2>/dev/null || true)"
     code="${out%%$'\t'*}"
     loc="${out#*$'\t'}"
     [[ ( "$code" == "301" || "$code" == "308" ) && "$loc" == "https://${GAI_PORTAL_HOST}/"* ]]
@@ -103,7 +105,7 @@ PY
       extra=(--cacert "$GAI_ETC/caddy-root.crt")
     fi
     for p in /admin/ /admin/master/console/ /realms/master/ //admin/ /%61dmin/ /realms/%6Daster/ /realms/gai/../master/; do
-      code="$(curl --path-as-is -sS "${extra[@]}" --resolve "${GAI_AUTH_HOST}:443:127.0.0.1" \
+      code="$(curl --path-as-is -sS "${extra[@]}" --resolve "${GAI_AUTH_HOST}:443:${caddy_ip}" \
         -o /dev/null -w '%{http_code}' "https://${GAI_AUTH_HOST}${p}" 2>/dev/null || true)"
       [[ "$code" == "403" || "$code" == "404" ]] || return 1
     done

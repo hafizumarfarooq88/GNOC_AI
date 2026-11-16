@@ -256,8 +256,17 @@ def test_deploy_lib_secrets_include_portal_secrets_and_no_secrets_in_examples() 
     assert "gai.local" not in env_ex
 
     inst_text = (ROOT / "install.sh").read_text(encoding="utf-8")
-    for marker in ("gai-doctor-probe", "CONFIGURE_TOTP", "final-approver", "setup_temporal_schema"):
+    for marker in (
+        "gai-doctor-probe",
+        "CONFIGURE_TOTP",
+        "final-approver",
+        "setup_temporal_schema",
+        "kc-admin-api",
+    ):
         assert marker in inst_text
+
+    gaictl_text = (ROOT / "bin" / "gaictl").read_text(encoding="utf-8")
+    assert 'caddy_ip="${GAI_BIND_ADDR:-127.0.0.1}"' in gaictl_text
 
 
 def test_portal_client_scope_maps_every_gai_role_into_the_token() -> None:
