@@ -474,12 +474,20 @@ setup_services() {
 # ---------------------------------------------------------------- 6. scheduled FCR jobs
 setup_automation() {
   log "Setting up the scheduled FCR jobs (inbox every minute, NetBox sync every 30 minutes)"
-  local user="${GAI_JOBS_USER:-gai}" req t
+  local user="${GAI_JOBS_USER:-gai}" owner="" req t
   getent group "$GAI_JOBS_GROUP" >/dev/null || groupadd --system "$GAI_JOBS_GROUP"
   if ! id "$user" >/dev/null 2>&1; then
     [[ "$user" == gai ]] || die "GAI_JOBS_USER=$user (gai.env) is not a user on this VM."
     useradd --system --gid "$GAI_JOBS_GROUP" --home-dir "$GAI_JOBS" --no-create-home \
       --shell /usr/sbin/nologin gai
+  fi
+  if [[ "$user" == gai ]] && ! runuser -u gai -- test -r "$GAI_ROOT/scripts/fcr-inbox-poll.py" 2>/dev/null; then
+    owner="$(stat -c '%U' "$GAI_ROOT" 2>/dev/null || true)"
+    if [[ -n "$owner" && "$owner" != root && "$owner" != gai ]] \
+         && runuser -u "$owner" -- test -r "$GAI_ROOT/scripts/fcr-inbox-poll.py" 2>/dev/null; then
+      warn "User gai cannot read $GAI_ROOT; using repository owner '$owner' for scheduled FCR jobs."
+      user="$owner"
+    fi
   fi
   usermod -aG "$GAI_JOBS_GROUP" "$user"
   # The engineer running the installer may drop FCRs in the inbox and read the results.
