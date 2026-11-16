@@ -185,7 +185,7 @@ services:
     mem_limit: 1536m
     cpus: 1.5
     healthcheck:
-      test: ["CMD", "nc", "-z", "127.0.0.1", "7233"]
+      test: ["CMD-SHELL", "nc -z \"$$(hostname)\" 7233"]
       start_period: 60s
       interval: 10s
       timeout: 5s
