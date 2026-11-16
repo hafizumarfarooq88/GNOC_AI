@@ -267,6 +267,8 @@ def test_deploy_lib_secrets_include_portal_secrets_and_no_secrets_in_examples() 
 
     gaictl_text = (ROOT / "bin" / "gaictl").read_text(encoding="utf-8")
     assert 'caddy_ip="${GAI_BIND_ADDR:-127.0.0.1}"' in gaictl_text
+    assert 'local host="$1"; shift' in gaictl_text
+    assert '"$@"' in gaictl_text
 
 
 def test_portal_client_scope_maps_every_gai_role_into_the_token() -> None:

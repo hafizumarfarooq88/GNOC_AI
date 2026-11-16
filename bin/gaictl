@@ -71,11 +71,12 @@ PY
   local caddy_ip="${GAI_BIND_ADDR:-127.0.0.1}"
   [[ "$caddy_ip" == "0.0.0.0" ]] && caddy_ip="127.0.0.1"
   caddy_curl() {
-    local host="$1" url="$2" extra=()
+    local host="$1"; shift
+    local extra=()
     if [[ "$GAI_TLS_MODE" == "internal" && -s "$GAI_ETC/caddy-root.crt" ]]; then
       extra=(--cacert "$GAI_ETC/caddy-root.crt")
     fi
-    curl -fsS "${extra[@]}" --resolve "${host}:443:${caddy_ip}" --resolve "${host}:80:${caddy_ip}" "$url"
+    curl -fsS "${extra[@]}" --resolve "${host}:443:${caddy_ip}" --resolve "${host}:80:${caddy_ip}" "$@"
   }
   portal_https_ok() {
     local code
