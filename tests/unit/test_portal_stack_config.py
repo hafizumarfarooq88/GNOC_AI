@@ -92,6 +92,7 @@ def test_compose_exposes_only_caddy_public_ports_and_defines_healthchecks_and_li
     assert kc_env.get("KC_HEALTH_ENABLED") == "true"
     assert kc_env.get("KC_PROXY_HEADERS") == "xforwarded"
     assert kc_env.get("KC_HOSTNAME_ADMIN") == "http://127.0.0.1:${KEYCLOAK_ADMIN_PORT:-8089}"
+    assert "HTTP/1.1 200" in " ".join(str(x) for x in services["keycloak"]["healthcheck"]["test"])
 
     opa_cmd = " ".join(str(x) for x in services["opa"]["command"])
     assert "--authorization=basic" in opa_cmd
@@ -219,7 +220,7 @@ def test_keycloak_realm_json_structure_mfa_stepup_tokens_and_security() -> None:
     assert ldaps[0]["config"]["useTruststoreSpi"] == ["always"]
     assert ldaps[0]["config"]["editMode"] == ["READ_ONLY"]
     assert ldaps[0]["config"]["connectionUrl"][0].startswith("ldaps://")
-    mappers = ldaps[0]["components"]["org.keycloak.storage.ldap.mappers.LDAPStorageMapper"]
+    mappers = ldaps[0]["subComponents"]["org.keycloak.storage.ldap.mappers.LDAPStorageMapper"]
     assert len([m for m in mappers if m["providerId"] == "group-ldap-mapper"]) >= 7
 
 

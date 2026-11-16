@@ -470,7 +470,7 @@
           "validatePasswordPolicy": ["false"],
           "trustEmail": ["true"]
         },
-        "components": {
+        "subComponents": {
           "org.keycloak.storage.ldap.mappers.LDAPStorageMapper": [
             {
               "name": "ad-group-gai-engineer",
