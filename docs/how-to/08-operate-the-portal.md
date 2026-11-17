@@ -205,11 +205,13 @@ sudo docker compose --project-directory deploy/compose -f deploy/compose/docker-
 - **Expected:** `Container gai-caddy-1 Stopped`.
 - **If it fails:** run `sudo gaictl stop` to stop all services cleanly first.
 
-2. Restore the `gai_caddy-data` volume from the backup:
+2. Restore the `gai_openbao-data` and `gai_caddy-data` volumes from the backup (using `find /data -mindepth 1 -delete` so hidden files are removed cleanly):
 
 ```bash
+sudo docker run --rm -v gai_openbao-data:/data -v /var/lib/gai/backups/<timestamp>:/b alpine:3.22 \
+  sh -c 'find /data -mindepth 1 -delete && tar xzf /b/openbao-data.tgz -C /data'
 sudo docker run --rm -v gai_caddy-data:/data -v /var/lib/gai/backups/<timestamp>:/b alpine:3.22 \
-  sh -c 'rm -rf /data/* && tar xzf /b/caddy-data.tgz -C /data'
+  sh -c 'find /data -mindepth 1 -delete && tar xzf /b/caddy-data.tgz -C /data'
 ```
 
 - **Purpose:** replaces the CA private key and certificates in `gai_caddy-data` with the backed-up copy.

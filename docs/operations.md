@@ -67,7 +67,7 @@ Install and upgrade logs are in `/var/log/gai/`.
 3. Restore OpenBao's storage, then put the original `openbao-init.json` back in `/etc/gai/`:
    ```bash
    sudo docker run --rm -v gai_openbao-data:/data -v <backup>:/b alpine:3.22 \
-     sh -c 'rm -rf /data/* && tar xzf /b/openbao-data.tgz -C /data'
+     sh -c 'find /data -mindepth 1 -delete && tar xzf /b/openbao-data.tgz -C /data'
    ```
    - **Purpose:** puts OpenBao's encrypted vault data back before starting services.
    - **Expected:** exits `0` with no errors.
@@ -75,7 +75,7 @@ Install and upgrade logs are in `/var/log/gai/`.
 4. Restore Caddy's internal Root CA and TLS state before restarting services:
    ```bash
    sudo docker run --rm -v gai_caddy-data:/data -v <backup>:/b alpine:3.22 \
-     sh -c 'rm -rf /data/* && tar xzf /b/caddy-data.tgz -C /data'
+     sh -c 'find /data -mindepth 1 -delete && tar xzf /b/caddy-data.tgz -C /data'
    ```
    - **Purpose:** restores Caddy's original internal CA private key and certificate store (`caddy-data`) so laptops/browsers that trusted `caddy-root.crt` do not get certificate errors.
    - **Expected:** exits `0` cleanly.

@@ -180,4 +180,57 @@ def test_install_does_not_autofallback_job_user_and_backs_up_caddy_data() -> Non
     do_backup_section = inst_text.split("do_backup()", 1)[1].split("# ---------------------------------------------------------------- main", 1)[0]
     assert "caddy-data.tgz" in do_backup_section
     assert "gai_caddy-data:/data:ro" in do_backup_section
+    assert "docker volume inspect gai_caddy-data" in do_backup_section
+
+
+@pytest.mark.parametrize("has_caddy", [True, False])
+def test_do_backup_caddy_volume_guard_runtime(tmp_path: pathlib.Path, has_caddy: bool) -> None:
+    log_file = tmp_path / "docker.calls"
+    res = subprocess.run(
+        [
+            "bash",
+            "-c",
+            r"""
+            set -Eeuo pipefail
+            GAI_ROOT="$1"; GAI_LIB="$2"; GAI_ETC="$3"; HAS_CADDY="$4"; CALL_LOG="$5"
+            log() { printf 'LOG:%s\n' "$*"; }
+            ok() { printf 'OK:%s\n' "$*"; }
+            docker() {
+              printf '%s\n' "$*" >> "$CALL_LOG"
+              if [[ "$1 $2 $3" == "volume inspect gai_caddy-data" ]]; then
+                [[ "$HAS_CADDY" == "1" ]]
+                return $?
+              fi
+              return 0
+            }
+            eval "$(sed -n '/^do_backup()/,/^# ----/p' "$GAI_ROOT/install.sh" | head -n -1)"
+            do_backup
+            """,
+            "_",
+            str(ROOT),
+            str(tmp_path),
+            str(tmp_path / "etc"),
+            "1" if has_caddy else "0",
+            str(log_file),
+        ],
+        capture_output=True,
+        text=True,
+    )
+    assert res.returncode == 0, res.stderr
+    calls = log_file.read_text(encoding="utf-8")
+    assert "volume inspect gai_caddy-data" in calls
+    assert "openbao-data.tgz" in calls
+    if has_caddy:
+        assert "caddy-data.tgz" in calls
+        assert "skipping caddy-data" not in res.stdout
+    else:
+        assert "caddy-data.tgz" not in calls
+        assert "Caddy not installed yet, skipping caddy-data" in res.stdout
+
+
+def test_restore_docs_use_find_delete_instead_of_rm_rf_glob() -> None:
+    for rel in ("docs/operations.md", "docs/how-to/08-operate-the-portal.md"):
+        text = (ROOT / rel).read_text(encoding="utf-8")
+        assert "rm -rf /data/*" not in text, f"{rel} still uses rm -rf /data/*"
+        assert "find /data -mindepth 1 -delete" in text
 
