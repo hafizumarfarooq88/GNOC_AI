@@ -18,22 +18,63 @@ GAI_JOBS_GROUP=gai                      # the job user and the engineers who dro
 GAI_JOB_TIMERS=(gai-fcr-inbox gai-netbox-sync gai-audit-chain-verify)
 
 # Secrets GAI generates and keeps in OpenBao (kv path secret/gai/<name>, field "value").
-GAI_SECRETS=(POSTGRES_SUPERUSER_PASSWORD GAI_DB_PASSWORD NETBOX_DB_PASSWORD VALKEY_PASSWORD
-             NETBOX_SECRET_KEY NETBOX_API_TOKEN_PEPPER NETBOX_ADMIN_PASSWORD)
+GAI_SECRETS=(
+  POSTGRES_SUPERUSER_PASSWORD GAI_DB_PASSWORD NETBOX_DB_PASSWORD VALKEY_PASSWORD
+  NETBOX_SECRET_KEY NETBOX_API_TOKEN_PEPPER NETBOX_ADMIN_PASSWORD
+  KEYCLOAK_DB_PASSWORD TEMPORAL_DB_PASSWORD KEYCLOAK_ADMIN_PASSWORD
+  KEYCLOAK_ADMIN_CLIENT_SECRET GAI_ADMIN_PASSWORD KEYCLOAK_API_CLIENT_SECRET
+)
+
+GAI_ROLES=(gai-engineer gai-senior gai-principal gai-hod gai-change-manager gai-auditor gai-admin)
+GAI_FINAL_APPROVER_ROLES=(gai-senior gai-principal gai-hod)
 
 # Minimum length of each generated secret. NetBox refuses to start when its SECRET_KEY or
 # API token pepper is shorter than 50 characters.
 secret_min_length() {
   case "$1" in
-    NETBOX_SECRET_KEY|NETBOX_API_TOKEN_PEPPER) echo 50 ;;
+    NETBOX_SECRET_KEY|NETBOX_API_TOKEN_PEPPER|KEYCLOAK_ADMIN_CLIENT_SECRET|KEYCLOAK_API_CLIENT_SECRET) echo 50 ;;
     *) echo 0 ;;
   esac
 }
 secret_length() {
   case "$1" in
-    NETBOX_SECRET_KEY|NETBOX_API_TOKEN_PEPPER) echo 64 ;;
+    NETBOX_SECRET_KEY|NETBOX_API_TOKEN_PEPPER|KEYCLOAK_ADMIN_CLIENT_SECRET|KEYCLOAK_API_CLIENT_SECRET) echo 64 ;;
     *) echo 40 ;;
   esac
+}
+
+validate_gai_username() {
+  [[ "${1:-}" =~ ^[a-z0-9][a-z0-9._-]{0,63}$ ]]
+}
+
+validate_gai_role() {
+  local role="${1:-}" r
+  for r in "${GAI_ROLES[@]}"; do
+    [[ "$role" == "$r" ]] && return 0
+  done
+  return 1
+}
+
+is_final_approver_role() {
+  local role="${1:-}" r
+  for r in "${GAI_FINAL_APPROVER_ROLES[@]}"; do
+    [[ "$role" == "$r" ]] && return 0
+  done
+  return 1
+}
+
+portal_env_defaults() {
+  GAI_DOMAIN="${GAI_DOMAIN:-gai.internal}"
+  GAI_PORTAL_HOST="${GAI_PORTAL_HOST:-portal.${GAI_DOMAIN}}"
+  GAI_AUTH_HOST="${GAI_AUTH_HOST:-auth.${GAI_DOMAIN}}"
+  GAI_API_HOST="${GAI_API_HOST:-api.${GAI_DOMAIN}}"
+  GAI_NETBOX_HOST="${GAI_NETBOX_HOST:-netbox.${GAI_DOMAIN}}"
+  GAI_TLS_MODE="${GAI_TLS_MODE:-internal}"
+  GAI_PORTAL_MFA="${GAI_PORTAL_MFA:-optional}"
+  GAI_ACME_EMAIL="${GAI_ACME_EMAIL:-}"
+  GAI_ACME_CA="${GAI_ACME_CA:-}"
+  TEMPORAL_UI_PORT="${TEMPORAL_UI_PORT:-8088}"
+  KEYCLOAK_ADMIN_PORT="${KEYCLOAK_ADMIN_PORT:-8089}"
 }
 
 c_red=$'\e[31m'; c_grn=$'\e[32m'; c_ylw=$'\e[33m'; c_off=$'\e[0m'
@@ -53,32 +94,79 @@ load_config() {
   # shellcheck source=deploy/versions.env
   . "$GAI_ROOT/deploy/versions.env"
   set +a
+  portal_env_defaults
+}
+
+render_caddy_tls() {
+  local run_dir="${1:-$GAI_RUN}"
+  portal_env_defaults
+  install -d -m 755 "$run_dir/custom-tls"
+  local tmp
+  tmp="$(mktemp "$run_dir/.tls.XXXXXX")"
+  chmod 644 "$tmp"
+  case "$GAI_TLS_MODE" in
+    internal)
+      printf '(gai_tls) {\n\ttls internal\n}\n' > "$tmp"
+      ;;
+    acme)
+      [[ -n "$GAI_ACME_EMAIL" ]] || die "GAI_TLS_MODE=acme requires GAI_ACME_EMAIL in gai.env."
+      if [[ -n "$GAI_ACME_CA" ]]; then
+        printf '(gai_tls) {\n\ttls %s {\n\t\tca %s\n\t}\n}\n' "$GAI_ACME_EMAIL" "$GAI_ACME_CA" > "$tmp"
+      else
+        printf '(gai_tls) {\n\ttls %s\n}\n' "$GAI_ACME_EMAIL" > "$tmp"
+      fi
+      ;;
+    custom)
+      [[ -s "$GAI_ETC/tls/fullchain.pem" && -s "$GAI_ETC/tls/privkey.pem" ]] \
+        || die "GAI_TLS_MODE=custom requires $GAI_ETC/tls/fullchain.pem and privkey.pem."
+      install -m 644 "$GAI_ETC/tls/fullchain.pem" "$run_dir/custom-tls/fullchain.pem"
+      install -m 600 "$GAI_ETC/tls/privkey.pem" "$run_dir/custom-tls/privkey.pem"
+      printf '(gai_tls) {\n\ttls /etc/caddy/custom-tls/fullchain.pem /etc/caddy/custom-tls/privkey.pem\n}\n' > "$tmp"
+      ;;
+    *)
+      rm -f "$tmp"
+      die "Invalid GAI_TLS_MODE=$GAI_TLS_MODE (expected: internal, acme, or custom)."
+      ;;
+  esac
+  mv "$tmp" "$run_dir/tls-mode.caddy"
 }
 
 compose() {
+  portal_env_defaults
   local args=(--project-directory "$GAI_ROOT/deploy/compose" -f "$COMPOSE_FILE")
-  if [[ -f "$GAI_STACK_ENV" ]]; then
+  if [[ "${GAI_BOOTSTRAP_OPENBAO:-0}" != "1" && -f "$GAI_STACK_ENV" ]]; then
     args+=(--env-file "$GAI_STACK_ENV")
   else
     local boot_dir="$GAI_RUN"
     install -d -m 700 "$boot_dir" 2>/dev/null || boot_dir="${TMPDIR:-/tmp}/gai-run"
     install -d -m 700 "$boot_dir" 2>/dev/null || true
+    install -d -m 755 "$boot_dir/custom-tls" 2>/dev/null || true
+    [[ -f "$boot_dir/tls-mode.caddy" ]] || printf '(gai_tls) {\n\ttls internal\n}\n' > "$boot_dir/tls-mode.caddy"
     local boot_env="$boot_dir/.bootstrap.env"
-    if [[ ! -f "$boot_env" ]]; then
-      local tmp; tmp="$(mktemp "$boot_dir/.boot.XXXXXX" 2>/dev/null || mktemp)"
-      chmod 600 "$tmp"
-      {
-        grep -vE '^\s*(#|$)' "$GAI_ROOT/deploy/versions.env"
-        echo "GAI_BIND_ADDR=${GAI_BIND_ADDR:-127.0.0.1}"
-        echo "NETBOX_PORT=${NETBOX_PORT:-8000}"
-        echo "BATFISH_HEAP=${BATFISH_HEAP:-6g}"
-        local s
-        for s in "${GAI_SECRETS[@]}"; do
-          echo "$s=bootstrap"
-        done
-      } > "$tmp"
-      mv "$tmp" "$boot_env"
-    fi
+    local tmp; tmp="$(mktemp "$boot_dir/.boot.XXXXXX" 2>/dev/null || mktemp)"
+    chmod 600 "$tmp"
+    {
+      grep -vE '^\s*(#|$)' "$GAI_ROOT/deploy/versions.env"
+      echo "GAI_BIND_ADDR=${GAI_BIND_ADDR:-127.0.0.1}"
+      echo "NETBOX_PORT=${NETBOX_PORT:-8000}"
+      echo "TEMPORAL_UI_PORT=${TEMPORAL_UI_PORT}"
+      echo "KEYCLOAK_ADMIN_PORT=${KEYCLOAK_ADMIN_PORT}"
+      echo "GAI_DOMAIN=${GAI_DOMAIN}"
+      echo "GAI_PORTAL_HOST=${GAI_PORTAL_HOST}"
+      echo "GAI_AUTH_HOST=${GAI_AUTH_HOST}"
+      echo "GAI_API_HOST=${GAI_API_HOST}"
+      echo "GAI_NETBOX_HOST=${GAI_NETBOX_HOST}"
+      echo "GAI_TLS_MODE=${GAI_TLS_MODE}"
+      echo "GAI_PORTAL_MFA=${GAI_PORTAL_MFA}"
+      echo "GAI_ACME_EMAIL=${GAI_ACME_EMAIL}"
+      echo "GAI_ACME_CA=${GAI_ACME_CA}"
+      echo "BATFISH_HEAP=${BATFISH_HEAP:-6g}"
+      local s
+      for s in "${GAI_SECRETS[@]}"; do
+        echo "$s=bootstrap"
+      done
+    } > "$tmp"
+    mv "$tmp" "$boot_env"
     args+=(--env-file "$boot_env")
   fi
   docker compose "${args[@]}" "$@"
@@ -171,6 +259,7 @@ cred_put() {
   printf '%s' "$pass" | jq -Rs --arg u "$user" '{username: $u, password: .}' \
     | bao_exec --stdin kv put "secret/gai/creds/$ref" - >/dev/null
 }
+cred_get_json() { bao_exec kv get -format=json "secret/gai/creds/$1" 2>/dev/null; }
 cred_list() { bao_exec kv list -format=json secret/gai/creds 2>/dev/null | jq -r '.[]' || true; }
 
 # A token that may only read secret/gai/creds/*, for the scheduled jobs. Periodic: each job run
@@ -193,16 +282,65 @@ bao_jobs_token() {
 # Twice as many random bytes as characters needed, so enough remain after removing + / =.
 gen_secret() { openssl rand -base64 $(( ${1:-40} * 2 )) | tr -dc 'A-Za-z0-9' | head -c "${1:-40}"; }
 
+# N random characters from a tr character set, read from /dev/urandom.
+rand_chars() { LC_ALL=C tr -dc "$1" </dev/urandom 2>/dev/null | head -c "$2" || true; }
+
+# 20-character password that meets the realm gai passwordPolicy (length >= 12, upper, lower,
+# digit, special). The special set puts '-' last: inside the set it would make a reversed range.
+gen_policy_password() {
+  printf '%s%s%s%s%s' "$(rand_chars 'A-Z' 2)" "$(rand_chars 'a-z' 2)" "$(rand_chars '0-9' 2)" \
+    "$(rand_chars '@#%_+=-' 2)" "$(rand_chars 'A-Za-z0-9' 12)"
+}
+
+# True when $1 meets the realm gai passwordPolicy (Keycloak refuses any other password).
+meets_kc_password_policy() {
+  local p="${1:-}"
+  (( ${#p} >= 12 )) && [[ "$p" =~ [A-Z] && "$p" =~ [a-z] && "$p" =~ [0-9] && "$p" =~ [^A-Za-z0-9] ]]
+}
+
+# Generate the value for one GAI_SECRETS entry. GAI_ADMIN_PASSWORD is a Keycloak user password,
+# so it must meet the realm password policy; everything else is a plain alphanumeric secret.
+gen_named_secret() {
+  case "$1" in
+    GAI_ADMIN_PASSWORD) gen_policy_password ;;
+    *) gen_secret "$(secret_length "$1")" ;;
+  esac
+}
+
+# NetBox is bound to 127.0.0.1 since WP-10 T1. Rewrite a NETBOX_URL that still points at the
+# old LAN binding (http://<vm-ip>:<port>) in a jobs env file. Prints the old URL when changed.
+migrate_netbox_url_to_loopback() {
+  local file="$1" port="${2:-8000}" cur
+  cur="$(grep -E '^[[:space:]]*NETBOX_URL=' "$file" | tail -1 | sed -E 's/^[[:space:]]*NETBOX_URL=//')" || return 0
+  [[ "$cur" =~ ^http://([^/:]+):${port}/?$ ]] || return 0
+  [[ "${BASH_REMATCH[1]}" == "127.0.0.1" || "${BASH_REMATCH[1]}" == "localhost" ]] && return 0
+  sed -i -E "s#^([[:space:]]*NETBOX_URL=).*#\\1http://127.0.0.1:${port}#" "$file"
+  printf '%s\n' "$cur"
+}
+
 render_stack_env() {
   # Write the secrets compose needs to /run/gai (tmpfs: RAM only, gone on reboot).
   [[ -z "${BAO_TOKEN:-}" ]] && bao_login_token
+  portal_env_defaults
   install -d -m 700 "$GAI_RUN"
+  render_caddy_tls "$GAI_RUN"
   local tmp; tmp="$(mktemp "$GAI_RUN/.stack.XXXXXX")"
   chmod 600 "$tmp"
   {
     grep -vE '^\s*(#|$)' "$GAI_ROOT/deploy/versions.env"
     echo "GAI_BIND_ADDR=${GAI_BIND_ADDR:-127.0.0.1}"
     echo "NETBOX_PORT=${NETBOX_PORT:-8000}"
+    echo "TEMPORAL_UI_PORT=${TEMPORAL_UI_PORT}"
+    echo "KEYCLOAK_ADMIN_PORT=${KEYCLOAK_ADMIN_PORT}"
+    echo "GAI_DOMAIN=${GAI_DOMAIN}"
+    echo "GAI_PORTAL_HOST=${GAI_PORTAL_HOST}"
+    echo "GAI_AUTH_HOST=${GAI_AUTH_HOST}"
+    echo "GAI_API_HOST=${GAI_API_HOST}"
+    echo "GAI_NETBOX_HOST=${GAI_NETBOX_HOST}"
+    echo "GAI_TLS_MODE=${GAI_TLS_MODE}"
+    echo "GAI_PORTAL_MFA=${GAI_PORTAL_MFA}"
+    echo "GAI_ACME_EMAIL=${GAI_ACME_EMAIL}"
+    echo "GAI_ACME_CA=${GAI_ACME_CA}"
     echo "BATFISH_HEAP=${BATFISH_HEAP:-6g}"
     local name val
     for name in "${GAI_SECRETS[@]}"; do
@@ -217,7 +355,7 @@ render_stack_env() {
 start_core() {
   # OpenBao up and unsealed, and /run/gai/stack.env rendered. Leaves BAO_TOKEN set in this shell.
   install -d -m 700 "$GAI_RUN"
-  compose up -d openbao
+  GAI_BOOTSTRAP_OPENBAO=1 compose up -d openbao
   wait_for_bao
   bao_unseal
   render_stack_env
@@ -227,8 +365,76 @@ wait_healthy() {
   local svc="$1" timeout="${2:-300}" state
   for _ in $(seq 1 "$timeout"); do
     state="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "gai-$svc-1" 2>/dev/null || true)"
-    [[ "$state" == "healthy" || "$state" == "running" && "$svc" == "batfish" ]] && return 0
+    [[ "$state" == "healthy" || ( "$state" == "running" && "$svc" == "batfish" ) ]] && return 0
     sleep 1
   done
   die "$svc not healthy after ${timeout}s (state: ${state:-missing}). Check: gaictl logs $svc"
+}
+
+# ---------------------------------------------------------------- Keycloak Admin REST (loopback, stdin auth)
+kc_admin_url() {
+  portal_env_defaults
+  printf 'http://127.0.0.1:%s' "$KEYCLOAK_ADMIN_PORT"
+}
+
+kc_client_token() {
+  local url secret resp
+  url="$(kc_admin_url)"
+  [[ -z "${BAO_TOKEN:-}" ]] && bao_login_token
+  secret="$(secret_get KEYCLOAK_ADMIN_CLIENT_SECRET)" || return 1
+  resp="$(printf 'data-urlencode = "grant_type=client_credentials"\ndata-urlencode = "client_id=gai-ctl-admin"\ndata-urlencode = "client_secret=%s"\n' "$secret" \
+    | curl -fsS -K - "$url/realms/master/protocol/openid-connect/token" 2>/dev/null)" || return 1
+  jq -er '.access_token' <<<"$resp"
+}
+
+kc_password_token() {
+  local url pw resp
+  url="$(kc_admin_url)"
+  [[ -z "${BAO_TOKEN:-}" ]] && bao_login_token
+  pw="$(secret_get KEYCLOAK_ADMIN_PASSWORD)" || die "KEYCLOAK_ADMIN_PASSWORD missing in OpenBao."
+  resp="$(printf 'data-urlencode = "grant_type=password"\ndata-urlencode = "client_id=admin-cli"\ndata-urlencode = "username=admin"\ndata-urlencode = "password=%s"\n' "$pw" \
+    | curl -fsS -K - "$url/realms/master/protocol/openid-connect/token" 2>/dev/null)" || return 1
+  jq -er '.access_token' <<<"$resp"
+}
+
+# Call Keycloak Admin REST API with token via process-substitution fd and body via stdin
+# (neither bearer token nor any password/secret ever appears in host ps output).
+# Usage: kc_api <TOKEN> <METHOD> <PATH> [json_body]
+kc_api() {
+  local token="$1" method="$2" path="$3" url
+  url="$(kc_admin_url)"
+  if (( $# >= 4 )); then
+    printf '%s' "$4" | curl -fsS -X "$method" -H 'Content-Type: application/json' \
+      -K <(printf 'header = "Authorization: Bearer %s"\n' "$token") --data-binary @- "${url}${path}"
+  else
+    curl -fsS -X "$method" -K <(printf 'header = "Authorization: Bearer %s"\n' "$token") "${url}${path}"
+  fi
+}
+
+kc_group_id() {
+  local token="$1" name="$2"
+  kc_api "$token" GET "/admin/realms/gai/groups?search=${name}&exact=true" \
+    | jq -er --arg n "$name" '.[] | select(.name == $n) | .id' | head -n1
+}
+
+kc_user_id() {
+  local token="$1" username="$2"
+  kc_api "$token" GET "/admin/realms/gai/users?username=${username}&exact=true" \
+    | jq -r --arg u "$username" '.[] | select(.username == $u) | .id' | head -n1
+}
+
+kc_user_has_mfa() {
+  local token="$1" uid="$2" creds
+  creds="$(kc_api "$token" GET "/admin/realms/gai/users/${uid}/credentials")" || return 1
+  jq -e '[.[] | select(.type == "otp" or .type == "webauthn" or .type == "webauthn-passwordless")] | length > 0' <<<"$creds" >/dev/null
+}
+
+kc_ensure_configure_totp() {
+  local token="$1" uid="$2" user_json req_actions
+  user_json="$(kc_api "$token" GET "/admin/realms/gai/users/${uid}")" || return 1
+  if jq -e '.requiredActions | index("CONFIGURE_TOTP") != null' <<<"$user_json" >/dev/null; then
+    return 0
+  fi
+  req_actions="$(jq -c '{requiredActions: ((.requiredActions // []) + ["CONFIGURE_TOTP"] | unique)}' <<<"$user_json")"
+  kc_api "$token" PUT "/admin/realms/gai/users/${uid}" "$req_actions" >/dev/null
 }

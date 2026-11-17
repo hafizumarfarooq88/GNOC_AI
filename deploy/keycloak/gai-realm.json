@@ -1,0 +1,592 @@
+{
+  "realm": "gai",
+  "enabled": true,
+  "displayName": "GAI Portal",
+  "sslRequired": "external",
+  "registrationAllowed": false,
+  "registrationEmailAsUsername": false,
+  "rememberMe": false,
+  "verifyEmail": false,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "resetPasswordAllowed": true,
+  "editUsernameAllowed": false,
+  "bruteForceProtected": true,
+  "permanentLockout": false,
+  "maxTemporaryLockouts": 0,
+  "maxFailureWaitSeconds": 900,
+  "minimumQuickLoginWaitSeconds": 60,
+  "waitIncrementSeconds": 60,
+  "quickLoginCheckMilliSeconds": 1000,
+  "maxDeltaTimeSeconds": 43200,
+  "failureFactor": 5,
+  "accessTokenLifespan": 300,
+  "accessTokenLifespanForImplicitFlow": 300,
+  "ssoSessionIdleTimeout": 1800,
+  "ssoSessionMaxLifespan": 28800,
+  "offlineSessionIdleTimeout": 0,
+  "offlineSessionMaxLifespanEnabled": true,
+  "offlineSessionMaxLifespan": 86400,
+  "accessCodeLifespan": 60,
+  "accessCodeLifespanUserAction": 300,
+  "accessCodeLifespanLogin": 1800,
+  "passwordPolicy": "length(12) and upperCase(1) and lowerCase(1) and digits(1) and specialChars(1) and notUsername(undefined) and passwordHistory(5)",
+  "otpPolicyType": "totp",
+  "otpPolicyAlgorithm": "HmacSHA1",
+  "otpPolicyInitialCounter": 0,
+  "otpPolicyDigits": 6,
+  "otpPolicyLookAheadWindow": 1,
+  "otpPolicyPeriod": 30,
+  "browserSecurityHeaders": {
+    "contentSecurityPolicyReportOnly": "",
+    "xContentTypeOptions": "nosniff",
+    "referrerPolicy": "strict-origin-when-cross-origin",
+    "xRobotsTag": "none",
+    "xFrameOptions": "SAMEORIGIN",
+    "contentSecurityPolicy": "frame-src 'self'; frame-ancestors 'self' https://portal.gai.internal; object-src 'none';",
+    "strictTransportSecurity": "max-age=31536000; includeSubDomains"
+  },
+  "attributes": {
+    "acr.loa.map": "{\"loa-1\":1,\"gai-step-up\":2}",
+    "webAuthnPolicyRpEntityName": "GAI Portal",
+    "webAuthnPolicySignatureAlgorithms": "ES256,RS256",
+    "webAuthnPolicyAttestationConveyancePreference": "not specified",
+    "webAuthnPolicyAuthenticatorAttachment": "not specified",
+    "webAuthnPolicyRequireResidentKey": "not specified",
+    "webAuthnPolicyUserVerificationRequirement": "preferred",
+    "webAuthnPolicyCreateTimeout": "0",
+    "webAuthnPolicyAvoidSameAuthenticatorRegister": "false"
+  },
+  "defaultRole": {
+    "name": "default-roles-gai",
+    "description": "${role_default-roles}",
+    "composite": true,
+    "clientRole": false,
+    "composites": {}
+  },
+  "roles": {
+    "realm": [
+      {"name": "gai-engineer", "description": "Upload FCRs, read devices, peer review"},
+      {"name": "gai-senior", "description": "Senior firewall engineer and final approver"},
+      {"name": "gai-principal", "description": "Principal firewall engineer and final approver"},
+      {"name": "gai-hod", "description": "Head of Department final approver"},
+      {"name": "gai-change-manager", "description": "Schedule changes and manage maintenance windows"},
+      {"name": "gai-auditor", "description": "Read-only access to requests, reports, and audit logs"},
+      {"name": "gai-admin", "description": "Platform administration (no firewall-change approval)"},
+      {"name": "final-approver", "description": "Permission to grant final approval on firewall changes"}
+    ]
+  },
+  "groups": [
+    {"name": "gai-engineer", "path": "/gai-engineer", "realmRoles": ["gai-engineer"]},
+    {"name": "gai-senior", "path": "/gai-senior", "realmRoles": ["gai-senior", "final-approver"]},
+    {"name": "gai-principal", "path": "/gai-principal", "realmRoles": ["gai-principal", "final-approver"]},
+    {"name": "gai-hod", "path": "/gai-hod", "realmRoles": ["gai-hod", "final-approver"]},
+    {"name": "gai-change-manager", "path": "/gai-change-manager", "realmRoles": ["gai-change-manager"]},
+    {"name": "gai-auditor", "path": "/gai-auditor", "realmRoles": ["gai-auditor"]},
+    {"name": "gai-admin", "path": "/gai-admin", "realmRoles": ["gai-admin"]}
+  ],
+  "defaultDefaultClientScopes": ["profile", "email", "roles"],
+  "defaultOptionalClientScopes": [],
+  "clients": [
+    {
+      "clientId": "gai-portal",
+      "name": "GAI Web Portal",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "fullScopeAllowed": false,
+      "rootUrl": "https://portal.gai.internal",
+      "baseUrl": "/",
+      "redirectUris": ["https://portal.gai.internal/*"],
+      "webOrigins": ["https://portal.gai.internal"],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "https://portal.gai.internal/*"
+      },
+      "defaultClientScopes": ["profile", "email"],
+      "optionalClientScopes": [],
+      "protocolMappers": [
+        {
+          "name": "realm roles",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "consentRequired": false,
+          "config": {
+            "claim.name": "realm_access.roles",
+            "jsonType.label": "String",
+            "multivalued": "true",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true",
+            "introspection.token.claim": "true"
+          }
+        },
+        {
+          "name": "groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "consentRequired": false,
+          "config": {
+            "claim.name": "groups",
+            "full.path": "false",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true",
+            "introspection.token.claim": "true"
+          }
+        },
+        {
+          "name": "gai-api-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "consentRequired": false,
+          "config": {
+            "included.client.audience": "gai-api",
+            "id.token.claim": "false",
+            "access.token.claim": "true",
+            "introspection.token.claim": "true"
+          }
+        },
+        {
+          "name": "acr",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-acr-mapper",
+          "consentRequired": false,
+          "config": {
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        },
+        {
+          "name": "auth_time",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usersessionmodel-note-mapper",
+          "consentRequired": false,
+          "config": {
+            "user.session.note": "AUTH_TIME",
+            "claim.name": "auth_time",
+            "jsonType.label": "long",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "false",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
+    },
+    {
+      "clientId": "gai-api",
+      "name": "GAI API Service",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "standardFlowEnabled": false,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "bearerOnly": false,
+      "fullScopeAllowed": false
+    }
+  ],
+  "scopeMappings": [
+    {
+      "client": "gai-portal",
+      "roles": [
+        "gai-engineer",
+        "gai-senior",
+        "gai-principal",
+        "gai-hod",
+        "gai-change-manager",
+        "gai-auditor",
+        "gai-admin",
+        "final-approver"
+      ]
+    }
+  ],
+  "browserFlow": "gai-browser",
+  "authenticationFlows": [
+    {
+      "alias": "gai-browser",
+      "description": "Single browser flow supporting LoA 1 login and LoA 2 (gai-step-up) OTP/WebAuthn",
+      "providerId": "basic-flow",
+      "topLevel": true,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "auth-cookie",
+          "authenticatorFlow": false,
+          "requirement": "ALTERNATIVE",
+          "priority": 10,
+          "userSetupAllowed": false
+        },
+        {
+          "authenticatorFlow": true,
+          "flowAlias": "gai-browser-forms",
+          "requirement": "ALTERNATIVE",
+          "priority": 20,
+          "userSetupAllowed": false
+        }
+      ]
+    },
+    {
+      "alias": "gai-browser-forms",
+      "description": "Password and LoA-conditional MFA subflows",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticatorFlow": true,
+          "flowAlias": "gai-loa-1",
+          "requirement": "CONDITIONAL",
+          "priority": 10,
+          "userSetupAllowed": false
+        },
+        {
+          "authenticatorFlow": true,
+          "flowAlias": "gai-mfa-optional",
+          "requirement": "CONDITIONAL",
+          "priority": 20,
+          "userSetupAllowed": false
+        },
+        {
+          "authenticatorFlow": true,
+          "flowAlias": "gai-loa-2-step-up",
+          "requirement": "CONDITIONAL",
+          "priority": 30,
+          "userSetupAllowed": false
+        }
+      ]
+    },
+    {
+      "alias": "gai-loa-1",
+      "description": "Password authentication (LoA 1)",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "conditional-level-of-authentication",
+          "authenticatorConfig": "gai-loa-1-cfg",
+          "authenticatorFlow": false,
+          "requirement": "REQUIRED",
+          "priority": 10,
+          "userSetupAllowed": false
+        },
+        {
+          "authenticator": "auth-username-password-form",
+          "authenticatorFlow": false,
+          "requirement": "REQUIRED",
+          "priority": 20,
+          "userSetupAllowed": false
+        }
+      ]
+    },
+    {
+      "alias": "gai-mfa-optional",
+      "description": "Prompt enrolled second factor during normal sign-in",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "conditional-user-configured",
+          "authenticatorFlow": false,
+          "requirement": "REQUIRED",
+          "priority": 10,
+          "userSetupAllowed": false
+        },
+        {
+          "authenticatorFlow": true,
+          "flowAlias": "gai-mfa-factors-optional",
+          "requirement": "REQUIRED",
+          "priority": 20,
+          "userSetupAllowed": false
+        }
+      ]
+    },
+    {
+      "alias": "gai-mfa-factors-optional",
+      "description": "TOTP or WebAuthn options for enrolled users",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "auth-otp-form",
+          "authenticatorFlow": false,
+          "requirement": "ALTERNATIVE",
+          "priority": 10,
+          "userSetupAllowed": false
+        },
+        {
+          "authenticator": "webauthn-authenticator",
+          "authenticatorFlow": false,
+          "requirement": "ALTERNATIVE",
+          "priority": 20,
+          "userSetupAllowed": false
+        }
+      ]
+    },
+    {
+      "alias": "gai-loa-2-step-up",
+      "description": "LoA 2 (gai-step-up) second-factor requirement within 5 minutes",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "conditional-level-of-authentication",
+          "authenticatorConfig": "gai-loa-2-cfg",
+          "authenticatorFlow": false,
+          "requirement": "REQUIRED",
+          "priority": 10,
+          "userSetupAllowed": false
+        },
+        {
+          "authenticatorFlow": true,
+          "flowAlias": "gai-mfa-factors-stepup",
+          "requirement": "REQUIRED",
+          "priority": 20,
+          "userSetupAllowed": false
+        }
+      ]
+    },
+    {
+      "alias": "gai-mfa-factors-stepup",
+      "description": "Required TOTP or WebAuthn for step-up authentication",
+      "providerId": "basic-flow",
+      "topLevel": false,
+      "builtIn": false,
+      "authenticationExecutions": [
+        {
+          "authenticator": "auth-otp-form",
+          "authenticatorFlow": false,
+          "requirement": "ALTERNATIVE",
+          "priority": 10,
+          "userSetupAllowed": false
+        },
+        {
+          "authenticator": "webauthn-authenticator",
+          "authenticatorFlow": false,
+          "requirement": "ALTERNATIVE",
+          "priority": 20,
+          "userSetupAllowed": false
+        }
+      ]
+    }
+  ],
+  "authenticatorConfig": [
+    {
+      "alias": "gai-loa-1-cfg",
+      "config": {
+        "loa-condition-level": "1",
+        "loa-max-age": "36000"
+      }
+    },
+    {
+      "alias": "gai-loa-2-cfg",
+      "config": {
+        "loa-condition-level": "2",
+        "loa-max-age": "300"
+      }
+    }
+  ],
+  "requiredActions": [
+    {
+      "alias": "CONFIGURE_TOTP",
+      "name": "Configure OTP",
+      "providerId": "CONFIGURE_TOTP",
+      "enabled": true,
+      "defaultAction": false,
+      "priority": 10
+    },
+    {
+      "alias": "webauthn-register",
+      "name": "Webauthn Register",
+      "providerId": "webauthn-register",
+      "enabled": true,
+      "defaultAction": false,
+      "priority": 20
+    },
+    {
+      "alias": "UPDATE_PASSWORD",
+      "name": "Update Password",
+      "providerId": "UPDATE_PASSWORD",
+      "enabled": true,
+      "defaultAction": false,
+      "priority": 30
+    },
+    {
+      "alias": "UPDATE_PROFILE",
+      "name": "Update Profile",
+      "providerId": "UPDATE_PROFILE",
+      "enabled": true,
+      "defaultAction": false,
+      "priority": 40
+    },
+    {
+      "alias": "TERMS_AND_CONDITIONS",
+      "name": "Terms and Conditions",
+      "providerId": "TERMS_AND_CONDITIONS",
+      "enabled": false,
+      "defaultAction": false,
+      "priority": 50
+    }
+  ],
+  "components": {
+    "org.keycloak.storage.UserStorageProvider": [
+      {
+        "name": "ad-ldaps",
+        "providerId": "ldap",
+        "config": {
+          "enabled": ["false"],
+          "priority": ["0"],
+          "vendor": ["ad"],
+          "usernameLDAPAttribute": ["sAMAccountName"],
+          "rdnLDAPAttribute": ["cn"],
+          "uuidLDAPAttribute": ["objectGUID"],
+          "userObjectClasses": ["person, organizationalPerson, user"],
+          "connectionUrl": ["ldaps://ad.example.com:636"],
+          "usersDn": ["OU=Users,DC=example,DC=com"],
+          "authType": ["simple"],
+          "bindDn": ["CN=svc-gai-ldap,OU=ServiceAccounts,DC=example,DC=com"],
+          "searchScope": ["2"],
+          "useTruststoreSpi": ["always"],
+          "connectionPooling": ["true"],
+          "editMode": ["READ_ONLY"],
+          "syncRegistrations": ["false"],
+          "importEnabled": ["true"],
+          "batchSizeForSync": ["1000"],
+          "fullSyncPeriod": ["-1"],
+          "changedSyncPeriod": ["86400"],
+          "validatePasswordPolicy": ["false"],
+          "trustEmail": ["true"]
+        },
+        "subComponents": {
+          "org.keycloak.storage.ldap.mappers.LDAPStorageMapper": [
+            {
+              "name": "ad-group-gai-engineer",
+              "providerId": "group-ldap-mapper",
+              "config": {
+                "groups.dn": ["OU=GAI,OU=Groups,DC=example,DC=com"],
+                "group.name.ldap.attribute": ["cn"],
+                "group.object.classes": ["group"],
+                "membership.ldap.attribute": ["member"],
+                "membership.attribute.type": ["DN"],
+                "membership.user.ldap.attribute": ["sAMAccountName"],
+                "mode": ["READ_ONLY"],
+                "preserve.group.inheritance": ["true"],
+                "groups.ldap.filter": ["(cn=GAI-Engineers)"],
+                "drop.non.existing.groups.during.sync": ["false"]
+              }
+            },
+            {
+              "name": "ad-group-gai-senior",
+              "providerId": "group-ldap-mapper",
+              "config": {
+                "groups.dn": ["OU=GAI,OU=Groups,DC=example,DC=com"],
+                "group.name.ldap.attribute": ["cn"],
+                "group.object.classes": ["group"],
+                "membership.ldap.attribute": ["member"],
+                "membership.attribute.type": ["DN"],
+                "membership.user.ldap.attribute": ["sAMAccountName"],
+                "mode": ["READ_ONLY"],
+                "preserve.group.inheritance": ["true"],
+                "groups.ldap.filter": ["(cn=GAI-Senior-Engineers)"],
+                "drop.non.existing.groups.during.sync": ["false"]
+              }
+            },
+            {
+              "name": "ad-group-gai-principal",
+              "providerId": "group-ldap-mapper",
+              "config": {
+                "groups.dn": ["OU=GAI,OU=Groups,DC=example,DC=com"],
+                "group.name.ldap.attribute": ["cn"],
+                "group.object.classes": ["group"],
+                "membership.ldap.attribute": ["member"],
+                "membership.attribute.type": ["DN"],
+                "membership.user.ldap.attribute": ["sAMAccountName"],
+                "mode": ["READ_ONLY"],
+                "preserve.group.inheritance": ["true"],
+                "groups.ldap.filter": ["(cn=GAI-Principal-Engineers)"],
+                "drop.non.existing.groups.during.sync": ["false"]
+              }
+            },
+            {
+              "name": "ad-group-gai-hod",
+              "providerId": "group-ldap-mapper",
+              "config": {
+                "groups.dn": ["OU=GAI,OU=Groups,DC=example,DC=com"],
+                "group.name.ldap.attribute": ["cn"],
+                "group.object.classes": ["group"],
+                "membership.ldap.attribute": ["member"],
+                "membership.attribute.type": ["DN"],
+                "membership.user.ldap.attribute": ["sAMAccountName"],
+                "mode": ["READ_ONLY"],
+                "preserve.group.inheritance": ["true"],
+                "groups.ldap.filter": ["(cn=GAI-HoD)"],
+                "drop.non.existing.groups.during.sync": ["false"]
+              }
+            },
+            {
+              "name": "ad-group-gai-change-manager",
+              "providerId": "group-ldap-mapper",
+              "config": {
+                "groups.dn": ["OU=GAI,OU=Groups,DC=example,DC=com"],
+                "group.name.ldap.attribute": ["cn"],
+                "group.object.classes": ["group"],
+                "membership.ldap.attribute": ["member"],
+                "membership.attribute.type": ["DN"],
+                "membership.user.ldap.attribute": ["sAMAccountName"],
+                "mode": ["READ_ONLY"],
+                "preserve.group.inheritance": ["true"],
+                "groups.ldap.filter": ["(cn=GAI-Change-Managers)"],
+                "drop.non.existing.groups.during.sync": ["false"]
+              }
+            },
+            {
+              "name": "ad-group-gai-auditor",
+              "providerId": "group-ldap-mapper",
+              "config": {
+                "groups.dn": ["OU=GAI,OU=Groups,DC=example,DC=com"],
+                "group.name.ldap.attribute": ["cn"],
+                "group.object.classes": ["group"],
+                "membership.ldap.attribute": ["member"],
+                "membership.attribute.type": ["DN"],
+                "membership.user.ldap.attribute": ["sAMAccountName"],
+                "mode": ["READ_ONLY"],
+                "preserve.group.inheritance": ["true"],
+                "groups.ldap.filter": ["(cn=GAI-Auditors)"],
+                "drop.non.existing.groups.during.sync": ["false"]
+              }
+            },
+            {
+              "name": "ad-group-gai-admin",
+              "providerId": "group-ldap-mapper",
+              "config": {
+                "groups.dn": ["OU=GAI,OU=Groups,DC=example,DC=com"],
+                "group.name.ldap.attribute": ["cn"],
+                "group.object.classes": ["group"],
+                "membership.ldap.attribute": ["member"],
+                "membership.attribute.type": ["DN"],
+                "membership.user.ldap.attribute": ["sAMAccountName"],
+                "mode": ["READ_ONLY"],
+                "preserve.group.inheritance": ["true"],
+                "groups.ldap.filter": ["(cn=GAI-Admins)"],
+                "drop.non.existing.groups.during.sync": ["false"]
+              }
+            }
+          ]
+        }
+      }
+    ]
+  }
+}

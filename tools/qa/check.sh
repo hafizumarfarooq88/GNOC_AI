@@ -58,7 +58,8 @@ compose_ok() {
     # shellcheck source=deploy/versions.env
     . deploy/versions.env
     for v in POSTGRES_SUPERUSER_PASSWORD GAI_DB_PASSWORD NETBOX_DB_PASSWORD VALKEY_PASSWORD \
-             NETBOX_SECRET_KEY NETBOX_API_TOKEN_PEPPER NETBOX_ADMIN_PASSWORD; do export "$v=qa"; done
+             NETBOX_SECRET_KEY NETBOX_API_TOKEN_PEPPER NETBOX_ADMIN_PASSWORD \
+             KEYCLOAK_DB_PASSWORD TEMPORAL_DB_PASSWORD KEYCLOAK_ADMIN_PASSWORD; do export "$v=qa"; done
     docker compose -f deploy/compose/docker-compose.yml --profile tools config --quiet )
 }
 if have docker; then gate "G6 compose config" compose_ok; else skip "G6 compose config" "docker not available"; fi
@@ -93,6 +94,19 @@ howto_gate() {
   fi
 }
 gate "G8 how-to updated" howto_gate
+
+# G9. OPA policy tests (gai.approval and system.authz).
+opa_gate() {
+  local opa_image
+  opa_image=$(grep '^OPA_IMAGE=' deploy/versions.env | cut -d= -f2)
+  if have opa; then
+    opa test -v deploy/opa
+  else
+    docker run --rm -v "$ROOT/deploy/opa:/policies:ro" --entrypoint /opa "$opa_image" test -v /policies
+  fi
+}
+if have opa || docker_up; then gate "G9 opa policy tests" opa_gate
+else skip "G9 opa policy tests" "opa CLI and Docker daemon not available"; fi
 
 printf '\n================ QA SUMMARY ================\n'
 for g in "${PASS[@]}"; do printf 'PASS  %s\n' "$g"; done

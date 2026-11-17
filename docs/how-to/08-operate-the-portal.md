@@ -1,0 +1,241 @@
+# Operate the GAI portal platform
+
+This guide covers day-to-day checks, local user management, MFA policy switching, and
+Active Directory connection testing for the GAI portal platform stack (`caddy`, `keycloak`,
+`temporal`, `temporal-ui`, and `opa`).
+
+**Before you start:**
+- You have SSH access to the GAI VM with `sudo`.
+- GAI was installed or upgraded with WP-10 T1 (`portal`, `auth`, `api`, and `netbox` HTTPS).
+
+---
+
+## Part A: Check the platform health
+
+### A1. Service overview
+
+```bash
+sudo gaictl status
+```
+
+- **Purpose:** checks OpenBao seal status and lists every Docker service state.
+- **Expected:** `OpenBao: unsealed`, and `healthy` / `running` for `openbao`, `postgres`, `valkey`,
+  `netbox`, `netbox-worker`, `batfish`, `opa`, `temporal`, `temporal-ui`, `keycloak`, and `caddy`.
+- **If it fails:** if `OpenBao: SEALED`, run `sudo gaictl unseal` then `sudo gaictl start`. For any
+  unhealthy service, check its logs with `sudo gaictl logs <service>`.
+
+### A2. Full platform health check
+
+```bash
+sudo gaictl doctor
+```
+
+- **Purpose:** verifies every database, HTTPS endpoints, HTTP-to-HTTPS redirect, Keycloak realm `gai`
+  OIDC metadata, `/admin/` and path-bypass blocks on public `auth`, zero roles for the ungrouped
+  probe user `gai-doctor-probe`, final-approver MFA warnings, NetBox network isolation from
+  `temporal:7233` and `opa:8181`, Temporal namespace `gai`, and OPA policy/authorization rules.
+- **Expected:** every line prints `[ OK ]`, ending with `All checks passed`. A `[WARN]` on a
+  final approver without MFA is advisory until that user completes their next login and TOTP setup.
+- **If it fails:** read the line marked `FAILED`, inspect `sudo gaictl logs <service>`, and capture
+  diagnostics with `sudo gaictl support-bundle` (all secrets automatically redacted).
+
+---
+
+## Part B: Manage local portal users
+
+Keycloak stores local users until you connect corporate Active Directory over LDAPS. Seven groups
+exist: `gai-engineer`, `gai-senior`, `gai-principal`, `gai-hod`, `gai-change-manager`,
+`gai-auditor`, and `gai-admin`. Members of `gai-senior`, `gai-principal`, and `gai-hod` carry the
+`final-approver` permission and **always** require TOTP enrollment.
+
+### B1. Create a user (`gaictl user-add`)
+
+```bash
+sudo gaictl user-add <username> --role <role> [--email <email>]
+```
+
+- **Purpose:** creates a user in realm `gai`, assigns their role group, sets a 20-character
+  policy-compliant temporary password, requires password change (`UPDATE_PASSWORD`) at first login,
+  and requires TOTP (`CONFIGURE_TOTP`) when `GAI_PORTAL_MFA=required` or for any final-approver role.
+  Omitting `--email` leaves the email field empty.
+- **Expected:** prints `Created user`, `Role`, `Email`, `Required actions`, and the `One-time password` once.
+  Share the one-time password securely with the user; GAI never saves it in plain text.
+- **If it fails:** check the username uses only lowercase letters, digits, `.`, `_`, `-` starting with
+  a letter or digit, and `<role>` is one of the 7 GAI roles.
+
+### B2. List users (`gaictl user-list`)
+
+```bash
+sudo gaictl user-list
+sudo gaictl user-list --json
+```
+
+- **Purpose:** shows every portal user, email, enabled flag, assigned roles, whether TOTP/WebAuthn
+  is enrolled, and pending required actions (`--json` outputs machine-readable JSON).
+- **Expected:** formatted table (or JSON array) excluding the internal `gai-doctor-probe` account.
+- **If it fails:** verify `keycloak` and `openbao` are healthy with `sudo gaictl status`.
+
+### B3. Disable a user and revoke active sessions (`gaictl user-disable`)
+
+```bash
+sudo gaictl user-disable <username>
+```
+
+- **Purpose:** sets `enabled=false` in Keycloak, terminates every active Keycloak SSO session
+  immediately, and verifies zero sessions remain. Access tokens expire within 5 minutes.
+- **Expected:** `[ OK ] Disabled <username> and ended all active sessions.`
+- **If it fails:** check the exact spelling with `sudo gaictl user-list`.
+
+### B4. Reset password and MFA (`gaictl user-reset`)
+
+```bash
+sudo gaictl user-reset <username>
+```
+
+- **Purpose:** removes all enrolled TOTP/WebAuthn credentials (for a lost authenticator), sets a new
+  temporary one-time password, re-applies `UPDATE_PASSWORD` (and `CONFIGURE_TOTP` if required by
+  policy or final-approver role), and ends all active sessions.
+- **Expected:** prints `Reset user`, `Cleared MFA creds`, `Required actions`, and the new
+  `One-time password` once.
+- **If it fails:** confirm the user exists via `sudo gaictl user-list`.
+
+### B5. Break-glass `gai-admin` password
+
+```bash
+sudo gaictl secret GAI_ADMIN_PASSWORD
+```
+
+- **Purpose:** prints the initial break-glass password generated for the `gai-admin` local user
+  (who must change password and enroll TOTP on first sign-in).
+- **Expected:** prints the 40-character initial password once on stdout.
+- **If it fails:** ensure OpenBao is unsealed (`sudo gaictl unseal`).
+
+---
+
+## Part C: Switch MFA to mandatory before production
+
+In `/etc/gai/gai.env`, set:
+
+```ini
+GAI_PORTAL_MFA=required
+```
+
+Then run:
+
+```bash
+sudo ./install.sh --upgrade
+```
+
+- **Purpose:** configures Keycloak so `CONFIGURE_TOTP` is a default required action for every new
+  and existing user in realm `gai`, and re-applies `CONFIGURE_TOTP` to any final-approver lacking a
+  second factor.
+- **Expected:** `install.sh` completes with `[ OK ] Upgrade complete` and `All checks passed`.
+- **If it fails:** check `/var/log/gai/install-*.log` and `sudo gaictl logs keycloak`.
+
+---
+
+## Part D: Test Active Directory (LDAPS) without enabling it
+
+1. Edit `/etc/gai/gai.env` and set `GAI_AD_URL=ldaps://<dc>:636`, `GAI_AD_BASE_DN`, and `GAI_AD_BIND_DN`.
+2. Store the LDAP bind service-account password in OpenBao (never in `gai.env`):
+
+```bash
+sudo gaictl cred-put ldap-bind
+```
+
+3. Run the non-mutating LDAPS check:
+
+```bash
+sudo gaictl ldap-test [<username>]
+```
+
+- **Purpose:** tests TLS certificate trust, TCP/LDAPS connectivity, and bind authentication via
+  Keycloak without enabling the `ad-ldaps` user federation provider.
+- **Expected:** `[ OK ] LDAPS connection & TLS trust succeeded` and `[ OK ] LDAPS bind succeeded`.
+- **If it fails:** confirm the AD domain controller port `636` is reachable from the VM, its TLS
+  certificate chain is trusted, and `GAI_AD_BIND_DN` + `ldap-bind` password match.
+
+---
+
+## Part E: Reach Temporal UI and Keycloak break-glass console
+
+Both administration interfaces bind only to `127.0.0.1` on the VM (`/admin/` and `/realms/master/`
+are blocked with `403` on the public `https://auth.<domain>` host). Forward them over SSH from your laptop:
+
+```powershell
+# Temporal UI: http://localhost:8088
+ssh -L 8088:127.0.0.1:8088 <your-user>@<vm-ip>
+
+# Keycloak Admin Console: http://localhost:8089/admin/master/console/
+ssh -L 8089:127.0.0.1:8089 <your-user>@<vm-ip>
+```
+
+- **Keycloak master `admin` password:** `sudo gaictl secret KEYCLOAK_ADMIN_PASSWORD`
+- **If a tunnel fails:** make sure you ran `ssh -L ...` on your laptop (not inside the VM shell).
+
+---
+
+## Part F: Back up and restore the Caddy internal CA
+
+`sudo ./install.sh --backup` saves `postgres.sql.gz`, `openbao-data.tgz`, and `caddy-data.tgz`
+into `/var/lib/gai/backups/<timestamp>/`. Without restoring `caddy-data.tgz`, a restored VM creates
+a brand-new internal CA and every browser that previously trusted `caddy-root.crt` shows TLS warnings.
+
+### F1. Take a full backup
+
+```bash
+sudo ./install.sh --backup
+```
+
+- **Purpose:** backs up all Postgres databases, OpenBao vault storage, and Caddy's internal CA/TLS
+  storage (`caddy-data.tgz`).
+- **Expected:** `[ OK ] Backup complete: /var/lib/gai/backups/<timestamp>`.
+- **If it fails:** check free disk space under `/var/lib/gai/backups/` (`df -h /var/lib/gai`).
+
+### F2. Restore Caddy's internal CA before restarting services
+
+1. Stop `caddy` (or stop the whole stack with `sudo gaictl stop`):
+
+```bash
+sudo docker compose --project-directory deploy/compose -f deploy/compose/docker-compose.yml \
+  --env-file /run/gai/stack.env stop caddy
+```
+
+- **Purpose:** ensures Caddy is not writing to `gai_caddy-data` while restoring the archive.
+- **Expected:** `Container gai-caddy-1 Stopped`.
+- **If it fails:** run `sudo gaictl stop` to stop all services cleanly first.
+
+2. Restore the `gai_caddy-data` volume from the backup:
+
+```bash
+sudo docker run --rm -v gai_caddy-data:/data -v /var/lib/gai/backups/<timestamp>:/b alpine:3.22 \
+  sh -c 'rm -rf /data/* && tar xzf /b/caddy-data.tgz -C /data'
+```
+
+- **Purpose:** replaces the CA private key and certificates in `gai_caddy-data` with the backed-up copy.
+- **Expected:** exits `0` with no output.
+- **If it fails:** check the exact backup folder timestamp under `sudo ls -la /var/lib/gai/backups/`.
+
+3. Start `caddy`, re-export `/etc/gai/caddy-root.crt`, and refresh the VM trust store:
+
+```bash
+sudo gaictl start caddy
+sudo docker cp gai-caddy-1:/data/caddy/pki/authorities/local/root.crt /etc/gai/caddy-root.crt
+sudo chmod 644 /etc/gai/caddy-root.crt
+sudo install -m 644 /etc/gai/caddy-root.crt /usr/local/share/ca-certificates/gai-caddy-root.crt
+sudo update-ca-certificates
+```
+
+- **Purpose:** starts Caddy with the restored CA, updates `/etc/gai/caddy-root.crt`, and updates Ubuntu's certificate trust store (`GAI_TLS_MODE=internal`).
+- **Expected:** `GAI started: caddy` followed by `update-ca-certificates` completing cleanly.
+- **If it fails:** inspect `sudo gaictl logs caddy` and confirm `GAI_TLS_MODE=internal` in `/etc/gai/gai.env`.
+
+4. Start any remaining services and verify all checks pass:
+
+```bash
+sudo gaictl start && sudo gaictl doctor
+```
+
+- **Purpose:** brings up the full stack after Caddy CA restore and verifies TLS, Keycloak, Temporal, OPA, and NetBox.
+- **Expected:** `All checks passed`.
+- **If it fails:** read the line marked `FAILED` and run `sudo gaictl logs <service>`.

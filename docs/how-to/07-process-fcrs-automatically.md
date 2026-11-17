@@ -194,6 +194,26 @@ deploy/systemd/user/install-timers.sh
 - Watch: `journalctl --user -u gai-fcr-inbox -f`. Run now: `systemctl --user start
   gai-netbox-sync`. Remove: `deploy/systemd/user/install-timers.sh --remove`.
 
+### B4. After the portal stack upgrade (WP-10 T1): point lab.env at 127.0.0.1
+
+Since WP-10 T1, NetBox listens only on the VM itself. `install.sh --upgrade` fixes
+`/etc/gai-jobs/jobs.env`, but it doesn't change your own `~/.config/gai/lab.env`. Check it:
+
+```bash
+grep NETBOX_URL ~/.config/gai/lab.env
+sed -i 's#NETBOX_URL=http://[0-9.]*:8000#NETBOX_URL=http://127.0.0.1:8000#' ~/.config/gai/lab.env
+grep NETBOX_URL ~/.config/gai/lab.env
+```
+
+- **What it does:** shows the NetBox address your jobs use. If it is the VM's LAN address
+  (`http://<vm-ip>:8000`), the `sed` command changes it to `http://127.0.0.1:8000`. The second
+  `grep` shows the result.
+- **Expected:** `NETBOX_URL=http://127.0.0.1:8000`.
+- **If it fails:** a `NETBOX_URL` with a name (for example `https://netbox.gai.internal`) is
+  left as it is, which is fine when the VM trusts `/etc/gai/caddy-root.crt` (how-to 01 D3). If
+  the sync then fails with `NetBox update failed`, open the file with `nano ~/.config/gai/lab.env`
+  and set the line by hand.
+
 ## Part C. What each FCR produces
 
 - **The steps** (in the job log): `Read the FCR Word document`, `Resolve names and classify

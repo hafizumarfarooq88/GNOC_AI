@@ -1,0 +1,307 @@
+"""Offline unit tests for WP-10 T1 portal platform configuration and scripts."""
+from __future__ import annotations
+
+import json
+import pathlib
+import re
+
+import yaml
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+
+
+def _load_versions() -> dict[str, str]:
+    out: dict[str, str] = {}
+    for line in (ROOT / "deploy" / "versions.env").read_text(encoding="utf-8").splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        k, v = line.split("=", 1)
+        out[k.strip()] = v.strip()
+    return out
+
+
+def _load_compose() -> dict[str, object]:
+    return yaml.safe_load((ROOT / "deploy" / "compose" / "docker-compose.yml").read_text(encoding="utf-8"))
+
+
+def test_versions_env_pins_all_portal_images_without_latest() -> None:
+    versions = _load_versions()
+    required = [
+        "CADDY_IMAGE",
+        "KEYCLOAK_IMAGE",
+        "TEMPORAL_IMAGE",
+        "TEMPORAL_UI_IMAGE",
+        "TEMPORAL_ADMIN_TOOLS_IMAGE",
+        "OPA_IMAGE",
+    ]
+    for key in required:
+        assert key in versions, f"{key} missing from deploy/versions.env"
+        val = versions[key]
+        assert ":" in val, f"{key} must have an explicit version tag: {val}"
+        assert not val.endswith(":latest"), f"{key} must not use :latest"
+        assert "auto-setup" not in val, f"{key} must not use temporalio/auto-setup"
+
+
+def test_compose_network_split_isolates_netbox_from_temporal_and_opa() -> None:
+    compose = _load_compose()
+    networks = compose["networks"]  # type: ignore[index]
+    assert "core" in networks
+    assert "netbox" in networks
+    assert "gai" not in networks
+
+    services = compose["services"]  # type: ignore[index]
+    for svc in ("openbao", "batfish", "tools", "keycloak", "temporal", "temporal-ui", "opa", "temporal-admin"):
+        nets = services[svc]["networks"]
+        assert "core" in nets, f"{svc} must join core network"
+        assert "netbox" not in nets, f"{svc} must not join netbox network"
+
+    for svc in ("netbox", "netbox-worker", "valkey"):
+        nets = services[svc]["networks"]
+        assert "netbox" in nets, f"{svc} must join netbox network"
+        assert "core" not in nets, f"{svc} must not join core network (Temporal/OPA isolation)"
+
+    for svc in ("caddy", "postgres"):
+        nets = services[svc]["networks"]
+        assert {"core", "netbox"}.issubset(set(nets)), f"{svc} must join both core and netbox"
+
+
+def test_compose_exposes_only_caddy_public_ports_and_defines_healthchecks_and_limits() -> None:
+    compose = _load_compose()
+    services = compose["services"]  # type: ignore[index]
+
+    caddy_ports = services["caddy"].get("ports", [])
+    assert any(":80:80" in str(p) for p in caddy_ports)
+    assert any(":443:443" in str(p) for p in caddy_ports)
+
+    for svc, port in (
+        ("openbao", "8200"),
+        ("netbox", ":8080"),
+        ("temporal-ui", ":8080"),
+        ("keycloak", ":8080"),
+    ):
+        ports = [str(p) for p in services[svc].get("ports", [])]
+        assert ports and all(p.startswith("127.0.0.1:") for p in ports), f"{svc} must bind only 127.0.0.1: {ports}"
+        assert any(port in p for p in ports)
+
+    for svc in ("postgres", "valkey", "batfish", "netbox-worker", "temporal", "opa"):
+        assert not services[svc].get("ports"), f"{svc} must not expose host ports"
+
+    kc_env = services["keycloak"]["environment"]
+    assert kc_env.get("KC_HTTP_ENABLED") == "true"
+    assert kc_env.get("KC_HEALTH_ENABLED") == "true"
+    assert kc_env.get("KC_PROXY_HEADERS") == "xforwarded"
+    assert kc_env.get("KC_HOSTNAME_ADMIN") == "http://127.0.0.1:${KEYCLOAK_ADMIN_PORT:-8089}"
+    assert "HTTP/1.1 200" in " ".join(str(x) for x in services["keycloak"]["healthcheck"]["test"])
+
+    opa_cmd = " ".join(str(x) for x in services["opa"]["command"])
+    assert "--authorization=basic" in opa_cmd
+    assert "--skip-version-check" in opa_cmd
+
+    for svc in ("caddy", "keycloak", "temporal", "temporal-ui", "opa"):
+        assert "mem_limit" in services[svc], f"{svc} missing mem_limit"
+        assert "cpus" in services[svc], f"{svc} missing cpus"
+        assert "healthcheck" in services[svc], f"{svc} missing healthcheck"
+
+
+def test_caddyfile_redirects_http_blocks_admin_bypass_probes_serves_netbox_and_sets_security_headers() -> None:
+    caddyfile = (ROOT / "deploy" / "caddy" / "Caddyfile").read_text(encoding="utf-8")
+    for host_var in ("{$GAI_PORTAL_HOST}", "{$GAI_AUTH_HOST}", "{$GAI_API_HOST}", "{$GAI_NETBOX_HOST}"):
+        assert f"http://{host_var}" in caddyfile
+        assert host_var in caddyfile
+    assert "redir https://{host}{uri} permanent" in caddyfile
+    assert "reverse_proxy netbox:8080" in caddyfile
+    assert "reverse_proxy keycloak:8080" in caddyfile
+
+    for header in (
+        "-Server",
+        "Strict-Transport-Security",
+        "X-Content-Type-Options",
+        "Referrer-Policy",
+        "Permissions-Policy",
+        "Content-Security-Policy",
+        "X-Frame-Options",
+    ):
+        assert header in caddyfile
+
+    assert "unsafe-inline" not in caddyfile
+    assert "unsafe-eval" not in caddyfile
+
+    assert "@kc_admin" in caddyfile
+    assert "respond @kc_admin 403" in caddyfile
+    for blocked in ("/admin", "/admin/*", "/realms/master", "/realms/master/*"):
+        assert blocked in caddyfile
+
+    placeholder = (ROOT / "deploy" / "caddy" / "portal-placeholder" / "index.html").read_text(encoding="utf-8")
+    assert "GAI Portal" in placeholder
+    assert "<script" not in placeholder.lower()
+    assert "<style" not in placeholder.lower()
+
+
+def test_keycloak_realm_json_structure_mfa_stepup_tokens_and_security() -> None:
+    raw = (ROOT / "deploy" / "keycloak" / "gai-realm.json").read_text(encoding="utf-8")
+    realm = json.loads(raw)
+
+    assert realm["realm"] == "gai"
+    assert realm["enabled"] is True
+    assert realm["sslRequired"] == "external"
+    assert realm["bruteForceProtected"] is True
+    assert realm["accessTokenLifespan"] == 300
+    assert realm["ssoSessionIdleTimeout"] == 1800
+    assert realm["ssoSessionMaxLifespan"] == 28800
+    assert "length(12)" in realm["passwordPolicy"]
+    assert "passwordHistory(5)" in realm["passwordPolicy"]
+
+    headers = realm["browserSecurityHeaders"]
+    for key in ("xFrameOptions", "contentSecurityPolicy", "xContentTypeOptions", "referrerPolicy", "strictTransportSecurity"):
+        assert headers.get(key), f"missing browserSecurityHeaders.{key}"
+
+    assert not realm.get("defaultRoles"), "no default roles should be auto-granted on realm gai"
+
+    expected_groups = {
+        "gai-engineer",
+        "gai-senior",
+        "gai-principal",
+        "gai-hod",
+        "gai-change-manager",
+        "gai-auditor",
+        "gai-admin",
+    }
+    groups = {g["name"]: g for g in realm["groups"]}
+    assert set(groups) == expected_groups
+
+    for name in expected_groups:
+        assert name in groups[name].get("realmRoles", [])
+
+    final_approver_groups = {name for name, g in groups.items() if "final-approver" in g.get("realmRoles", [])}
+    assert final_approver_groups == {"gai-senior", "gai-principal", "gai-hod"}
+
+    clients = {c["clientId"]: c for c in realm["clients"]}
+    portal = clients["gai-portal"]
+    assert portal["publicClient"] is True
+    assert portal["standardFlowEnabled"] is True
+    assert portal["directAccessGrantsEnabled"] is False
+    assert portal["attributes"]["pkce.code.challenge.method"] == "S256"
+    assert portal["fullScopeAllowed"] is False
+
+    mapper_names = {m["name"] for m in portal["protocolMappers"]}
+    assert {"realm roles", "groups", "gai-api-audience", "acr", "auth_time"}.issubset(mapper_names)
+    roles_mapper = next(m for m in portal["protocolMappers"] if m["name"] == "realm roles")
+    assert roles_mapper["config"]["claim.name"] == "realm_access.roles"
+
+    api_client = clients["gai-api"]
+    assert api_client["publicClient"] is False
+    assert api_client["directAccessGrantsEnabled"] is False
+    assert "secret" not in api_client
+
+    assert realm["browserFlow"] == "gai-browser"
+    loa_map = json.loads(realm["attributes"]["acr.loa.map"])
+    assert loa_map == {"loa-1": 1, "gai-step-up": 2}
+
+    flows = {f["alias"]: f for f in realm["authenticationFlows"]}
+    assert "gai-browser" in flows
+    assert "gai-step-up" not in flows, "step-up uses a single gai-browser flow with LoA conditions"
+    all_auths = {
+        ex.get("authenticator")
+        for f in realm["authenticationFlows"]
+        for ex in f.get("authenticationExecutions", [])
+    }
+    assert {"conditional-level-of-authentication", "auth-username-password-form", "auth-otp-form", "webauthn-authenticator"}.issubset(all_auths)
+    loa2_configs = [
+        ac["config"]
+        for ac in realm["authenticatorConfig"]
+        if ac["config"].get("loa-condition-level") == "2"
+    ]
+    assert loa2_configs and loa2_configs[0]["loa-max-age"] == "300"
+
+    ldaps = realm["components"]["org.keycloak.storage.UserStorageProvider"]
+    assert len(ldaps) == 1
+    assert ldaps[0]["config"]["enabled"] == ["false"]
+    assert ldaps[0]["config"]["useTruststoreSpi"] == ["always"]
+    assert ldaps[0]["config"]["editMode"] == ["READ_ONLY"]
+    assert ldaps[0]["config"]["connectionUrl"][0].startswith("ldaps://")
+    mappers = ldaps[0]["subComponents"]["org.keycloak.storage.ldap.mappers.LDAPStorageMapper"]
+    assert len([m for m in mappers if m["providerId"] == "group-ldap-mapper"]) >= 7
+
+
+def test_temporal_server_config_and_dynamicconfig() -> None:
+    server_text = (ROOT / "deploy" / "temporal" / "config" / "server.yaml").read_text(encoding="utf-8")
+    assert server_text.startswith("# enable-template: true")
+    assert "postgres12" in server_text
+    assert 'env "TEMPORAL_DB_PASSWORD"' in server_text
+    assert 'env "BIND_ON_IP"' in server_text
+    assert ".Env." not in server_text
+    assert "temporal_visibility" in server_text
+
+    dyn = yaml.safe_load((ROOT / "deploy" / "temporal" / "dynamicconfig" / "gai.yaml").read_text(encoding="utf-8"))
+    assert isinstance(dyn, dict) and dyn
+
+
+def test_deploy_lib_secrets_include_portal_secrets_and_no_secrets_in_examples() -> None:
+    lib_text = (ROOT / "deploy" / "lib.sh").read_text(encoding="utf-8")
+    for secret_name in (
+        "KEYCLOAK_DB_PASSWORD",
+        "TEMPORAL_DB_PASSWORD",
+        "KEYCLOAK_ADMIN_PASSWORD",
+        "KEYCLOAK_ADMIN_CLIENT_SECRET",
+        "GAI_ADMIN_PASSWORD",
+        "KEYCLOAK_API_CLIENT_SECRET",
+    ):
+        assert secret_name in lib_text
+
+    env_ex = (ROOT / "gai.env.example").read_text(encoding="utf-8")
+    assert re.search(r"^GAI_DOMAIN=gai\.internal$", env_ex, re.M)
+    assert re.search(r"^GAI_TLS_MODE=internal$", env_ex, re.M)
+    assert re.search(r"^GAI_PORTAL_MFA=optional$", env_ex, re.M)
+    assert "gai.local" not in env_ex
+
+    inst_text = (ROOT / "install.sh").read_text(encoding="utf-8")
+    for marker in (
+        "gai-doctor-probe",
+        "CONFIGURE_TOTP",
+        "final-approver",
+        "setup_temporal_schema",
+        "kc-admin-api",
+    ):
+        assert marker in inst_text
+
+    gaictl_text = (ROOT / "bin" / "gaictl").read_text(encoding="utf-8")
+    assert 'caddy_ip="${GAI_BIND_ADDR:-127.0.0.1}"' in gaictl_text
+    assert 'local host="$1"; shift' in gaictl_text
+    assert '"$@"' in gaictl_text
+
+
+def test_portal_client_scope_maps_every_gai_role_into_the_token() -> None:
+    # QA WP-10 T1: gai-portal has fullScopeAllowed=false and no scope mappings, so Keycloak put no
+    # realm role in any token (realm_access was null even for a gai-engineer member).
+    realm = json.loads((ROOT / "deploy" / "keycloak" / "gai-realm.json").read_text(encoding="utf-8"))
+    portal = next(c for c in realm["clients"] if c["clientId"] == "gai-portal")
+    assert portal["fullScopeAllowed"] is False
+    mapped = {r for m in realm.get("scopeMappings", []) if m.get("client") == "gai-portal" for r in m["roles"]}
+    realm_roles = {r["name"] for r in realm["roles"]["realm"]}
+    expected = {
+        "gai-engineer", "gai-senior", "gai-principal", "gai-hod",
+        "gai-change-manager", "gai-auditor", "gai-admin", "final-approver",
+    }
+    assert mapped == expected
+    assert expected <= realm_roles
+    # install.sh re-applies the mappings on existing realms (--import-realm skips them).
+    install = (ROOT / "install.sh").read_text(encoding="utf-8")
+    assert "/scope-mappings/realm" in install
+
+
+def _dummy_secret_list(text: str) -> set[str]:
+    m = re.search(r"for v in (.*?); do export", text, re.S)
+    assert m, "dummy-secret loop not found"
+    return set(m.group(1).replace("\\", " ").split())
+
+
+def test_ci_and_check_sh_export_every_required_compose_variable() -> None:
+    """Regression (PR #9 CI): every ${VAR:?} in compose must get a dummy value in CI and G6."""
+    compose = (ROOT / "deploy" / "compose" / "docker-compose.yml").read_text(encoding="utf-8")
+    required = set(re.findall(r"\$\{([A-Z0-9_]+):\?", compose))
+    assert required
+    ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    check = (ROOT / "tools" / "qa" / "check.sh").read_text(encoding="utf-8")
+    assert required <= _dummy_secret_list(ci), f"ci.yml missing {required - _dummy_secret_list(ci)}"
+    assert required <= _dummy_secret_list(check), f"check.sh missing {required - _dummy_secret_list(check)}"

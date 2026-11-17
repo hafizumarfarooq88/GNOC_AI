@@ -1,0 +1,4 @@
+# Minimal Temporal dynamic configuration for GAI.
+limit.maxIDLength:
+  - value: 255
+    constraints: {}

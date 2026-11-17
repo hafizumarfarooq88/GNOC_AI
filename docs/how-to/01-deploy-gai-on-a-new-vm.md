@@ -195,8 +195,11 @@ What to set:
 
 | Setting | What it means | Lab value |
 | --- | --- | --- |
-| `GAI_BIND_ADDR` | `127.0.0.1` makes NetBox reachable only through an SSH tunnel (safest). The VM's own LAN address (for example `10.0.0.253`, see `hostname -I`) makes it reachable from the LAN on that interface only. `0.0.0.0` makes it reachable on every interface | `127.0.0.1` to start, or the VM's LAN address |
-| `NETBOX_PORT` | Port for NetBox | `8000` |
+| `GAI_BIND_ADDR` | `127.0.0.1` makes Caddy (Portal, Auth, NetBox HTTPS) reachable only through an SSH tunnel (safest). The VM's own LAN address (for example `10.0.0.253`, see `hostname -I`) or `0.0.0.0` exposes HTTPS (`80`/`443`) on the LAN via Caddy | `127.0.0.1` to start, or the VM's LAN address |
+| `NETBOX_PORT` | Loopback port for NetBox (`127.0.0.1`) | `8000` |
+| `GAI_DOMAIN` | Base domain for `portal.<domain>`, `auth.<domain>`, `api.<domain>`, `netbox.<domain>` (use `.internal`, not `.local`) | `gai.internal` |
+| `GAI_TLS_MODE` | `internal` (Caddy's built-in root CA), `acme`, or `custom` | `internal` |
+| `GAI_PORTAL_MFA` | `optional` (lab default; final approvers still require TOTP) or `required` (production gate) | `optional` |
 | `BATFISH_HEAP` | Memory for Batfish | `6g` with 32 GB RAM, `3g` with 16 GB |
 | `GAI_REACH_CHECK` | Firewall `ip:port` pairs the installer test-connects to (warnings only) | Your lab FMC `:443` and ASA `:22` |
 | `GAI_JOBS_USER` | The user the scheduled FCR jobs run as. `gai` is created for you. It must be able to read the GAI folder: keep `gai` when GAI is in `/opt/gai`; if GAI is in your home folder (some lab VMs), put your own user name | `gai` |
@@ -216,15 +219,19 @@ sudo ./install.sh --config gai.env
      reachability.
   2. **Base packages and Docker:** installs Docker from Docker's official repository,
      adds the installer user to the `docker` group, and turns on the Ubuntu firewall (`ufw`),
-     allowing SSH.
+     allowing SSH (and TCP `80`/`443` for Caddy when `GAI_BIND_ADDR` is not `127.0.0.1`).
   3. **OpenBao (secrets):** starts the vault with Raft integrated storage under a bootstrap
-     environment, initializes and unseals it, generates every internal password into it, and renders
-     `/run/gai/stack.env` with live secrets.
-  4. **Databases:** starts PostgreSQL and Valkey, creates the `gai` and `netbox` databases,
-     builds the `gai-tools` helper and creates GAI's tables.
-  5. **NetBox and Batfish:** starts them. NetBox's first start runs its database
-     migrations: about 5 minutes on 8 vCPU, up to 15 on the 4 vCPU minimum. The
-     installer waits up to 15 minutes.
+     environment, initializes and unseals it, generates every internal password and client secret
+     into it, and renders `/run/gai/stack.env` and `/run/gai/tls-mode.caddy` with live secrets.
+  4. **Databases & schemas:** starts PostgreSQL and Valkey, creates the `gai`, `netbox`,
+     `keycloak`, `temporal`, and `temporal_visibility` databases, builds `gai-tools`, runs
+     Alembic migrations for `gai`, and runs `temporal-sql-tool` for Temporal's Postgres schemas.
+  5. **Services:** starts NetBox and Batfish, then OPA (policy engine with API authorization),
+     Temporal (and registers namespace `gai`) + Temporal UI (`127.0.0.1:8088`), Keycloak (imports
+     realm `gai`, creates `gai-ctl-admin`, break-glass `gai-admin`, `gai-doctor-probe`, and syncs
+     groups/MFA rules), and Caddy (HTTPS reverse proxy; exports its internal root CA to
+     `/etc/gai/caddy-root.crt`). NetBox's first start runs its migrations: about 5 minutes on 8
+     vCPU, up to 15 on 4 vCPU.
   6. **`gaictl` and auto-start:** installs the `gaictl` command and a service that starts
      GAI after every reboot.
   7. **Scheduled FCR jobs:** creates the `gai` user and group (and adds you to the group),
@@ -290,7 +297,7 @@ sudo gaictl status
 - **Purpose:** shows the GAI version, whether OpenBao is unsealed, and every service with
   its state.
 - Expect: `OpenBao: unsealed`, and `running`/`healthy` for `openbao`, `postgres`, `valkey`,
-  `netbox`, `netbox-worker` and `batfish`.
+  `netbox`, `netbox-worker`, `batfish`, `opa`, `temporal`, `temporal-ui`, `keycloak`, and `caddy`.
 
 ### D2. Health check
 
@@ -332,20 +339,54 @@ resolvectl query <an internal server name>
   `netplan apply` can drop your SSH session for a few seconds if the file has a mistake; run it
   from the VM console if you can.
 
-### D3. Open NetBox from your laptop
+### D3. Resolve portal hostnames, trust the internal CA, and open NetBox / Portal
 
-With `GAI_BIND_ADDR=127.0.0.1`, NetBox is only reachable through an SSH tunnel (below).
-With the VM's LAN address (or `0.0.0.0`), open **http://\<vm-ip\>:8000** directly from
-any machine on the LAN and skip the tunnel.
+NetBox and the new portal services sit behind Caddy HTTPS (`https://portal.<domain>`,
+`https://auth.<domain>`, `https://api.<domain>`, `https://netbox.<domain>`). Their raw internal
+ports stay on `127.0.0.1` on the VM.
 
-To switch later, change `GAI_BIND_ADDR` in `gai.env` and run
-`sudo ./install.sh --config gai.env` again. Don't edit the containers by hand: the
-installer recreates NetBox with the new address and opens the port in `ufw`.
+#### 1. Make your laptop resolve the `.internal` hostnames
 
-On the VM, get the NetBox admin password:
+- **In production / shared lab:** create corporate DNS `A` records pointing `portal.gai.internal`,
+  `auth.gai.internal`, `api.gai.internal`, and `netbox.gai.internal` at the VM's LAN IP.
+- **Quick test on an engineer's Windows PC:** run Notepad **as Administrator**, open
+  `C:\Windows\System32\drivers\etc\hosts`, and add one line (use the VM's LAN IP):
+
+  ```text
+  <vm-ip>  portal.gai.internal auth.gai.internal api.gai.internal netbox.gai.internal
+  ```
+
+  *(On Linux or macOS, add that same line to `/etc/hosts`.)*
+
+#### 2. Trust `/etc/gai/caddy-root.crt` (when `GAI_TLS_MODE=internal`)
+
+Copy `/etc/gai/caddy-root.crt` from the VM to your laptop (it is a public certificate, not a secret):
+
+```powershell
+scp <your-user>@<vm-ip>:/etc/gai/caddy-root.crt .
+```
+
+Install it in Windows **Trusted Root Certification Authorities** (elevated PowerShell):
+
+```powershell
+certutil -addstore -f "Root" .\caddy-root.crt
+```
+
+- **Purpose:** lets Edge/Chrome/Firefox trust GAI's internal HTTPS certificates with zero browser warnings.
+- **Expected output:** `CertUtil: -addstore command completed successfully.`
+- **On Linux (Ubuntu):** copy `caddy-root.crt` to `/usr/local/share/ca-certificates/` and run `sudo update-ca-certificates`. On macOS: `sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain caddy-root.crt`.
+
+#### 3. Open NetBox (and the Portal placeholder)
+
+- **Via HTTPS (with `GAI_BIND_ADDR` set to your VM's LAN IP or `0.0.0.0`):** open
+  **https://netbox.gai.internal** (and **https://portal.gai.internal** for the placeholder).
+- **Via SSH tunnel (with `GAI_BIND_ADDR=127.0.0.1`):**
+
+On the VM, get the NetBox admin password (and break-glass portal `gai-admin` password):
 
 ```bash
 sudo gaictl secret NETBOX_ADMIN_PASSWORD
+sudo gaictl secret GAI_ADMIN_PASSWORD
 ```
 
 On your **laptop**, in PowerShell:
@@ -357,8 +398,10 @@ ssh -L 8000:127.0.0.1:8000 <your-user>@<vm-ip>
 - **Purpose:** opens a normal SSH session and also forwards port 8000 on your laptop to
   NetBox on the VM. Keep this window open while you use NetBox.
 
-In your browser, go to **http://localhost:8000** and log in as `admin` with the
-password from above.
+In your browser, go to **http://localhost:8000** (or **https://netbox.gai.internal** directly) and
+log in as `admin` with the password from above.
+
+*(For managing portal users, MFA, and AD LDAPS tests, see [08 – Operate the GAI portal](08-operate-the-portal.md).)*
 
 ### D3a. See OpenBao in a browser
 
@@ -438,7 +481,23 @@ sudo ./install.sh --upgrade
 - `git pull` downloads the new code.
 - `--upgrade` takes a backup first, then applies database changes, updates the
   containers, updates the scripts' Python packages and the FCR job timers, and runs the health
-  check. Your `devices.toml` and `jobs.env` are kept as they are.
+  check. Your `devices.toml` and `jobs.env` are kept as they are, with one exception below.
+
+**Upgrading to the portal stack (WP-10 T1) from an older release.** NetBox now listens only on
+the VM itself (`127.0.0.1:8000`); from your laptop you open it at `https://netbox.<domain>`. If
+your `jobs.env` still sends the jobs to the old LAN address (`NETBOX_URL=http://<vm-ip>:8000`),
+the upgrade changes that line to `http://127.0.0.1:8000` and prints:
+
+```
+[WARN] jobs.env: NETBOX_URL changed from http://<vm-ip>:8000 to http://127.0.0.1:8000 (NetBox now listens on loopback only).
+```
+
+- **Purpose:** without the change the NetBox sync job couldn't reach NetBox after the upgrade.
+- **What to do:** nothing; the warning is a record of the change. Any other `NETBOX_URL` (for
+  example an HTTPS name) is left as it is.
+- **If the NetBox sync job still fails** (`journalctl -u gai-netbox-sync -n 20` shows
+  `NetBox update failed`): check the line with `sudo grep NETBOX_URL /etc/gai-jobs/jobs.env`.
+  It should be `NETBOX_URL=http://127.0.0.1:8000`. Edit it with `sudo nano /etc/gai-jobs/jobs.env`.
 
 ---
 

@@ -1,24 +1,34 @@
 #!/usr/bin/env bash
 # gaictl - day-to-day operations for a GAI installation.
-#   gaictl status                 services, health, version
-#   gaictl doctor                 run all health checks and explain failures
-#   gaictl logs <service> [-f]    service logs (postgres, openbao, netbox, batfish, ...)
-#   gaictl restart <service>      restart one service
-#   gaictl start [service...]     start the stack, or only the named services (data is kept)
-#   gaictl stop                   stop the whole stack (data is kept)
-#   gaictl unseal                 unseal OpenBao after a reboot (manual-unseal mode)
-#   gaictl secret <NAME>          print one generated secret (e.g. NETBOX_ADMIN_PASSWORD)
-#   gaictl cred-put <ref>         store a device or NetBox credential in OpenBao (asks for it)
-#   gaictl cred-list              list the stored credential references (names only)
-#   gaictl support-bundle         logs + versions + health, secrets removed, for troubleshooting
+#   gaictl status                           services, health, version
+#   gaictl doctor                           run all health checks and explain failures
+#   gaictl logs <service> [-f]              service logs (postgres, openbao, netbox, caddy, keycloak, ...)
+#   gaictl restart <service>                restart one service
+#   gaictl start [service...]               start the stack, or only the named services (data is kept)
+#   gaictl stop                             stop the whole stack (data is kept)
+#   gaictl unseal                           unseal OpenBao after a reboot (manual-unseal mode)
+#   gaictl secret <NAME>                    print one generated secret (e.g. NETBOX_ADMIN_PASSWORD)
+#   gaictl cred-put <ref>                   store a device or NetBox credential in OpenBao (asks for it)
+#   gaictl cred-list                        list the stored credential references (names only)
+#   gaictl user-add <user> --role <role> [--email <email>]  create portal user with one-time password
+#   gaictl user-list [--json]               list portal users, roles, MFA status
+#   gaictl user-disable <user>              disable portal user and end all active sessions
+#   gaictl user-reset <user>                reset password, clear enrolled MFA, end sessions
+#   gaictl ldap-test [<username>]           test LDAPS TLS/bind/lookup without enabling AD federation
+#   gaictl support-bundle                   logs + versions + health, secrets removed, for troubleshooting
 set -Eeuo pipefail
 
 # shellcheck source=deploy/lib.sh
 . "$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)/deploy/lib.sh"
 
-SERVICES=(openbao postgres valkey netbox netbox-worker batfish)
+SERVICES=(openbao postgres valkey netbox netbox-worker batfish opa temporal temporal-ui keycloak caddy)
 
-usage() { sed -n '2,13p' "$(readlink -f "$0")"; exit "${1:-0}"; }
+usage() { sed -n '2,19p' "$(readlink -f "$0")"; exit "${1:-0}"; }
+
+kc_token_or_die() {
+  bao_login_token
+  kc_client_token || die "Cannot authenticate to Keycloak admin API (run: sudo ./install.sh --upgrade)."
+}
 
 cmd_status() {
   load_config
@@ -36,8 +46,8 @@ cmd_doctor() {
   }
   bao_up()        { [[ -n "$(bao_status_json)" ]]; }
   bao_open()      { ! bao_sealed; }
-  is_healthy()    { [[ "$(docker inspect -f '{{.State.Health.Status}}' "gai-$1-1")" == healthy ]]; }
-  is_running()    { [[ "$(docker inspect -f '{{.State.Status}}' "gai-$1-1")" == running ]]; }
+  is_healthy()    { [[ "$(docker inspect -f '{{.State.Health.Status}}' "gai-$1-1" 2>/dev/null)" == healthy ]]; }
+  is_running()    { [[ "$(docker inspect -f '{{.State.Status}}' "gai-$1-1" 2>/dev/null)" == running ]]; }
   db_at_head()    { compose --profile tools run --rm -T tools alembic -c db/alembic.ini current | grep -q "(head)"; }
   batfish_ok()    {
     compose --profile tools run --rm -T tools python - <<'PY'
@@ -58,12 +68,113 @@ PY
       *) return 1 ;;
     esac
   }
+  local caddy_ip="${GAI_BIND_ADDR:-127.0.0.1}"
+  [[ "$caddy_ip" == "0.0.0.0" ]] && caddy_ip="127.0.0.1"
+  caddy_curl() {
+    local host="$1"; shift
+    local extra=()
+    if [[ "$GAI_TLS_MODE" == "internal" && -s "$GAI_ETC/caddy-root.crt" ]]; then
+      extra=(--cacert "$GAI_ETC/caddy-root.crt")
+    fi
+    curl -fsS "${extra[@]}" --resolve "${host}:443:${caddy_ip}" --resolve "${host}:80:${caddy_ip}" "$@"
+  }
+  portal_https_ok() {
+    local code
+    code="$(caddy_curl "$GAI_PORTAL_HOST" -o /dev/null -w '%{http_code}' "https://${GAI_PORTAL_HOST}/" 2>/dev/null || true)"
+    [[ "$code" == "200" ]]
+  }
+  netbox_https_ok() {
+    local code
+    code="$(caddy_curl "$GAI_NETBOX_HOST" -o /dev/null -w '%{http_code}' "https://${GAI_NETBOX_HOST}/login/" 2>/dev/null || true)"
+    [[ "$code" == "200" || "$code" == "302" ]]
+  }
+  http_redirect_ok() {
+    local out code loc
+    out="$(curl -sS --resolve "${GAI_PORTAL_HOST}:80:${caddy_ip}" -o /dev/null -w '%{http_code}\t%{redirect_url}' "http://${GAI_PORTAL_HOST}/" 2>/dev/null || true)"
+    code="${out%%$'\t'*}"
+    loc="${out#*$'\t'}"
+    [[ ( "$code" == "301" || "$code" == "308" ) && "$loc" == "https://${GAI_PORTAL_HOST}/"* ]]
+  }
+  kc_oidc_ok() {
+    local body
+    body="$(caddy_curl "$GAI_AUTH_HOST" "https://${GAI_AUTH_HOST}/realms/gai/.well-known/openid-configuration" 2>/dev/null)" || return 1
+    jq -e --arg iss "https://${GAI_AUTH_HOST}/realms/gai" '.issuer == $iss' <<<"$body"
+  }
+  kc_admin_blocked_ok() {
+    local extra=() p code
+    if [[ "$GAI_TLS_MODE" == "internal" && -s "$GAI_ETC/caddy-root.crt" ]]; then
+      extra=(--cacert "$GAI_ETC/caddy-root.crt")
+    fi
+    for p in /admin/ /admin/master/console/ /realms/master/ //admin/ /%61dmin/ /realms/%6Daster/ /realms/gai/../master/; do
+      code="$(curl --path-as-is -sS "${extra[@]}" --resolve "${GAI_AUTH_HOST}:443:${caddy_ip}" \
+        -o /dev/null -w '%{http_code}' "https://${GAI_AUTH_HOST}${p}" 2>/dev/null || true)"
+      [[ "$code" == "403" || "$code" == "404" ]] || return 1
+    done
+  }
+  kc_ungrouped_zero_roles_ok() {
+    local token cid uid tok
+    bao_login_token >/dev/null 2>&1 || return 1
+    token="$(kc_client_token 2>/dev/null)" || return 1
+    cid="$(kc_api "$token" GET "/admin/realms/gai/clients?clientId=gai-portal" 2>/dev/null \
+      | jq -er '.[] | select(.clientId == "gai-portal") | .id' | head -n1)" || return 1
+    uid="$(kc_user_id "$token" "gai-doctor-probe" 2>/dev/null)" || return 1
+    [[ -n "$uid" ]] || return 1
+    tok="$(kc_api "$token" GET "/admin/realms/gai/clients/${cid}/evaluate-scopes/generate-example-access-token?userId=${uid}&scope=profile%20email" 2>/dev/null)" || return 1
+    jq -e '((.realm_access.roles // []) | length == 0) and ((.groups // []) | length == 0)' <<<"$tok" >/dev/null || return 1
+    # Positive control: a grouped user (gai-admin) must get its role, or "zero roles" proves nothing
+    # (gai-portal's scope mappings decide which realm roles reach the token).
+    uid="$(kc_user_id "$token" "gai-admin" 2>/dev/null)" || return 1
+    [[ -n "$uid" ]] || return 1
+    tok="$(kc_api "$token" GET "/admin/realms/gai/clients/${cid}/evaluate-scopes/generate-example-access-token?userId=${uid}&scope=profile%20email" 2>/dev/null)" || return 1
+    jq -e '(.realm_access.roles // []) | index("gai-admin") != null' <<<"$tok" >/dev/null
+  }
+  temporal_ok() {
+    compose --profile tools run --rm -T temporal-admin \
+      temporal operator cluster health >/dev/null 2>&1 \
+      && compose --profile tools run --rm -T temporal-admin \
+        temporal operator namespace describe --namespace gai >/dev/null 2>&1
+  }
+  opa_ok() {
+    compose --profile tools run --rm -T tools python - <<'PY'
+import json, urllib.error, urllib.request
+req = urllib.request.Request(
+    "http://opa:8181/v1/data/gai/approval/allow",
+    data=b'{"input":{}}',
+    headers={"Content-Type": "application/json"},
+    method="POST",
+)
+with urllib.request.urlopen(req, timeout=5) as resp:
+    assert resp.status == 200
+    assert json.loads(resp.read()) == {"result": False}
+put_req = urllib.request.Request(
+    "http://opa:8181/v1/policies/doctor-probe",
+    data=b"package doctor_probe\nallow := true\n",
+    method="PUT",
+)
+try:
+    urllib.request.urlopen(put_req, timeout=5)
+    raise AssertionError("OPA PUT /v1/policies unexpectedly succeeded")
+except urllib.error.HTTPError as exc:
+    assert exc.code in (401, 403), f"unexpected status {exc.code}"
+PY
+  }
+  netbox_isolated_ok() {
+    compose exec -T netbox python3 - <<'PY'
+import socket
+for host, port in (("temporal", 7233), ("opa", 8181)):
+    try:
+        with socket.create_connection((host, port), timeout=1):
+            raise SystemExit(1)
+    except OSError:
+        pass
+PY
+  }
 
   check "Docker daemon running"            docker info
   check "OpenBao reachable"                bao_up
   check "OpenBao unsealed"                 bao_open
   check "Stack secrets rendered"           test -s "$GAI_STACK_ENV"
-  for svc in postgres valkey netbox; do
+  for svc in postgres valkey netbox opa temporal temporal-ui keycloak caddy; do
     check "$svc healthy"                   is_healthy "$svc"
   done
   check "netbox-worker running"            is_running netbox-worker
@@ -71,6 +182,37 @@ PY
   check "GAI database at latest migration" db_at_head
   check "Batfish answers a test question"  batfish_ok
   check "NetBox API responds"              netbox_api_ok
+  check "HTTPS portal placeholder responds" portal_https_ok
+  check "HTTPS netbox responds"            netbox_https_ok
+  check "HTTP redirects to HTTPS"          http_redirect_ok
+  check "Keycloak realm gai OIDC ready"    kc_oidc_ok
+  check "Keycloak /admin/ and bypass probes blocked (403/404)" kc_admin_blocked_ok
+  check "Keycloak roles: gai-doctor-probe gets none, gai-admin gets gai-admin" kc_ungrouped_zero_roles_ok
+  check "NetBox isolated from temporal:7233 and opa:8181" netbox_isolated_ok
+  check "Temporal cluster healthy & namespace gai registered" temporal_ok
+  check "OPA approval policy loaded & policy PUT refused" opa_ok
+
+  # Condition 5: warn (with usernames) if any final-approver member lacks OTP or WebAuthn.
+  local fa_missing=() token role gid uid uname
+  if bao_login_token >/dev/null 2>&1 && token="$(kc_client_token 2>/dev/null)"; then
+    for role in "${GAI_FINAL_APPROVER_ROLES[@]}"; do
+      gid="$(kc_group_id "$token" "$role" 2>/dev/null || true)"
+      [[ -n "$gid" ]] || continue
+      while IFS=$'\t' read -r uid uname; do
+        [[ -z "$uid" ]] && continue
+        if ! kc_user_has_mfa "$token" "$uid"; then
+          fa_missing+=("$uname ($role)")
+        fi
+      done < <(kc_api "$token" GET "/admin/realms/gai/groups/${gid}/members?max=500" 2>/dev/null \
+        | jq -r '.[] | "\(.id)\t\(.username)"')
+    done
+  fi
+  if (( ${#fa_missing[@]} > 0 )); then
+    warn "Final approver(s) without second factor (TOTP/WebAuthn): ${fa_missing[*]}"
+  else
+    ok "Final approver MFA check (all enrolled or none created yet)"
+  fi
+
   local disk; disk=$(df --output=pcent /var/lib/docker 2>/dev/null | tail -1 | tr -dc 0-9)
   if (( ${disk:-0} < 85 )); then ok "Disk usage ${disk}%"; else warn "Disk usage ${disk}%  <-- above 85%"; fails=$((fails + 1)); fi
   if (( fails )); then
@@ -90,6 +232,197 @@ cmd_cred_put() {
   [[ "$pass" == "$again" ]] || die "The passwords differ; nothing stored."
   cred_put "$ref" "$user" "$pass"
   ok "Stored $ref in OpenBao (secret/gai/creds/$ref). The scripts read it when GAI_SECRETS_BACKEND=openbao."
+}
+
+cmd_user_add() {
+  load_config
+  local username="" role="" email=""
+  [[ $# -ge 1 ]] || die "Usage: gaictl user-add <username> --role <role> [--email <email>]"
+  username="$1"; shift
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --role)  role="${2:-}"; shift 2 ;;
+      --email) email="${2:-}"; shift 2 ;;
+      *)       die "Unknown option for user-add: $1" ;;
+    esac
+  done
+  validate_gai_username "$username" || die "Invalid username '$username' (use lowercase letters, digits, ., _, -)."
+  validate_gai_role "$role" || die "Invalid role '$role' (expected one of: ${GAI_ROLES[*]})."
+
+  local token uid gid pw req_actions payload pw_payload
+  token="$(kc_token_or_die)"
+  [[ -z "$(kc_user_id "$token" "$username")" ]] || die "User '$username' already exists in Keycloak."
+  gid="$(kc_group_id "$token" "$role")" || die "Keycloak group '$role' not found."
+
+  req_actions='["UPDATE_PASSWORD"]'
+  if [[ "$GAI_PORTAL_MFA" == "required" ]] || is_final_approver_role "$role"; then
+    req_actions='["UPDATE_PASSWORD","CONFIGURE_TOTP"]'
+  fi
+
+  if [[ -n "$email" ]]; then
+    payload="$(jq -n --arg u "$username" --arg e "$email" --argjson ra "$req_actions" \
+      '{username: $u, email: $e, enabled: true, emailVerified: false, requiredActions: $ra}')"
+  else
+    payload="$(jq -n --arg u "$username" --argjson ra "$req_actions" \
+      '{username: $u, enabled: true, emailVerified: false, requiredActions: $ra}')"
+  fi
+  kc_api "$token" POST "/admin/realms/gai/users" "$payload" >/dev/null
+  uid="$(kc_user_id "$token" "$username")"
+  [[ -n "$uid" ]] || die "Failed to look up created user '$username'."
+
+  pw="$(gen_policy_password)"
+  pw_payload="$(jq -n --arg pw "$pw" '{type: "password", value: $pw, temporary: true}')"
+  kc_api "$token" PUT "/admin/realms/gai/users/${uid}/reset-password" "$pw_payload" >/dev/null
+  kc_api "$token" PUT "/admin/realms/gai/users/${uid}/groups/${gid}" >/dev/null
+
+  printf 'Created user:      %s\n' "$username"
+  printf 'Role:              %s\n' "$role"
+  printf 'Email:             %s\n' "${email:-<none>}"
+  printf 'Required actions:  %s\n' "$req_actions"
+  printf 'One-time password: %s\n' "$pw"
+}
+
+cmd_user_list() {
+  load_config
+  local as_json=0
+  [[ "${1:-}" == "--json" ]] && as_json=1
+  local token users_json rows="[]" u_b64 u uid uname email enabled ra groups creds mfa_count
+  token="$(kc_token_or_die)"
+  users_json="$(kc_api "$token" GET "/admin/realms/gai/users?max=500")"
+  while IFS= read -r u_b64; do
+    u="$(base64 -d <<<"$u_b64")"
+    uid="$(jq -r '.id' <<<"$u")"
+    uname="$(jq -r '.username' <<<"$u")"
+    [[ "$uname" == "gai-doctor-probe" ]] && continue
+    email="$(jq -r '.email // ""' <<<"$u")"
+    enabled="$(jq -r '.enabled' <<<"$u")"
+    ra="$(jq -c '.requiredActions // []' <<<"$u")"
+    groups="$(kc_api "$token" GET "/admin/realms/gai/users/${uid}/groups" | jq -c '[.[].name]')"
+    creds="$(kc_api "$token" GET "/admin/realms/gai/users/${uid}/credentials")"
+    mfa_count="$(jq '[.[] | select(.type == "otp" or .type == "webauthn" or .type == "webauthn-passwordless")] | length' <<<"$creds")"
+    rows="$(jq -c --arg un "$uname" --arg em "$email" --argjson en "$enabled" \
+      --argjson gr "$groups" --argjson mfa "$mfa_count" --argjson ra "$ra" \
+      '. + [{username: $un, email: $em, enabled: $en, roles: $gr, mfa_enrolled: ($mfa > 0), mfa_count: $mfa, required_actions: $ra}]' \
+      <<<"$rows")"
+  done < <(jq -r '.[] | @base64' <<<"$users_json")
+
+  if (( as_json )); then
+    jq '.' <<<"$rows"
+  else
+    printf '%-20s %-26s %-7s %-24s %-5s %s\n' "USERNAME" "EMAIL" "ENABLED" "ROLES" "MFA" "REQUIRED_ACTIONS"
+    jq -r '.[] | [
+      .username,
+      (if .email == "" then "<none>" else .email end),
+      (.enabled|tostring),
+      (if (.roles|length)==0 then "<none>" else (.roles|join(",")) end),
+      (if .mfa_enrolled then "yes" else "no" end),
+      (.required_actions|join(","))
+    ] | @tsv' <<<"$rows" | while IFS=$'\t' read -r c1 c2 c3 c4 c5 c6; do
+      printf '%-20s %-26s %-7s %-24s %-5s %s\n' "$c1" "$c2" "$c3" "$c4" "$c5" "${c6:-none}"
+    done
+  fi
+}
+
+cmd_user_disable() {
+  load_config
+  [[ $# -eq 1 ]] || die "Usage: gaictl user-disable <username>"
+  local username="$1" token uid sessions
+  validate_gai_username "$username" || die "Invalid username '$username'."
+  token="$(kc_token_or_die)"
+  uid="$(kc_user_id "$token" "$username")"
+  [[ -n "$uid" ]] || die "User '$username' not found in Keycloak."
+  kc_api "$token" PUT "/admin/realms/gai/users/${uid}" '{"enabled":false}' >/dev/null
+  kc_api "$token" POST "/admin/realms/gai/users/${uid}/logout" "{}" >/dev/null
+  sessions="$(kc_api "$token" GET "/admin/realms/gai/users/${uid}/sessions")"
+  jq -e 'length == 0' <<<"$sessions" >/dev/null \
+    || die "Active sessions still remain for '$username'."
+  ok "Disabled $username and ended all active sessions."
+}
+
+cmd_user_reset() {
+  load_config
+  [[ $# -eq 1 ]] || die "Usage: gaictl user-reset <username>"
+  local username="$1" token uid creds cid cleared=0 user_groups is_fa=0 g req_actions pw pw_payload
+  validate_gai_username "$username" || die "Invalid username '$username'."
+  token="$(kc_token_or_die)"
+  uid="$(kc_user_id "$token" "$username")"
+  [[ -n "$uid" ]] || die "User '$username' not found in Keycloak."
+
+  creds="$(kc_api "$token" GET "/admin/realms/gai/users/${uid}/credentials")"
+  for cid in $(jq -r '.[] | select(.type == "otp" or .type == "webauthn" or .type == "webauthn-passwordless") | .id' <<<"$creds"); do
+    kc_api "$token" DELETE "/admin/realms/gai/users/${uid}/credentials/${cid}" >/dev/null
+    cleared=$((cleared + 1))
+  done
+
+  user_groups="$(kc_api "$token" GET "/admin/realms/gai/users/${uid}/groups" | jq -r '.[].name')"
+  for g in $user_groups; do
+    if is_final_approver_role "$g"; then is_fa=1; fi
+  done
+  req_actions='["UPDATE_PASSWORD"]'
+  if [[ "$GAI_PORTAL_MFA" == "required" || "$is_fa" -eq 1 ]]; then
+    req_actions='["UPDATE_PASSWORD","CONFIGURE_TOTP"]'
+  fi
+
+  kc_api "$token" PUT "/admin/realms/gai/users/${uid}" \
+    "$(jq -n --argjson ra "$req_actions" '{requiredActions: $ra}')" >/dev/null
+  pw="$(gen_policy_password)"
+  pw_payload="$(jq -n --arg pw "$pw" '{type: "password", value: $pw, temporary: true}')"
+  kc_api "$token" PUT "/admin/realms/gai/users/${uid}/reset-password" "$pw_payload" >/dev/null
+  kc_api "$token" POST "/admin/realms/gai/users/${uid}/logout" "{}" >/dev/null
+
+  printf 'Reset user:        %s\n' "$username"
+  printf 'Cleared MFA creds: %s\n' "$cleared"
+  printf 'Required actions:  %s\n' "$req_actions"
+  printf 'One-time password: %s\n' "$pw"
+}
+
+cmd_ldap_test() {
+  load_config
+  local lookup_user="${1:-}" url="${GAI_AD_URL:-}" base="${GAI_AD_BASE_DN:-}" bind_dn="${GAI_AD_BIND_DN:-}"
+  [[ -n "$url" && "$url" != *"ad.example.com"* ]] \
+    || die "GAI_AD_URL is not configured in $GAI_ETC/gai.env (set GAI_AD_URL=ldaps://..., GAI_AD_BASE_DN, GAI_AD_BIND_DN)."
+  [[ -n "$base" && -n "$bind_dn" ]] \
+    || die "GAI_AD_BASE_DN and GAI_AD_BIND_DN must both be set in $GAI_ETC/gai.env."
+
+  local token bind_pw cred_json test_conn test_auth
+  token="$(kc_token_or_die)"
+  if cred_json="$(cred_get_json ldap-bind)"; then
+    bind_pw="$(jq -er '.data.data.password' <<<"$cred_json")"
+  else
+    read -r -s -p "LDAP bind password for $bind_dn: " bind_pw \
+      || die "LDAP bind password missing (store with: sudo gaictl cred-put ldap-bind)."
+    echo >&2
+  fi
+
+  test_conn="$(jq -n --arg url "$url" --arg bind "$bind_dn" --arg pw "$bind_pw" '{
+    action: "testConnection",
+    connectionUrl: $url,
+    bindDn: $bind,
+    bindCredential: $pw,
+    useTruststoreSpi: "always",
+    authType: "simple"
+  }')"
+  kc_api "$token" POST "/admin/realms/gai/testLDAPConnection" "$test_conn" >/dev/null \
+    || die "LDAPS TLS/TCP connection failed for $url"
+  ok "LDAPS connection & TLS trust succeeded: $url"
+
+  test_auth="$(jq -n --arg url "$url" --arg bind "$bind_dn" --arg pw "$bind_pw" '{
+    action: "testAuthentication",
+    connectionUrl: $url,
+    bindDn: $bind,
+    bindCredential: $pw,
+    useTruststoreSpi: "always",
+    authType: "simple"
+  }')"
+  kc_api "$token" POST "/admin/realms/gai/testLDAPConnection" "$test_auth" >/dev/null \
+    || die "LDAPS bind authentication failed for $bind_dn"
+  ok "LDAPS bind succeeded: $bind_dn"
+
+  if [[ -n "$lookup_user" ]]; then
+    validate_gai_username "$lookup_user" || die "Invalid lookup username '$lookup_user'."
+    # Keycloak's testLDAPConnection API has no user search; the lookup comes with AD federation (WP-13).
+    warn "User lookup for '$lookup_user' was NOT run: it needs AD federation (WP-13). Connection and bind were tested."
+  fi
 }
 
 cmd_support_bundle() {
@@ -135,6 +468,11 @@ case "$cmd" in
   secret)         require_root; load_config; [[ $# -eq 1 ]] || usage 1; bao_login_token; secret_get "$1"; echo ;;
   cred-put)       require_root; load_config; [[ $# -eq 1 ]] || usage 1; bao_login_token; cmd_cred_put "$1" ;;
   cred-list)      require_root; load_config; bao_login_token; cred_list ;;
+  user-add)       require_root; cmd_user_add "$@" ;;
+  user-list)      require_root; cmd_user_list "$@" ;;
+  user-disable)   require_root; cmd_user_disable "$@" ;;
+  user-reset)     require_root; cmd_user_reset "$@" ;;
+  ldap-test)      require_root; cmd_ldap_test "$@" ;;
   support-bundle) require_root; cmd_support_bundle ;;
   -h|--help|help) usage 0 ;;
   *)              usage 1 ;;

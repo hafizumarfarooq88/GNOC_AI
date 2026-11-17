@@ -94,21 +94,23 @@ export GAI_CRED_ASA_LAB_USERNAME GAI_CRED_ASA_LAB_PASSWORD
 
 ### B3. Create a NetBox API token and load it
 
-1. Open NetBox in a browser: `http://<LAB_VM_IP>:8000`, sign in as `admin` (password:
-   `sudo gaictl secret NETBOX_ADMIN_PASSWORD`).
+1. Open NetBox in a browser at `https://netbox.<domain>` (default `https://netbox.gai.internal`, or
+   via `ssh -L 8000:127.0.0.1:8000 <user>@<vm-ip>` and `http://localhost:8000`), sign in as `admin`
+   (password: `sudo gaictl secret NETBOX_ADMIN_PASSWORD`).
 2. **Admin › API Tokens › Add**, user `admin`, **Write enabled** ticked, **Create**. Copy the
    token now; NetBox shows it once.
-3. In the terminal:
+3. In the terminal on the VM:
 
 ```bash
-export NETBOX_URL=http://<LAB_VM_IP>:8000
+export NETBOX_URL=http://127.0.0.1:8000
 export GAI_CRED_NETBOX_USERNAME=api
 read -rsp 'NetBox token: ' GAI_CRED_NETBOX_PASSWORD; echo
 export GAI_CRED_NETBOX_PASSWORD
 ```
 
-- **Purpose:** GAI's NetBox scripts read the URL and the token (stored as the "password" of
-  credential `netbox`).
+- **Purpose:** GAI's NetBox scripts run on the VM, where NetBox is bound on loopback `127.0.0.1:8000`
+  (or use `https://netbox.gai.internal` after trusting `/etc/gai/caddy-root.crt`). The scripts read
+  the URL and the token (stored as the "password" of credential `netbox`).
 
 ---
 

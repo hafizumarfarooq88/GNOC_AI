@@ -1,4 +1,4 @@
-# GAI foundation stack. Started by install.sh / gaictl, never by hand:
+# GAI platform stack. Started by install.sh / gaictl, never by hand:
 # secrets come from /run/gai/stack.env, which gaictl renders from OpenBao at start-up.
 name: gai
 
@@ -6,8 +6,10 @@ x-restart: &restart
   restart: unless-stopped
 
 networks:
-  gai:
-    name: gai
+  core:
+    name: gai_core
+  netbox:
+    name: gai_netbox
 
 volumes:
   postgres-data:
@@ -16,6 +18,8 @@ volumes:
   netbox-media:
   netbox-reports:
   netbox-scripts:
+  caddy-data:
+  caddy-config:
 
 services:
   openbao:
@@ -28,7 +32,9 @@ services:
     volumes:
       - ../openbao/openbao.hcl:/openbao/config/openbao.hcl:ro
       - openbao-data:/openbao/file
-    networks: [gai]
+    networks: [core]
+    mem_limit: 512m
+    cpus: 0.5
     # Bound to localhost only, so gaictl on the VM can unseal it.
     ports: ["127.0.0.1:8200:8200"]
 
@@ -40,7 +46,9 @@ services:
       POSTGRES_PASSWORD: ${POSTGRES_SUPERUSER_PASSWORD:?run via gaictl}
     volumes:
       - postgres-data:/var/lib/postgresql/data
-    networks: [gai]
+    networks: [core, netbox]
+    mem_limit: 4g
+    cpus: 2.0
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres"]
       interval: 5s
@@ -55,7 +63,9 @@ services:
       VALKEY_PASSWORD: ${VALKEY_PASSWORD:?run via gaictl}
     volumes:
       - valkey-data:/data
-    networks: [gai]
+    networks: [netbox]
+    mem_limit: 512m
+    cpus: 0.5
     healthcheck:
       test: ["CMD-SHELL", "valkey-cli -a \"$$VALKEY_PASSWORD\" --no-auth-warning ping | grep -q PONG"]
       interval: 5s
@@ -93,8 +103,11 @@ services:
       - netbox-scripts:/opt/netbox/netbox/scripts
       # GAI's "Shut down" status for prefixes, IPs and VLANs (loaded with NetBox's own config).
       - ../netbox/gai_choices.py:/etc/netbox/config/gai_choices.py:ro
-    networks: [gai]
-    ports: ["${GAI_BIND_ADDR:-127.0.0.1}:${NETBOX_PORT:-8000}:8080"]
+    networks: [netbox]
+    mem_limit: 2g
+    cpus: 2.0
+    # Bound to localhost only; external access goes through Caddy HTTPS (https://netbox.<domain>).
+    ports: ["127.0.0.1:${NETBOX_PORT:-8000}:8080"]
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://localhost:8080/login/ >/dev/null || exit 1"]
       # First start runs every NetBox migration: over 5 minutes on a 4 vCPU VM. A passing check
@@ -109,6 +122,8 @@ services:
     command: ["/opt/netbox/venv/bin/python", "/opt/netbox/netbox/manage.py", "rqworker"]
     depends_on:
       netbox: {condition: service_healthy}
+    mem_limit: 1g
+    cpus: 1.0
     ports: []
     healthcheck:
       disable: true
@@ -119,7 +134,130 @@ services:
     environment:
       # Batfish is Java; give it room for large ASA configs.
       JAVA_TOOL_OPTIONS: -Xmx${BATFISH_HEAP:-6g}
-    networks: [gai]
+    networks: [core]
+    mem_limit: 7g
+    cpus: 2.0
+
+  keycloak:
+    <<: *restart
+    image: ${KEYCLOAK_IMAGE}
+    command: ["start", "--import-realm"]
+    depends_on:
+      postgres: {condition: service_healthy}
+    environment:
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: keycloak
+      KC_DB_PASSWORD: ${KEYCLOAK_DB_PASSWORD:?run via gaictl}
+      KC_HOSTNAME: https://${GAI_AUTH_HOST:-auth.gai.internal}
+      KC_HOSTNAME_ADMIN: http://127.0.0.1:${KEYCLOAK_ADMIN_PORT:-8089}
+      KC_HTTP_ENABLED: "true"
+      KC_PROXY_HEADERS: xforwarded
+      KC_HEALTH_ENABLED: "true"
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?run via gaictl}
+    volumes:
+      - ../keycloak/gai-realm.json:/opt/keycloak/data/import/gai-realm.json:ro
+    networks: [core]
+    ports: ["127.0.0.1:${KEYCLOAK_ADMIN_PORT:-8089}:8080"]
+    mem_limit: 1536m
+    cpus: 1.5
+    healthcheck:
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && grep -q 'HTTP/1.1 200' <&3"]
+      start_period: 120s
+      interval: 10s
+      timeout: 5s
+      retries: 15
+
+  temporal:
+    <<: *restart
+    image: ${TEMPORAL_IMAGE}
+    depends_on:
+      postgres: {condition: service_healthy}
+    environment:
+      TEMPORAL_SERVER_CONFIG_FILE_PATH: /etc/temporal/config/server.yaml
+      TEMPORAL_ALLOW_NO_AUTH: "true"
+      TEMPORAL_DB_PASSWORD: ${TEMPORAL_DB_PASSWORD:?run via gaictl}
+    volumes:
+      - ../temporal/config/server.yaml:/etc/temporal/config/server.yaml:ro
+      - ../temporal/dynamicconfig/gai.yaml:/etc/temporal/dynamicconfig/gai.yaml:ro
+    networks: [core]
+    mem_limit: 1536m
+    cpus: 1.5
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z \"$$(hostname)\" 7233"]
+      start_period: 60s
+      interval: 10s
+      timeout: 5s
+      retries: 15
+
+  temporal-ui:
+    <<: *restart
+    image: ${TEMPORAL_UI_IMAGE}
+    depends_on:
+      temporal: {condition: service_healthy}
+    environment:
+      TEMPORAL_ADDRESS: temporal:7233
+      TEMPORAL_UI_PORT: "8080"
+    networks: [core]
+    ports: ["127.0.0.1:${TEMPORAL_UI_PORT:-8088}:8080"]
+    mem_limit: 256m
+    cpus: 0.5
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:8080/"]
+      start_period: 20s
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  opa:
+    <<: *restart
+    image: ${OPA_IMAGE}
+    command: ["run", "--server", "--addr=0.0.0.0:8181", "--authorization=basic", "--skip-version-check", "--log-level=info", "/policies"]
+    volumes:
+      - ../opa:/policies:ro
+    networks: [core]
+    mem_limit: 256m
+    cpus: 0.5
+    healthcheck:
+      test: ["CMD", "/opa", "eval", "--fail", "200 == http.send({\"method\": \"GET\", \"url\": \"http://127.0.0.1:8181/health\"}).status_code"]
+      start_period: 15s
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  caddy:
+    <<: *restart
+    image: ${CADDY_IMAGE}
+    depends_on:
+      keycloak: {condition: service_healthy}
+      netbox: {condition: service_healthy}
+    environment:
+      GAI_PORTAL_HOST: ${GAI_PORTAL_HOST:-portal.gai.internal}
+      GAI_AUTH_HOST: ${GAI_AUTH_HOST:-auth.gai.internal}
+      GAI_API_HOST: ${GAI_API_HOST:-api.gai.internal}
+      GAI_NETBOX_HOST: ${GAI_NETBOX_HOST:-netbox.gai.internal}
+      GAI_ACME_EMAIL: ${GAI_ACME_EMAIL:-}
+      GAI_ACME_CA: ${GAI_ACME_CA:-}
+    volumes:
+      - ../caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ../caddy/portal-placeholder:/srv/portal-placeholder:ro
+      - /run/gai/tls-mode.caddy:/etc/caddy/tls-mode.caddy:ro
+      - /run/gai/custom-tls:/etc/caddy/custom-tls:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks: [core, netbox]
+    ports:
+      - "${GAI_BIND_ADDR:-127.0.0.1}:80:80"
+      - "${GAI_BIND_ADDR:-127.0.0.1}:443:443"
+    mem_limit: 256m
+    cpus: 0.5
+    healthcheck:
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:2019/config/"]
+      start_period: 20s
+      interval: 10s
+      timeout: 5s
+      retries: 10
 
   # One-shot helper for migrations, seed data and health checks.
   tools:
@@ -131,4 +269,13 @@ services:
       PGPASSWORD: ${GAI_DB_PASSWORD}
     volumes:
       - ../..:/gai:ro
-    networks: [gai]
+    networks: [core]
+
+  # One-shot helper for Temporal schema setup/upgrade and cluster/namespace operations.
+  temporal-admin:
+    image: ${TEMPORAL_ADMIN_TOOLS_IMAGE}
+    profiles: [tools]
+    environment:
+      TEMPORAL_ADDRESS: temporal:7233
+      SQL_PASSWORD: ${TEMPORAL_DB_PASSWORD:?run via gaictl}
+    networks: [core]
