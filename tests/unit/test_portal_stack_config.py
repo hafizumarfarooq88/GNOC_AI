@@ -288,3 +288,20 @@ def test_portal_client_scope_maps_every_gai_role_into_the_token() -> None:
     # install.sh re-applies the mappings on existing realms (--import-realm skips them).
     install = (ROOT / "install.sh").read_text(encoding="utf-8")
     assert "/scope-mappings/realm" in install
+
+
+def _dummy_secret_list(text: str) -> set[str]:
+    m = re.search(r"for v in (.*?); do export", text, re.S)
+    assert m, "dummy-secret loop not found"
+    return set(m.group(1).replace("\\", " ").split())
+
+
+def test_ci_and_check_sh_export_every_required_compose_variable() -> None:
+    """Regression (PR #9 CI): every ${VAR:?} in compose must get a dummy value in CI and G6."""
+    compose = (ROOT / "deploy" / "compose" / "docker-compose.yml").read_text(encoding="utf-8")
+    required = set(re.findall(r"\$\{([A-Z0-9_]+):\?", compose))
+    assert required
+    ci = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    check = (ROOT / "tools" / "qa" / "check.sh").read_text(encoding="utf-8")
+    assert required <= _dummy_secret_list(ci), f"ci.yml missing {required - _dummy_secret_list(ci)}"
+    assert required <= _dummy_secret_list(check), f"check.sh missing {required - _dummy_secret_list(check)}"
