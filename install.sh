@@ -474,26 +474,18 @@ setup_services() {
 # ---------------------------------------------------------------- 6. scheduled FCR jobs
 setup_automation() {
   log "Setting up the scheduled FCR jobs (inbox every minute, NetBox sync every 30 minutes)"
-  local user="${GAI_JOBS_USER:-gai}" owner="" req t
+  local user="${GAI_JOBS_USER:-gai}" req t
   getent group "$GAI_JOBS_GROUP" >/dev/null || groupadd --system "$GAI_JOBS_GROUP"
   if ! id "$user" >/dev/null 2>&1; then
     [[ "$user" == gai ]] || die "GAI_JOBS_USER=$user (gai.env) is not a user on this VM."
     useradd --system --gid "$GAI_JOBS_GROUP" --home-dir "$GAI_JOBS" --no-create-home \
       --shell /usr/sbin/nologin gai
   fi
-  if [[ "$user" == gai ]] && ! runuser -u gai -- test -r "$GAI_ROOT/scripts/fcr-inbox-poll.py" 2>/dev/null; then
-    owner="$(stat -c '%U' "$GAI_ROOT" 2>/dev/null || true)"
-    if [[ -n "$owner" && "$owner" != root && "$owner" != gai ]] \
-         && runuser -u "$owner" -- test -r "$GAI_ROOT/scripts/fcr-inbox-poll.py" 2>/dev/null; then
-      warn "User gai cannot read $GAI_ROOT; using repository owner '$owner' for scheduled FCR jobs."
-      user="$owner"
-    fi
-  fi
   usermod -aG "$GAI_JOBS_GROUP" "$user"
   # The engineer running the installer may drop FCRs in the inbox and read the results.
   if [[ -n "${SUDO_USER:-}" && "$SUDO_USER" != root ]]; then usermod -aG "$GAI_JOBS_GROUP" "$SUDO_USER"; fi
   runuser -u "$user" -- test -r "$GAI_ROOT/scripts/fcr-inbox-poll.py" \
-    || die "User $user cannot read $GAI_ROOT. Set GAI_JOBS_USER=<your user> in gai.env (GAI in a home folder), or keep GAI in a folder everyone can read, such as /opt/gai."
+    || die "User $user cannot read $GAI_ROOT. Make $GAI_ROOT readable by gai, or set GAI_JOBS_USER=<your user> in /etc/gai/gai.env (see docs/how-to/01-deploy-gai-on-a-new-vm.md)."
 
   install -d -m 2770 -o "$user" -g "$GAI_JOBS_GROUP" "$GAI_JOBS" "$GAI_JOBS/input" "$GAI_JOBS/input/fcr" \
     "$GAI_JOBS/output"
@@ -586,6 +578,8 @@ do_backup() {
   docker exec gai-postgres-1 pg_dumpall -U postgres --clean --if-exists | gzip > "$dir/postgres.sql.gz"
   docker run --rm -v gai_openbao-data:/data:ro -v "$dir":/backup alpine:3.22 \
     tar czf /backup/openbao-data.tgz -C /data .
+  docker run --rm -v gai_caddy-data:/data:ro -v "$dir":/backup alpine:3.22 \
+    tar czf /backup/caddy-data.tgz -C /data .
   cp "$GAI_ETC/gai.env" "$dir/" 2>/dev/null || true
   git -C "$GAI_ROOT" rev-parse HEAD > "$dir/gai-version.txt" 2>/dev/null || true
   chmod -R go-rwx "$dir"

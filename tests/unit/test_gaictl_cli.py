@@ -169,3 +169,15 @@ def test_compose_bootstrap_ignores_stale_stack_env_and_upgrade_runs_setup_openba
     assert "setup_openbao" in upgrade_section
     assert upgrade_section.index("setup_openbao") < upgrade_section.index("setup_databases")
 
+
+def test_install_does_not_autofallback_job_user_and_backs_up_caddy_data() -> None:
+    inst_text = (ROOT / "install.sh").read_text(encoding="utf-8")
+    assert "stat -c %U" not in inst_text
+    assert "stat -c '%U'" not in inst_text
+    assert 'die "User $user cannot read $GAI_ROOT' in inst_text
+    assert "GAI_JOBS_USER" in inst_text
+
+    do_backup_section = inst_text.split("do_backup()", 1)[1].split("# ---------------------------------------------------------------- main", 1)[0]
+    assert "caddy-data.tgz" in do_backup_section
+    assert "gai_caddy-data:/data:ro" in do_backup_section
+

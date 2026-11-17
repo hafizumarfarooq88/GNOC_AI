@@ -172,3 +172,70 @@ ssh -L 8089:127.0.0.1:8089 <your-user>@<vm-ip>
 
 - **Keycloak master `admin` password:** `sudo gaictl secret KEYCLOAK_ADMIN_PASSWORD`
 - **If a tunnel fails:** make sure you ran `ssh -L ...` on your laptop (not inside the VM shell).
+
+---
+
+## Part F: Back up and restore the Caddy internal CA
+
+`sudo ./install.sh --backup` saves `postgres.sql.gz`, `openbao-data.tgz`, and `caddy-data.tgz`
+into `/var/lib/gai/backups/<timestamp>/`. Without restoring `caddy-data.tgz`, a restored VM creates
+a brand-new internal CA and every browser that previously trusted `caddy-root.crt` shows TLS warnings.
+
+### F1. Take a full backup
+
+```bash
+sudo ./install.sh --backup
+```
+
+- **Purpose:** backs up all Postgres databases, OpenBao vault storage, and Caddy's internal CA/TLS
+  storage (`caddy-data.tgz`).
+- **Expected:** `[ OK ] Backup complete: /var/lib/gai/backups/<timestamp>`.
+- **If it fails:** check free disk space under `/var/lib/gai/backups/` (`df -h /var/lib/gai`).
+
+### F2. Restore Caddy's internal CA before restarting services
+
+1. Stop `caddy` (or stop the whole stack with `sudo gaictl stop`):
+
+```bash
+sudo docker compose --project-directory deploy/compose -f deploy/compose/docker-compose.yml \
+  --env-file /run/gai/stack.env stop caddy
+```
+
+- **Purpose:** ensures Caddy is not writing to `gai_caddy-data` while restoring the archive.
+- **Expected:** `Container gai-caddy-1 Stopped`.
+- **If it fails:** run `sudo gaictl stop` to stop all services cleanly first.
+
+2. Restore the `gai_caddy-data` volume from the backup:
+
+```bash
+sudo docker run --rm -v gai_caddy-data:/data -v /var/lib/gai/backups/<timestamp>:/b alpine:3.22 \
+  sh -c 'rm -rf /data/* && tar xzf /b/caddy-data.tgz -C /data'
+```
+
+- **Purpose:** replaces the CA private key and certificates in `gai_caddy-data` with the backed-up copy.
+- **Expected:** exits `0` with no output.
+- **If it fails:** check the exact backup folder timestamp under `sudo ls -la /var/lib/gai/backups/`.
+
+3. Start `caddy`, re-export `/etc/gai/caddy-root.crt`, and refresh the VM trust store:
+
+```bash
+sudo gaictl start caddy
+sudo docker cp gai-caddy-1:/data/caddy/pki/authorities/local/root.crt /etc/gai/caddy-root.crt
+sudo chmod 644 /etc/gai/caddy-root.crt
+sudo install -m 644 /etc/gai/caddy-root.crt /usr/local/share/ca-certificates/gai-caddy-root.crt
+sudo update-ca-certificates
+```
+
+- **Purpose:** starts Caddy with the restored CA, updates `/etc/gai/caddy-root.crt`, and updates Ubuntu's certificate trust store (`GAI_TLS_MODE=internal`).
+- **Expected:** `GAI started: caddy` followed by `update-ca-certificates` completing cleanly.
+- **If it fails:** inspect `sudo gaictl logs caddy` and confirm `GAI_TLS_MODE=internal` in `/etc/gai/gai.env`.
+
+4. Start any remaining services and verify all checks pass:
+
+```bash
+sudo gaictl start && sudo gaictl doctor
+```
+
+- **Purpose:** brings up the full stack after Caddy CA restore and verifies TLS, Keycloak, Temporal, OPA, and NetBox.
+- **Expected:** `All checks passed`.
+- **If it fails:** read the line marked `FAILED` and run `sudo gaictl logs <service>`.

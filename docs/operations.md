@@ -47,6 +47,7 @@ Install and upgrade logs are in `/var/log/gai/`.
 `sudo ./install.sh --backup` writes the following to `/var/lib/gai/backups/<timestamp>/`:
 - every database (`postgres.sql.gz`);
 - OpenBao's encrypted storage (`openbao-data.tgz`);
+- Caddy's TLS storage and internal Root CA key (`caddy-data.tgz`);
 - `gai.env`;
 - the installed version.
 
@@ -56,19 +57,64 @@ Install and upgrade logs are in `/var/log/gai/`.
 
 1. Install the same version: `git checkout <version from gai-version.txt>`, then run
    `sudo ./install.sh --config gai.env`.
-2. Stop the stack: `sudo gaictl stop`.
-3. Restore OpenBao's storage, then put the original `openbao-init.json` back in `/etc/gai/`:
+2. Stop the stack (including `caddy` so the old volume can be replaced cleanly):
+   ```bash
+   sudo gaictl stop
    ```
-   docker run --rm -v gai_openbao-data:/data -v <backup>:/b alpine:3.22 \
+   - **Purpose:** stops all containers while keeping volumes intact so database and volume restores cannot race with running services.
+   - **Expected:** `GAI stopped (data kept)`.
+   - **If it fails:** check running containers with `sudo docker ps -a` and stop them with `sudo docker compose --project-directory deploy/compose -f deploy/compose/docker-compose.yml down`.
+3. Restore OpenBao's storage, then put the original `openbao-init.json` back in `/etc/gai/`:
+   ```bash
+   sudo docker run --rm -v gai_openbao-data:/data -v <backup>:/b alpine:3.22 \
      sh -c 'rm -rf /data/* && tar xzf /b/openbao-data.tgz -C /data'
    ```
-4. Start only OpenBao and PostgreSQL: `sudo gaictl start postgres`.
-5. Restore the databases (the dump drops and recreates them):
-   `gunzip -c <backup>/postgres.sql.gz | sudo docker exec -i gai-postgres-1 psql -U postgres`.
-6. Start everything and check: `sudo gaictl start && sudo gaictl doctor`.
+   - **Purpose:** puts OpenBao's encrypted vault data back before starting services.
+   - **Expected:** exits `0` with no errors.
+   - **If it fails:** verify `<backup>/openbao-data.tgz` exists and is readable by root.
+4. Restore Caddy's internal Root CA and TLS state before restarting services:
+   ```bash
+   sudo docker run --rm -v gai_caddy-data:/data -v <backup>:/b alpine:3.22 \
+     sh -c 'rm -rf /data/* && tar xzf /b/caddy-data.tgz -C /data'
+   ```
+   - **Purpose:** restores Caddy's original internal CA private key and certificate store (`caddy-data`) so laptops/browsers that trusted `caddy-root.crt` do not get certificate errors.
+   - **Expected:** exits `0` cleanly.
+   - **If it fails:** check `caddy` is stopped (`sudo docker ps | grep gai-caddy-1` is empty) and verify `<backup>/caddy-data.tgz`.
+5. Start only OpenBao and PostgreSQL:
+   ```bash
+   sudo gaictl start postgres
+   ```
+   - **Purpose:** unseals OpenBao and brings up PostgreSQL alone for database restore.
+   - **Expected:** `GAI started: postgres`.
+   - **If it fails:** run `sudo gaictl logs openbao` or `sudo gaictl logs postgres`.
+6. Restore the databases (the dump drops and recreates `gai`, `netbox`, `keycloak`, `temporal`, `temporal_visibility`):
+   ```bash
+   gunzip -c <backup>/postgres.sql.gz | sudo docker exec -i gai-postgres-1 psql -U postgres
+   ```
+   - **Purpose:** reloads every database and role cleanly.
+   - **Expected:** SQL statements finish without fatal errors.
+   - **If it fails:** confirm `gai-postgres-1` is healthy (`sudo docker ps`) and OpenBao/NetBox/Keycloak/Temporal are still stopped.
+7. Start `caddy` and re-export/trust the restored internal Root CA (when `GAI_TLS_MODE=internal`):
+   ```bash
+   sudo gaictl start caddy
+   sudo docker cp gai-caddy-1:/data/caddy/pki/authorities/local/root.crt /etc/gai/caddy-root.crt
+   sudo chmod 644 /etc/gai/caddy-root.crt
+   sudo install -m 644 /etc/gai/caddy-root.crt /usr/local/share/ca-certificates/gai-caddy-root.crt
+   sudo update-ca-certificates
+   ```
+   - **Purpose:** exports the restored Root CA from `caddy-data` and updates the VM's OS trust store before starting the rest of the stack.
+   - **Expected:** `update-ca-certificates` completes cleanly (`0 added` or `1 added`).
+   - **If it fails:** check `sudo gaictl logs caddy` and confirm `GAI_TLS_MODE=internal` in `/etc/gai/gai.env`.
+8. Start the rest of the stack and verify all checks pass:
+   ```bash
+   sudo gaictl start && sudo gaictl doctor
+   ```
+   - **Purpose:** starts all remaining services and runs every platform health check.
+   - **Expected:** `All checks passed`.
+   - **If it fails:** run `sudo gaictl logs <service>` on any failing check.
 
 A single `--restore` command will replace these steps in a later release. Test the
-procedure on the lab VM before relying on it.
+procedure on the lab VM before relying on it (also see [how-to 08 Part F](how-to/08-operate-the-portal.md)).
 
 ## Reaching NetBox, Portal, and Admin UIs
 
