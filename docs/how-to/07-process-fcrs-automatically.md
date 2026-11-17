@@ -193,6 +193,11 @@ deploy/systemd/user/install-timers.sh
   `loginctl show-user "$USER" -p Linger` then prints `Linger=yes`.
 - Watch: `journalctl --user -u gai-fcr-inbox -f`. Run now: `systemctl --user start
   gai-netbox-sync`. Remove: `deploy/systemd/user/install-timers.sh --remove`.
+- **On a server that also has the system timers:** `sudo ./install.sh --upgrade` prints
+  `[WARN] <you> also has the lab's own gai-fcr-inbox timer enabled` while one of your user timers is
+  **enabled**, because two inboxes would pick up the same FCRs. Run
+  `deploy/systemd/user/install-timers.sh --remove` as yourself (not root). Expected: `GAI timers
+  removed.` A disabled timer whose files are left behind no longer causes the warning.
 
 ### B4. After the portal stack upgrade (WP-10 T1): point lab.env at 127.0.0.1
 

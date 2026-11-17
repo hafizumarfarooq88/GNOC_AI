@@ -538,8 +538,16 @@ setup_automation() {
   else
     warn "Audit-log check failed: journalctl -u gai-audit-chain-verify.service -n 25 (docs/how-to/07 Part F)"
   fi
-  if [[ -n "${SUDO_USER:-}" && -e "$(getent passwd "$SUDO_USER" | cut -d: -f6)/.config/systemd/user/gai-fcr-inbox.timer" ]]; then
-    warn "$SUDO_USER also has the lab's own timers: remove them so only one inbox runs: deploy/systemd/user/install-timers.sh --remove"
+  # Warn only when a lab user timer is enabled (its timers.target.wants link exists): a disabled
+  # timer's leftover unit file runs nothing and needs no warning.
+  local wants
+  if [[ -n "${SUDO_USER:-}" ]]; then
+    wants="$(getent passwd "$SUDO_USER" | cut -d: -f6)/.config/systemd/user/timers.target.wants"
+    for t in gai-fcr-inbox gai-netbox-sync; do
+      if [[ -e "$wants/$t.timer" || -L "$wants/$t.timer" ]]; then
+        warn "$SUDO_USER also has the lab's own $t timer enabled: remove the lab timers so only one runs: deploy/systemd/user/install-timers.sh --remove"
+      fi
+    done
   fi
 }
 
