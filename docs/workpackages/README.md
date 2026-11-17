@@ -22,7 +22,8 @@ tested in the lab, validated in production and signed off before the next one st
 | [WP-12 Review, approval, scheduling, implementation status](WP-12-review-approval-scheduling.md) | 2 | Plan for review |
 | [WP-20 Device configuration management](WP-20-device-config-management.md) | 3 | Plan for review |
 | [WP-21 IPAM planner and public IP tracker](WP-21-ipam-planner-and-public-ip.md) | 3b | Plan for review |
-| WP-13 to WP-18 | 4 to 8 | Phase plans in PORTAL-PLAN.md; task packages written when Release 1 closes |
+| [WP-13 Directory (AD LDAPS), Jira SM and SIEM](WP-13-directory-jira-siem.md) | 4 | Draft plan for review |
+| WP-14 to WP-18 | 5 to 8 | Phase plans in PORTAL-PLAN.md; task packages written when Release 1 closes |
 
 Release 1 = WP-10, WP-11, WP-12, WP-20, WP-21.
 
