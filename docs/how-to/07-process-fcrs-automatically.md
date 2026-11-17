@@ -193,6 +193,11 @@ deploy/systemd/user/install-timers.sh
   `loginctl show-user "$USER" -p Linger` then prints `Linger=yes`.
 - Watch: `journalctl --user -u gai-fcr-inbox -f`. Run now: `systemctl --user start
   gai-netbox-sync`. Remove: `deploy/systemd/user/install-timers.sh --remove`.
+- **On a server that also has the system timers:** `sudo ./install.sh --upgrade` prints
+  `[WARN] <you> also has the lab's own gai-fcr-inbox timer enabled` while one of your user timers is
+  **enabled**, because two inboxes would pick up the same FCRs. Run
+  `deploy/systemd/user/install-timers.sh --remove` as yourself (not root). Expected: `GAI timers
+  removed.` A disabled timer whose files are left behind no longer causes the warning.
 
 ### B4. After the portal stack upgrade (WP-10 T1): point lab.env at 127.0.0.1
 
@@ -462,22 +467,28 @@ Every row in `gai.audit_log` carries a sequence number (`chain_seq`), the SHA-25
 before it (`prev_hash`), and its own hash (`row_hash`). A daily systemd timer
 (`gai-audit-chain-verify.timer`, running at 03:15 local time) checks every row from the start of
 the table to the latest head and saves the verified head in
-`/var/lib/gai-jobs/audit-chain-anchor.json` (`output/audit-chain-anchor.json` on the lab VM). If
-any row was edited, deleted from the middle, or deleted from the end (tail truncation), the script
-stops with exit code `1` and names the broken row.
+`/var/lib/gai-jobs/audit-chain-anchor.json`. If any row was edited, deleted from the middle, or
+deleted from the end (tail truncation), the script stops with exit code `1` and names the broken
+row.
 
-### F1. Run the verification script by hand
+The check runs as root through `gaictl audit-verify`, on the lab VM too. The GAI database is
+reachable only on Docker's internal network, so `gaictl` runs the script inside the `gai-tools`
+container, with the database password from the stack secrets. The anchor file stays on the VM in
+`/var/lib/gai-jobs/`, so it survives the container. (Before this fix the timer ran the script
+directly on the VM and failed every day with `GAI_DATABASE_URL is not set`; the lab's per-user
+timers no longer include this check.)
 
-On the lab VM (with your virtual environment and database URL loaded):
+### F1. Run the verification by hand
 
 ```bash
-scripts/gai-audit-chain-verify.py
+sudo gaictl audit-verify
 ```
 
-- **Purpose:** walks `gai.audit_log` in `chain_seq` order, recomputes every row's canonical JSON
-  and SHA-256 hash in Python, compares against the saved anchor file, and updates the anchor file
-  when the chain is intact. Add `--dry-run` to check without updating the anchor file, or `--json`
-  for machine-readable JSON output.
+- **Purpose:** starts a short-lived `gai-tools` container that walks `gai.audit_log` in
+  `chain_seq` order, recomputes every row's canonical JSON and SHA-256 hash, compares the result
+  with the saved anchor file, and updates the anchor file when the chain is intact. Add
+  `--dry-run` to check without updating the anchor file, or `--json` for machine-readable output:
+  `sudo gaictl audit-verify --dry-run`.
 - **Expected output:** exit code `0` and a summary table showing `ok` with the row count, head
   `chain_seq`, and head `row_hash`:
   ```text
@@ -501,8 +512,12 @@ scripts/gai-audit-chain-verify.py
   - `chain verified but the anchor file <path> could not be written`: the chain is intact, but the
     job user can't write the anchor file, so deleted rows at the end would go unnoticed. When you
     run it by hand as your own user, add `--dry-run` (checks without saving) or
-    `--anchor-file <a path you can write>`. On a server, check the folder's owner with
-    `ls -ld /var/lib/gai-jobs`; `sudo ./install.sh --upgrade` sets it back.
+    `--anchor-file <a path you can write>`. Check the folder with `ls -ld /var/lib/gai-jobs`;
+    `sudo ./install.sh --upgrade` sets it back.
+  - `Stack secrets are not rendered (is OpenBao sealed?)`: the VM rebooted in manual-unseal mode.
+    Run `sudo gaictl unseal`, then `sudo gaictl start`, then try again.
+  - `No module named 'pydantic'`: the `gai-tools` image is older than this fix. Run
+    `sudo ./install.sh --upgrade`, which rebuilds it.
   - **What to do if it fails** (all the other messages): treat it as a security or data-integrity incident. Do **not**
     delete `/var/lib/gai-jobs/audit-chain-anchor.json` to silence the error. Save a support bundle
     (`sudo gaictl support-bundle`), compare `gai.audit_log` against the latest database backup in
@@ -512,8 +527,7 @@ scripts/gai-audit-chain-verify.py
 
 ### F2. Check or trigger the daily timer
 
-On a GAI server installed with `install.sh` (on the lab VM, add `--user` after `systemctl` and
-`journalctl`):
+The timer is a system timer on every GAI server, the lab VM included (no `--user`):
 
 ```bash
 systemctl list-timers gai-audit-chain-verify.timer
@@ -529,10 +543,14 @@ journalctl -u gai-audit-chain-verify.service -n 25 --no-pager
      recent run.
 - **Expected output:** `list-timers` shows the next `03:15:00` trigger; `systemctl start` finishes
   with no error; `journalctl` shows `gai.audit_log` with status `ok` and `Deactivated successfully`.
+  `sudo gaictl doctor` then shows
+  `[ OK ] Audit-log chain verified in the last 26 h (gai-audit-chain-verify)`.
 - **If `systemctl start` fails:** run `journalctl -u gai-audit-chain-verify.service -n 50 --no-pager`
-  to see whether `GAI_DATABASE_URL` is missing/unreachable (check `sudo gaictl status` to ensure
-  `postgres` is healthy) or whether the chain check itself reported a tampered or missing row (see
-  F1 above).
+  and match the message to the list in F1. `postgres` must be healthy (`sudo gaictl status`).
+  A tampered or missing row is a security incident (F1, "What to do if it fails").
+- **If doctor shows the audit-log check as `FAILED`:** either the last run failed (read the journal
+  as above) or no check succeeded in the last 26 hours (for example, the VM was off at 03:15).
+  Run `sudo systemctl start gai-audit-chain-verify.service`, then `sudo gaictl doctor` again.
 
 ## Troubleshooting
 

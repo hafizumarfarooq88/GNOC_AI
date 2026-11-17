@@ -27,6 +27,7 @@ Choosing between the two is an open GNOC decision. Until it's made, keep a copy 
 | `sudo gaictl user-add` / `user-list` / `user-disable` / `user-reset` | Create, list, disable, or reset portal users in Keycloak (how-to 08) |
 | `sudo gaictl ldap-test [<user>]` | Test LDAPS connectivity and bind without enabling AD federation |
 | `sudo gaictl support-bundle` | Collect everything (secrets removed) to attach in chat |
+| `sudo gaictl audit-verify [--dry-run]` | Check the audit log's hash chain now (the daily 03:15 timer runs the same; how-to 07 Part F) |
 
 Install and upgrade logs are in `/var/log/gai/`.
 
@@ -39,6 +40,7 @@ Install and upgrade logs are in `/var/log/gai/`.
 | `netbox healthy ... FAILED` right after install | First start still running migrations | Wait 2 to 5 minutes, run `doctor` again |
 | `keycloak healthy ... FAILED` | Keycloak still starting up after DB migration | Wait 1–2 minutes and inspect `sudo gaictl logs keycloak` |
 | `OPA approval policy loaded ... FAILED` | Policy files or authz rule problem | Run `docker exec gai-opa-1 /opa test /policies` or check `sudo gaictl logs opa` |
+| `Audit-log chain verified in the last 26 h ... FAILED` | The daily check failed, or hasn't succeeded for 26 h (VM off at 03:15, OpenBao sealed) | `journalctl -u gai-audit-chain-verify.service -n 50 --no-pager`, then `sudo systemctl start gai-audit-chain-verify.service`; a named row means tampering (how-to 07 Part F) |
 | `Batfish answers ... FAILED` | Not enough memory | Lower `BATFISH_HEAP` in `/etc/gai/gai.env`, then `sudo gaictl restart batfish` |
 | `Disk usage ... above 85%` | Old images or backups | `docker image prune`, and remove old folders in `/var/lib/gai/backups/` |
 

@@ -16,6 +16,7 @@
 #   gaictl user-reset <user>                reset password, clear enrolled MFA, end sessions
 #   gaictl ldap-test [<username>]           test LDAPS TLS/bind/lookup without enabling AD federation
 #   gaictl support-bundle                   logs + versions + health, secrets removed, for troubleshooting
+#   gaictl audit-verify [--dry-run] [--json] verify the audit-log hash chain (the daily timer runs this)
 set -Eeuo pipefail
 
 # shellcheck source=deploy/lib.sh
@@ -23,7 +24,7 @@ set -Eeuo pipefail
 
 SERVICES=(openbao postgres valkey netbox netbox-worker batfish opa temporal temporal-ui keycloak caddy)
 
-usage() { sed -n '2,19p' "$(readlink -f "$0")"; exit "${1:-0}"; }
+usage() { sed -n '2,20p' "$(readlink -f "$0")"; exit "${1:-0}"; }
 
 kc_token_or_die() {
   bao_login_token
@@ -191,6 +192,7 @@ PY
   check "NetBox isolated from temporal:7233 and opa:8181" netbox_isolated_ok
   check "Temporal cluster healthy & namespace gai registered" temporal_ok
   check "OPA approval policy loaded & policy PUT refused" opa_ok
+  check "Audit-log chain verified in the last 26 h (gai-audit-chain-verify)" audit_verify_recent_ok
 
   # Condition 5: warn (with usernames) if any final-approver member lacks OTP or WebAuthn.
   local fa_missing=() token role gid uid uname
@@ -220,6 +222,32 @@ PY
     return 1
   fi
   ok "All checks passed"
+}
+
+# The audit-log check runs in the gai-tools container: Postgres is only on the Docker network.
+# The anchor file (the last verified head) lives on the host in $GAI_JOBS so it survives the
+# container; GAI_AUDIT_ANCHOR_FILE points the script at it.
+AUDIT_ANCHOR_FILE="$GAI_JOBS/audit-chain-anchor.json"
+cmd_audit_verify() {
+  load_config
+  [[ -s "$GAI_STACK_ENV" ]] || die "Stack secrets are not rendered (is OpenBao sealed? run: gaictl unseal)."
+  install -d -m 2770 -g "$GAI_JOBS_GROUP" "$GAI_JOBS" 2>/dev/null || true
+  compose --profile tools run --rm -T \
+    -e PYTHONPATH=/gai -e GAI_AUDIT_ANCHOR_FILE="$AUDIT_ANCHOR_FILE" \
+    -v "$GAI_JOBS:$GAI_JOBS" \
+    tools python scripts/gai-audit-chain-verify.py --anchor-file "$AUDIT_ANCHOR_FILE" "$@"
+}
+
+# Doctor: the last daily check succeeded and is under 26 hours old. The anchor file is written
+# only after a successful check; a failed last run is caught from systemd even when the anchor
+# is still fresh.
+audit_verify_recent_ok() {
+  local status mtime
+  status="$(systemctl show -p ExecMainStatus --value gai-audit-chain-verify.service 2>/dev/null || true)"
+  [[ -z "$status" || "$status" == 0 ]] || return 1
+  [[ -f "$AUDIT_ANCHOR_FILE" ]] || return 1
+  mtime="$(stat -c %Y "$AUDIT_ANCHOR_FILE")"
+  (( $(date +%s) - mtime < 26 * 3600 ))
 }
 
 cmd_cred_put() {
@@ -474,6 +502,7 @@ case "$cmd" in
   user-reset)     require_root; cmd_user_reset "$@" ;;
   ldap-test)      require_root; cmd_ldap_test "$@" ;;
   support-bundle) require_root; cmd_support_bundle ;;
+  audit-verify)   require_root; cmd_audit_verify "$@" ;;
   -h|--help|help) usage 0 ;;
   *)              usage 1 ;;
 esac

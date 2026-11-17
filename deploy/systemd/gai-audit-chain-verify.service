@@ -1,13 +1,12 @@
 [Unit]
 Description=GAI: verify the tamper-evident audit_log hash chain and update the anchor file
-After=gai.service network-online.target
-Wants=network-online.target
+After=gai.service docker.service
+Requires=docker.service
 
 [Service]
 Type=oneshot
-User=@GAI_JOBS_USER@
-Group=gai
-UMask=0007
-EnvironmentFile=@GAI_JOBS_ETC@/jobs.env
-ExecStart=@GAI_ROOT@/deploy/systemd/gai-job @GAI_VENV@/bin/python @GAI_ROOT@ @GAI_JOBS@ - gai-audit-chain-verify.py
+# Root: the check runs in the gai-tools container (Postgres is reachable only on the Docker
+# network) and needs the stack secrets in /run/gai/stack.env. It reads the database only and
+# writes just the anchor file in @GAI_JOBS@.
+ExecStart=@GAI_ROOT@/bin/gaictl audit-verify
 TimeoutStartSec=30m

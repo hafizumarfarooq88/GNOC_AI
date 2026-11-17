@@ -264,7 +264,8 @@ All scripts live in the `scripts/` folder. Every one of them explains itself:
   finish, compares it against the last saved head (`/var/lib/gai-jobs/audit-chain-anchor.json`),
   and fails with the row number if any row was edited or deleted. A timer runs it once a day.
 - **Touches a firewall?** No. It reads the GAI database only.
-- **Example:** `scripts/gai-audit-chain-verify.py`
+- **Example:** `sudo gaictl audit-verify` (runs the script in the `gai-tools` container, where the
+  database is reachable; how-to 07 Part F)
 
 ### For developers and testing
 
