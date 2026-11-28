@@ -592,8 +592,12 @@ do_backup() {
   docker exec gai-postgres-1 pg_dumpall -U postgres --clean --if-exists | gzip > "$dir/postgres.sql.gz"
   docker run --rm -v gai_openbao-data:/data:ro -v "$dir":/backup alpine:3.22 \
     tar czf /backup/openbao-data.tgz -C /data .
-  docker run --rm -v gai_caddy-data:/data:ro -v "$dir":/backup alpine:3.22 \
-    tar czf /backup/caddy-data.tgz -C /data .
+  if docker volume inspect gai_caddy-data >/dev/null 2>&1; then
+    docker run --rm -v gai_caddy-data:/data:ro -v "$dir":/backup alpine:3.22 \
+      tar czf /backup/caddy-data.tgz -C /data .
+  else
+    log "Caddy not installed yet, skipping caddy-data"
+  fi
   cp "$GAI_ETC/gai.env" "$dir/" 2>/dev/null || true
   git -C "$GAI_ROOT" rev-parse HEAD > "$dir/gai-version.txt" 2>/dev/null || true
   chmod -R go-rwx "$dir"

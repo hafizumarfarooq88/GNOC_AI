@@ -178,7 +178,8 @@ ssh -L 8089:127.0.0.1:8089 <your-user>@<vm-ip>
 ## Part F: Back up and restore the Caddy internal CA
 
 `sudo ./install.sh --backup` saves `postgres.sql.gz`, `openbao-data.tgz`, and `caddy-data.tgz`
-into `/var/lib/gai/backups/<timestamp>/`. Without restoring `caddy-data.tgz`, a restored VM creates
+into `/var/lib/gai/backups/<timestamp>/`. (`caddy-data.tgz` is only made once Caddy is installed;
+before that the backup prints `Caddy not installed yet, skipping caddy-data`.) Without restoring `caddy-data.tgz`, a restored VM creates
 a brand-new internal CA and every browser that previously trusted `caddy-root.crt` shows TLS warnings.
 
 ### F1. Take a full backup
@@ -209,12 +210,19 @@ sudo docker compose --project-directory deploy/compose -f deploy/compose/docker-
 
 ```bash
 sudo docker run --rm -v gai_caddy-data:/data -v /var/lib/gai/backups/<timestamp>:/b alpine:3.22 \
-  sh -c 'rm -rf /data/* && tar xzf /b/caddy-data.tgz -C /data'
+  sh -c 'tar tzf /b/caddy-data.tgz >/dev/null && find /data -mindepth 1 -delete && tar xzf /b/caddy-data.tgz -C /data'
 ```
 
-- **Purpose:** replaces the CA private key and certificates in `gai_caddy-data` with the backed-up copy.
+- **Purpose:** first checks that `caddy-data.tgz` exists and can be read (`tar tzf`), and only then
+  empties the volume (`find /data -mindepth 1 -delete` also removes hidden files) and unpacks the
+  backed-up CA private key and certificates into it. If the archive is missing or damaged,
+  nothing is deleted.
 - **Expected:** exits `0` with no output.
-- **If it fails:** check the exact backup folder timestamp under `sudo ls -la /var/lib/gai/backups/`.
+- **If it fails:** `tar: can't open` means the backup has no `caddy-data.tgz` (it was taken
+  before Caddy was installed): there is no CA to restore, go on to step 3. Otherwise check the
+  exact backup folder timestamp under `sudo ls -la /var/lib/gai/backups/`.
+- This section restores only Caddy. To restore OpenBao or the databases, follow the full
+  procedure in `docs/operations.md` ("Restore onto a fresh VM"), which stops every service first.
 
 3. Start `caddy`, re-export `/etc/gai/caddy-root.crt`, and refresh the VM trust store:
 
