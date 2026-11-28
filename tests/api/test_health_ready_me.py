@@ -11,7 +11,8 @@ from gai.api.app import create_app
 from gai.api.config import ApiSettings
 from gai.api.health import LiveReadinessChecker
 from gai.api.models import CheckState
-from tests.api.conftest import ConfigurableReadinessChecker
+
+from .helpers import ConfigurableReadinessChecker
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 

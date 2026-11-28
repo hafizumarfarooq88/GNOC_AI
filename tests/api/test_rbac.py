@@ -7,7 +7,8 @@ from fastapi.routing import APIRoute
 from fastapi.testclient import TestClient
 
 from gai.api.rbac import ROLE_PERMISSIONS, Permission, Role
-from tests.api.conftest import KeyPair, mount_rbac_probe_routes
+
+from .helpers import KeyPair, mount_rbac_probe_routes
 
 ALL_ROLES_AND_NONE: list[tuple[str, tuple[str, ...]]] = [
     (role.value, (role.value,)) for role in Role

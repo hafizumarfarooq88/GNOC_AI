@@ -12,7 +12,8 @@ from fastapi.testclient import TestClient
 from gai.api.app import create_app
 from gai.api.auth import JwksClient
 from gai.api.config import ApiSettings
-from tests.api.conftest import (
+
+from .helpers import (
     FakeClock,
     KeyPair,
     MockJwksServer,

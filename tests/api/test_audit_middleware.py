@@ -8,7 +8,8 @@ from fastapi import Depends, FastAPI, Request
 from fastapi.testclient import TestClient
 
 from gai.api.rbac import Permission, require
-from tests.api.conftest import KeyPair, RecordingAuditWriter, mount_rbac_probe_routes
+
+from .helpers import KeyPair, RecordingAuditWriter, mount_rbac_probe_routes
 
 
 def _hdr(tok: str) -> dict[str, str]:

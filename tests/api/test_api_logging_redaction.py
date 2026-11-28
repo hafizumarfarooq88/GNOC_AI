@@ -7,7 +7,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from tests.api.conftest import KeyPair, mount_rbac_probe_routes
+from .helpers import KeyPair, mount_rbac_probe_routes
 
 
 def test_bearer_token_and_credentials_not_logged_on_success_failure_or_exception(
