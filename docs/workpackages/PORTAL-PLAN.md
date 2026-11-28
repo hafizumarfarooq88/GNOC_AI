@@ -179,7 +179,7 @@ other products are from their public material; confirm in vendor demos before qu
 | Identity | Keycloak (OIDC): local users and built-in MFA first, AD/LDAP federation later | Apache 2.0 | Already planned in GAI; works with no external directory; step-up authentication for approvals |
 | Approval policy | Open Policy Agent (OPA) with rules generated from the portal's rule builder; advanced rules in Rego | Apache 2.0 | Policy-as-code standard; admins change rules without a release |
 | Reverse proxy / TLS | Caddy | Apache 2.0 | Automatic TLS (internal CA or ACME), simple config |
-| Observability | OpenTelemetry → Prometheus + Grafana (+ Loki for logs) | Apache 2.0 / AGPL-3.0 | Grafana and Loki are AGPL: run unmodified as separate services. **Needs Hafiz's approval** (AGENTS.md copyleft rule); VictoriaMetrics/VictoriaLogs (Apache 2.0) are the fallback. |
+| Observability | OpenTelemetry → Prometheus + Grafana (+ Loki for logs) | Apache 2.0 / AGPL-3.0 | Grafana and Loki are AGPL: run unmodified as separate services. **Approved by Hafiz** (§11 items 2 and 12; AGENTS.md copyleft rule); VictoriaMetrics/VictoriaLogs (Apache 2.0) remain the fallback. |
 | E2E tests | Playwright; axe-core for accessibility; k6 for load | Apache 2.0 / MPL / AGPL (k6, test-only) | |
 
 Every image and package is pinned (`deploy/versions.env`, `pyproject.toml`, `package-lock.json`).
