@@ -233,4 +233,15 @@ def test_restore_docs_use_find_delete_instead_of_rm_rf_glob() -> None:
         text = (ROOT / rel).read_text(encoding="utf-8")
         assert "rm -rf /data/*" not in text, f"{rel} still uses rm -rf /data/*"
         assert "find /data -mindepth 1 -delete" in text
+        for line in text.splitlines():
+            if "find /data -mindepth 1 -delete" in line and "tar xzf " in line:
+                archive = line.split("tar xzf ", 1)[1].split()[0]
+                assert f"tar tzf {archive} >/dev/null && find /data" in line, (
+                    f"{rel}: restore must check {archive} before emptying the volume")
+
+
+def test_caddy_only_restore_does_not_touch_openbao() -> None:
+    text = (ROOT / "docs/how-to/08-operate-the-portal.md").read_text(encoding="utf-8")
+    section = text.split("### F2.", 1)[1].split("\n### ", 1)[0]
+    assert "gai_openbao-data" not in section, "F2 restores only Caddy; OpenBao needs the full procedure"
 

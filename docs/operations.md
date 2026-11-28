@@ -67,19 +67,21 @@ Install and upgrade logs are in `/var/log/gai/`.
 3. Restore OpenBao's storage, then put the original `openbao-init.json` back in `/etc/gai/`:
    ```bash
    sudo docker run --rm -v gai_openbao-data:/data -v <backup>:/b alpine:3.22 \
-     sh -c 'find /data -mindepth 1 -delete && tar xzf /b/openbao-data.tgz -C /data'
+     sh -c 'tar tzf /b/openbao-data.tgz >/dev/null && find /data -mindepth 1 -delete && tar xzf /b/openbao-data.tgz -C /data'
    ```
-   - **Purpose:** puts OpenBao's encrypted vault data back before starting services.
+   - **Purpose:** checks the archive can be read, then empties the volume and puts OpenBao's
+     encrypted vault data back before starting services. If the archive is missing or damaged,
+     nothing is deleted.
    - **Expected:** exits `0` with no errors.
    - **If it fails:** verify `<backup>/openbao-data.tgz` exists and is readable by root.
 4. Restore Caddy's internal Root CA and TLS state before restarting services:
    ```bash
    sudo docker run --rm -v gai_caddy-data:/data -v <backup>:/b alpine:3.22 \
-     sh -c 'find /data -mindepth 1 -delete && tar xzf /b/caddy-data.tgz -C /data'
+     sh -c 'tar tzf /b/caddy-data.tgz >/dev/null && find /data -mindepth 1 -delete && tar xzf /b/caddy-data.tgz -C /data'
    ```
-   - **Purpose:** restores Caddy's original internal CA private key and certificate store (`caddy-data`) so laptops/browsers that trusted `caddy-root.crt` do not get certificate errors.
+   - **Purpose:** restores Caddy's original internal CA private key and certificate store (`caddy-data`) so laptops/browsers that trusted `caddy-root.crt` do not get certificate errors. The archive is checked first; if it is missing or damaged, nothing is deleted.
    - **Expected:** exits `0` cleanly.
-   - **If it fails:** check `caddy` is stopped (`sudo docker ps | grep gai-caddy-1` is empty) and verify `<backup>/caddy-data.tgz`.
+   - **If it fails:** `tar: can't open` means the backup has no `caddy-data.tgz` (taken before Caddy was installed): skip this step, Caddy creates a new CA. Otherwise check `caddy` is stopped (`sudo docker ps | grep gai-caddy-1` is empty) and verify `<backup>/caddy-data.tgz`.
 5. Start only OpenBao and PostgreSQL:
    ```bash
    sudo gaictl start postgres
