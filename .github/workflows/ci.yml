@@ -25,6 +25,34 @@ jobs:
         run: if [ -f pyproject.toml ]; then pip install -e ".[dev]"; fi
       - run: tools/qa/check.sh --quick
 
+  openapi-client:
+    name: OpenAPI 3.1 TypeScript client check
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: pip install -e ".[dev]"
+      - name: Export OpenAPI 3.1 schema and generate TypeScript client
+        run: |
+          python3 -m gai.api.app --dump-openapi /tmp/gai-openapi.json
+          python3 -c '
+          import json
+          spec = json.load(open("/tmp/gai-openapi.json", encoding="utf-8"))
+          assert spec["openapi"].startswith("3.1."), spec["openapi"]
+          for p in ("/api/v1/health", "/api/v1/ready", "/api/v1/me"):
+              assert p in spec["paths"], f"missing path {p}"
+          '
+          npx --yes openapi-typescript@7.13.0 /tmp/gai-openapi.json -o /tmp/gai-api-schema.d.ts
+          test -s /tmp/gai-api-schema.d.ts
+          grep -q '/api/v1/health' /tmp/gai-api-schema.d.ts
+          grep -q '/api/v1/ready' /tmp/gai-api-schema.d.ts
+          grep -q '/api/v1/me' /tmp/gai-api-schema.d.ts
+
   fwexpert:
     name: Cisco Firewall Expert tests
     runs-on: ubuntu-24.04

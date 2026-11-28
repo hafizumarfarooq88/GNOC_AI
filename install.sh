@@ -189,6 +189,7 @@ SQL
 
   log "Building gai-tools and running database migrations"
   compose --profile tools build tools
+  compose build api
   compose --profile tools run --rm tools alembic -c db/alembic.ini upgrade head
   compose --profile tools run --rm tools \
     sh -c 'psql -h postgres -U gai -d gai -v ON_ERROR_STOP=1 -q -f db/seed/settings.sql'
@@ -465,10 +466,12 @@ setup_services() {
   wait_healthy temporal-ui 60
   wait_healthy keycloak 240
   setup_keycloak
+  compose up -d api
+  wait_healthy api 60
   compose up -d caddy
   wait_healthy caddy 60
   export_caddy_root_ca
-  ok "Platform stack (OPA, Temporal, Keycloak, Caddy) is up"
+  ok "Platform stack (OPA, Temporal, Keycloak, API, Caddy) is up"
 }
 
 # ---------------------------------------------------------------- 6. scheduled FCR jobs

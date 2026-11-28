@@ -39,6 +39,39 @@ sudo gaictl doctor
 - **If it fails:** read the line marked `FAILED`, inspect `sudo gaictl logs <service>`, and capture
   diagnostics with `sudo gaictl support-bundle` (all secrets automatically redacted).
 
+### A3. Check the GAI API liveness (`/api/v1/health`) and readiness (`/api/v1/ready`)
+
+1. Check that the API process is alive through Caddy HTTPS:
+
+```bash
+curl -fsS --cacert /etc/gai/caddy-root.crt --resolve api.gai.internal:443:127.0.0.1 \
+  https://api.gai.internal/api/v1/health
+```
+
+- **Purpose:** asks the `api` container via Caddy whether the FastAPI HTTP process is answering requests. If you set custom `GAI_API_HOST` or `GAI_BIND_ADDR` in `/etc/gai/gai.env`, replace `api.gai.internal` with your configured API host. If using ACME/custom TLS, omit `--cacert /etc/gai/caddy-root.crt`.
+- **Expected:** HTTP `200` and JSON output:
+  ```json
+  {"status":"ok"}
+  ```
+- **If it fails:** check whether `api` and `caddy` containers are running (`sudo gaictl status`), inspect API logs (`sudo gaictl logs api`), and confirm `caddy-root.crt` exists when `GAI_TLS_MODE=internal`.
+
+2. Check that the API can reach Postgres, Keycloak, and Temporal (`/api/v1/ready`):
+
+```bash
+curl -sS --cacert /etc/gai/caddy-root.crt --resolve api.gai.internal:443:127.0.0.1 \
+  -w '\nHTTP %{http_code}\n' https://api.gai.internal/api/v1/ready
+```
+
+- **Purpose:** tests live connectivity from inside the `api` container to Postgres (`database`), Keycloak's signing-key endpoint (`keycloak`), and Temporal's workflow server (`temporal`). Note the response reports only `"ok"` or `"fail"` per component without exposing hostnames, passwords, or versions.
+- **Expected:** HTTP `200` with JSON:
+  ```json
+  {"status":"ok","checks":{"database":"ok","keycloak":"ok","temporal":"ok"}}
+  ```
+- **If it fails (HTTP `503` with `"status":"degraded"`):** look at which component shows `"fail"`:
+  - `"database":"fail"` → check `sudo gaictl status`, confirm OpenBao is unsealed (`sudo gaictl unseal`), and inspect `sudo gaictl logs postgres` and `sudo gaictl logs api`.
+  - `"keycloak":"fail"` → verify Keycloak is healthy (`sudo gaictl logs keycloak`), then re-run `sudo gaictl doctor`.
+  - `"temporal":"fail"` → verify Temporal is healthy (`sudo gaictl logs temporal`), then re-run `sudo gaictl doctor`.
+
 ---
 
 ## Part B: Manage local portal users

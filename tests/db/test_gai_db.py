@@ -48,3 +48,27 @@ def test_connect_without_url_fails_clearly(monkeypatch):
     get_settings.cache_clear()
     with pytest.raises(ValueError, match="GAI_DATABASE_URL"), connect():
         pass
+
+
+def test_db_audit_writer_writes_user_row_with_chain(monkeypatch):
+    from gai.api.audit import AuditRecord, DbAuditWriter
+    from gai.config import get_settings
+
+    monkeypatch.setenv("GAI_DATABASE_URL", URL)
+    get_settings.cache_clear()
+    DbAuditWriter().write(
+        AuditRecord(
+            actor_type="user",
+            actor="alice.eng",
+            action="api.post.api_v1_test",
+            object_type="http_request",
+            object_id="/api/v1/test",
+            detail={"method": "POST", "path": "/api/v1/test", "status_code": 200},
+        )
+    )
+    with connect(URL) as conn:
+        row = conn.execute(
+            "SELECT actor_type, actor, action, length(row_hash) "
+            "FROM gai.audit_log WHERE actor = 'alice.eng' ORDER BY id DESC LIMIT 1"
+        ).fetchone()
+    assert row == ("user", "alice.eng", "api.post.api_v1_test", 64)

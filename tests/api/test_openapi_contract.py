@@ -1,0 +1,32 @@
+"""OpenAPI 3.1 contract tests and deterministic dump verification."""
+from __future__ import annotations
+
+import json
+import pathlib
+
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from gai.api.app import dump_openapi
+
+
+def test_openapi_schema_is_3_1_with_expected_paths_and_security(client: TestClient) -> None:
+    resp = client.get("/api/v1/openapi.json")
+    assert resp.status_code == 200
+    spec = resp.json()
+    assert spec["openapi"].startswith("3.1.")
+    assert set(spec["paths"].keys()) == {"/api/v1/health", "/api/v1/ready", "/api/v1/me"}
+    schemes = spec.get("components", {}).get("securitySchemes", {})
+    assert any(s.get("type") == "http" and s.get("scheme") == "bearer" for s in schemes.values())
+
+
+def test_dump_openapi_writes_deterministic_json(tmp_path: pathlib.Path, api_app: FastAPI) -> None:
+    out1 = tmp_path / "openapi1.json"
+    out2 = tmp_path / "openapi2.json"
+    dump_openapi(out1, app_instance=api_app)
+    dump_openapi(out2, app_instance=api_app)
+    txt1 = out1.read_text(encoding="utf-8")
+    txt2 = out2.read_text(encoding="utf-8")
+    assert txt1 == txt2
+    parsed = json.loads(txt1)
+    assert parsed["openapi"].startswith("3.1.")
