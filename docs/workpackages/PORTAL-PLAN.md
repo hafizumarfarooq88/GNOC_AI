@@ -179,7 +179,7 @@ other products are from their public material; confirm in vendor demos before qu
 | Identity | Keycloak (OIDC): local users and built-in MFA first, AD/LDAP federation later | Apache 2.0 | Already planned in GAI; works with no external directory; step-up authentication for approvals |
 | Approval policy | Open Policy Agent (OPA) with rules generated from the portal's rule builder; advanced rules in Rego | Apache 2.0 | Policy-as-code standard; admins change rules without a release |
 | Reverse proxy / TLS | Caddy | Apache 2.0 | Automatic TLS (internal CA or ACME), simple config |
-| Observability | OpenTelemetry → Prometheus + Grafana (+ Loki for logs) | Apache 2.0 / AGPL-3.0 | Grafana and Loki are AGPL: run unmodified as separate services. **Needs Hafiz's approval** (AGENTS.md copyleft rule); VictoriaMetrics/VictoriaLogs (Apache 2.0) are the fallback. |
+| Observability | OpenTelemetry → Prometheus + Grafana (+ Loki for logs) | Apache 2.0 / AGPL-3.0 | Grafana and Loki are AGPL: run unmodified as separate services. **Approved by Hafiz** (§11 items 2 and 12; AGENTS.md copyleft rule); VictoriaMetrics/VictoriaLogs (Apache 2.0) remain the fallback. |
 | E2E tests | Playwright; axe-core for accessibility; k6 for load | Apache 2.0 / MPL / AGPL (k6, test-only) | |
 
 Every image and package is pinned (`deploy/versions.env`, `pyproject.toml`, `package-lock.json`).
@@ -208,6 +208,7 @@ capabilities: ASA (today), with FMC/FTD in Phase 6 and the others in Phase 7.
 | `execution_steps`, `execution_locks` | Per-step execution state; one change per device at a time | 5 |
 | `rule_lifecycle` | Expiry, recertification due dates, owners per rule | 7 |
 | `audit_log.prev_hash`, `audit_log.row_hash` | Tamper-evident chain (D6) | 0 |
+| `integration_settings`, `integration_checks` | External integration connections by kind, provider and name (no secrets) and the history of connection checks; Jira Cloud first | 0 |
 
 ## 6. How change requests flow
 
@@ -370,6 +371,15 @@ see an empty portal; nothing else yet.
 - Observability stack, dashboards and alerts; `gaictl doctor` checks for every new service.
 - Backup and restore for every new service; restore drill.
 - CI: web build, Playwright, axe, Trivy, gitleaks, ZAP baseline.
+- **Admin console** (System → Admin, added 2026-11-28) with its first page, **External
+  Integrations**: every external system as a card, grouped (Ticketing, Directory, Notifications,
+  Security, IPAM). Ticketing tools are provider packages (`gai/ticketing/<provider>/`), so
+  ServiceNow and others can be added later without a portal change; Release 1 has one provider,
+  **Jira Cloud**: the admin enters the site, account, API token (stored write-only in OpenBao),
+  project, request type, intake JQL, field mapping onto GAI's standard FCR fields and the
+  business-approved status, then runs a read-only connection check. The other groups are greyed
+  or read-only status cards until their phase. No ticket is read into GAI or written back until
+  Phase 4 (WP-10 T11).
 
 **Lab test:** fresh install and upgrade from the current release both pass `gaictl doctor`; sign-in
 as local users, with and without MFA; a user without a role sees nothing; kill and restart every service: no data lost;
@@ -545,6 +555,14 @@ rolled back automatically, no incident caused by GAI.
 
 **Goal:** GAI fits into the systems GNOC already uses.
 
+**Built on Phase 0 (2026-11-28):** the Jira Cloud connection is configured and checked in the Admin
+console (WP-10 T11): the Jira Cloud provider in `gai/ticketing/jira_cloud/` (read-only client),
+settings and field mapping in `integration_settings`, token in OpenBao. Phase 4 adds the `intake`,
+`status_writeback`, `comments` and `attachments` capabilities to that provider, and the
+ServiceNow adapter becomes a second provider package on the same contract; neither adds a second
+place to configure ticketing. AD LDAPS and SIEM turn their greyed External Integrations cards
+into configurable ones.
+
 **Scope**
 - **Jira (both directions):** FCR tickets create FCRs; plan, approvals, schedule, results and
   evidence posted back; Jira transitions can approve (if policy allows) and are mirrored.
@@ -640,3 +658,5 @@ multi-tenant views per region.
 | 20 | **Decided 2026-11-15:** NetBox stays the IPAM; GAI adds the device cross-check, pairing, locked reservation and public IP tracker on top, using NetBox's available-vlans / available-prefixes lookups; drift resolution and a PCI 1.2.8 evidence report in WP-20 | — |
 | 21 | **Decided 2026-11-15:** engineer findings and engineer-authored configuration in Release 1 (WP-12 T15): ASA first, FTD/FMC with Phase 6; the check is deterministic; the author can't approve their own config | — |
 | 22 | **Decided 2026-11-15:** the portal uses the Agentic ERP's design system (Tailwind v3, shadcn/ui, Radix, Lucide, the ERP colour tokens, Lato, charcoal top bar, KPI strip) on GAI's own architecture: Vite single-page app, FastAPI as the only path to the database, Keycloak. Primary actions are deep blue `#045081`; brand red only for the logo and the active menu. Details: [design system](../design/design-system.md) | — |
+| 23 | **Decided 2026-11-28:** the Admin console and its Jira Cloud connection setup (site, API token, project, request type, JQL, field mapping, business-approved status, read-only connection check) are built in Phase 0 (WP-10 T11). Jira ticket intake and write-back stay in Phase 4 (WP-13) and are not being worked on now | — |
+| 24 | **Decided 2026-11-28:** the Admin console page is **External Integrations**, with every external system as a card grouped by kind (Ticketing, Directory, Notifications, Security, IPAM). Ticketing systems are provider packages on one contract with a neutral mapping onto GAI's standard FCR fields; Release 1 lists only **Jira Cloud** in Ticketing, other tools are added later as packages with no portal change. One enabled ticketing connection at a time in Release 1 | — |
