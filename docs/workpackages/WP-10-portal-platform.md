@@ -4,7 +4,7 @@
 | --- | --- |
 | Master plan | [PORTAL-PLAN.md](PORTAL-PLAN.md), Phase 0 |
 | Planned by | Claude |
-| Built by | **Antigravity, every task (T1–T9)** |
+| Built by | **Antigravity, every task (T1–T9, T11)** |
 | Audited and fixed by | Claude, against `docs/qa/QA_AUDIT.md` (B1–B10); Claude fixes code errors and bugs |
 | Escalated to Claude | None (record task, reason and date here if Antigravity fails a task or Hafiz asks Claude to build it) |
 | Prerequisite | Lab VM resized to 8 vCPU / 32 GB RAM / 200 GB disk (full stack decided 2026-11-15) |
@@ -15,7 +15,9 @@
 
 A GAI server where users sign in with MFA to an (empty) portal over HTTPS, every service is
 monitored and backed up, the workflow engine runs a GAI script, and the audit log is
-tamper-evident. Every later phase builds on it.
+tamper-evident. Every later phase builds on it. An admin can also connect GAI to a ticketing
+system (Jira Cloud first) on the Admin console's External Integrations page and prove the
+connection works (T11, added 2026-11-28); nothing reads or writes tickets yet.
 
 ## Order and dependencies
 
@@ -23,7 +25,8 @@ tamper-evident. Every later phase builds on it.
 T1 (stack: Caddy, Keycloak, Temporal) ─┬─ T3 (API skeleton) ─┬─ T4 (web shell) ─┐
 T2 (audit chain migration) ────────────┤                     └─ T6 (worker)  ───┼─ T10 lab gate
 T5 (observability) ────────────────────┘                                         │
-T7 (CI: web + security gates) ── T8 (backup/restore) ── T9 (docs) ───────────────┘
+T7 (CI: web + security gates) ── T8 (backup/restore) ── T9 (docs) ───────────────┤
+T3 + T4 + T6 ── T11 (Admin console: External Integrations, Jira Cloud) ──────────┘
 ```
 
 ---
@@ -176,7 +179,8 @@ guards only; nothing weakened).
 - New gates: web lint and type-check, web unit tests, Playwright against a compose stack,
   axe-core, Trivy (images and dependencies, fail on high), gitleaks, licence check (no copyleft
   in `web/` or `gai/` without an allowlist entry), ZAP baseline against the running stack.
-- Guard: nothing under `gai/api` or `web/` imports firewall credentials or `gai.secrets`.
+- Guard: nothing under `gai/api` or `web/` imports firewall credentials or `gai.secrets`. The one
+  exception is `gai.integrations.secret_sink` (write-only, T11), which `gai/api` may import.
 
 **Acceptance criteria:** each gate fails on a planted problem (test branch) and passes on `main`.
 
@@ -197,6 +201,206 @@ audit chain intact (T2 verify passes), and NetBox data. RPO 15 min with WAL arch
 - New `docs/how-to/08-operate-the-portal.md`: users and roles, MFA reset, certificates, backups,
   restore, monitoring, alerts, what to do when each alert fires.
 - `docs/how-to/00-gai-in-plain-words.md`: what the portal is.
+- `docs/how-to/08-operate-the-portal.md`, sections "External Integrations" and "Connect Jira
+  Cloud" (T11): what each card means, create the API token, fill in the page, run the check, what each failed check means, replace an expiring token.
+
+## T11 — Admin console: External Integrations and Jira Cloud connection setup (Antigravity)
+
+Added 2026-11-28 (PORTAL-PLAN §11 items 23 and 24). **Scope:** the Admin console under System →
+Admin; its **External Integrations** page, with every external system GAI uses grouped by kind;
+a **ticketing provider framework** so other ticketing tools (ServiceNow and others) can be added
+later as packages; and the first provider, **Jira Cloud**, where an admin enters, saves and tests
+the connection through its REST API. **Out of scope (WP-13, deferred):** creating FCRs
+from tickets, polling, webhooks, status write-back, comments and attachments. T11 only reads from
+Jira, and only to prove the settings work.
+
+**Depends on:** T3 (API), T4 (web shell), T6 (worker; the check runs as a script).
+
+**Files:**
+- `db/migrations/versions/00NN_integration_settings.py`: the next free revision at build time,
+  `down_revision` = the current head (if WP-11 T1 has not merged yet, this is `0005` and WP-11 T1
+  takes the next number).
+- `gai/integrations/settings.py` (load, validate, save with a version number),
+  `gai/integrations/secret_sink.py` (write-only OpenBao writer, below).
+- `gai/ticketing/base.py` (the `TicketingProvider` contract, capabilities, registry),
+  `gai/ticketing/fcr_fields.py` (GAI's standard FCR fields that every provider maps onto).
+- `gai/ticketing/jira_cloud/` (`provider.py`, `client.py`, `models.py`): the Jira Cloud provider
+  and its read-only client, `requests` + Pydantic v2, no third-party Jira library. WP-13 extends
+  it later.
+- `scripts/jira-connection-check.py`, `scripts/jira-fields-collect.py` (names pass
+  `tests/guards/test_scripts.py` unchanged; "Changes firewalls: no").
+- `gai/api/admin/integrations.py`; `deploy/opa/` (`system.authz` rules `integration.view`,
+  `integration.manage`); `deploy/openbao/gai-api-secret-write.hcl`; `install.sh` and `bin/gaictl`
+  (create that policy and the API's token, `gaictl doctor` check).
+- `web/src/features/admin/` (`AdminLayout.tsx`, `ExternalIntegrationsPage.tsx`,
+  `IntegrationCard.tsx`, `TicketingConnectionPage.tsx` (one page for every ticketing provider,
+  its form drawn from the provider's settings schema), `FieldMapping.tsx`,
+  `ConnectionCheckResult.tsx`).
+- Tests: `tests/db/test_integration_settings.py`, `tests/unit/test_ticketing_registry.py`,
+  `tests/unit/test_jira_client.py`, `tests/unit/test_jira_scripts.py`,
+  `tests/api/test_admin_integrations.py`, `tests/guards/test_ticketing_readonly.py`,
+  `tests/guards/test_ticketing_boundary.py`, `tests/guards/test_secret_sink_boundary.py`,
+  `tests/fixtures/jira/` (synthetic only: `example.atlassian.net`, invented `customfield_1xxxx`
+  IDs, RFC 5737 addresses), `web/e2e/admin-jira.spec.ts`.
+- Docs: `docs/how-to/08-operate-the-portal.md` ("External Integrations" and "Connect Jira
+  Cloud"), `docs/scripts/README.md`, `docs/database.md`; `AGENTS.md` (the secrets rule gains the
+  write-only sink exception; a short "Adding a ticketing provider" rule, below).
+
+### Admin console
+
+- **System → Admin** opens a page with a left-hand section list (design system §6). Visible to
+  `gai-admin` (edit) and `gai-auditor` (read-only); hidden for every other role.
+- Sections: **External Integrations** (built now). Users and roles, Settings and the kill switch
+  are listed greyed with "coming in phase N" until their task builds them (users stay in `gaictl`
+  for now; the kill switch arrives with WP-12 T6).
+
+### External Integrations page
+
+One card per external system, with a `StatusBadge`, in groups (decided 2026-11-28):
+
+| Group | Cards | Release 1 state |
+| --- | --- | --- |
+| **Ticketing** | One card per registered ticketing provider: **Jira Cloud** only | Live: configure, check, enable. A provider appears here only once its package is built; there are no "coming soon" cards for ticketing tools. |
+| **Directory** | Active Directory (LDAPS) | Greyed, "coming in Phase 4" (WP-13) |
+| **Notifications** | Email (SMTP), Microsoft Teams | Read-only status: configured or not, last send OK or failed. SMTP is set in `gai.env` (WP-12 T8); until WP-12 T8 is built the cards say "coming in Phase 2" |
+| **Security** | SIEM | Greyed, "coming in Phase 4" (WP-13) |
+| **IPAM / source of truth** | NetBox | Read-only status: reachable, last IPAM sync and its outcome |
+
+- The status cards read state through the API only (`GET /api/v1/admin/integrations`); nothing
+  outside the Ticketing group is editable in T11. When a later phase builds one of them, it turns
+  its card into a configurable one on the same page; it does not add a new page.
+- Ticketing connection statuses: *Not configured*, *Saved, not checked*, *Connected*, *Check
+  failed*, *Token expires soon*, *Disabled*.
+
+### Ticketing provider framework
+
+Same idea as the platform module contract (PORTAL-PLAN §5a), for ticketing systems.
+
+- A provider is one package, `gai/ticketing/<provider>/`, registered in `gai/ticketing/base.py`.
+  It declares: an id and display name (`jira-cloud`, "Jira Cloud"), its **settings schema** (a
+  Pydantic model; the page draws its form from the JSON Schema, with the secret fields marked
+  write-only), and its **capabilities**. T11 builds `connection_check` and `field_discovery`;
+  `intake`, `status_writeback`, `comments` and `attachments` are declared later (WP-13). The page
+  shows only what a provider declares.
+- **Field mapping is neutral:** every provider maps its own fields onto GAI's standard FCR fields
+  in `gai/ticketing/fcr_fields.py` (change type, environment, source, destination, ports,
+  protocol, direction, source segment, destination segment, access duration, business
+  justification, GCR number, GNOC CR number). The rest of GAI only sees these fields and never
+  knows which tool a ticket came from.
+- **Keep the contract to what Jira needs.** Don't add methods or fields for a tool nobody has
+  tested; the second provider extends the contract in its own reviewed PR.
+- **Release 1: one enabled ticketing connection at a time** (enforced by a unique partial index).
+  The schema already allows several connections (for example two Jira sites, or Jira and
+  ServiceNow) for later.
+- **Scripts stay per provider** and runnable by hand: `jira-connection-check.py`,
+  `jira-fields-collect.py`. A new provider adds its own scripts and its platform name to
+  `PLATFORMS` in `tests/guards/test_scripts.py` and to `AGENTS.md`, in its own PR.
+- **Adding a provider** (rule in `AGENTS.md`): a new package under `gai/ticketing/`, its scripts,
+  synthetic fixtures and tests, and its how-to section. No change to the API routes, the web
+  page or the database schema. `tests/guards/test_ticketing_boundary.py` fails if code outside
+  `gai/ticketing/<provider>/` and its scripts imports a provider package directly (everything
+  else goes through the registry).
+
+### Jira Cloud provider: connection page
+
+The Ticketing card **Jira Cloud** opens the ticketing connection page with these fields (the
+Jira Cloud settings schema):
+
+| Field | Rules |
+| --- | --- |
+| Site URL | `https://<site>.atlassian.net`. HTTPS only; the host must end in `.atlassian.net` or be listed in `GAI_JIRA_ALLOWED_HOSTS` in `gai.env` (custom domains). No path, no query. |
+| Token type | **Classic API token** (Basic auth to the site URL) or **Scoped API token** (Basic auth to `https://api.atlassian.com/ex/jira/<cloudId>`; GAI reads the cloudId from `https://<site>/_edge/tenant_info`). Build both; confirm the scoped-token base URL and the scopes needed against Atlassian's current docs when writing the plan. |
+| Account email | The Jira account the token belongs to. A dedicated service account is recommended. |
+| API token | Password field, **write-only**. After saving the page shows "Set · changed <date> by <user>" and a **Replace token** button, never the token. |
+| Token expiry date | Required. Atlassian API tokens expire (one year at most); the admin enters the date shown when the token was created. |
+| Project key | For example `SD`. Checked against Jira. |
+| Request (issue) type | Picked from the project's issue types after the first successful check. |
+| Intake JQL | Stored for WP-13; validated with `POST /rest/api/3/jql/parse`. |
+| Field mapping | GAI field → Jira field, picked from a list collected from Jira (name, ID, type). GAI fields: change type, environment, source, destination, ports, protocol, direction, source segment, destination segment, access duration, business justification, GCR number, GNOC CR number. A GAI text field can't be mapped to a select or ADF field the parser can't read; the page says why. No tenant's real field IDs go in the repo: the admin picks them on the page. |
+| Business-approved status | Which Jira status (from `GET /rest/api/3/project/<key>/statuses`) means the business approval is complete. Stored for WP-13. |
+| Enabled | Can be switched on only when the last check of the **current** settings version passed. In Release 1 it only marks the connection as ready for WP-13. |
+
+Outbound traffic uses `HTTPS_PROXY` from `gai.env`; `GAI_JIRA_CA_BUNDLE` names an extra CA file for
+TLS-inspecting proxies. Timeouts 10 s; redirects to another host are not followed.
+
+**Buttons:** Save (each save is a new settings version), **Run check**, **Refresh fields**,
+Replace token, Enable / Disable. Saving a token, changing the site URL or enabling needs step-up
+MFA (the `gai-step-up` `acr` from T1).
+
+### Run check (`scripts/jira-connection-check.py`)
+
+The API starts T6's `ScriptRun` workflow with `jira-connection-check.py --settings-version <n>
+--json`; the page shows each step live (SSE) with pass, warn or fail and a plain fix hint:
+
+1. DNS, TCP and TLS to the site (or `api.atlassian.com` for a scoped token).
+2. Sign-in: `GET /rest/api/3/myself` shows the account's display name. 401 → "token wrong,
+   revoked or expired"; 403 → "account has no Jira access".
+3. Project: `GET /rest/api/3/project/<key>`. 404 → "project key wrong, or the account can't see
+   it".
+4. Request type exists in the project.
+5. Every mapped field exists (`GET /rest/api/3/field`) and its type fits the GAI field.
+6. Intake JQL parses (`POST /rest/api/3/jql/parse`).
+7. Optional sample ticket key: `GET /rest/api/3/issue/<key>?fields=<mapped fields>` shows a
+   preview of what GAI would read (GAI field, Jira field, value). The values go to the admin's
+   browser only; the run's stored output keeps field names and present / missing, not values.
+8. Permissions WP-13 will need: `GET /rest/api/3/mypermissions?projectKey=<key>&permissions=
+   BROWSE_PROJECTS,ADD_COMMENTS,TRANSITION_ISSUES,CREATE_ATTACHMENTS`. Missing ones are a
+   **warning**, not a failure.
+
+429 honours `Retry-After` (at most 3 retries); 5xx retries twice with backoff. The script runs by
+hand with the same output: `jira-connection-check.py --site … --email … --project … --json`, the
+token read from the connection's OpenBao reference (for example `ticketing-jira-cloud-main`) through `gai.secrets`. `jira-fields-collect.py` collects
+the field list, issue types and statuses that fill the page's pickers (**Refresh fields**).
+
+### Where things are stored
+
+- **Migration:** `gai.integration_settings` (one row per connection: `kind` (`ticketing`,
+  `directory`, `notification`, `siem`, `ipam`), `provider` (`jira-cloud`), `name` (the
+  connection's name, default `main`), `version`, `config jsonb` without secrets, `credential_ref`,
+  `token_set_at`, `token_set_by`, `token_expires_on`, `enabled`, `updated_at`, `updated_by`;
+  unique on `kind, provider, name`; a unique partial index allows one enabled `ticketing` row)
+  and `gai.integration_checks` (append-only: connection, settings version, outcome, steps without
+  ticket values, run id, who, when). A trigger refuses `enabled = true` unless the newest check
+  for the current version passed. Every change writes an audit row
+  (`integration.settings_changed` with the provider, connection and changed non-secret fields,
+  `integration.token_replaced`, `integration.check_run`, `integration.enabled`).
+- **Token:** OpenBao, `secret/data/gai/creds/ticketing-<provider>-<name>` (for example
+  `ticketing-jira-cloud-main`; `username` = email, `password` = token), read by the scripts
+  through `gai.secrets` like every other credential.
+- **The API can write the token but never read it.** `gai/integrations/secret_sink.py` writes
+  with an OpenBao token whose policy has only `create` and `update` on
+  `secret/data/gai/creds/ticketing-*` (no `read`, no `list`). The API never imports `gai.secrets`; the worker's scripts read the token as every
+  script does. Nothing returns, logs, audits or puts the token into Temporal history: the browser
+  sends it once, the API writes it to OpenBao and drops it.
+- **Read-only guard:** `tests/guards/test_ticketing_readonly.py` fails if any provider under
+  `gai/ticketing/` calls anything but `GET`, or a `POST` that isn't on that provider's list of
+  read endpoints (Jira Cloud: `jql/parse` and `search/jql`). WP-13 widens it on purpose, in
+  its own reviewed PR.
+- Backups: the settings are in the Postgres backup, the token in the OpenBao snapshot (T8).
+- T5 alerts: token expires within 30 days (warning) and 7 days (critical); last check failed.
+
+**Acceptance criteria**
+1. Against the mock Jira (`tests/fixtures/jira/`), an admin saves the settings, runs the check
+   and sees each step pass; the field, issue-type and status pickers fill from Refresh fields.
+1a. External Integrations shows the five groups; Ticketing lists only Jira Cloud; the greyed and
+   status cards show their phase or state and can't be edited. A test provider registered only
+   in the test suite appears in the Ticketing group with its own form and no change to the API,
+   web or schema (proves the framework). A second enabled ticketing connection is refused.
+2. Each failure shows its own message: 401, 403, unknown project, unknown field, field type
+   mismatch, bad JQL, 429 with `Retry-After`, TLS error, timeout (parametrised tests).
+3. The token is never returned: the response schemas have no token field, and a planted token is
+   not found in logs, audit rows, run outputs, Temporal history or the stored settings (test). The API's OpenBao token can't read the path (test against OpenBao dev).
+4. RBAC: every other role gets 403 on every admin integration endpoint; Auditor can view, not
+   save, check or enable; without step-up, saving a token or enabling is refused.
+5. A site URL that isn't HTTPS or isn't an allowed host gets 422; a redirect to another host is
+   not followed.
+6. Enabling without a passed check of the current version is refused by the API and by the
+   database trigger.
+7. Both scripts run by hand with the same output; `tests/guards/test_scripts.py` passes unchanged;
+   the read-only and secret-sink guards pass.
+8. Playwright and axe on the Admin console, the External Integrations page and the Jira Cloud
+   page, light and dark; no serious or critical violations.
+9. Migration up → down → up works; `tests/db` passes.
 
 ## T10 — Lab gate (Hafiz runs; Claude prepares the checklist and audits)
 
@@ -209,6 +413,14 @@ audit chain intact (T2 verify passes), and NetBox data. RPO 15 min with WAL arch
    GNOC engineer gets a local user, enrols an authenticator app and uses the portal for two
    weeks; one restore drill from the nightly backup. (Corporate AD/SSO and a production server
    are later tracks, not gates for this phase.)
+7. External Integrations (T11): the page shows the five groups, Ticketing lists only Jira Cloud.
+   As `gai-admin`, connect a Jira Cloud site with a read-only
+   service account, map the fields, run the check: every step passes. Replace the token with a
+   wrong one: the check fails with the "token wrong or expired" message and the connection can't
+   be enabled. Sign in as Auditor: the page is read-only. Search the logs, audit rows, run outputs
+   and Temporal history for the token: not found. If no Jira account or no outbound HTTPS to
+   `*.atlassian.net` is available by the gate, T11 passes on the mock Jira and this step moves to
+   the WP-13 lab gate.
 
 ---
 
@@ -216,7 +428,7 @@ audit chain intact (T2 verify passes), and NetBox data. RPO 15 min with WAL arch
 
 Start with **T2**: it needs only Postgres, so it can run before the lab VM is resized. T1 waits
 for the resize (Prerequisite above). Order after T2: T5, T7, then T1 (after the resize), T3, T4,
-T6, T8, T9. For each later task reuse this prompt with the task, branch and plan file changed.
+T6, T11, T8, T9. For each later task reuse this prompt with the task, branch and plan file changed.
 
 > Read `AGENTS.md`, `CLAUDE.md`, `docs/workpackages/README.md`, `docs/workpackages/PORTAL-PLAN.md`,
 > `docs/workpackages/WP-10-portal-platform.md`, `docs/design/design-system.md` and
