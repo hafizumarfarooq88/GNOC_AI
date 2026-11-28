@@ -418,9 +418,10 @@ the field list, issue types and statuses that fill the page's pickers (**Refresh
    service account, map the fields, run the check: every step passes. Replace the token with a
    wrong one: the check fails with the "token wrong or expired" message and the connection can't
    be enabled. Sign in as Auditor: the page is read-only. Search the logs, audit rows, run outputs
-   and Temporal history for the token: not found. If no Jira account or no outbound HTTPS to
-   `*.atlassian.net` is available by the gate, T11 passes on the mock Jira and this step moves to
-   the WP-13 lab gate.
+   and Temporal history for the token: not found. **Decided 2026-11-28:** the Jira service
+   account and outbound HTTPS to `*.atlassian.net` are requested later, so this step runs against
+   the mock Jira at the WP-10 gate, and the same check against the real Jira site moves to the
+   WP-13 lab gate.
 
 ---
 
