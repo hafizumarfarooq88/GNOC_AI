@@ -23,7 +23,8 @@ from temporalio.contrib.pydantic import pydantic_data_converter
 
 from gai.worker.models import SCRIPT_TASK_QUEUE, ScriptRunInput, ScriptRunOutput
 from gai.worker.workflows import ScriptRun
-from tests.worker.helpers import fake_netbox_server
+
+from .helpers import fake_netbox_server
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 ROLE_WORKER_SQL = ROOT / "db" / "ensure_gai_worker_role.sql"

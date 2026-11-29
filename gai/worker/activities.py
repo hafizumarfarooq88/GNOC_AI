@@ -213,8 +213,11 @@ async def run_script_with_runtime(
     title = params.title or spec.filename
 
     def _on_line(line: str) -> None:
+        # A Valkey outage must never fail or orphan the script: _safe_publish logs and continues
+        # (an exception here would escape the stderr loop in gai.steps and leave the child running).
         seq_box[0] += 1
-        runtime.publisher.publish(
+        _safe_publish(
+            runtime.publisher,
             channel,
             ValkeyStepEvent(
                 seq=seq_box[0],

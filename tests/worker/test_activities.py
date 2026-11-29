@@ -17,7 +17,8 @@ from gai.worker.activities import WorkerRuntime, run_script_with_runtime
 from gai.worker.ledger import MemoryExecutionLedger
 from gai.worker.models import ScriptRunInput
 from gai.worker.valkey_pub import MemoryStepPublisher
-from tests.worker.helpers import fake_netbox_server
+
+from .helpers import fake_netbox_server
 
 
 @contextmanager
@@ -203,3 +204,41 @@ time.sleep(30)
     key = next(iter(ledger.rows.keys()))
     assert ledger.rows[key].status == "running"
     assert heartbeats
+
+
+class _BrokenPublisher:
+    """Publisher whose every publish fails, as when Valkey is down."""
+
+    def __init__(self) -> None:
+        self.calls = 0
+
+    def publish(self, channel: str, event: object) -> None:
+        self.calls += 1
+        raise ConnectionError("valkey unavailable")
+
+
+def test_run_script_completes_when_valkey_publish_fails() -> None:
+    """QA PR #18 F1: a Valkey outage must not fail the run or leave the child script running."""
+    ledger = MemoryExecutionLedger()
+    pub = _BrokenPublisher()
+    runtime = WorkerRuntime(ledger=ledger, publisher=pub)
+
+    async def _act(inp: ScriptRunInput) -> object:
+        return await run_script_with_runtime(inp, runtime)
+
+    with fake_netbox_server() as (nb_url, _seen), _netbox_env(nb_url):
+        out = asyncio.run(
+            ActivityEnvironment().run(
+                _act,
+                ScriptRunInput(
+                    script="netbox-ip-address-check.py",
+                    args=["--ip", "192.0.2.10"],
+                    run_id="run-valkey-down",
+                    actor="alice",
+                ),
+            )
+        )
+
+    assert out.ok is True
+    assert out.exit_code == 0
+    assert pub.calls >= 3, "every line and the result were attempted"
