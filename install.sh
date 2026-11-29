@@ -159,9 +159,10 @@ setup_databases() {
   compose up -d postgres valkey
   wait_healthy postgres 180
   wait_healthy valkey 120
-  local gai_pw gai_api_pw netbox_pw keycloak_pw temporal_pw
+  local gai_pw gai_api_pw gai_worker_pw netbox_pw keycloak_pw temporal_pw
   gai_pw="$(secret_get GAI_DB_PASSWORD)"
   gai_api_pw="$(secret_get GAI_API_DB_PASSWORD)"
+  gai_worker_pw="$(secret_get GAI_WORKER_DB_PASSWORD)"
   netbox_pw="$(secret_get NETBOX_DB_PASSWORD)"
   keycloak_pw="$(secret_get KEYCLOAK_DB_PASSWORD)"
   temporal_pw="$(secret_get TEMPORAL_DB_PASSWORD)"
@@ -192,11 +193,17 @@ SQL
     cat "$GAI_ROOT/db/ensure_gai_api_role.sql"
   } | GAI_API_DB_PW="$gai_api_pw" docker exec -i -e GAI_API_DB_PW gai-postgres-1 \
         psql -v ON_ERROR_STOP=1 -U postgres -d gai -q
+  {
+    printf '\\getenv _worker_pw GAI_WORKER_DB_PW\n'
+    printf "SELECT set_config('gai.worker_db_pw', :'_worker_pw', false);\n"
+    cat "$GAI_ROOT/db/ensure_gai_worker_role.sql"
+  } | GAI_WORKER_DB_PW="$gai_worker_pw" docker exec -i -e GAI_WORKER_DB_PW gai-postgres-1 \
+        psql -v ON_ERROR_STOP=1 -U postgres -d gai -q
   ok "Databases gai, netbox, keycloak, temporal, temporal_visibility ready"
 
-  log "Building gai-tools, API, and portal web shell images and running database migrations"
+  log "Building gai-tools, API, worker, and portal web shell images and running database migrations"
   compose --profile tools build tools
-  compose build api caddy
+  compose build api caddy worker
   compose --profile tools run --rm tools alembic -c db/alembic.ini upgrade head
   compose --profile tools run --rm tools \
     sh -c 'psql -h postgres -U gai -d gai -v ON_ERROR_STOP=1 -q -f db/seed/settings.sql'
@@ -473,13 +480,14 @@ setup_services() {
   wait_healthy temporal-ui 60
   wait_healthy keycloak 240
   setup_keycloak
-  compose up -d api
+  compose up -d api worker
   wait_healthy api 60
+  wait_healthy worker 60
   render_portal_config "$GAI_RUN"
   compose up -d caddy
   wait_healthy caddy 60
   export_caddy_root_ca
-  ok "Platform stack (OPA, Temporal, Keycloak, API, Caddy) is up"
+  ok "Platform stack (OPA, Temporal, Keycloak, API, worker, Caddy) is up"
 }
 
 # ---------------------------------------------------------------- 6. scheduled FCR jobs

@@ -255,6 +255,44 @@ services:
       timeout: 5s
       retries: 10
 
+  worker:
+    <<: *restart
+    image: gai-worker:local
+    build:
+      context: ../..
+      dockerfile: deploy/worker/Dockerfile
+      args:
+        BASE_IMAGE: ${PYTHON_BASE_IMAGE}
+    depends_on:
+      postgres: {condition: service_healthy}
+      valkey: {condition: service_healthy}
+      temporal: {condition: service_healthy}
+    environment:
+      GAI_DATABASE_URL: postgresql+psycopg://gai_worker:${GAI_WORKER_DB_PASSWORD:?run via gaictl}@postgres:5432/gai
+      GAI_TEMPORAL_ADDRESS: temporal:7233
+      GAI_TEMPORAL_NAMESPACE: gai
+      GAI_TEMPORAL_TASK_QUEUE: gai-scripts
+      GAI_VALKEY_HOST: valkey
+      GAI_VALKEY_PORT: "6379"
+      GAI_VALKEY_DB: "0"
+      GAI_VALKEY_PASSWORD: ${VALKEY_PASSWORD:?run via gaictl}
+      GAI_SECRETS_BACKEND: openbao
+      BAO_ADDR: http://openbao:8200
+      BAO_TOKEN_FILE: /run/gai/bao-worker.token
+      NETBOX_URL: http://netbox:8080
+      NETBOX_TOKEN_REF: netbox
+    volumes:
+      - /run/gai/bao-worker.token:/run/gai/bao-worker.token:ro
+    networks: [core, netbox]
+    mem_limit: 1g
+    cpus: 1.0
+    healthcheck:
+      test: ["CMD", "python", "-c", "import pathlib, tempfile, time; p = pathlib.Path(tempfile.gettempdir()) / 'gai-worker-heartbeat'; assert p.exists() and (time.time() - p.stat().st_mtime) < 30"]
+      start_period: 20s
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
   caddy:
     <<: *restart
     image: gai-caddy:local

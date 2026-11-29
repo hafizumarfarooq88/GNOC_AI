@@ -18,6 +18,7 @@ from gai.db import audit, verify_audit_chain
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 DB_DIR = ROOT / "db"
 ROLE_SQL = DB_DIR / "ensure_gai_api_role.sql"
+WORKER_ROLE_SQL = DB_DIR / "ensure_gai_worker_role.sql"
 URL = os.environ.get("GAI_TEST_DATABASE_URL")
 _GAI_API_TEST_PW = "gai-api-test-pw-only"
 
@@ -44,6 +45,7 @@ EXPECTED_GAI_API_TABLE_PRIVILEGES: dict[str, frozenset[str]] = {
     "audit_log": frozenset({"SELECT", "INSERT"}),
     "settings": frozenset({"SELECT"}),
     "knowledge_chunks": frozenset({"SELECT"}),
+    "worker_idempotency": frozenset({"SELECT"}),
     "alembic_version": frozenset(),
 }
 
@@ -84,6 +86,9 @@ def ensured_api_role_and_migrated() -> None:
     with psycopg.connect(_clean_pg_url(URL)) as conn:
         conn.execute("SELECT set_config('gai.api_db_pw', %s, true)", (_GAI_API_TEST_PW,))
         conn.execute(ROLE_SQL.read_text(encoding="utf-8"))  # type: ignore[arg-type]  # static trusted SQL file in repo
+        if WORKER_ROLE_SQL.is_file():
+            conn.execute("SELECT set_config('gai.worker_db_pw', %s, true)", ("gai-worker-test-pw-only",))
+            conn.execute(WORKER_ROLE_SQL.read_text(encoding="utf-8"))  # type: ignore[arg-type]
     _alembic("upgrade", "head")
 
 

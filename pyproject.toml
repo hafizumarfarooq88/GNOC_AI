@@ -26,6 +26,9 @@ dependencies = [
     "pyjwt==2.15.1",
     "cryptography==50.0.2",
     "httpx==0.28.1",
+    # Temporal worker & Valkey pub/sub (WP-10 T6): both MIT
+    "temporalio==1.37.0",
+    "valkey==6.2.0",
 ]
 
 [project.optional-dependencies]

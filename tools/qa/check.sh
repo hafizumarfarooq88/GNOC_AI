@@ -38,6 +38,9 @@ fi
 if [[ -d tests/api ]]; then
   gate "G3a API tests" python3 -m pytest -q tests/api
 fi
+if [[ -d tests/worker ]]; then
+  gate "G3b worker tests" python3 -m pytest -q tests/worker --ignore=tests/worker/test_kill_restart_integration.py
+fi
 
 # G4. Lint and type checks on the gai package (fwexpert is imported unchanged, so it is excluded).
 if [[ -d gai ]]; then
@@ -60,7 +63,7 @@ compose_ok() {
   ( set -a
     # shellcheck source=deploy/versions.env
     . deploy/versions.env
-    for v in POSTGRES_SUPERUSER_PASSWORD GAI_DB_PASSWORD GAI_API_DB_PASSWORD NETBOX_DB_PASSWORD VALKEY_PASSWORD \
+    for v in POSTGRES_SUPERUSER_PASSWORD GAI_DB_PASSWORD GAI_API_DB_PASSWORD GAI_WORKER_DB_PASSWORD NETBOX_DB_PASSWORD VALKEY_PASSWORD \
              NETBOX_SECRET_KEY NETBOX_API_TOKEN_PEPPER NETBOX_ADMIN_PASSWORD \
              KEYCLOAK_DB_PASSWORD TEMPORAL_DB_PASSWORD KEYCLOAK_ADMIN_PASSWORD; do export "$v=qa"; done
     docker compose -f deploy/compose/docker-compose.yml --profile tools config --quiet )
@@ -81,6 +84,8 @@ db_gate() {
   {
     printf "SELECT set_config('gai.api_db_pw', 'qa', false);\n"
     cat db/ensure_gai_api_role.sql
+    printf "SELECT set_config('gai.worker_db_pw', 'qa', false);\n"
+    cat db/ensure_gai_worker_role.sql
   } | docker exec -i "$name" psql -v ON_ERROR_STOP=1 -U postgres -d gai_test -q >/dev/null || rc=1
   ( cd db && alembic upgrade head && alembic downgrade base && alembic upgrade head ) || rc=1
   python3 -m pytest -q tests/db || rc=1
@@ -90,6 +95,54 @@ db_gate() {
 if (( QUICK )); then skip "G7 database" "--quick"
 elif docker_up; then gate "G7 database" db_gate
 else skip "G7 database" "Docker daemon not reachable (CI runs this gate on every PR)"; fi
+
+# G7a. Worker kill-restart integration against real Temporal dev server + Postgres.
+worker_integration_gate() {
+  local pg_name=gai-qa-pg-worker tm_name=gai-qa-temporal rc=0 pg_image tm_image
+  pg_image=$(grep '^POSTGRES_IMAGE=' deploy/versions.env | cut -d= -f2)
+  tm_image=$(grep '^TEMPORAL_ADMIN_TOOLS_IMAGE=' deploy/versions.env | cut -d= -f2)
+  docker rm -f "$pg_name" "$tm_name" >/dev/null 2>&1 || true
+  docker run -d --name "$pg_name" -e POSTGRES_PASSWORD=qa -e POSTGRES_DB=gai_test \
+    -p 127.0.0.1:55432:5432 "$pg_image" >/dev/null || return 1
+  docker run -d --name "$tm_name" --entrypoint temporal -p 127.0.0.1:57233:7233 \
+    "$tm_image" server start-dev --ip 0.0.0.0 --port 7233 --namespace gai --headless >/dev/null || {
+    docker rm -f "$pg_name" >/dev/null 2>&1
+    return 1
+  }
+  for _ in $(seq 1 60); do docker exec "$pg_name" pg_isready -U postgres >/dev/null 2>&1 && break; sleep 1; done
+  python3 - <<'PY' || rc=1
+import socket, time
+deadline = time.monotonic() + 30.0
+while time.monotonic() < deadline:
+    try:
+        with socket.create_connection(("127.0.0.1", 57233), timeout=1):
+            raise SystemExit(0)
+    except OSError:
+        time.sleep(0.5)
+raise SystemExit(1)
+PY
+  if (( rc == 0 )); then
+    export GAI_TEST_DATABASE_URL="postgresql+psycopg://postgres:qa@127.0.0.1:55432/gai_test"
+    export GAI_DATABASE_URL="$GAI_TEST_DATABASE_URL"
+    export GAI_TEST_TEMPORAL_ADDRESS="127.0.0.1:57233"
+    export GAI_TEST_TEMPORAL_NAMESPACE="gai"
+    {
+      printf "SELECT set_config('gai.api_db_pw', 'qa', false);\n"
+      cat db/ensure_gai_api_role.sql
+      printf "SELECT set_config('gai.worker_db_pw', 'qa', false);\n"
+      cat db/ensure_gai_worker_role.sql
+    } | docker exec -i "$pg_name" psql -v ON_ERROR_STOP=1 -U postgres -d gai_test -q >/dev/null || rc=1
+    ( cd db && alembic upgrade head ) || rc=1
+    if (( rc == 0 )); then
+      python3 -m pytest -v -rs tests/worker/test_kill_restart_integration.py || rc=1
+    fi
+  fi
+  docker rm -f "$pg_name" "$tm_name" >/dev/null 2>&1 || true
+  return $rc
+}
+if (( QUICK )); then skip "G7a worker integration" "--quick"
+elif docker_up; then gate "G7a worker integration" worker_integration_gate
+else skip "G7a worker integration" "Docker daemon and Temporal dev server not available (never auto-passed)"; fi
 
 # G8. How-to guide rule: install/operate changes must update docs/how-to in the same change.
 howto_gate() {

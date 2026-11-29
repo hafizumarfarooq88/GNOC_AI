@@ -1,0 +1,311 @@
+"""Temporal activity executing allowlisted GAI scripts with idempotency and Valkey streaming."""
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import datetime
+import threading
+from collections.abc import Mapping
+from dataclasses import dataclass, field
+from typing import Any, Literal
+
+from temporalio import activity
+from temporalio.exceptions import ApplicationError
+
+from gai.logging import get_logger, redact_text
+from gai.steps import Steps
+from gai.worker.allowlist import (
+    AllowedScriptSpec,
+    ScriptValidationError,
+    validate_run_id,
+    validate_script_call,
+)
+from gai.worker.ledger import ExecutionLedger
+from gai.worker.models import ScriptRunInput, ScriptRunOutput, ValkeyStepEvent
+from gai.worker.valkey_pub import NullStepPublisher, StepPublisher, channel_for_run
+
+logger = get_logger("gai.worker.activities")
+
+
+@dataclass
+class WorkerRuntime:
+    """Injected runtime dependencies for ``run_script``."""
+
+    ledger: ExecutionLedger
+    publisher: StepPublisher = field(default_factory=NullStepPublisher)
+    allowlist: Mapping[str, AllowedScriptSpec] | None = None
+    heartbeat_interval_seconds: float = 5.0
+
+
+_default_runtime: WorkerRuntime | None = None
+
+
+def configure_default_runtime(runtime: WorkerRuntime) -> None:
+    """Set the module-level runtime used when Temporal invokes ``run_script``."""
+    global _default_runtime
+    _default_runtime = runtime
+
+
+def get_default_runtime() -> WorkerRuntime:
+    """Return the configured ``WorkerRuntime`` or raise if worker was not initialized."""
+    if _default_runtime is None:
+        raise RuntimeError("Worker runtime is not configured; call configure_default_runtime() first.")
+    return _default_runtime
+
+
+def _utc_iso() -> str:
+    return datetime.datetime.now(datetime.UTC).isoformat().replace("+00:00", "Z")
+
+
+def _redact_obj(value: Any) -> Any:
+    """Recursively redact registered secrets and credential patterns in JSON structures."""
+    if isinstance(value, str):
+        return redact_text(value)
+    if isinstance(value, list):
+        return [_redact_obj(v) for v in value]
+    if isinstance(value, dict):
+        return {k: _redact_obj(v) for k, v in value.items()}
+    return value
+
+
+def _safe_publish(publisher: StepPublisher, channel: str, event: ValkeyStepEvent) -> None:
+    try:
+        publisher.publish(channel, event)
+    except Exception as exc:  # noqa: BLE001 - streaming must not mask security refusals or DB commits
+        logger.warning("Failed to publish Valkey event on %s: %s", channel, redact_text(str(exc)))
+
+
+async def run_script_with_runtime(
+    params: ScriptRunInput,
+    runtime: WorkerRuntime,
+) -> ScriptRunOutput:
+    """Validate, idempotently execute, and audit an allowlisted script."""
+    info = activity.info()
+    workflow_id = info.workflow_id or ""
+    workflow_run_id = info.workflow_run_id or ""
+    actor = params.actor.strip() or "system"
+    actor_type: Literal["system", "user"] = "system" if actor == "system" else "user"
+
+    raw_run_id = params.run_id if params.run_id is not None else workflow_id
+    try:
+        run_id = validate_run_id(raw_run_id)
+        channel = channel_for_run(run_id)
+    except ScriptValidationError as exc:
+        refusal_detail: dict[str, Any] = {
+            "workflow_id": workflow_id,
+            "reason": exc.error_type,
+            "message": redact_text(str(exc)),
+        }
+        await asyncio.to_thread(
+            runtime.ledger.record_refusal,
+            actor=actor,
+            actor_type=actor_type,
+            action="worker.script_args_rejected",
+            script=params.script,
+            detail=refusal_detail,
+        )
+        raise ApplicationError(redact_text(str(exc)), type=exc.error_type, non_retryable=True) from None
+
+    try:
+        spec, _script_path, clean_args = validate_script_call(
+            params.script,
+            params.args,
+            allowlist=runtime.allowlist,
+        )
+    except ScriptValidationError as exc:
+        action = (
+            "worker.script_refused"
+            if exc.error_type == "ScriptNotAllowed"
+            else "worker.script_args_rejected"
+        )
+        refusal_detail = {
+            "run_id": run_id,
+            "workflow_id": workflow_id,
+            "reason": exc.error_type,
+            "message": redact_text(str(exc)),
+            "arg_count": len(params.args),
+        }
+        await asyncio.to_thread(
+            runtime.ledger.record_refusal,
+            actor=actor,
+            actor_type=actor_type,
+            action=action,
+            script=params.script,
+            detail=refusal_detail,
+        )
+        _safe_publish(
+            runtime.publisher,
+            channel,
+            ValkeyStepEvent(
+                seq=1,
+                type="result",
+                run_id=run_id,
+                attempt=info.attempt,
+                script=params.script[:128],
+                ts=_utc_iso(),
+                ok=False,
+                exit_code=1,
+                text=redact_text(str(exc)),
+            ),
+        )
+        raise ApplicationError(redact_text(str(exc)), type=exc.error_type, non_retryable=True) from None
+
+    execution_key = f"{workflow_id}:{workflow_run_id}:{info.activity_id}"
+    rec = await asyncio.to_thread(
+        runtime.ledger.begin_attempt,
+        execution_key,
+        workflow_id=workflow_id,
+        workflow_run_id=workflow_run_id,
+        activity_id=info.activity_id,
+        script_name=spec.filename,
+        attempt=info.attempt,
+    )
+
+    if rec.status == "completed" and rec.result is not None:
+        return ScriptRunOutput.model_validate(rec.result)
+
+    if rec.status == "interrupted":
+        raise ApplicationError(
+            rec.error or "Script previously interrupted and is not retry-safe",
+            type="ScriptInterrupted",
+            non_retryable=True,
+        )
+
+    # C1: if an earlier attempt was killed while running a non-retry-safe script, stop safely.
+    if rec.status == "running" and rec.attempt < info.attempt and not spec.retry_safe:
+        err_msg = (
+            f"Script {spec.filename} was interrupted mid-run on attempt {rec.attempt} "
+            "and is not marked retry-safe"
+        )
+        interrupt_detail: dict[str, Any] = {
+            "run_id": run_id,
+            "workflow_id": workflow_id,
+            "prior_attempt": rec.attempt,
+            "attempt": info.attempt,
+        }
+        await asyncio.to_thread(
+            runtime.ledger.mark_interrupted,
+            execution_key,
+            actor=actor,
+            actor_type=actor_type,
+            detail=interrupt_detail,
+            error=err_msg,
+        )
+        _safe_publish(
+            runtime.publisher,
+            channel,
+            ValkeyStepEvent(
+                seq=1,
+                type="result",
+                run_id=run_id,
+                attempt=info.attempt,
+                script=spec.filename,
+                ts=_utc_iso(),
+                ok=False,
+                exit_code=1,
+                text=err_msg,
+            ),
+        )
+        raise ApplicationError(err_msg, type="ScriptInterrupted", non_retryable=True)
+
+    seq_box = [0]
+    cancel_event = threading.Event()
+    title = params.title or spec.filename
+
+    def _on_line(line: str) -> None:
+        seq_box[0] += 1
+        runtime.publisher.publish(
+            channel,
+            ValkeyStepEvent(
+                seq=seq_box[0],
+                type="line",
+                run_id=run_id,
+                attempt=info.attempt,
+                script=spec.filename,
+                ts=_utc_iso(),
+                text=line,
+            ),
+        )
+
+    def _execute_steps() -> tuple[bool, dict[str, Any]]:
+        steps = Steps(dry_run=params.dry_run, on_line=_on_line, cancel_event=cancel_event)
+        return steps.run(title, spec.filename, clean_args)
+
+    stop_heartbeat = asyncio.Event()
+
+    async def _heartbeat_loop() -> None:
+        while not stop_heartbeat.is_set():
+            activity.heartbeat({"attempt": info.attempt, "lines": seq_box[0]})
+            try:
+                await asyncio.wait_for(stop_heartbeat.wait(), timeout=runtime.heartbeat_interval_seconds)
+            except TimeoutError:
+                continue
+
+    hb_task = asyncio.create_task(_heartbeat_loop())
+    exec_task = asyncio.create_task(asyncio.to_thread(_execute_steps))
+    try:
+        ok, raw_doc = await exec_task
+    except asyncio.CancelledError:
+        cancel_event.set()
+        with contextlib.suppress(TimeoutError, asyncio.CancelledError, OSError):
+            await asyncio.wait_for(exec_task, timeout=3.0)
+        raise
+    finally:
+        stop_heartbeat.set()
+        with contextlib.suppress(asyncio.CancelledError):
+            await hb_task
+
+    if cancel_event.is_set():
+        raise asyncio.CancelledError()
+
+    safe_doc = _redact_obj(raw_doc)
+    exit_code = 0 if ok else int(safe_doc.get("exit_code") or 1)
+    seq_box[0] += 1
+    _safe_publish(
+        runtime.publisher,
+        channel,
+        ValkeyStepEvent(
+            seq=seq_box[0],
+            type="result",
+            run_id=run_id,
+            attempt=info.attempt,
+            script=spec.filename,
+            ts=_utc_iso(),
+            ok=ok,
+            exit_code=exit_code,
+            text=f"{'completed' if ok else 'failed'} (exit_code={exit_code})",
+        ),
+    )
+
+    output = ScriptRunOutput(
+        run_id=run_id,
+        script=spec.filename,
+        ok=ok,
+        exit_code=exit_code,
+        result=safe_doc,
+        channel=channel,
+        step_lines_published=seq_box[0],
+    )
+    complete_detail: dict[str, Any] = {
+        "run_id": run_id,
+        "workflow_id": workflow_id,
+        "attempt": info.attempt,
+        "exit_code": exit_code,
+        "ok": ok,
+        "channel": channel,
+    }
+    await asyncio.to_thread(
+        runtime.ledger.complete_attempt,
+        execution_key,
+        output=output,
+        actor=actor,
+        actor_type=actor_type,
+        detail=complete_detail,
+    )
+    return output
+
+
+@activity.defn(name="run_script")
+async def run_script(params: ScriptRunInput) -> ScriptRunOutput:
+    """Temporal activity entrypoint delegating to the configured ``WorkerRuntime``."""
+    return await run_script_with_runtime(params, get_default_runtime())
