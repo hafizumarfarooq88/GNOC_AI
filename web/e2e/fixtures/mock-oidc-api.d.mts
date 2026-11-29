@@ -19,3 +19,4 @@ export function startMockOidcApiServer(opts?: {
   port?: number;
   portalOrigin?: string;
 }): Promise<MockOidcServerHandle>;
+export function portalCspFromCaddyfile(caddyfile?: string): string;

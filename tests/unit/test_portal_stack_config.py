@@ -25,6 +25,23 @@ def _load_compose() -> dict[str, object]:
     return yaml.safe_load((ROOT / "deploy" / "compose" / "docker-compose.yml").read_text(encoding="utf-8"))
 
 
+
+def _assert_portal_csp_scripts_strict(caddyfile: str) -> None:
+    """Portal CSP: scripts strictly 'self'. Inline *styles* only, because Radix dialogs
+    (react-remove-scroll) inject <style> elements (QA PR #17 F1); web/e2e/shell.spec.ts runs the
+    bundle under this exact CSP and fails on any violation."""
+    assert "unsafe-eval" not in caddyfile
+    portal_csp = re.search(r'Content-Security-Policy "([^"]+)"', caddyfile)
+    assert portal_csp is not None
+    directives = {d.split()[0]: d.split()[1:] for d in portal_csp.group(1).split(";") if d.strip()}
+    assert directives["default-src"] == ["'self'"]
+    assert directives["script-src"] == ["'self'"]
+    assert directives["style-src"] == ["'self'", "'unsafe-inline'"]
+    for name, sources in directives.items():
+        if name != "style-src":
+            assert "'unsafe-inline'" not in sources, name
+
+
 def test_versions_env_pins_all_portal_images_without_latest() -> None:
     versions = _load_versions()
     required = [
@@ -124,8 +141,7 @@ def test_caddyfile_redirects_http_blocks_admin_bypass_probes_serves_netbox_and_s
     ):
         assert header in caddyfile
 
-    assert "unsafe-inline" not in caddyfile
-    assert "unsafe-eval" not in caddyfile
+    _assert_portal_csp_scripts_strict(caddyfile)
 
     assert "@kc_admin" in caddyfile
     assert "respond @kc_admin 403" in caddyfile
@@ -408,8 +424,7 @@ def test_caddy_serves_web_shell_and_runtime_config_without_unsafe_csp() -> None:
     assert "handle /config.json" in caddyfile
     assert "/portal-config.json" in caddyfile
     assert "portal-placeholder" not in caddyfile
-    assert "unsafe-inline" not in caddyfile
-    assert "unsafe-eval" not in caddyfile
+    _assert_portal_csp_scripts_strict(caddyfile)
 
     lib_text = (ROOT / "deploy" / "lib.sh").read_text(encoding="utf-8")
     assert "render_portal_config" in lib_text

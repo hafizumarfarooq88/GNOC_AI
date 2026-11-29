@@ -100,6 +100,21 @@ curl -fsS --cacert /etc/gai/caddy-root.crt --resolve portal.gai.internal:443:127
 - **Expected:** `<title>GAI Portal</title>`.
 - **If it fails:** rebuild and restart Caddy via `sudo ./install.sh --upgrade`, then check `sudo gaictl logs caddy`.
 
+3. Check the browser security policy (Content-Security-Policy) that Caddy sends with the portal:
+
+```bash
+curl -fsS -o /dev/null -D - --cacert /etc/gai/caddy-root.crt --resolve portal.gai.internal:443:127.0.0.1 \
+  https://portal.gai.internal/ | grep -i '^content-security-policy'
+```
+
+- **Purpose:** the policy tells the browser to run only GAI's own script files. That blocks injected
+  scripts, which are the main danger. Inline styles are allowed, because the portal's pop-up dialogs
+  add small `<style>` blocks while they are open. Styles cannot run code.
+- **Expected:** one line that contains `script-src 'self';` and `style-src 'self' 'unsafe-inline';`.
+- **If it fails:** a missing line means Caddy is not using the shipped `deploy/caddy/Caddyfile`.
+  Run `sudo ./install.sh --upgrade`. If dialogs look broken and the browser console (F12) shows
+  "Content Security Policy" errors, send `sudo gaictl support-bundle` to the GAI maintainers.
+
 ---
 
 ## Part B: Manage local portal users

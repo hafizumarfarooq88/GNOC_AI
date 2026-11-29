@@ -1,6 +1,10 @@
 import path from "node:path";
 import { expect, test } from "@playwright/test";
-import { startMockOidcApiServer, type MockOidcServerHandle } from "./fixtures/mock-oidc-api.mjs";
+import {
+  portalCspFromCaddyfile,
+  startMockOidcApiServer,
+  type MockOidcServerHandle,
+} from "./fixtures/mock-oidc-api.mjs";
 
 const DIST_DIR = path.resolve(process.cwd(), "dist");
 
@@ -170,4 +174,39 @@ test("supports dark mode toggle, Ctrl+K command palette, ? shortcuts, About page
   await expect(menuBtn).toBeVisible();
   await menuBtn.click();
   await expect(page.getByRole("dialog", { name: /navigation/i })).toBeVisible();
+});
+
+test("runs under the production Caddy CSP with no violations (sign-in, dialogs, sheet)", async ({ page }) => {
+  expect(portalCspFromCaddyfile()).toMatch(/script-src 'self';/);
+  const violations: string[] = [];
+  page.on("console", (msg) => {
+    if (/content security policy/i.test(msg.text())) violations.push(msg.text());
+  });
+  await page.addInitScript(() => {
+    document.addEventListener("securitypolicyviolation", (e) => {
+      console.error(`Content Security Policy violation: ${e.violatedDirective} ${e.blockedURI}`);
+    });
+  });
+  mockServer.setUser({
+    username: "alice.admin",
+    subject: "sub-admin",
+    email: "admin@example.com",
+    roles: ["gai-admin"],
+  });
+
+  const resp = await page.goto(mockServer.url);
+  expect(resp?.headers()["content-security-policy"]).toContain("script-src 'self'");
+  await page.getByRole("button", { name: /sign in with keycloak/i }).click();
+  await expect(page.getByRole("button", { name: /alice\.admin/i })).toBeVisible();
+  await page.keyboard.press("Control+k");
+  await expect(page.getByPlaceholder(/type a command or page/i)).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Shift+?");
+  await expect(page.getByRole("dialog", { name: /keyboard shortcuts/i })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.setViewportSize({ width: 768, height: 900 });
+  await page.getByRole("button", { name: /open navigation menu/i }).click();
+  await expect(page.getByRole("dialog", { name: /navigation/i })).toBeVisible();
+
+  expect(violations).toEqual([]);
 });

@@ -4,6 +4,17 @@ import http from "node:http";
 import path from "node:path";
 import zlib from "node:zlib";
 
+// The portal CSP exactly as Caddy serves it (deploy/caddy/Caddyfile, first CSP = portal site), so the
+// E2E suite runs the bundle under the production policy. Auth and API are same-origin in the mock.
+export function portalCspFromCaddyfile(
+  caddyfile = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../../../deploy/caddy/Caddyfile"),
+) {
+  const m = fs.readFileSync(caddyfile, "utf8").match(/Content-Security-Policy "([^"]+)"/);
+  if (!m) throw new Error(`portal Content-Security-Policy not found in ${caddyfile}`);
+  return m[1].replace(/ https:\/\/\{\$GAI_(AUTH|API)_HOST\}/g, "");
+}
+const PORTAL_CSP = portalCspFromCaddyfile();
+
 const ROLE_PERMISSIONS = {
   "gai-engineer": [
     "portal.read",
@@ -424,6 +435,7 @@ export function startMockOidcApiServer({ distDir, port = 0, portalOrigin } = {})
       const acceptEnc = String(req.headers["accept-encoding"] || "");
       const headers = {
         "Content-Type": mime,
+        "Content-Security-Policy": PORTAL_CSP,
         "Cache-Control": filePath.includes(`${path.sep}assets${path.sep}`)
           ? "public, max-age=31536000, immutable"
           : "no-cache",
