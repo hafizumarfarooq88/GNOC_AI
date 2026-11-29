@@ -17,7 +17,7 @@ tested in the lab, validated in production and signed off before the next one st
 
 | WP | Portal phase | Status |
 | --- | --- | --- |
-| [WP-10 Platform foundation](WP-10-portal-platform.md) | 0 | T1, T2 merged; T11 (Admin console: External Integrations, Jira Cloud first) added 2026-11-28; T3–T9, T11 to build |
+| [WP-10 Platform foundation](WP-10-portal-platform.md) | 0 | T1, T2, T3 merged; T11 (Admin console: External Integrations, Jira Cloud first) added 2026-11-28; T12 (least-privilege database account for the API, before T11) added 2026-11-29; T4–T9, T11, T12 to build |
 | [WP-11 Intake and visibility](WP-11-portal-visibility.md) | 1 | Plan for review (revised 2026-11-15) |
 | [WP-12 Review, approval, scheduling, implementation status](WP-12-review-approval-scheduling.md) | 2 | Plan for review |
 | [WP-20 Device configuration management](WP-20-device-config-management.md) | 3 | Plan for review |
