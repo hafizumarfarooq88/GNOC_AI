@@ -37,6 +37,8 @@ from gai.worker.models import ScriptRunInput
 
 logger = get_logger("gai.api.admin.integrations")
 
+_CHILD_LINE_PREFIX = "    | "
+
 _VALID_SSE_RUN_ID_RE = re.compile(
     r"^integration-(?:check|fields)-[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
 )
@@ -352,6 +354,9 @@ def _parse_valkey_message(raw_data: str) -> dict[str, Any] | None:
     msg_type = doc.get("type")
     if msg_type == "line":
         text = str(doc.get("text") or "")
+        # gai.steps forwards a child script's stderr lines as "    | <line>" (transient PREVIEW
+        # lines are forwarded bare), so strip that prefix before matching STEP / PREVIEW.
+        text = text.removeprefix(_CHILD_LINE_PREFIX)
         if text.startswith("STEP "):
             try:
                 return {"kind": "step", "step": json.loads(text[5:])}

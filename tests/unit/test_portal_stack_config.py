@@ -464,6 +464,11 @@ def test_worker_container_deployment_networks_secrets_and_doctor_check() -> None
     assert "VALKEY_PASSWORD" not in env.get("GAI_VALKEY_HOST", "")
     assert env["GAI_SECRETS_BACKEND"] == "openbao"
     assert env["BAO_TOKEN_FILE"] == "/run/gai/bao-worker.token"
+    # T11: jira-connection-check.py runs in the worker, so it needs the same host allowlist and CA
+    # bundle as the API that validated the saved site URL.
+    api_env = compose["services"]["api"]["environment"]  # type: ignore[index]
+    for name in ("GAI_JIRA_ALLOWED_HOSTS", "GAI_JIRA_CA_BUNDLE"):
+        assert env[name] == api_env[name] == f"${{{name}:-}}"
     vols = [str(v) for v in worker["volumes"]]
     assert any("/run/gai/bao-worker.token:/run/gai/bao-worker.token:ro" in v for v in vols)
 

@@ -92,7 +92,7 @@ def test_jira_connection_check_cli_manual_and_settings_version_modes(
     monkeypatch.setattr(
         mod,
         "get_secret",
-        lambda _ref: Credential(username="gai-bot@example.com", password="planted-check-secret-999"),
+        lambda _ref: Credential(username="gai-bot@example.com", password="fake-planted-check-999"),
     )
     monkeypatch.setattr(
         "gai.ticketing.jira_cloud.provider.probe_tls_endpoint",
@@ -133,7 +133,7 @@ def test_jira_connection_check_cli_manual_and_settings_version_modes(
         assert rc == 0
         assert recorded_checks == [(7, 3, "passed")]
         payload = out_file.read_text(encoding="utf-8")
-        assert "planted-check-secret-999" not in payload
+        assert "fake-planted-check-999" not in payload
         assert "CANARY-TRANSIENT-PREVIEW-TEXT" not in payload
 
     # Manual --input mode dry-run works offline with zero DB required.

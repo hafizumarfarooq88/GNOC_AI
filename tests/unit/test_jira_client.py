@@ -99,7 +99,7 @@ def test_classic_and_scoped_token_urls_and_edge_tenant_info(monkeypatch: pytest.
         lambda host, port=443, timeout=10.0, ca_bundle=None: (True, "TLS 1.3 certificate verified"),
     )
     provider = JiraCloudProvider()
-    cred = Credential(username="gai-bot@example.com", password="synthetic-jira-token-value")
+    cred = Credential(username="gai-bot@example.com", password="fake-jira-token-value")
 
     # Classic URL uses https://example.atlassian.net/rest/api/3/...
     _register_happy_jira_endpoints("https://example.atlassian.net/rest/api/3")
@@ -142,7 +142,7 @@ def test_rejects_http_redirects(monkeypatch: pytest.MonkeyPatch) -> None:
         headers={"Location": "https://attacker.example/steal"},
     )
     provider = JiraCloudProvider()
-    cred = Credential(username="gai-bot@example.com", password="synthetic-jira-token-value")
+    cred = Credential(username="gai-bot@example.com", password="fake-jira-token-value")
     report = provider.run_check(_base_config(), cred)
     assert report.outcome == "failed"
     auth_step = next(s for s in report.steps if s.id == "auth")
@@ -234,7 +234,7 @@ def test_check_failures_parametrised(
                     )
 
     provider = JiraCloudProvider()
-    cred = Credential(username="gai-bot@example.com", password="synthetic-jira-token-value")
+    cred = Credential(username="gai-bot@example.com", password="fake-jira-token-value")
     report = provider.run_check(cfg, cred)
     assert report.outcome == "failed"
     step = next(s for s in report.steps if s.id == failed_step_id)
@@ -269,7 +269,7 @@ def test_permissions_step_missing_is_warning_not_failure(monkeypatch: pytest.Mon
         status=200,
     )
     provider = JiraCloudProvider()
-    cred = Credential(username="gai-bot@example.com", password="synthetic-jira-token-value")
+    cred = Credential(username="gai-bot@example.com", password="fake-jira-token-value")
     report = provider.run_check(_base_config(), cred)
     assert report.outcome == "passed"
     perm_step = next(s for s in report.steps if s.id == "permissions")
@@ -305,7 +305,7 @@ def test_sample_issue_preview_emitted_only_on_stream_never_in_json_result(monkey
     streamed_previews: list[SamplePreviewRow] = []
 
     provider = JiraCloudProvider()
-    cred = Credential(username="gai-bot@example.com", password="synthetic-jira-token-value")
+    cred = Credential(username="gai-bot@example.com", password="fake-jira-token-value")
     report = provider.run_check(
         _base_config(),
         cred,
@@ -330,7 +330,7 @@ def test_discover_fields_returns_fields_issuetypes_and_statuses() -> None:
     responses.add(responses.GET, f"{api_prefix}/project/SD/statuses", json=_load_fixture("statuses.json"), status=200)
 
     provider = JiraCloudProvider()
-    cred = Credential(username="gai-bot@example.com", password="synthetic-jira-token-value")
+    cred = Credential(username="gai-bot@example.com", password="fake-jira-token-value")
     discovery = provider.discover_fields(_base_config(), cred)
     assert any(f.id == "customfield_10044" and f.compatible_with["source"] is True for f in discovery.fields)
     assert any(f.id == "customfield_10042" and f.compatible_with["source"] is False for f in discovery.fields)

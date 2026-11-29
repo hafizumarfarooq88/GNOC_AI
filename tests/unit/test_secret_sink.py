@@ -30,7 +30,7 @@ def test_openbao_write_only_sink_posts_and_registers_secret(tmp_path: pathlib.Pa
         status=200,
     )
 
-    secret = "super-secret-atlassian-api-token-123"
+    secret = "fake-atlassian-api-token-123"
     sink.write_token("ticketing-jira-cloud-main", "gai-bot@example.com", secret)
 
     assert len(responses.calls) == 1

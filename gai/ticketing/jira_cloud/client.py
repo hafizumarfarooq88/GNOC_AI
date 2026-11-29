@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import ipaddress
 import os
+import re
 import socket
 import ssl
 import time
@@ -17,6 +18,8 @@ from gai.logging import register_secret
 from gai.secrets import Credential
 from gai.ticketing.jira_cloud.models import TokenType, validate_jira_site_url
 
+# Atlassian cloudIds are UUIDs; anything else must never be spliced into the gateway URL path.
+_CLOUD_ID_RE = re.compile(r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
 _ALLOWED_READ_POST_SUFFIXES = frozenset({"rest/api/3/jql/parse", "rest/api/3/search/jql"})
 
 
@@ -116,7 +119,7 @@ class JiraClient:
         # Scoped token resolves cloudId via /_edge/tenant_info on the tenant site origin.
         tenant_info = self._raw_request("GET", f"{self.site_url}/_edge/tenant_info", authenticated=False)
         cloud_id = str(tenant_info.get("cloudId") or "").strip() if isinstance(tenant_info, dict) else ""
-        if not cloud_id:
+        if not _CLOUD_ID_RE.fullmatch(cloud_id):
             raise JiraHttpError(
                 "Could not determine Atlassian cloudId from /_edge/tenant_info",
                 hint="Check site_url or switch token type to Classic if using a non-standard host.",

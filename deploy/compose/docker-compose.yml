@@ -295,6 +295,8 @@ services:
       BAO_TOKEN_FILE: /run/gai/bao-worker.token
       NETBOX_URL: http://netbox:8080
       NETBOX_TOKEN_REF: netbox
+      GAI_JIRA_ALLOWED_HOSTS: ${GAI_JIRA_ALLOWED_HOSTS:-}
+      GAI_JIRA_CA_BUNDLE: ${GAI_JIRA_CA_BUNDLE:-}
     volumes:
       - /run/gai/bao-worker.token:/run/gai/bao-worker.token:ro
     networks: [core, netbox]

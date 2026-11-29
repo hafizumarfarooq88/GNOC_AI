@@ -392,7 +392,7 @@ def test_admin_integrations_rbac_all_seven_roles_and_auditor_readonly(
             step_tok = primary_keypair.mint_token(roles=[role], acr="gai-step-up", auth_time_offset=0)
             put_resp = client.put(
                 "/api/v1/admin/integrations/ticketing/jira_cloud",
-                json=_valid_jira_payload(api_token="synthetic-token"),
+                json=_valid_jira_payload(api_token="fake-synthetic-token"),
                 headers={"Authorization": f"Bearer {step_tok}"},
             )
             assert put_resp.status_code == 403, f"Role {role} must be refused manage access"
@@ -410,7 +410,7 @@ def test_admin_integrations_step_up_mfa_enforced_for_token_site_url_and_enable(
     # First save creates site_url + sets token -> must require step-up MFA.
     resp_no_step = client.put(
         "/api/v1/admin/integrations/ticketing/jira_cloud",
-        json=_valid_jira_payload(api_token="first-secret-token"),
+        json=_valid_jira_payload(api_token="fake-first-token"),
         headers={"Authorization": f"Bearer {plain_admin}"},
     )
     assert resp_no_step.status_code == 403
@@ -418,7 +418,7 @@ def test_admin_integrations_step_up_mfa_enforced_for_token_site_url_and_enable(
     # With step-up -> succeeds.
     resp_step = client.put(
         "/api/v1/admin/integrations/ticketing/jira_cloud",
-        json=_valid_jira_payload(api_token="first-secret-token"),
+        json=_valid_jira_payload(api_token="fake-first-token"),
         headers={"Authorization": f"Bearer {step_admin}"},
     )
     assert resp_step.status_code == 200
@@ -483,7 +483,7 @@ def test_admin_integrations_stale_check_after_token_or_jql_change_refuses_enable
 
     assert client.put(
         "/api/v1/admin/integrations/ticketing/jira_cloud",
-        json=_valid_jira_payload(api_token="tok-v1"),
+        json=_valid_jira_payload(api_token="fake-tok-v1"),
         headers=headers,
     ).status_code == 200
 
