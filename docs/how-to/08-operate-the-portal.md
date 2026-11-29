@@ -30,14 +30,15 @@ sudo gaictl status
 sudo gaictl doctor
 ```
 
-- **Purpose:** verifies every database, HTTPS endpoints, HTTP-to-HTTPS redirect, Keycloak realm `gai`
+- **Purpose:** verifies every database, least-privilege `gai_api` database account, HTTPS endpoints, HTTP-to-HTTPS redirect, Keycloak realm `gai`
   OIDC metadata, `/admin/` and path-bypass blocks on public `auth`, zero roles for the ungrouped
   probe user `gai-doctor-probe`, final-approver MFA warnings, NetBox network isolation from
   `temporal:7233` and `opa:8181`, Temporal namespace `gai`, and OPA policy/authorization rules.
-- **Expected:** every line prints `[ OK ]`, ending with `All checks passed`. A `[WARN]` on a
+- **Expected:** every line prints `[ OK ]` (including `API database account is least-privilege`), ending with `All checks passed`. A `[WARN]` on a
   final approver without MFA is advisory until that user completes their next login and TOTP setup.
-- **If it fails:** read the line marked `FAILED`, inspect `sudo gaictl logs <service>`, and capture
-  diagnostics with `sudo gaictl support-bundle` (all secrets automatically redacted).
+- **If it fails:**
+  - If `API database account is least-privilege <-- FAILED`: run `sudo ./install.sh --upgrade` to restore the `gai_api` role attributes and re-apply migration grants, and verify `gai_api` owns zero objects in Postgres (`sudo docker exec gai-postgres-1 psql -U postgres -d gai -c '\du gai_api'`).
+  - For any other `FAILED` line: inspect `sudo gaictl logs <service>` and capture diagnostics with `sudo gaictl support-bundle` (all secrets automatically redacted).
 
 ### A3. Check the GAI API liveness (`/api/v1/health`) and readiness (`/api/v1/ready`)
 

@@ -239,7 +239,7 @@ services:
       keycloak: {condition: service_healthy}
       temporal: {condition: service_healthy}
     environment:
-      GAI_DATABASE_URL: postgresql+psycopg://gai:${GAI_DB_PASSWORD:?run via gaictl}@postgres:5432/gai
+      GAI_DATABASE_URL: postgresql+psycopg://gai_api:${GAI_API_DB_PASSWORD:?run via gaictl}@postgres:5432/gai
       GAI_OIDC_ISSUER: https://${GAI_AUTH_HOST:-auth.gai.internal}/realms/gai
       GAI_OIDC_JWKS_URL: http://keycloak:8080/realms/gai/protocol/openid-connect/certs
       GAI_OIDC_AUDIENCE: gai-api

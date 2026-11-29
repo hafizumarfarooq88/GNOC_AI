@@ -159,8 +159,9 @@ setup_databases() {
   compose up -d postgres valkey
   wait_healthy postgres 180
   wait_healthy valkey 120
-  local gai_pw netbox_pw keycloak_pw temporal_pw
+  local gai_pw gai_api_pw netbox_pw keycloak_pw temporal_pw
   gai_pw="$(secret_get GAI_DB_PASSWORD)"
+  gai_api_pw="$(secret_get GAI_API_DB_PASSWORD)"
   netbox_pw="$(secret_get NETBOX_DB_PASSWORD)"
   keycloak_pw="$(secret_get KEYCLOAK_DB_PASSWORD)"
   temporal_pw="$(secret_get TEMPORAL_DB_PASSWORD)"
@@ -185,6 +186,12 @@ SELECT 'CREATE DATABASE temporal_visibility OWNER temporal'    WHERE NOT EXISTS 
 CREATE EXTENSION IF NOT EXISTS vector;
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 SQL
+  {
+    printf '\\getenv _api_pw GAI_API_DB_PW\n'
+    printf "SELECT set_config('gai.api_db_pw', :'_api_pw', false);\n"
+    cat "$GAI_ROOT/db/ensure_gai_api_role.sql"
+  } | GAI_API_DB_PW="$gai_api_pw" docker exec -i -e GAI_API_DB_PW gai-postgres-1 \
+        psql -v ON_ERROR_STOP=1 -U postgres -d gai -q
   ok "Databases gai, netbox, keycloak, temporal, temporal_visibility ready"
 
   log "Building gai-tools and running database migrations"

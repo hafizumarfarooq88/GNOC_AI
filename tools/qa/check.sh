@@ -60,7 +60,7 @@ compose_ok() {
   ( set -a
     # shellcheck source=deploy/versions.env
     . deploy/versions.env
-    for v in POSTGRES_SUPERUSER_PASSWORD GAI_DB_PASSWORD NETBOX_DB_PASSWORD VALKEY_PASSWORD \
+    for v in POSTGRES_SUPERUSER_PASSWORD GAI_DB_PASSWORD GAI_API_DB_PASSWORD NETBOX_DB_PASSWORD VALKEY_PASSWORD \
              NETBOX_SECRET_KEY NETBOX_API_TOKEN_PEPPER NETBOX_ADMIN_PASSWORD \
              KEYCLOAK_DB_PASSWORD TEMPORAL_DB_PASSWORD KEYCLOAK_ADMIN_PASSWORD; do export "$v=qa"; done
     docker compose -f deploy/compose/docker-compose.yml --profile tools config --quiet )
@@ -78,6 +78,10 @@ db_gate() {
   sleep 2
   export GAI_TEST_DATABASE_URL="postgresql+psycopg://postgres:qa@127.0.0.1:55432/gai_test"
   export GAI_DATABASE_URL="$GAI_TEST_DATABASE_URL"
+  {
+    printf "SELECT set_config('gai.api_db_pw', 'qa', false);\n"
+    cat db/ensure_gai_api_role.sql
+  } | docker exec -i "$name" psql -v ON_ERROR_STOP=1 -U postgres -d gai_test -q >/dev/null || rc=1
   ( cd db && alembic upgrade head && alembic downgrade base && alembic upgrade head ) || rc=1
   python3 -m pytest -q tests/db || rc=1
   docker rm -f "$name" >/dev/null 2>&1

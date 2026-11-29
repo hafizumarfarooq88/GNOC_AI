@@ -86,6 +86,15 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r deploy/tools/requirements.txt pytest -e ".[dev]"
+      - name: Create least-privilege API role (gai_api)
+        run: |
+          python3 - <<'PY'
+          import os, pathlib, psycopg
+          url = os.environ["GAI_TEST_DATABASE_URL"].replace("postgresql+psycopg://", "postgresql://")
+          with psycopg.connect(url) as conn:
+              conn.execute("SELECT set_config('gai.api_db_pw', 'ci', false)")
+              conn.execute(pathlib.Path("db/ensure_gai_api_role.sql").read_text(encoding="utf-8"))
+          PY
       - run: pytest -q tests/db
 
   installer:
@@ -99,7 +108,7 @@ jobs:
         run: |
           set -a
           . deploy/versions.env
-          for v in POSTGRES_SUPERUSER_PASSWORD GAI_DB_PASSWORD NETBOX_DB_PASSWORD VALKEY_PASSWORD \
+          for v in POSTGRES_SUPERUSER_PASSWORD GAI_DB_PASSWORD GAI_API_DB_PASSWORD NETBOX_DB_PASSWORD VALKEY_PASSWORD \
                    NETBOX_SECRET_KEY NETBOX_API_TOKEN_PEPPER NETBOX_ADMIN_PASSWORD \
                    KEYCLOAK_DB_PASSWORD TEMPORAL_DB_PASSWORD KEYCLOAK_ADMIN_PASSWORD; do export "$v=ci"; done
           docker compose -f deploy/compose/docker-compose.yml --profile tools config --quiet
