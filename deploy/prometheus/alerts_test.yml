@@ -1,0 +1,185 @@
+evaluation_interval: 1m
+
+rule_files:
+  - alerts.yml
+
+tests:
+  # 1. GaiServiceDown: scrape up==0, probe_success==0, and NetBox RQ worker count==0
+  - interval: 1m
+    input_series:
+      - series: 'up{job="gai-api",instance="api:9101"}'
+        values: "1 0 0 0"
+      - series: 'probe_success{job="blackbox-tcp",instance="postgres:5432"}'
+        values: "1 1 0 0"
+      - series: 'gai_netbox_rq_workers{job="gai-worker",instance="worker:9102"}'
+        values: "1 1 0 0"
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: GaiServiceDown
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              job: gai-api
+              instance: api:9101
+            exp_annotations:
+              summary: "GAI platform service or probe down (gai-api / api:9101)"
+              description: >-
+                A scraped target, blackbox TCP/TLS probe, or NetBox RQ worker (gai_netbox_rq_workers == 0)
+                has been down for more than 1 minute.
+          - exp_labels:
+              severity: critical
+              job: blackbox-tcp
+              instance: postgres:5432
+            exp_annotations:
+              summary: "GAI platform service or probe down (blackbox-tcp / postgres:5432)"
+              description: >-
+                A scraped target, blackbox TCP/TLS probe, or NetBox RQ worker (gai_netbox_rq_workers == 0)
+                has been down for more than 1 minute.
+          - exp_labels:
+              severity: critical
+              job: gai-worker
+              instance: worker:9102
+            exp_annotations:
+              summary: "GAI platform service or probe down (gai-worker / worker:9102)"
+              description: >-
+                A scraped target, blackbox TCP/TLS probe, or NetBox RQ worker (gai_netbox_rq_workers == 0)
+                has been down for more than 1 minute.
+
+  # 2. C3: Pre-zeroed worker failure counter starting at 0 fires on the very first failure
+  - interval: 1m
+    input_series:
+      - series: 'gai_worker_activities_completed_total{script="netbox-ip-address-check.py",outcome="failed"}'
+        values: "0x10 1x5"
+      - series: 'gai_worker_activities_completed_total{script="netbox-ip-address-check.py",outcome="succeeded"}'
+        values: "0x15"
+    alert_rule_test:
+      - eval_time: 9m
+        alertname: GaiWorkerJobFailed
+        exp_alerts: []
+      - eval_time: 12m
+        alertname: GaiWorkerJobFailed
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              script: netbox-ip-address-check.py
+              outcome: failed
+            exp_annotations:
+              summary: "GAI worker script netbox-ip-address-check.py ended with outcome failed"
+              description: >-
+                At least one Temporal script activity for netbox-ip-address-check.py completed with outcome
+                failed in the last 15 minutes.
+
+  # 3. GaiApiHighErrorRate
+  - interval: 1m
+    input_series:
+      - series: 'gai_http_requests_total{method="GET",route="/api/v1/health",status_class="2xx"}'
+        values: "0+10x12"
+      - series: 'gai_http_requests_total{method="POST",route="/api/v1/admin/integrations",status_class="5xx"}'
+        values: "0+2x12"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: GaiApiHighErrorRate
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "GAI API 5xx error ratio above 5%"
+              description: "More than 5% of GAI API HTTP requests returned 5xx over the last 5 minutes."
+
+  # 4. GaiAuditChainBroken: healthy fresh metric stays silent; ok==0 fires
+  - interval: 1m
+    input_series:
+      - series: 'gai_audit_chain_verify_ok{instance="localhost"}'
+        values: "1x5 0x6"
+      - series: 'gai_audit_chain_verify_timestamp_seconds{instance="localhost"}'
+        values: "100x12"
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: GaiAuditChainBroken
+        exp_alerts: []
+      - eval_time: 11m
+        alertname: GaiAuditChainBroken
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              instance: localhost
+            exp_annotations:
+              summary: "GAI audit hash chain broken or verification stale"
+              description: >-
+                gai_audit_chain_verify_ok is 0 (hash chain verification failed), the last
+                verification run is older than 26 hours (93600s), or the metric is missing.
+
+  # 5. GaiBackupStale: absent before T8 stays silent; fires when enabled and stale
+  - interval: 1m
+    input_series:
+      - series: 'gai_backup_enabled'
+        values: "0x20 1x20"
+      - series: 'gai_backup_last_success_timestamp_seconds'
+        values: "-100000x40"
+    alert_rule_test:
+      - eval_time: 18m
+        alertname: GaiBackupStale
+        exp_alerts: []
+      - eval_time: 37m
+        alertname: GaiBackupStale
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+            exp_annotations:
+              summary: "GAI automated backup is older than 26 hours"
+              description: "Backups are enabled but the last success is older than 26 hours, the last run failed, or no success was ever recorded."
+
+  # 4b. GaiAuditChainBroken: a missing metric (job never ran, file deleted) fires
+  - interval: 1m
+    input_series:
+      - series: 'up{job="prometheus"}'
+        values: "1x10"
+    alert_rule_test:
+      - eval_time: 7m
+        alertname: GaiAuditChainBroken
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+            exp_annotations:
+              summary: "GAI audit hash chain broken or verification stale"
+              description: >-
+                gai_audit_chain_verify_ok is 0 (hash chain verification failed), the last
+                verification run is older than 26 hours (93600s), or the metric is missing.
+
+  # 5b. GaiBackupStale: enabled with a failed last run, or enabled with no success recorded, fires
+  - interval: 1m
+    input_series:
+      - series: 'gai_backup_enabled{instance="host"}'
+        values: "1x30"
+      - series: 'gai_backup_last_run_ok{instance="host"}'
+        values: "0x30"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: GaiBackupStale
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              instance: host
+            exp_annotations:
+              summary: "GAI automated backup is older than 26 hours"
+              description: "Backups are enabled but the last success is older than 26 hours, the last run failed, or no success was ever recorded."
+
+  # 6. GaiCertificateExpiringSoon: 30 days left stays silent; 10 days left fires
+  - interval: 1m
+    input_series:
+      - series: 'probe_ssl_earliest_cert_expiry{job="blackbox-tls",instance="https://caddy:443/"}'
+        values: "2592000x5 864000x5"
+    alert_rule_test:
+      - eval_time: 4m
+        alertname: GaiCertificateExpiringSoon
+        exp_alerts: []
+      - eval_time: 10m
+        alertname: GaiCertificateExpiringSoon
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              job: blackbox-tls
+              instance: "https://caddy:443/"
+            exp_annotations:
+              summary: "GAI HTTPS certificate expires within 14 days (https://caddy:443/)"
+              description: "The certificate Caddy serves expires in less than 14 days. Renewal has failed or the custom certificate needs replacing."

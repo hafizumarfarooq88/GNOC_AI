@@ -5,6 +5,7 @@ import asyncio
 import contextlib
 import datetime
 import threading
+import time
 from collections.abc import Mapping
 from dataclasses import dataclass, field
 from typing import Any, Literal
@@ -21,6 +22,7 @@ from gai.worker.allowlist import (
     validate_script_call,
 )
 from gai.worker.ledger import ExecutionLedger
+from gai.worker.metrics import WorkerMetrics
 from gai.worker.models import ScriptRunInput, ScriptRunOutput, ValkeyStepEvent
 from gai.worker.valkey_pub import NullStepPublisher, StepPublisher, channel_for_run
 
@@ -35,6 +37,7 @@ class WorkerRuntime:
     publisher: StepPublisher = field(default_factory=NullStepPublisher)
     allowlist: Mapping[str, AllowedScriptSpec] | None = None
     heartbeat_interval_seconds: float = 5.0
+    metrics: WorkerMetrics | None = None
 
 
 _default_runtime: WorkerRuntime | None = None
@@ -104,6 +107,8 @@ async def run_script_with_runtime(
             script=params.script,
             detail=refusal_detail,
         )
+        if runtime.metrics is not None:
+            runtime.metrics.record_refused(params.script)
         raise ApplicationError(redact_text(str(exc)), type=exc.error_type, non_retryable=True) from None
 
     try:
@@ -133,6 +138,8 @@ async def run_script_with_runtime(
             script=params.script,
             detail=refusal_detail,
         )
+        if runtime.metrics is not None:
+            runtime.metrics.record_refused(params.script)
         _safe_publish(
             runtime.publisher,
             channel,
@@ -191,6 +198,11 @@ async def run_script_with_runtime(
             detail=interrupt_detail,
             error=err_msg,
         )
+        if runtime.metrics is not None:
+            runtime.metrics.activities_completed_total.labels(
+                script=spec.filename,
+                outcome="interrupted",
+            ).inc()
         _safe_publish(
             runtime.publisher,
             channel,
@@ -246,12 +258,21 @@ async def run_script_with_runtime(
 
     hb_task = asyncio.create_task(_heartbeat_loop())
     exec_task = asyncio.create_task(asyncio.to_thread(_execute_steps))
+    start_mono = time.monotonic()
+    if runtime.metrics is not None:
+        runtime.metrics.record_started(spec.filename)
     try:
         ok, raw_doc = await exec_task
     except asyncio.CancelledError:
         cancel_event.set()
         with contextlib.suppress(TimeoutError, asyncio.CancelledError, OSError):
             await asyncio.wait_for(exec_task, timeout=3.0)
+        if runtime.metrics is not None:
+            runtime.metrics.record_completed(spec.filename, "interrupted", time.monotonic() - start_mono)
+        raise
+    except Exception:
+        if runtime.metrics is not None:
+            runtime.metrics.record_completed(spec.filename, "failed", time.monotonic() - start_mono)
         raise
     finally:
         stop_heartbeat.set()
@@ -259,6 +280,8 @@ async def run_script_with_runtime(
             await hb_task
 
     if cancel_event.is_set():
+        if runtime.metrics is not None:
+            runtime.metrics.record_completed(spec.filename, "interrupted", time.monotonic() - start_mono)
         raise asyncio.CancelledError()
 
     safe_doc = _redact_obj(raw_doc)
@@ -305,6 +328,12 @@ async def run_script_with_runtime(
         actor_type=actor_type,
         detail=complete_detail,
     )
+    if runtime.metrics is not None:
+        runtime.metrics.record_completed(
+            spec.filename,
+            "succeeded" if ok else "failed",
+            time.monotonic() - start_mono,
+        )
     return output
 
 

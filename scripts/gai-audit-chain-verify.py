@@ -21,10 +21,12 @@ from __future__ import annotations
 
 import argparse
 import datetime
+import os
 import sys
 from pathlib import Path
 
 from gai.db import DEFAULT_ANCHOR_PATH, connect, verify_audit_chain
+from gai.metrics_textfile import write_audit_chain_metrics
 from gai.results import DeviceResult, RunResult
 from gai.script_common import build_parser, run
 
@@ -45,6 +47,14 @@ def main(args: argparse.Namespace) -> RunResult:
         out_path = Path(args.output)
         out_path.parent.mkdir(parents=True, exist_ok=True)
         out_path.write_text(res.model_dump_json(indent=2) + "\n", encoding="utf-8")
+
+    metrics_file = getattr(args, "metrics_file", None)
+    if metrics_file and not args.dry_run:
+        write_audit_chain_metrics(
+            metrics_file,
+            ok=res.ok,
+            row_count=res.row_count,
+        )
 
     finished = datetime.datetime.now(datetime.UTC)
     head_summary = (
@@ -98,8 +108,18 @@ def make_parser() -> argparse.ArgumentParser:
         default=None,
         help="Write the verification detail JSON to this file",
     )
+    parser.add_argument(
+        "--metrics-file",
+        default=os.environ.get("GAI_AUDIT_METRICS_FILE") or None,
+        help="Write Prometheus textfile metrics on pass/fail (default: $GAI_AUDIT_METRICS_FILE)",
+    )
     return parser
 
 
+def main_cli(argv: list[str] | None = None) -> int:
+    """Parse CLI arguments via ``gai.script_common.run`` and return exit code 0 / 1."""
+    return run(main, parser=make_parser(), argv=argv)
+
+
 if __name__ == "__main__":
-    sys.exit(run(main, parser=make_parser()))
+    sys.exit(main_cli())

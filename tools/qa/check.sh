@@ -65,7 +65,8 @@ compose_ok() {
     . deploy/versions.env
     for v in POSTGRES_SUPERUSER_PASSWORD GAI_DB_PASSWORD GAI_API_DB_PASSWORD GAI_WORKER_DB_PASSWORD NETBOX_DB_PASSWORD VALKEY_PASSWORD \
              NETBOX_SECRET_KEY NETBOX_API_TOKEN_PEPPER NETBOX_ADMIN_PASSWORD \
-             KEYCLOAK_DB_PASSWORD TEMPORAL_DB_PASSWORD KEYCLOAK_ADMIN_PASSWORD; do export "$v=qa"; done
+             KEYCLOAK_DB_PASSWORD TEMPORAL_DB_PASSWORD KEYCLOAK_ADMIN_PASSWORD \
+             GRAFANA_ADMIN_PASSWORD KEYCLOAK_GRAFANA_CLIENT_SECRET; do export "$v=qa"; done
     docker compose -f deploy/compose/docker-compose.yml --profile tools config --quiet )
 }
 if have docker; then gate "G6 compose config" compose_ok; else skip "G6 compose config" "docker not available"; fi
@@ -220,6 +221,27 @@ opa_gate() {
 }
 if have opa || docker_up; then gate "G9 opa policy tests" opa_gate
 else skip "G9 opa policy tests" "opa CLI and Docker daemon not available"; fi
+
+# G9a. Observability config & Prometheus alert unit tests (`promtool` / `amtool`).
+observability_gate() {
+  local prom_image am_image tmp_dir rc=0
+  prom_image=$(grep '^PROMETHEUS_IMAGE=' deploy/versions.env | cut -d= -f2)
+  am_image=$(grep '^ALERTMANAGER_IMAGE=' deploy/versions.env | cut -d= -f2)
+  docker run --rm --entrypoint promtool -v "$ROOT/deploy/prometheus:/etc/prometheus:ro" \
+    "$prom_image" check config /etc/prometheus/prometheus.yml || return 1
+  docker run --rm --entrypoint promtool -v "$ROOT/deploy/prometheus:/etc/prometheus:ro" \
+    "$prom_image" test rules /etc/prometheus/alerts_test.yml || return 1
+  tmp_dir="$(mktemp -d)"
+  bash -c 'source "$1"; GAI_SMTP_HOST="" render_alertmanager_config "$2"' _ "$ROOT/deploy/lib.sh" "$tmp_dir" || rc=1
+  if (( rc == 0 )); then
+    docker run --rm --entrypoint amtool -v "$tmp_dir/alertmanager.yml:/etc/am/alertmanager.yml:ro" \
+      "$am_image" check-config /etc/am/alertmanager.yml || rc=1
+  fi
+  rm -rf "$tmp_dir"
+  return "$rc"
+}
+if docker_up; then gate "G9a observability & promtool alerts" observability_gate
+else skip "G9a observability & promtool alerts" "Docker daemon not available"; fi
 
 # G10. Web design-system guard (always runs, including with --quick).
 gate "G10 web design guard" bash tools/qa/web-design-guard.sh

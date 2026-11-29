@@ -72,6 +72,7 @@ class WorkerSettings(BaseModel):
     )
     heartbeat_interval_seconds: float = 5.0
     scripts_dir: Path | None = None
+    metrics_port: int = 0
 
     @classmethod
     def from_env(cls) -> WorkerSettings:
@@ -102,4 +103,5 @@ class WorkerSettings(BaseModel):
                 os.environ.get("GAI_WORKER_HEARTBEAT_INTERVAL_SECONDS", "5.0")
             ),
             scripts_dir=scripts_dir,
+            metrics_port=int(os.environ.get("GAI_WORKER_METRICS_PORT", "0")),
         )

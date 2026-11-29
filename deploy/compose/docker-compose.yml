@@ -5,6 +5,14 @@ name: gai
 x-restart: &restart
   restart: unless-stopped
 
+x-logging: &logging
+  logging:
+    driver: json-file
+    options:
+      max-size: "20m"
+      max-file: "5"
+      labels: "com.docker.compose.service"
+
 networks:
   core:
     name: gai_core
@@ -12,6 +20,8 @@ networks:
     name: gai_netbox
   events:
     name: gai_events
+  observability:
+    name: gai_observability
 
 volumes:
   postgres-data:
@@ -22,10 +32,15 @@ volumes:
   netbox-scripts:
   caddy-data:
   caddy-config:
+  prometheus-data:
+  alertmanager-data:
+  loki-data:
+  alloy-data:
+  grafana-data:
 
 services:
   openbao:
-    <<: *restart
+    <<: [*restart, *logging]
     image: ${OPENBAO_IMAGE}
     command: ["server"]
     environment:
@@ -41,7 +56,7 @@ services:
     ports: ["127.0.0.1:8200:8200"]
 
   postgres:
-    <<: *restart
+    <<: [*restart, *logging]
     image: ${POSTGRES_IMAGE}
     environment:
       POSTGRES_USER: postgres
@@ -58,7 +73,7 @@ services:
       retries: 30
 
   valkey:
-    <<: *restart
+    <<: [*restart, *logging]
     image: ${VALKEY_IMAGE}
     command: ["sh", "-c", "exec valkey-server --appendonly yes --requirepass \"$$VALKEY_PASSWORD\""]
     environment:
@@ -75,7 +90,7 @@ services:
       retries: 30
 
   netbox: &netbox
-    <<: *restart
+    <<: [*restart, *logging]
     image: ${NETBOX_IMAGE}
     depends_on:
       postgres: {condition: service_healthy}
@@ -131,7 +146,7 @@ services:
       disable: true
 
   batfish:
-    <<: *restart
+    <<: [*restart, *logging]
     image: ${BATFISH_IMAGE}
     environment:
       # Batfish is Java; give it room for large ASA configs.
@@ -141,7 +156,7 @@ services:
     cpus: 2.0
 
   keycloak:
-    <<: *restart
+    <<: [*restart, *logging]
     image: ${KEYCLOAK_IMAGE}
     command: ["start", "--import-realm"]
     depends_on:
@@ -172,7 +187,7 @@ services:
       retries: 15
 
   temporal:
-    <<: *restart
+    <<: [*restart, *logging]
     image: ${TEMPORAL_IMAGE}
     depends_on:
       postgres: {condition: service_healthy}
@@ -194,7 +209,7 @@ services:
       retries: 15
 
   temporal-ui:
-    <<: *restart
+    <<: [*restart, *logging]
     image: ${TEMPORAL_UI_IMAGE}
     depends_on:
       temporal: {condition: service_healthy}
@@ -213,7 +228,7 @@ services:
       retries: 10
 
   opa:
-    <<: *restart
+    <<: [*restart, *logging]
     image: ${OPA_IMAGE}
     command: ["run", "--server", "--addr=0.0.0.0:8181", "--authorization=basic", "--skip-version-check", "--log-level=info", "/policies"]
     volumes:
@@ -229,7 +244,7 @@ services:
       retries: 10
 
   api:
-    <<: *restart
+    <<: [*restart, *logging]
     image: gai-api:local
     build:
       context: ../..
@@ -257,6 +272,8 @@ services:
       GAI_JIRA_ALLOWED_HOSTS: ${GAI_JIRA_ALLOWED_HOSTS:-}
       GAI_JIRA_CA_BUNDLE: ${GAI_JIRA_CA_BUNDLE:-}
       GAI_CORS_ORIGINS: https://${GAI_PORTAL_HOST:-portal.gai.internal}
+      GAI_API_METRICS_ENABLED: "true"
+      GAI_API_METRICS_PORT: "9101"
     volumes:
       - /run/gai/bao-api-secret-write.token:/run/gai/bao-api-secret-write.token:ro
     networks: [core, events]
@@ -270,7 +287,7 @@ services:
       retries: 10
 
   worker:
-    <<: *restart
+    <<: [*restart, *logging]
     image: gai-worker:local
     build:
       context: ../..
@@ -297,6 +314,7 @@ services:
       NETBOX_TOKEN_REF: netbox
       GAI_JIRA_ALLOWED_HOSTS: ${GAI_JIRA_ALLOWED_HOSTS:-}
       GAI_JIRA_CA_BUNDLE: ${GAI_JIRA_CA_BUNDLE:-}
+      GAI_WORKER_METRICS_PORT: "9102"
     volumes:
       - /run/gai/bao-worker.token:/run/gai/bao-worker.token:ro
     networks: [core, netbox]
@@ -310,7 +328,7 @@ services:
       retries: 10
 
   caddy:
-    <<: *restart
+    <<: [*restart, *logging]
     image: gai-caddy:local
     build:
       context: ../..
@@ -327,6 +345,7 @@ services:
       GAI_AUTH_HOST: ${GAI_AUTH_HOST:-auth.gai.internal}
       GAI_API_HOST: ${GAI_API_HOST:-api.gai.internal}
       GAI_NETBOX_HOST: ${GAI_NETBOX_HOST:-netbox.gai.internal}
+      GAI_GRAFANA_HOST: ${GAI_GRAFANA_HOST:-grafana.gai.internal}
       GAI_ACME_EMAIL: ${GAI_ACME_EMAIL:-}
       GAI_ACME_CA: ${GAI_ACME_CA:-}
     volumes:
@@ -346,6 +365,149 @@ services:
       test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://127.0.0.1:2019/config/"]
       start_period: 20s
       interval: 10s
+      timeout: 5s
+      retries: 10
+
+  prometheus:
+    <<: [*restart, *logging]
+    image: ${PROMETHEUS_IMAGE}
+    command:
+      - "--config.file=/etc/prometheus/prometheus.yml"
+      - "--storage.tsdb.path=/prometheus"
+      - "--storage.tsdb.retention.time=30d"
+    volumes:
+      - ../prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - ../prometheus/alerts.yml:/etc/prometheus/alerts.yml:ro
+      - prometheus-data:/prometheus
+    networks: [core, observability]
+    mem_limit: 512m
+    cpus: 0.5
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9090/-/healthy"]
+      start_period: 15s
+      interval: 15s
+      timeout: 5s
+      retries: 10
+
+  blackbox-exporter:
+    <<: [*restart, *logging]
+    image: ${BLACKBOX_EXPORTER_IMAGE}
+    command: ["--config.file=/etc/blackbox_exporter/config.yml"]
+    volumes:
+      - ../prometheus/blackbox.yml:/etc/blackbox_exporter/config.yml:ro
+    networks: [core, netbox, observability]
+    mem_limit: 128m
+    cpus: 0.25
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9115/-/healthy"]
+      start_period: 10s
+      interval: 15s
+      timeout: 5s
+      retries: 10
+
+  alertmanager:
+    <<: [*restart, *logging]
+    image: ${ALERTMANAGER_IMAGE}
+    command:
+      - "--config.file=/etc/alertmanager/alertmanager.yml"
+      - "--storage.path=/alertmanager"
+    volumes:
+      - /run/gai/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager-data:/alertmanager
+    networks: [observability]
+    mem_limit: 128m
+    cpus: 0.25
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9093/-/healthy"]
+      start_period: 10s
+      interval: 15s
+      timeout: 5s
+      retries: 10
+
+  loki:
+    <<: [*restart, *logging]
+    image: ${LOKI_IMAGE}
+    command: ["-config.file=/etc/loki/local-config.yaml"]
+    volumes:
+      - ../loki/local-config.yaml:/etc/loki/local-config.yaml:ro
+      - loki-data:/loki
+    networks: [observability]
+    mem_limit: 512m
+    cpus: 0.5
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3100/ready"]
+      start_period: 20s
+      interval: 15s
+      timeout: 5s
+      retries: 10
+
+  alloy:
+    <<: [*restart, *logging]
+    image: ${ALLOY_IMAGE}
+    command:
+      - "run"
+      - "--server.http.listen-addr=0.0.0.0:12345"
+      - "--storage.path=/var/lib/alloy/data"
+      - "/etc/alloy/config.alloy"
+    volumes:
+      - ../alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+      - /var/lib/gai-jobs/metrics:/var/lib/gai/metrics:ro
+      - alloy-data:/var/lib/alloy/data
+    networks: [observability]
+    mem_limit: 256m
+    cpus: 0.5
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/12345"]
+      start_period: 15s
+      interval: 15s
+      timeout: 5s
+      retries: 10
+
+  grafana:
+    <<: [*restart, *logging]
+    image: ${GRAFANA_IMAGE}
+    depends_on:
+      prometheus: {condition: service_started}
+      loki: {condition: service_started}
+      keycloak: {condition: service_healthy}
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?run via gaictl}
+      GF_SECURITY_COOKIE_SECURE: "true"
+      GF_SECURITY_DISABLE_GRAVATAR: "true"
+      GF_SERVER_ROOT_URL: "https://${GAI_GRAFANA_HOST:-grafana.gai.internal}/"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_NEWS_NEWS_FEED_ENABLED: "false"
+      GF_SNAPSHOTS_EXTERNAL_ENABLED: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_USERS_VIEWERS_CAN_EDIT: "false"
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_AUTH_BASIC_ENABLED: "false"
+      GF_AUTH_GENERIC_OAUTH_ENABLED: "true"
+      GF_AUTH_GENERIC_OAUTH_NAME: "GAI SSO"
+      GF_AUTH_GENERIC_OAUTH_CLIENT_ID: gai-grafana
+      GF_AUTH_GENERIC_OAUTH_CLIENT_SECRET: ${KEYCLOAK_GRAFANA_CLIENT_SECRET:?run via gaictl}
+      GF_AUTH_GENERIC_OAUTH_SCOPES: "openid profile email"
+      GF_AUTH_GENERIC_OAUTH_AUTH_URL: "https://${GAI_AUTH_HOST:-auth.gai.internal}/realms/gai/protocol/openid-connect/auth"
+      GF_AUTH_GENERIC_OAUTH_TOKEN_URL: "http://keycloak:8080/realms/gai/protocol/openid-connect/token"
+      GF_AUTH_GENERIC_OAUTH_API_URL: "http://keycloak:8080/realms/gai/protocol/openid-connect/userinfo"
+      GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_PATH: "contains(realm_access.roles[*], 'gai-admin') && 'Admin' || contains(realm_access.roles[*], 'gai-auditor') && 'Viewer'"
+      GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_STRICT: "true"
+      GF_AUTH_GENERIC_OAUTH_ALLOW_ASSIGN_GRAFANA_ADMIN: "false"
+    volumes:
+      - ../grafana/provisioning:/etc/grafana/provisioning:ro
+      - ../grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - grafana-data:/var/lib/grafana
+    networks: [core, observability]
+    mem_limit: 512m
+    cpus: 0.5
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/api/health"]
+      start_period: 20s
+      interval: 15s
       timeout: 5s
       retries: 10
 

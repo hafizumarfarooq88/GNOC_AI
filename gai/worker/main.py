@@ -9,6 +9,7 @@ import sys
 from pathlib import Path
 from urllib.parse import urlparse
 
+from prometheus_client import REGISTRY
 from temporalio.client import Client
 from temporalio.contrib.pydantic import pydantic_data_converter
 from temporalio.worker import Worker
@@ -18,6 +19,12 @@ import gai.worker.allowlist as allowlist_mod
 from gai.logging import configure_logging, get_logger, register_secret
 from gai.worker.activities import WorkerRuntime, configure_default_runtime, run_script
 from gai.worker.ledger import PostgresExecutionLedger
+from gai.worker.metrics import (
+    WorkerMetrics,
+    WorkerMetricsServer,
+    make_valkey_rq_probe,
+    start_worker_metrics_server,
+)
 from gai.worker.models import WorkerSettings
 from gai.worker.valkey_pub import NullStepPublisher, StepPublisher, ValkeyStepPublisher
 from gai.worker.workflows import ScriptRun
@@ -40,10 +47,18 @@ def _touch_heartbeat(path: Path) -> None:
     path.write_text("ok\n", encoding="utf-8")
 
 
-async def _heartbeat_file_loop(path: Path, stop: asyncio.Event) -> None:
+async def _heartbeat_file_loop(
+    path: Path,
+    stop: asyncio.Event,
+    *,
+    metrics: WorkerMetrics | None = None,
+) -> None:
     while not stop.is_set():
         with contextlib.suppress(OSError):
             _touch_heartbeat(path)
+        if metrics is not None:
+            metrics.record_heartbeat()
+            metrics.refresh_rq_workers()
         try:
             await asyncio.wait_for(stop.wait(), timeout=5.0)
         except TimeoutError:
@@ -79,11 +94,24 @@ async def run_worker(
     else:
         publisher = NullStepPublisher()
 
+    rq_probe = make_valkey_rq_probe(
+        host=cfg.valkey_host,
+        port=cfg.valkey_port,
+        password=cfg.valkey_password,
+    )
+    metrics = WorkerMetrics(registry=REGISTRY, rq_workers_probe=rq_probe)
+    metrics.record_heartbeat()
+    metrics.refresh_rq_workers()
+    metrics_server: WorkerMetricsServer | None = (
+        start_worker_metrics_server(cfg.metrics_port, metrics) if cfg.metrics_port > 0 else None
+    )
+
     configure_default_runtime(
         WorkerRuntime(
             ledger=ledger,
             publisher=publisher,
             heartbeat_interval_seconds=cfg.heartbeat_interval_seconds,
+            metrics=metrics,
         )
     )
 
@@ -107,7 +135,9 @@ async def run_worker(
     )
 
     hb_stop = asyncio.Event()
-    hb_task = asyncio.create_task(_heartbeat_file_loop(cfg.heartbeat_file, hb_stop))
+    hb_task = asyncio.create_task(
+        _heartbeat_file_loop(cfg.heartbeat_file, hb_stop, metrics=metrics)
+    )
     worker_task = asyncio.create_task(worker.run())
     logger.info(
         "GAI worker polling task_queue=%s namespace=%s",
@@ -128,6 +158,8 @@ async def run_worker(
         hb_stop.set()
         with contextlib.suppress(BaseException):
             await hb_task
+        if metrics_server is not None:
+            metrics_server.stop()
         with contextlib.suppress(OSError):
             cfg.heartbeat_file.unlink()
 

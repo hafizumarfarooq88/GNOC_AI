@@ -372,6 +372,30 @@ setup_keycloak() {
   api_patch="$(jq -c --arg sec "$api_secret" '.publicClient = false | .secret = $sec' <<<"$api_json")"
   kc_api "$token" PUT "/admin/realms/gai/clients/${api_cid}" "$api_patch" >/dev/null
 
+  local graf_cid graf_secret graf_json graf_patch graf_want_scope graf_have_scope graf_missing_scope
+  graf_cid="$(kc_api "$token" GET "/admin/realms/gai/clients?clientId=gai-grafana" \
+    | jq -er '.[] | select(.clientId == "gai-grafana") | .id' | head -n1)"
+  graf_secret="$(secret_get KEYCLOAK_GRAFANA_CLIENT_SECRET)" || die "KEYCLOAK_GRAFANA_CLIENT_SECRET missing."
+  graf_json="$(kc_api "$token" GET "/admin/realms/gai/clients/${graf_cid}")"
+  graf_patch="$(jq -c --arg h "https://${GAI_GRAFANA_HOST}" --arg sec "$graf_secret" '
+    .publicClient = false
+    | .secret = $sec
+    | .fullScopeAllowed = false
+    | .rootUrl = $h
+    | .redirectUris = [$h + "/login/generic_oauth"]
+    | .webOrigins = [$h]
+    | .attributes = ((.attributes // {}) + {"post.logout.redirect.uris": ($h + "/*")})
+  ' <<<"$graf_json")"
+  kc_api "$token" PUT "/admin/realms/gai/clients/${graf_cid}" "$graf_patch" >/dev/null
+  graf_want_scope="$(for role in gai-auditor gai-admin; do
+      kc_api "$token" GET "/admin/realms/gai/roles/${role}"; done | jq -sc '[.[] | {id, name}]')"
+  graf_have_scope="$(kc_api "$token" GET "/admin/realms/gai/clients/${graf_cid}/scope-mappings/realm")"
+  graf_missing_scope="$(jq -c --argjson have "$graf_have_scope" \
+    '[.[] | select(.name as $n | ($have | map(.name) | index($n)) == null)]' <<<"$graf_want_scope")"
+  if jq -e 'length > 0' <<<"$graf_missing_scope" >/dev/null; then
+    kc_api "$token" POST "/admin/realms/gai/clients/${graf_cid}/scope-mappings/realm" "$graf_missing_scope" >/dev/null
+  fi
+
   # 6. Create break-glass gai-admin user ONCE if absent (never reset existing user password/MFA).
   # One POST with the password and the group: Keycloak creates all of it or nothing, so a refused
   # password can't leave a gai-admin with no password and no group that later runs skip.
@@ -485,10 +509,18 @@ setup_services() {
   wait_healthy api 60
   wait_healthy worker 60
   render_portal_config "$GAI_RUN"
-  compose up -d caddy
+  render_alertmanager_config "$GAI_RUN"
+  install -d -m 755 -o root -g "$GAI_JOBS_GROUP" "$GAI_JOBS/metrics"
+  compose up -d caddy prometheus blackbox-exporter alertmanager loki alloy grafana
   wait_healthy caddy 60
+  wait_healthy prometheus 60
+  wait_healthy blackbox-exporter 60
+  wait_healthy alertmanager 60
+  wait_healthy loki 60
+  wait_healthy alloy 60
+  wait_healthy grafana 90
   export_caddy_root_ca
-  ok "Platform stack (OPA, Temporal, Keycloak, API, worker, Caddy) is up"
+  ok "Platform stack (OPA, Temporal, Keycloak, API, worker, Caddy, Observability) is up"
 }
 
 # ---------------------------------------------------------------- 6. scheduled FCR jobs
@@ -509,6 +541,7 @@ setup_automation() {
 
   install -d -m 2770 -o "$user" -g "$GAI_JOBS_GROUP" "$GAI_JOBS" "$GAI_JOBS/input" "$GAI_JOBS/input/fcr" \
     "$GAI_JOBS/output"
+  install -d -m 755 -o root -g "$GAI_JOBS_GROUP" "$GAI_JOBS/metrics"
   install -d -m 750 -o root -g "$GAI_JOBS_GROUP" "$GAI_JOBS_ETC"
 
   # Python for the scripts, with the versions pinned in pyproject.toml.
@@ -583,6 +616,7 @@ summary() {
 
 GAI platform stack is installed.
   Portal:        https://${GAI_PORTAL_HOST}
+  Grafana:       https://${GAI_GRAFANA_HOST}   (OIDC SSO: gai-admin -> Admin, gai-auditor -> Viewer)
   Auth (OIDC):   https://${GAI_AUTH_HOST}/realms/gai/.well-known/openid-configuration
   NetBox:        https://${GAI_NETBOX_HOST}   (user: admin, password: sudo gaictl secret NETBOX_ADMIN_PASSWORD)
   Break-glass:   gai-admin (password: sudo gaictl secret GAI_ADMIN_PASSWORD)

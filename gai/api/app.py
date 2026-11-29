@@ -11,6 +11,7 @@ from typing import Annotated, Any
 
 from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from prometheus_client import CollectorRegistry
 
 from gai.api.admin import (
     IntegrationScriptRunnerProtocol,
@@ -24,6 +25,7 @@ from gai.api.auth import JwksClient, OidcTokenVerifier, get_current_user
 from gai.api.config import ApiSettings, get_api_settings
 from gai.api.health import LiveReadinessChecker, ReadinessChecker
 from gai.api.health import router as health_router
+from gai.api.metrics import ApiMetrics, MetricsMiddleware, get_default_api_metrics, start_metrics_server
 from gai.api.models import MeResponse, Principal
 from gai.api.rbac import permissions_for_roles
 from gai.integrations import (
@@ -78,6 +80,7 @@ def create_app(
     secret_sink: SecretSinkProtocol | None = None,
     script_runner: IntegrationScriptRunnerProtocol | None = None,
     event_stream: RunEventStreamProtocol | None = None,
+    metrics_registry: CollectorRegistry | None = None,
 ) -> FastAPI:
     """Build and configure the FastAPI application instance."""
     _install_redaction_filters()
@@ -99,12 +102,24 @@ def create_app(
     )
     effective_runner = script_runner or TemporalIntegrationScriptRunner(cfg)
     effective_stream = event_stream or ValkeyRunEventStream(cfg)
+    api_metrics = (
+        ApiMetrics(registry=metrics_registry)
+        if metrics_registry is not None
+        else get_default_api_metrics()
+    )
 
     @asynccontextmanager
     async def _lifespan(_: FastAPI) -> AsyncIterator[None]:
+        metrics_server = (
+            start_metrics_server(cfg.metrics_port, registry=api_metrics.registry)
+            if cfg.metrics_enabled and cfg.metrics_port > 0
+            else None
+        )
         try:
             yield
         finally:
+            if metrics_server is not None:
+                metrics_server.stop()
             if owns_jwks:
                 jwks.close()
 
@@ -126,8 +141,9 @@ def create_app(
     application.state.secret_sink = effective_sink
     application.state.script_runner = effective_runner
     application.state.event_stream = effective_stream
+    application.state.metrics = api_metrics
 
-    # Middleware order: CORSMiddleware outermost, AuditMiddleware wrapping routing & exceptions.
+    # Middleware order: MetricsMiddleware outermost, then CORSMiddleware, then AuditMiddleware.
     application.add_middleware(AuditMiddleware, writer=effective_audit_writer)
     application.add_middleware(
         CORSMiddleware,
@@ -136,6 +152,7 @@ def create_app(
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
         allow_headers=["Authorization", "Content-Type"],
     )
+    application.add_middleware(MetricsMiddleware, metrics=api_metrics)
 
     application.include_router(health_router, prefix="/api/v1")
     application.include_router(admin_integrations_router, prefix="/api/v1")
