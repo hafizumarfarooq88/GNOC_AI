@@ -194,9 +194,9 @@ SQL
         psql -v ON_ERROR_STOP=1 -U postgres -d gai -q
   ok "Databases gai, netbox, keycloak, temporal, temporal_visibility ready"
 
-  log "Building gai-tools and running database migrations"
+  log "Building gai-tools, API, and portal web shell images and running database migrations"
   compose --profile tools build tools
-  compose build api
+  compose build api caddy
   compose --profile tools run --rm tools alembic -c db/alembic.ini upgrade head
   compose --profile tools run --rm tools \
     sh -c 'psql -h postgres -U gai -d gai -v ON_ERROR_STOP=1 -q -f db/seed/settings.sql'
@@ -475,6 +475,7 @@ setup_services() {
   setup_keycloak
   compose up -d api
   wait_healthy api 60
+  render_portal_config "$GAI_RUN"
   compose up -d caddy
   wait_healthy caddy 60
   export_caddy_root_ca
@@ -572,7 +573,7 @@ summary() {
   cat <<EOF
 
 GAI platform stack is installed.
-  Portal:        https://${GAI_PORTAL_HOST}   (placeholder until WP-10 T4)
+  Portal:        https://${GAI_PORTAL_HOST}
   Auth (OIDC):   https://${GAI_AUTH_HOST}/realms/gai/.well-known/openid-configuration
   NetBox:        https://${GAI_NETBOX_HOST}   (user: admin, password: sudo gaictl secret NETBOX_ADMIN_PASSWORD)
   Break-glass:   gai-admin (password: sudo gaictl secret GAI_ADMIN_PASSWORD)

@@ -91,9 +91,12 @@ PY
     curl -fsS "${extra[@]}" --resolve "${host}:443:${caddy_ip}" --resolve "${host}:80:${caddy_ip}" "$@"
   }
   portal_https_ok() {
-    local code
-    code="$(caddy_curl "$GAI_PORTAL_HOST" -o /dev/null -w '%{http_code}' "https://${GAI_PORTAL_HOST}/" 2>/dev/null || true)"
-    [[ "$code" == "200" ]]
+    local body cfg
+    body="$(caddy_curl "$GAI_PORTAL_HOST" "https://${GAI_PORTAL_HOST}/" 2>/dev/null)" || return 1
+    grep -q '<div id="root">' <<<"$body" || return 1
+    ! grep -qi 'portal-placeholder\|placeholder until WP-10' <<<"$body" || return 1
+    cfg="$(caddy_curl "$GAI_PORTAL_HOST" "https://${GAI_PORTAL_HOST}/config.json" 2>/dev/null)" || return 1
+    jq -e '.clientId == "gai-portal" and (.authHost | length > 0) and (.apiHost | length > 0)' <<<"$cfg" >/dev/null
   }
   netbox_https_ok() {
     local code
@@ -200,7 +203,7 @@ PY
   check "API database account is least-privilege" api_db_role_ok
   check "Batfish answers a test question"  batfish_ok
   check "NetBox API responds"              netbox_api_ok
-  check "HTTPS portal placeholder responds" portal_https_ok
+  check "HTTPS portal web shell responds" portal_https_ok
   check "HTTPS netbox responds"            netbox_https_ok
   check "HTTPS API readiness responds (/api/v1/ready)" api_ready_ok
   check "HTTP redirects to HTTPS"          http_redirect_ok

@@ -115,6 +115,46 @@ opa_gate() {
 if have opa || docker_up; then gate "G9 opa policy tests" opa_gate
 else skip "G9 opa policy tests" "opa CLI and Docker daemon not available"; fi
 
+# G10. Web design-system guard (always runs, including with --quick).
+gate "G10 web design guard" bash tools/qa/web-design-guard.sh
+
+# G11. Web lint, typecheck, Vitest coverage, Vite build & OpenAPI sync (pinned NODE_IMAGE).
+web_node_gate() {
+  local node_image rc=0
+  node_image=$(grep '^NODE_IMAGE=' deploy/versions.env | cut -d= -f2)
+  python3 -m gai.api.app --dump-openapi "$ROOT/web/.qa-openapi.json" || return 1
+  docker run --rm -u "$(id -u):$(id -g)" -v "$ROOT:/work" -w /work/web -e HOME=/tmp "$node_image" \
+    bash -lc '
+      set -euo pipefail
+      if [[ ! -d node_modules || package-lock.json -nt node_modules/.package-lock.json ]]; then
+        npm ci
+      fi
+      ./node_modules/.bin/openapi-typescript .qa-openapi.json -o .qa-schema.d.ts
+      diff -u src/api/schema.d.ts .qa-schema.d.ts
+      npm run lint
+      npm run typecheck
+      npm run test:coverage
+      npm run build
+    ' || rc=1
+  rm -f "$ROOT/web/.qa-openapi.json" "$ROOT/web/.qa-schema.d.ts"
+  return "$rc"
+}
+if (( QUICK )); then skip "G11 web lint, typecheck, unit & build" "--quick"
+elif docker_up; then gate "G11 web lint, typecheck, unit & build" web_node_gate
+else FAIL+=("G11 web lint, typecheck, unit & build (Docker daemon not reachable)"); fi
+
+# G12. Web Playwright E2E, axe-core WCAG 2.2 AA & Lighthouse >= 90 (pinned PLAYWRIGHT_IMAGE).
+web_playwright_gate() {
+  local pw_image
+  pw_image=$(grep '^PLAYWRIGHT_IMAGE=' deploy/versions.env | cut -d= -f2)
+  docker run --rm --ipc=host -u "$(id -u):$(id -g)" -v "$ROOT:/work" -w /work/web -e HOME=/tmp \
+    -e PLAYWRIGHT_BROWSERS_PATH=/ms-playwright "$pw_image" \
+    bash -lc 'set -euo pipefail; ./node_modules/.bin/playwright test && node e2e/lighthouse.mjs'
+}
+if (( QUICK )); then skip "G12 web E2E, axe & Lighthouse" "--quick"
+elif docker_up; then gate "G12 web E2E, axe & Lighthouse" web_playwright_gate
+else FAIL+=("G12 web E2E, axe & Lighthouse (Docker daemon not reachable)"); fi
+
 printf '\n================ QA SUMMARY ================\n'
 for g in "${PASS[@]}"; do printf 'PASS  %s\n' "$g"; done
 for g in "${SKIP[@]}"; do printf 'SKIP  %s\n' "$g"; done

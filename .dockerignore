@@ -1,0 +1,12 @@
+.git
+.venv
+venv
+__pycache__
+*.pyc
+.pytest_cache
+input
+web/node_modules
+web/dist
+web/coverage
+web/test-results
+web/playwright-report

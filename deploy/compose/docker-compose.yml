@@ -257,7 +257,13 @@ services:
 
   caddy:
     <<: *restart
-    image: ${CADDY_IMAGE}
+    image: gai-caddy:local
+    build:
+      context: ../..
+      dockerfile: deploy/caddy/Dockerfile
+      args:
+        NODE_IMAGE: ${NODE_IMAGE}
+        CADDY_IMAGE: ${CADDY_IMAGE}
     depends_on:
       keycloak: {condition: service_healthy}
       netbox: {condition: service_healthy}
@@ -271,7 +277,7 @@ services:
       GAI_ACME_CA: ${GAI_ACME_CA:-}
     volumes:
       - ../caddy/Caddyfile:/etc/caddy/Caddyfile:ro
-      - ../caddy/portal-placeholder:/srv/portal-placeholder:ro
+      - /run/gai/portal-config.json:/etc/caddy/portal-config.json:ro
       - /run/gai/tls-mode.caddy:/etc/caddy/tls-mode.caddy:ro
       - /run/gai/custom-tls:/etc/caddy/custom-tls:ro
       - caddy-data:/data

@@ -71,6 +71,8 @@ portal_env_defaults() {
   GAI_NETBOX_HOST="${GAI_NETBOX_HOST:-netbox.${GAI_DOMAIN}}"
   GAI_TLS_MODE="${GAI_TLS_MODE:-internal}"
   GAI_PORTAL_MFA="${GAI_PORTAL_MFA:-optional}"
+  GAI_ENV_LABEL="${GAI_ENV_LABEL:-LAB}"
+  GAI_VERSION="${GAI_VERSION:-}"
   GAI_ACME_EMAIL="${GAI_ACME_EMAIL:-}"
   GAI_ACME_CA="${GAI_ACME_CA:-}"
   TEMPORAL_UI_PORT="${TEMPORAL_UI_PORT:-8088}"
@@ -131,6 +133,28 @@ render_caddy_tls() {
   mv "$tmp" "$run_dir/tls-mode.caddy"
 }
 
+render_portal_config() {
+  local run_dir="${1:-$GAI_RUN}"
+  portal_env_defaults
+  install -d -m 755 "$run_dir"
+  local env_label="LAB"
+  [[ "${GAI_ENV_LABEL^^}" == "PROD" ]] && env_label="PROD"
+  local version="${GAI_VERSION:-}"
+  if [[ -z "$version" ]]; then
+    version="$(git -C "$GAI_ROOT" describe --tags --always 2>/dev/null || echo 0.1.0)"
+  fi
+  local tmp
+  tmp="$(mktemp "$run_dir/.portal-config.XXXXXX")"
+  chmod 644 "$tmp"
+  jq -n \
+    --arg auth "$GAI_AUTH_HOST" \
+    --arg api "$GAI_API_HOST" \
+    --arg env "$env_label" \
+    --arg ver "$version" \
+    '{authHost: $auth, apiHost: $api, clientId: "gai-portal", envLabel: $env, version: $ver}' > "$tmp"
+  mv "$tmp" "$run_dir/portal-config.json"
+}
+
 compose() {
   portal_env_defaults
   local args=(--project-directory "$GAI_ROOT/deploy/compose" -f "$COMPOSE_FILE")
@@ -142,6 +166,7 @@ compose() {
     install -d -m 700 "$boot_dir" 2>/dev/null || true
     install -d -m 755 "$boot_dir/custom-tls" 2>/dev/null || true
     [[ -f "$boot_dir/tls-mode.caddy" ]] || printf '(gai_tls) {\n\ttls internal\n}\n' > "$boot_dir/tls-mode.caddy"
+    [[ -f "$boot_dir/portal-config.json" ]] || printf '{"authHost":"%s","apiHost":"%s","clientId":"gai-portal","envLabel":"LAB","version":"0.1.0"}\n' "$GAI_AUTH_HOST" "$GAI_API_HOST" > "$boot_dir/portal-config.json"
     local boot_env="$boot_dir/.bootstrap.env"
     local tmp; tmp="$(mktemp "$boot_dir/.boot.XXXXXX" 2>/dev/null || mktemp)"
     chmod 600 "$tmp"
@@ -324,6 +349,7 @@ render_stack_env() {
   portal_env_defaults
   install -d -m 700 "$GAI_RUN"
   render_caddy_tls "$GAI_RUN"
+  render_portal_config "$GAI_RUN"
   local tmp; tmp="$(mktemp "$GAI_RUN/.stack.XXXXXX")"
   chmod 600 "$tmp"
   {

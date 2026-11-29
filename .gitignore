@@ -23,5 +23,13 @@ fwexpert/output/
 .idea/
 .vscode/
 
+# Web build, dependencies, and Playwright/Vitest outputs
+web/node_modules/
+web/dist/
+web/coverage/
+web/test-results/
+web/playwright-report/
+web/*.tsbuildinfo
+
 # Real FCR documents and their results (real IPs): never commit
 input/

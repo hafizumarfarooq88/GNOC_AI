@@ -195,12 +195,15 @@ class OidcTokenVerifier:
             raise TokenValidationError("JWT header missing kid")
 
         signing_key = self._jwks.get_signing_key(kid)
+        key_alg = getattr(signing_key, "algorithm_name", None)
+        if not isinstance(key_alg, str) or key_alg not in ALLOWED_JWT_ALGORITHMS:
+            raise TokenValidationError("Unsupported signing key algorithm")
 
         try:
             claims: dict[str, Any] = jwt.decode(
                 token,
                 signing_key.key,
-                algorithms=list(ALLOWED_JWT_ALGORITHMS),
+                algorithms=[key_alg],
                 issuer=self._settings.oidc_issuer,
                 audience=self._settings.oidc_audience,
                 leeway=_CLOCK_SKEW_SECONDS,
@@ -210,11 +213,15 @@ class OidcTokenVerifier:
                     "verify_iss": True,
                     "verify_aud": True,
                     "verify_nbf": True,
-                    "require": ["exp", "iss", "sub", "aud"],
+                    "require": ["exp", "iss", "sub", "aud", "azp"],
                 },
             )
         except jwt.PyJWTError as exc:
             raise TokenValidationError("Token claim or signature check failed") from exc
+
+        azp = claims.get("azp")
+        if not isinstance(azp, str) or azp != self._settings.oidc_authorized_party:
+            raise TokenValidationError("Token authorized party mismatch")
 
         now = self._now()
         iat = claims.get("iat")
