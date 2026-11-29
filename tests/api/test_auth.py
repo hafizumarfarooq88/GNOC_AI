@@ -249,3 +249,24 @@ def test_jwks_network_error_maps_to_401(api_settings: ApiSettings, primary_keypa
             assert resp.status_code == 401
     finally:
         jc.close()
+
+
+def test_jwks_outage_keeps_last_good_keys_and_backs_off(
+    primary_keypair: KeyPair,
+    fake_clock: FakeClock,
+    mock_jwks_server: MockJwksServer,
+    client: TestClient,
+) -> None:
+    """Regression (QA PR #14): Keycloak down after the cache expires must not log everyone out."""
+    tok = primary_keypair.mint_token()
+    assert client.get("/api/v1/me", headers=_auth_header(tok)).status_code == 200
+    assert mock_jwks_server.request_count == 1
+
+    mock_jwks_server.status_code = 503
+    fake_clock.advance(301.0)  # past the 300 s cache TTL
+    assert client.get("/api/v1/me", headers=_auth_header(tok)).status_code == 200
+    assert mock_jwks_server.request_count == 2
+    # Further requests inside the cooldown don't refetch.
+    fake_clock.advance(1.0)
+    assert client.get("/api/v1/me", headers=_auth_header(tok)).status_code == 200
+    assert mock_jwks_server.request_count == 2

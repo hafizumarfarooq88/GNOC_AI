@@ -95,3 +95,22 @@ def test_api_package_never_imports_gai_secrets_or_firewall_drivers() -> None:
                 if any(node.module == f or node.module.startswith(f + ".") for f in forbidden):
                     offenders.append(f"{py_file}: from {node.module}")
     assert not offenders, "\n".join(offenders)
+
+
+def test_ready_result_is_cached_briefly(api_settings: ApiSettings, jwks_client) -> None:
+    """Regression (QA PR #14): anonymous /ready calls can't multiply dependency probes."""
+
+    class CountingChecker(ConfigurableReadinessChecker):
+        calls = 0
+
+        def check_database(self) -> CheckState:
+            CountingChecker.calls += 1
+            return "ok"
+
+    app = create_app(
+        settings=api_settings, jwks_client=jwks_client, readiness_checker=CountingChecker()
+    )
+    with TestClient(app) as tc:
+        for _ in range(20):
+            assert tc.get("/api/v1/ready").status_code == 200
+    assert CountingChecker.calls == 1

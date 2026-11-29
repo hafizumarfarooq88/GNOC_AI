@@ -13,6 +13,7 @@ import re
 import uuid
 from typing import Any, Literal, Protocol
 
+import anyio.to_thread
 from pydantic import BaseModel
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -132,7 +133,8 @@ class AuditMiddleware:
                     },
                 )
                 try:
-                    self.writer.write(rec)
+                    # psycopg is blocking (connect + advisory lock): run it off the event loop.
+                    await anyio.to_thread.run_sync(self.writer.write, rec)
                 except Exception:  # noqa: BLE001 - must fail closed on audit failure
                     logger.error(
                         "Audit persistence failed for %s %s (%s)",

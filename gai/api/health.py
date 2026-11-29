@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import socket
+import threading
+import time
 from typing import Protocol
 
 import psycopg
@@ -14,6 +16,11 @@ from gai.api.models import CheckState, HealthResponse, ReadyChecks, ReadyRespons
 from gai.config import get_settings
 
 router = APIRouter(tags=["health"])
+
+# /ready is unauthenticated: cache the result so callers can't turn it into a flood of
+# Postgres connections and Keycloak requests. Concurrent callers wait for one probe.
+READY_CACHE_SECONDS = 5.0
+_ready_lock = threading.Lock()
 
 
 class ReadinessChecker(Protocol):
@@ -87,11 +94,18 @@ def health() -> HealthResponse:
 def ready(request: Request) -> JSONResponse:
     """Readiness probe: verifies Postgres, Keycloak, and Temporal without exposing internal details."""
     checker: ReadinessChecker = request.app.state.readiness_checker
-    checks = ReadyChecks(
-        database=checker.check_database(),
-        keycloak=checker.check_keycloak(),
-        temporal=checker.check_temporal(),
-    )
+    with _ready_lock:
+        cached: tuple[float, ReadyChecks] | None = getattr(request.app.state, "ready_cache", None)
+        now = time.monotonic()
+        if cached is not None and now - cached[0] < READY_CACHE_SECONDS:
+            checks = cached[1]
+        else:
+            checks = ReadyChecks(
+                database=checker.check_database(),
+                keycloak=checker.check_keycloak(),
+                temporal=checker.check_temporal(),
+            )
+            request.app.state.ready_cache = (now, checks)
     all_ok = checks.database == "ok" and checks.keycloak == "ok" and checks.temporal == "ok"
     payload = ReadyResponse(status="ok" if all_ok else "degraded", checks=checks)
     return JSONResponse(

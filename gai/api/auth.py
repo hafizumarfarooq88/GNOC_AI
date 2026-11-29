@@ -120,8 +120,16 @@ class JwksClient:
                 return self._keys[kid]
 
             if not cache_valid:
-                self._keys = self._fetch_jwks()
-                self._fetched_at = now
+                try:
+                    self._keys = self._fetch_jwks()
+                    self._fetched_at = now
+                except JwksUnavailableError:
+                    if not self._keys:
+                        raise
+                    # Keycloak unreachable: keep the last good keys and retry after the
+                    # cooldown instead of refetching (and holding the lock) on every request.
+                    logger.warning("Keycloak JWKS refresh failed; using cached keys")
+                    self._fetched_at = now - self._cache_ttl + self._cooldown
                 if kid in self._keys:
                     return self._keys[kid]
                 raise TokenValidationError("Unknown signing key id")
@@ -133,8 +141,11 @@ class JwksClient:
             )
             if cooldown_ok:
                 self._last_forced_refresh = now
-                self._keys = self._fetch_jwks()
-                self._fetched_at = now
+                try:
+                    self._keys = self._fetch_jwks()
+                    self._fetched_at = now
+                except JwksUnavailableError:
+                    logger.warning("Keycloak JWKS refresh failed; using cached keys")
                 if kid in self._keys:
                     return self._keys[kid]
             raise TokenValidationError("Unknown signing key id")

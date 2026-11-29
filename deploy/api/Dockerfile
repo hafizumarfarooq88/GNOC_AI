@@ -19,4 +19,7 @@ ENV PYTHONPATH=/app \
 USER gai
 EXPOSE 8000
 
-CMD ["uvicorn", "gai.api.app:app", "--host", "0.0.0.0", "--port", "8000"]
+# The api port is reachable only on the internal `core` network (not published), behind Caddy,
+# so X-Forwarded-For from that network is trusted for the audit client_ip.
+CMD ["uvicorn", "gai.api.app:app", "--host", "0.0.0.0", "--port", "8000", \
+     "--proxy-headers", "--forwarded-allow-ips", "*"]

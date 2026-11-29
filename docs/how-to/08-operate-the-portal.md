@@ -62,7 +62,7 @@ curl -sS --cacert /etc/gai/caddy-root.crt --resolve api.gai.internal:443:127.0.0
   -w '\nHTTP %{http_code}\n' https://api.gai.internal/api/v1/ready
 ```
 
-- **Purpose:** tests live connectivity from inside the `api` container to Postgres (`database`), Keycloak's signing-key endpoint (`keycloak`), and Temporal's workflow server (`temporal`). Note the response reports only `"ok"` or `"fail"` per component without exposing hostnames, passwords, or versions.
+- **Purpose:** tests live connectivity from inside the `api` container to Postgres (`database`), Keycloak's signing-key endpoint (`keycloak`), and Temporal's workflow server (`temporal`). Note the response reports only `"ok"` or `"fail"` per component without exposing hostnames, passwords, or versions. The API remembers the answer for 5 seconds, so after fixing a component wait 5 seconds before checking again.
 - **Expected:** HTTP `200` with JSON:
   ```json
   {"status":"ok","checks":{"database":"ok","keycloak":"ok","temporal":"ok"}}

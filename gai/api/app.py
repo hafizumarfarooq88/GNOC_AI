@@ -19,15 +19,40 @@ from gai.api.health import LiveReadinessChecker, ReadinessChecker
 from gai.api.health import router as health_router
 from gai.api.models import MeResponse, Principal
 from gai.api.rbac import permissions_for_roles
-from gai.logging import RedactingFilter
+from gai.logging import RedactingFilter, redact_text
+
+
+class RedactingArgsFilter(logging.Filter):
+    """Redact each string argument but keep ``record.args`` as a tuple.
+
+    uvicorn's AccessFormatter unpacks ``record.args`` (client, method, path, version, status),
+    so the message-collapsing RedactingFilter (which sets ``args = None``) breaks every access
+    log line. This filter redacts the arguments in place instead.
+    """
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        try:
+            if isinstance(record.args, tuple):
+                record.args = tuple(
+                    redact_text(a) if isinstance(a, str) else a for a in record.args
+                )
+            if isinstance(record.msg, str):
+                record.msg = redact_text(record.msg)
+        except Exception:  # noqa: BLE001 - redaction must never break logging
+            record.msg = "[log message dropped: could not be redacted]"
+            record.args = None
+        return True
 
 
 def _install_redaction_filters() -> None:
-    """Attach RedactingFilter to API and HTTP library loggers without replacing handlers."""
-    for name in ("uvicorn", "uvicorn.error", "uvicorn.access", "httpx", "httpcore"):
+    """Attach redaction filters to API and HTTP library loggers without replacing handlers."""
+    for name in ("uvicorn", "uvicorn.error", "httpx", "httpcore"):
         lgr = logging.getLogger(name)
         if not any(isinstance(f, RedactingFilter) for f in lgr.filters):
             lgr.addFilter(RedactingFilter())
+    access = logging.getLogger("uvicorn.access")
+    if not any(isinstance(f, RedactingArgsFilter) for f in access.filters):
+        access.addFilter(RedactingArgsFilter())
 
 
 def create_app(
