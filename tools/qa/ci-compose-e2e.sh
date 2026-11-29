@@ -370,23 +370,29 @@ if ! docker run --rm --ipc=host --network gai_e2e_core \
 fi
 
 echo "=== [E2E] Running OWASP ZAP baseline against live Caddy ==="
-cp "$ROOT/deploy/qa/zap-rules.tsv" "$E2E_RUN_DIR/zap-rules.tsv"
-chmod 644 "$E2E_RUN_DIR/zap-rules.tsv"
+# ZAP gets its own work dir holding only the rules and its reports: never the run dir with the stack's
+# throwaway secrets. ZAP runs as its own image user (uid 1000), which differs from the CI runner's uid,
+# so the dir is world-writable; it lives inside the 0755 run dir and is removed with it.
+ZAP_WRK="$E2E_RUN_DIR/zap-wrk"
+mkdir -p "$ZAP_WRK"
+chmod 777 "$ZAP_WRK"
+cp "$ROOT/deploy/qa/zap-rules.tsv" "$ZAP_WRK/zap-rules.tsv"
+chmod 644 "$ZAP_WRK/zap-rules.tsv"
 docker run --rm --network gai_e2e_core \
-  -v "$E2E_RUN_DIR:/zap/wrk:rw" \
+  -v "$ZAP_WRK:/zap/wrk:rw" \
   "$ZAP_IMAGE" \
   zap-baseline.py -t https://portal.gai.internal/ -c zap-rules.tsv -J zap-portal.json -I
-python3 "$ROOT/tools/qa/check_zap_report.py" "$E2E_RUN_DIR/zap-portal.json"
+python3 "$ROOT/tools/qa/check_zap_report.py" "$ZAP_WRK/zap-portal.json"
 
 docker run --rm --network gai_e2e_core \
-  -v "$E2E_RUN_DIR:/zap/wrk:rw" \
+  -v "$ZAP_WRK:/zap/wrk:rw" \
   "$ZAP_IMAGE" \
   zap-baseline.py -t https://api.gai.internal/api/v1/health -c zap-rules.tsv -J zap-api.json -I
-python3 "$ROOT/tools/qa/check_zap_report.py" "$E2E_RUN_DIR/zap-api.json"
+python3 "$ROOT/tools/qa/check_zap_report.py" "$ZAP_WRK/zap-api.json"
 
 if [[ -n "${ZAP_ARTIFACT_DIR:-}" ]]; then
   mkdir -p "$ZAP_ARTIFACT_DIR"
-  cp "$E2E_RUN_DIR/zap-portal.json" "$E2E_RUN_DIR/zap-api.json" "$ZAP_ARTIFACT_DIR/"
+  cp "$ZAP_WRK/zap-portal.json" "$ZAP_WRK/zap-api.json" "$ZAP_ARTIFACT_DIR/"
 fi
 
 echo "=== [E2E] Compose Playwright + OWASP ZAP baseline passed cleanly ==="
