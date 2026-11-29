@@ -42,6 +42,12 @@ scrape_configs:
     static_configs:
       - targets: ["alloy:12345"]
 
+  # Host textfile metrics (audit chain, backups) exposed by Alloy's prometheus.exporter.unix.
+  - job_name: gai-textfiles
+    metrics_path: /api/v0/component/prometheus.exporter.unix.gai_textfiles/metrics
+    static_configs:
+      - targets: ["alloy:12345"]
+
   - job_name: blackbox-exporter
     static_configs:
       - targets: ["blackbox-exporter:9115"]

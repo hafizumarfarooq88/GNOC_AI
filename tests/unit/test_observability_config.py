@@ -269,7 +269,7 @@ def test_prometheus_alerts_and_test_rules_cover_all_six_alerts_and_t8_absence() 
         "GaiWorkerJobFailed",
         "GaiAuditChainBroken",
         "GaiBackupStale",
-        "GaiAuthSpike",
+        "GaiCertificateExpiringSoon",
     }
 
     tests_doc = yaml.safe_load((ROOT / "deploy" / "prometheus" / "alerts_test.yml").read_text(encoding="utf-8"))
@@ -284,3 +284,29 @@ def test_prometheus_alerts_and_test_rules_cover_all_six_alerts_and_t8_absence() 
     ops_doc = (ROOT / "docs" / "how-to" / "08-operate-the-portal.md").read_text(encoding="utf-8")
     assert "What this does not catch" in ops_doc
     assert "reset-admin-password" in ops_doc
+
+
+def test_prometheus_accepts_no_pushed_samples_and_scrapes_textfiles() -> None:
+    """QA PR #20 F2: a remote-write receiver lets any core-network container forge
+    gai_audit_chain_verify_ok=1 and silence the tamper alert. Prometheus must pull only."""
+    compose_txt = (ROOT / "deploy" / "compose" / "docker-compose.yml").read_text(encoding="utf-8")
+    assert "remote-write-receiver" not in compose_txt
+    assert "remote_write" not in (ROOT / "deploy" / "alloy" / "config.alloy").read_text(encoding="utf-8")
+
+    prom = yaml.safe_load((ROOT / "deploy" / "prometheus" / "prometheus.yml").read_text(encoding="utf-8"))
+    jobs = {job["job_name"]: job for job in prom["scrape_configs"]}
+    textfiles = jobs["gai-textfiles"]
+    assert textfiles["metrics_path"] == "/api/v0/component/prometheus.exporter.unix.gai_textfiles/metrics"
+    assert textfiles["static_configs"][0]["targets"] == ["alloy:12345"]
+
+
+def test_alloy_drop_rule_matches_real_preview_lines() -> None:
+    """QA PR #20 F4: the drop rule must match the line shape jira-connection-check.py emits."""
+    alloy_cfg = (ROOT / "deploy" / "alloy" / "config.alloy").read_text(encoding="utf-8")
+    m = re.search(r'stage\.drop \{.*?expression\s*=\s*"((?:[^"\\]|\\.)*)"', alloy_cfg, re.S)
+    assert m is not None
+    pattern = re.compile(m.group(1).encode().decode("unicode_escape"))
+    assert pattern.search('PREVIEW {"rows": [{"value": "x"}]}')
+    assert pattern.search('    | PREVIEW {"rows": []}')
+    assert not pattern.search("STEP {\"id\": \"auth\"}")
+    assert not pattern.search("Rendering previews for dashboard")

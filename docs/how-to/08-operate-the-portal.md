@@ -396,9 +396,9 @@ sudo docker compose -f deploy/compose/docker-compose.yml exec grafana grafana cl
 | `GaiServiceDown` | `critical` | Target `up == 0`, Blackbox `probe_success == 0`, or `gai_netbox_rq_workers == 0` for 1m | Run `sudo gaictl status`, `sudo gaictl doctor`, and inspect `sudo gaictl logs <service>` (`netbox-worker` if RQ count is 0) |
 | `GaiApiHighErrorRate` | `warning` | API `5xx` error ratio > 5% over 5m | Inspect `GAI Logs Explorer` (`compose_service="api"`) and `sudo gaictl logs api` |
 | `GaiWorkerJobFailed` | `warning` | Worker activity completed with `failed`, `interrupted`, or `refused` | Check worker logs and `gai.script_executions` ledger rows for the failing `script` |
-| `GaiAuditChainBroken` | `critical` | Audit chain verification failed (`0`) or last verification > 26h old | Run `sudo gaictl audit-verify --json` and inspect `journalctl -u gai-audit-chain-verify.service` |
-| `GaiBackupStale` | `warning` | Backup enabled (`gai_backup_enabled == 1`) with last success > 26h old | Check host backup timer logs and disk space under `/var/lib/gai/backups` |
-| `GaiAuthSpike` | `warning` | API `4xx` responses > 0.5 req/s over 5m | Review Keycloak events and `caddy`/`api` logs for credential stuffing or misconfigured clients |
+| `GaiAuditChainBroken` | `critical` | Audit chain verification failed (`0`), last verification > 26h old, or the metric is missing (job never ran or `audit_chain.prom` was deleted) | Run `sudo gaictl audit-verify --json` and inspect `journalctl -u gai-audit-chain-verify.service` |
+| `GaiBackupStale` | `warning` | Backup enabled (`gai_backup_enabled == 1`) and the last success is > 26h old, the last run failed, or no success was ever recorded | Check host backup timer logs and disk space under `/var/lib/gai/backups` |
+| `GaiCertificateExpiringSoon` | `warning` | The HTTPS certificate Caddy serves expires within 14 days | With ACME, check `sudo gaictl logs caddy` for renewal errors (DNS, port 80/443 reachability). With a custom certificate, install the renewed one and run `sudo ./install.sh --upgrade` |
 
 ### H5. What this does not catch
 

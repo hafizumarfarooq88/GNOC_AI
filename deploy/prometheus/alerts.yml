@@ -38,31 +38,34 @@ groups:
         expr: >-
           gai_audit_chain_verify_ok == 0
           or (time() - gai_audit_chain_verify_timestamp_seconds) > 93600
+          or absent(gai_audit_chain_verify_ok)
         for: 5m
         labels:
           severity: critical
         annotations:
           summary: "GAI audit hash chain broken or verification stale"
           description: >-
-            gai_audit_chain_verify_ok is 0 (hash chain verification failed) or the last
-            verification run is older than 26 hours (93600s).
+            gai_audit_chain_verify_ok is 0 (hash chain verification failed), the last
+            verification run is older than 26 hours (93600s), or the metric is missing.
 
       - alert: GaiBackupStale
         expr: >-
-          gai_backup_enabled == 1
-          and (time() - gai_backup_last_success_timestamp_seconds) > 93600
+          (gai_backup_enabled == 1
+            and on() (time() - gai_backup_last_success_timestamp_seconds) > 93600)
+          or (gai_backup_enabled == 1 and on() gai_backup_last_run_ok == 0)
+          or (gai_backup_enabled == 1 unless on() gai_backup_last_success_timestamp_seconds)
         for: 15m
         labels:
           severity: warning
         annotations:
           summary: "GAI automated backup is older than 26 hours"
-          description: "No successful backup has been recorded in the last 26 hours while backups are enabled."
+          description: "Backups are enabled but the last success is older than 26 hours, the last run failed, or no success was ever recorded."
 
-      - alert: GaiAuthSpike
-        expr: sum(rate(gai_http_requests_total{route=~"/api/v1/.*",status_class="4xx"}[5m])) > 0.5
-        for: 5m
+      - alert: GaiCertificateExpiringSoon
+        expr: (probe_ssl_earliest_cert_expiry{job="blackbox-tls"} - time()) < 14 * 86400
+        for: 1m
         labels:
           severity: warning
         annotations:
-          summary: "High rate of 4xx API authentication/authorization failures"
-          description: "Rate of 4xx responses across GAI API routes exceeded 0.5 req/s over 5 minutes."
+          summary: "GAI HTTPS certificate expires within 14 days ({{ $labels.instance }})"
+          description: "The certificate Caddy serves expires in less than 14 days. Renewal has failed or the custom certificate needs replacing."

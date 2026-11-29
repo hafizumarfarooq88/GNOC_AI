@@ -39,7 +39,7 @@ loki.process "gai_redaction" {
   // Drop or suppress transient sample preview streams and cookie endpoints before Loki ingestion.
   stage.drop {
     source              = "log"
-    expression          = "(?i)(/auth/cookie|PREVIEW\\s+[:=])"
+    expression          = "(?i)(/auth/cookie|(^|\\|\\s)PREVIEW\\s)"
     drop_counter_reason = "sensitive_log_line"
   }
 
@@ -75,23 +75,12 @@ loki.write "local_loki" {
   }
 }
 
-// Export host-written Prometheus textfiles (/var/lib/gai-jobs/metrics -> /var/lib/gai/metrics:ro)
-// such as audit_chain.prom and backup.prom directly to Prometheus via remote_write.
+// Expose host-written Prometheus textfiles (/var/lib/gai-jobs/metrics -> /var/lib/gai/metrics:ro),
+// such as audit_chain.prom and backup.prom. Prometheus scrapes this exporter (job gai-textfiles);
+// Prometheus runs without a remote-write receiver, so no container can push forged samples.
 prometheus.exporter.unix "gai_textfiles" {
   set_collectors = ["textfile"]
   textfile {
     directory = "/var/lib/gai/metrics"
-  }
-}
-
-prometheus.scrape "gai_textfiles" {
-  targets         = prometheus.exporter.unix.gai_textfiles.targets
-  scrape_interval = "15s"
-  forward_to      = [prometheus.remote_write.local_prometheus.receiver]
-}
-
-prometheus.remote_write "local_prometheus" {
-  endpoint {
-    url = "http://prometheus:9090/api/v1/write"
   }
 }
