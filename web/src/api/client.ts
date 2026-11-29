@@ -4,6 +4,7 @@ import type { components, paths } from "./schema";
 export type MeResponse = components["schemas"]["MeResponse"];
 export type ReadyResponse = components["schemas"]["ReadyResponse"];
 export type HealthResponse = components["schemas"]["HealthResponse"];
+export type GaiApiClient = ReturnType<typeof createGaiApiClient>;
 
 export function createGaiApiClient(baseUrl: string, getAccessToken: () => string | null) {
   const cleanBase = baseUrl.replace(/\/+$/, "");

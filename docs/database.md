@@ -75,6 +75,14 @@ These hold no matter which code writes to the database. Each has a test in `test
   `EXPECTED_GAI_API_TABLE_PRIVILEGES` in `tests/db/test_api_role.py` (and
   `EXPECTED_GAI_WORKER_TABLE_PRIVILEGES` in `tests/db/test_worker_role.py`). Never use
   `ALTER DEFAULT PRIVILEGES` or grant ownership to `gai_api` or `gai_worker`.
+- **External integrations (`gai.integration_settings`, `gai.integration_checks`).** Saving settings or
+  replacing an API token increments `version` and resets `enabled = false` in one transaction. Enabling a
+  connection is enforced by both API and a `BEFORE INSERT OR UPDATE` trigger requiring the latest
+  append-only `gai.integration_checks` row for `(integration_id, version)` to have `outcome = 'passed'`.
+  In Release 1, a partial unique index allows at most one enabled `ticketing` integration.
+  `gai_api` receives `SELECT, INSERT, UPDATE` on `gai.integration_settings` (plus sequence `USAGE`) and
+  **`SELECT` only** on `gai.integration_checks` so the API cannot forge a passed check; only scripts running
+  as `gai_worker` insert into `gai.integration_checks`.
 - **Valkey Pub/Sub live stream semantics (not replayed).** The Temporal worker publishes live step
   lines to Valkey Pub/Sub channels using the `gai:run:` prefix (`gai:run:<run_id>`). Because Valkey
   Pub/Sub channels are server-wide across database numbers (ignoring DB selection) and fire-and-forget,

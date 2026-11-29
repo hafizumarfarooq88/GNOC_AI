@@ -8,6 +8,8 @@ function extractOpenApiStatusValues(schemaDts: string): string[] {
     /HealthResponse:\s*\{[\s\S]*?status\??:\s*([^;]+);/g,
     /ReadyResponse:\s*\{[\s\S]*?status:\s*([^;]+);/g,
     /ReadyChecks:\s*\{([\s\S]*?)\n\s*\};/g,
+    /IntegrationCardView:\s*\{[\s\S]*?status:\s*([^;]+);/g,
+    /CheckSummaryResponse:\s*\{[\s\S]*?outcome:\s*([^;]+);/g,
   ];
   for (const re of blocks) {
     for (const match of schemaDts.matchAll(re)) {
@@ -40,6 +42,15 @@ describe("status badge mapping (design-system §9.1)", () => {
       "ok",
       "fail",
       "degraded",
+      "not_configured",
+      "saved_not_checked",
+      "connected",
+      "check_failed",
+      "token_expires_soon",
+      "disabled",
+      "pass",
+      "warn",
+      "skipped",
       "Implemented",
       "Already allowed",
       "Closed",

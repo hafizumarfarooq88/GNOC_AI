@@ -46,6 +46,8 @@ EXPECTED_GAI_API_TABLE_PRIVILEGES: dict[str, frozenset[str]] = {
     "settings": frozenset({"SELECT"}),
     "knowledge_chunks": frozenset({"SELECT"}),
     "worker_idempotency": frozenset({"SELECT"}),
+    "integration_settings": frozenset({"SELECT", "INSERT", "UPDATE"}),
+    "integration_checks": frozenset({"SELECT"}),
     "alembic_version": frozenset(),
 }
 
@@ -159,7 +161,10 @@ def test_gai_api_exact_privileges_match_expected_table() -> None:
         actual.setdefault(str(tbl), set()).add(str(priv))
 
     assert {k: frozenset(v) for k, v in actual.items()} == EXPECTED_GAI_API_TABLE_PRIVILEGES
-    assert {(str(s), str(p)) for s, p in seq_rows} == {("audit_log_id_seq", "USAGE")}
+    assert {(str(s), str(p)) for s, p in seq_rows} == {
+        ("audit_log_id_seq", "USAGE"),
+        ("integration_settings_id_seq", "USAGE"),
+    }
 
     # Also verify gai_api has zero UPDATE or SELECT privileges on any sequence in schema gai.
     with psycopg.connect(_clean_pg_url(URL)) as conn:

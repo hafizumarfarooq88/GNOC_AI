@@ -45,6 +45,8 @@ or 2 (some devices failed).
 | `netbox-devices-sync.py` | No (writes NetBox) | Logs in to every device in the inventory (`~/.config/gai/devices.toml`), reads it and updates NetBox from it (interfaces, addresses, DMZs, VLANs); records each device's name; never approves shared networks | On a timer every 30 minutes, and after adding a device (how-to 07) |
 | `fcr-inbox-poll.py` | No | Processes each new FCR .docx in the inbox folder: reads and checks it, asks NetBox which devices its addresses are on, runs `run-all-asa-fcr-steps.py` on each ASA on the path, writes a summary per FCR, files the document in `processed/` or `failed/` | On a timer every minute (how-to 07) |
 | `gai-audit-chain-verify.py` | No | Walks `gai.audit_log` in `chain_seq` order, recomputes every row's canonical JSON and `row_hash`, checks for gaps and tail truncation against `/var/lib/gai-jobs/audit-chain-anchor.json`, and exits 1 naming the first broken row | Daily on a timer (`gai-audit-chain-verify.timer`), and before audits or after a restore |
+| `jira-connection-check.py` | No | Verifies Jira Cloud connectivity, credentials (`gai.secrets`), project, request type, mapped fields, JQL, sample ticket preview (stream-only), and WP-13 permissions; records non-secret check steps in `gai.integration_checks` | On demand from Admin -> External Integrations or manually by an engineer |
+| `jira-fields-collect.py` | No | Lists Jira Cloud custom/standard fields, project issue types, and workflow statuses for admin field-mapping pickers | When clicking Refresh fields in Admin -> External Integrations or manually by an engineer |
 
 ## Manual FCR runbook without AI (target, filled in as scripts are built)
 

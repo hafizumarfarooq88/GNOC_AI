@@ -9,6 +9,7 @@ test_authz_allows_health_and_approval_queries if {
 	authz.allow with input as {"method": "GET", "path": ["v1", "data", "gai", "approval", "allow"]}
 	authz.allow with input as {"method": "POST", "path": ["v1", "data", "gai", "approval", "allow"]}
 	authz.allow with input as {"method": "POST", "path": ["v1", "data", "gai", "approval", "deny"]}
+	authz.allow with input as {"method": "POST", "path": ["v1", "data", "gai", "integrations", "allow"]}
 }
 
 test_authz_denies_policy_put_and_delete if {

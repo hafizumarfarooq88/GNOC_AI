@@ -1,0 +1,12 @@
+[
+  {
+    "id": "10100",
+    "name": "Firewall Change Request",
+    "statuses": [
+      {"id": "1", "name": "Open"},
+      {"id": "2", "name": "In Review"},
+      {"id": "3", "name": "Business Approved"},
+      {"id": "4", "name": "Done"}
+    ]
+  }
+]

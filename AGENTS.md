@@ -56,8 +56,15 @@ and ask; do not pick one yourself.
   configs in code, tests, fixtures, docs, commit messages or logs. Use `192.0.2.0/24`,
   `198.51.100.0/24`, `203.0.113.0/24` and `*.example.com`. Recorded FMC/ASA outputs must be
   sanitized with `tools/qa/sanitize_fixture.py` (WP-01 T2 creates it) before committing.
-- **Credentials only through `gai.secrets`.** Never read OpenBao, `/run/gai` or `gai.env`
-  directly, never print or log a credential, never put one in a URL or exception message.
+- **Credentials only through `gai.secrets` (write-only exception in `gai.integrations.secret_sink`).**
+  Never read OpenBao, `/run/gai` or `gai.env` directly, never print or log a credential, never put
+  one in a URL or exception message. The sole write-only exception is `gai/integrations/secret_sink.py`
+  writing `secret/data/gai/creds/ticketing-*` via `BAO_API_WRITE_TOKEN_FILE` (`create`/`update`
+  capabilities only); `gai/api` must never import `gai.secrets`.
+- **Adding a ticketing provider:** Implement `gai.ticketing.base.TicketingProvider` in a new subpackage
+  under `gai/ticketing/<provider>/` and register it in `gai/ticketing/__init__.py`. Code outside
+  `gai/ticketing/` and `scripts/` must only talk to `gai.ticketing.base` (`list_providers`,
+  `get_provider`, and neutral `STANDARD_FCR_FIELDS`), enforced by `tests/guards/test_ticketing_boundary.py`.
 - **Do not touch the installed stack.** Never run `install.sh`, `gaictl`, `docker compose`
   against `/opt/gai`, or anything with `sudo`, unless the task says so. Develop in your own
   clone (for example `~/dev/gnoc_ai`).

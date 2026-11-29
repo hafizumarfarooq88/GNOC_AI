@@ -65,6 +65,19 @@ export const STATUS_BADGE_MAP: Readonly<Record<string, StatusEntry>> = {
   fail: entry("Fail", "critical", XCircle),
   degraded: entry("Degraded", "warning", AlertTriangle),
 
+  // External Integrations & Connection Check states (WP-10 T11)
+  not_configured: entry("Not configured", "neutral", MinusCircle),
+  saved_not_checked: entry("Saved, not checked", "info", Info),
+  connected: entry("Connected", "healthy", CheckCircle2),
+  check_failed: entry("Check failed", "critical", XCircle),
+  token_expires_soon: entry("Token expires soon", "warning", AlertTriangle),
+  disabled: entry("Disabled", "neutral", MinusCircle),
+  pass: entry("Pass", "healthy", CheckCircle2),
+  passed: entry("Passed", "healthy", CheckCircle2),
+  warn: entry("Warning", "warning", AlertTriangle),
+  failed: entry("Failed", "critical", XCircle),
+  skipped: entry("Skipped", "neutral", MinusCircle),
+
   // Healthy / verified
   implemented: entry("Implemented", "healthy", CheckCircle2),
   "already allowed": entry("Already allowed", "healthy", CheckCircle2),

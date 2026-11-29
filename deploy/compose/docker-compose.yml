@@ -10,6 +10,8 @@ networks:
     name: gai_core
   netbox:
     name: gai_netbox
+  events:
+    name: gai_events
 
 volumes:
   postgres-data:
@@ -63,7 +65,7 @@ services:
       VALKEY_PASSWORD: ${VALKEY_PASSWORD:?run via gaictl}
     volumes:
       - valkey-data:/data
-    networks: [netbox]
+    networks: [netbox, events]
     mem_limit: 512m
     cpus: 0.5
     healthcheck:
@@ -236,6 +238,7 @@ services:
         BASE_IMAGE: ${PYTHON_BASE_IMAGE}
     depends_on:
       postgres: {condition: service_healthy}
+      valkey: {condition: service_healthy}
       keycloak: {condition: service_healthy}
       temporal: {condition: service_healthy}
     environment:
@@ -244,8 +247,19 @@ services:
       GAI_OIDC_JWKS_URL: http://keycloak:8080/realms/gai/protocol/openid-connect/certs
       GAI_OIDC_AUDIENCE: gai-api
       GAI_TEMPORAL_ADDRESS: temporal:7233
+      GAI_TEMPORAL_NAMESPACE: gai
+      GAI_TEMPORAL_TASK_QUEUE: gai-scripts
+      GAI_VALKEY_HOST: valkey
+      GAI_VALKEY_PORT: "6379"
+      GAI_VALKEY_PASSWORD: ${VALKEY_PASSWORD:?run via gaictl}
+      BAO_ADDR: http://openbao:8200
+      BAO_API_WRITE_TOKEN_FILE: /run/gai/bao-api-secret-write.token
+      GAI_JIRA_ALLOWED_HOSTS: ${GAI_JIRA_ALLOWED_HOSTS:-}
+      GAI_JIRA_CA_BUNDLE: ${GAI_JIRA_CA_BUNDLE:-}
       GAI_CORS_ORIGINS: https://${GAI_PORTAL_HOST:-portal.gai.internal}
-    networks: [core]
+    volumes:
+      - /run/gai/bao-api-secret-write.token:/run/gai/bao-api-secret-write.token:ro
+    networks: [core, events]
     mem_limit: 512m
     cpus: 1.0
     healthcheck:

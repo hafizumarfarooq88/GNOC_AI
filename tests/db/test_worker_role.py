@@ -48,6 +48,8 @@ EXPECTED_GAI_WORKER_TABLE_PRIVILEGES: dict[str, frozenset[str]] = {
     "settings": frozenset(),
     "knowledge_chunks": frozenset(),
     "worker_idempotency": frozenset({"SELECT", "INSERT", "UPDATE"}),
+    "integration_settings": frozenset({"SELECT"}),
+    "integration_checks": frozenset({"SELECT", "INSERT"}),
     "alembic_version": frozenset(),
 }
 
@@ -158,7 +160,10 @@ def test_gai_worker_exact_privileges_match_expected_table() -> None:
         actual.setdefault(str(tbl), set()).add(str(priv))
 
     assert {k: frozenset(v) for k, v in actual.items()} == EXPECTED_GAI_WORKER_TABLE_PRIVILEGES
-    assert {(str(s), str(p)) for s, p in seq_rows} == {("audit_log_id_seq", "USAGE")}
+    assert {(str(s), str(p)) for s, p in seq_rows} == {
+        ("audit_log_id_seq", "USAGE"),
+        ("integration_checks_id_seq", "USAGE"),
+    }
 
 
 def test_gai_worker_idempotency_and_audit_chain_insert_end_to_end() -> None:

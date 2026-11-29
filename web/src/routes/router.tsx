@@ -33,6 +33,49 @@ const AboutPage = lazy(() => import("@/pages/AboutPage").then((m) => ({ default:
 const ComingSoonPage = lazy(() =>
   import("@/pages/ComingSoonPage").then((m) => ({ default: m.ComingSoonPage })),
 );
+const AdminLayout = lazy(() =>
+  import("@/features/admin/AdminLayout").then((m) => ({ default: m.AdminLayout })),
+);
+const ExternalIntegrationsPage = lazy(() =>
+  import("@/features/admin/ExternalIntegrationsPage").then((m) => ({
+    default: m.ExternalIntegrationsPage,
+  })),
+);
+const TicketingConnectionPage = lazy(() =>
+  import("@/features/admin/TicketingConnectionPage").then((m) => ({
+    default: m.TicketingConnectionPage,
+  })),
+);
+
+function ExternalIntegrationsRouteView() {
+  const navigate = useNavigate();
+  return (
+    <AdminLayout onNavigateIntegrations={() => void navigate({ to: "/system/admin/integrations" })}>
+      <ExternalIntegrationsPage
+        onConfigureTicketing={(provider) =>
+          void navigate({ to: `/system/admin/integrations/ticketing/${encodeURIComponent(provider)}` })
+        }
+      />
+    </AdminLayout>
+  );
+}
+
+function TicketingConnectionRouteView() {
+  const navigate = useNavigate();
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const prefix = "/system/admin/integrations/ticketing/";
+  const provider = decodeURIComponent(
+    pathname.startsWith(prefix) ? pathname.slice(prefix.length).split("/")[0] || "jira_cloud" : "jira_cloud",
+  );
+  return (
+    <AdminLayout onNavigateIntegrations={() => void navigate({ to: "/system/admin/integrations" })}>
+      <TicketingConnectionPage
+        provider={provider}
+        onBack={() => void navigate({ to: "/system/admin/integrations" })}
+      />
+    </AdminLayout>
+  );
+}
 
 function ShellRoot() {
   const { status, config, me, errorMessage, signIn, signOut, refreshProfile } = useAuth();
@@ -363,11 +406,17 @@ const routes = [
   createRoute({
     getParentRoute: () => rootRoute,
     path: "/system/admin",
-    component: makeComingSoonRoute(
-      "Admin console — External Integrations",
-      "Coming in WP-10 T11",
-      "External Integrations (Jira Cloud connection setup) arrives in WP-10 T11.",
-    ),
+    component: ExternalIntegrationsRouteView,
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/system/admin/integrations",
+    component: ExternalIntegrationsRouteView,
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/system/admin/integrations/ticketing/$provider",
+    component: TicketingConnectionRouteView,
   }),
   createRoute({
     getParentRoute: () => rootRoute,

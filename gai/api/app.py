@@ -12,13 +12,26 @@ from typing import Annotated, Any
 from fastapi import Depends, FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 
-from gai.api.audit import AuditMiddleware, AuditWriter
+from gai.api.admin import (
+    IntegrationScriptRunnerProtocol,
+    RunEventStreamProtocol,
+    TemporalIntegrationScriptRunner,
+    ValkeyRunEventStream,
+)
+from gai.api.admin import router as admin_integrations_router
+from gai.api.audit import AuditMiddleware, AuditWriter, DbAuditWriter
 from gai.api.auth import JwksClient, OidcTokenVerifier, get_current_user
 from gai.api.config import ApiSettings, get_api_settings
 from gai.api.health import LiveReadinessChecker, ReadinessChecker
 from gai.api.health import router as health_router
 from gai.api.models import MeResponse, Principal
 from gai.api.rbac import permissions_for_roles
+from gai.integrations import (
+    IntegrationStoreProtocol,
+    OpenBaoWriteOnlySecretSink,
+    PostgresIntegrationStore,
+    SecretSinkProtocol,
+)
 from gai.logging import RedactingFilter, redact_text
 
 
@@ -61,6 +74,10 @@ def create_app(
     jwks_client: JwksClient | None = None,
     audit_writer: AuditWriter | None = None,
     readiness_checker: ReadinessChecker | None = None,
+    integration_store: IntegrationStoreProtocol | None = None,
+    secret_sink: SecretSinkProtocol | None = None,
+    script_runner: IntegrationScriptRunnerProtocol | None = None,
+    event_stream: RunEventStreamProtocol | None = None,
 ) -> FastAPI:
     """Build and configure the FastAPI application instance."""
     _install_redaction_filters()
@@ -74,6 +91,14 @@ def create_app(
     )
     verifier = OidcTokenVerifier(cfg, jwks)
     checker: ReadinessChecker = readiness_checker or LiveReadinessChecker(cfg, jwks)
+    effective_audit_writer = audit_writer or DbAuditWriter()
+    effective_store = integration_store or PostgresIntegrationStore()
+    effective_sink = secret_sink or OpenBaoWriteOnlySecretSink(
+        bao_addr=cfg.bao_addr,
+        token_file=cfg.bao_api_write_token_file,
+    )
+    effective_runner = script_runner or TemporalIntegrationScriptRunner(cfg)
+    effective_stream = event_stream or ValkeyRunEventStream(cfg)
 
     @asynccontextmanager
     async def _lifespan(_: FastAPI) -> AsyncIterator[None]:
@@ -96,9 +121,14 @@ def create_app(
     application.state.jwks_client = jwks
     application.state.verifier = verifier
     application.state.readiness_checker = checker
+    application.state.audit_writer = effective_audit_writer
+    application.state.integration_store = effective_store
+    application.state.secret_sink = effective_sink
+    application.state.script_runner = effective_runner
+    application.state.event_stream = effective_stream
 
     # Middleware order: CORSMiddleware outermost, AuditMiddleware wrapping routing & exceptions.
-    application.add_middleware(AuditMiddleware, writer=audit_writer)
+    application.add_middleware(AuditMiddleware, writer=effective_audit_writer)
     application.add_middleware(
         CORSMiddleware,
         allow_origins=list(cfg.cors_origins),
@@ -108,6 +138,7 @@ def create_app(
     )
 
     application.include_router(health_router, prefix="/api/v1")
+    application.include_router(admin_integrations_router, prefix="/api/v1")
 
     @application.get("/api/v1/me", response_model=MeResponse, tags=["auth"])
     def read_me(
