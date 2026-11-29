@@ -4,7 +4,7 @@
 | --- | --- |
 | Master plan | [PORTAL-PLAN.md](PORTAL-PLAN.md), Phase 0 |
 | Planned by | Claude |
-| Built by | **Antigravity, every task (T1–T9, T11)** |
+| Built by | **Antigravity, every task (T1–T9, T11, T12)** |
 | Audited and fixed by | Claude, against `docs/qa/QA_AUDIT.md` (B1–B10); Claude fixes code errors and bugs |
 | Escalated to Claude | None (record task, reason and date here if Antigravity fails a task or Hafiz asks Claude to build it) |
 | Prerequisite | Lab VM resized to 8 vCPU / 32 GB RAM / 200 GB disk (full stack decided 2026-11-15) |
@@ -26,7 +26,8 @@ T1 (stack: Caddy, Keycloak, Temporal) ─┬─ T3 (API skeleton) ─┬─ T4 (
 T2 (audit chain migration) ────────────┤                     └─ T6 (worker)  ───┼─ T10 lab gate
 T5 (observability) ────────────────────┘                                         │
 T7 (CI: web + security gates) ── T8 (backup/restore) ── T9 (docs) ───────────────┤
-T3 + T4 + T6 ── T11 (Admin console: External Integrations, Jira Cloud) ──────────┘
+T3 ── T12 (least-privilege database account for the API) ──┐                    │
+T3 + T4 + T6 + T12 ── T11 (Admin console: External Integrations, Jira Cloud) ────┘
 ```
 
 ---
@@ -204,6 +205,53 @@ audit chain intact (T2 verify passes), and NetBox data. RPO 15 min with WAL arch
 - `docs/how-to/08-operate-the-portal.md`, sections "External Integrations" and "Connect Jira
   Cloud" (T11): what each card means, create the API token, fill in the page, run the check, what each failed check means, replace an expiring token.
 
+## T12 — Least-privilege database account for the API (Antigravity)
+
+Added 2026-11-29 from the T3 audit (`docs/qa/audits/WP-10-T03.md`, finding F6). **Build it before
+T11**, the first task in which the API saves data.
+
+**Why:** the API connects to Postgres as `gai`, the owner of the `gai` schema. An owner can run
+`ALTER TABLE … DISABLE TRIGGER`, `TRUNCATE` or `DROP`, so a bug or a compromise of the API, the
+first network-facing service with database access, could switch off the rules that make the
+audit log append-only and approved plans unchangeable (migrations 0003, 0004). The API gets its
+own account that can only do what its endpoints need. Migrations and the scripts keep using `gai`.
+
+**Files:** `install.sh` (database setup), `deploy/lib.sh` (new secret), `deploy/compose/docker-compose.yml`
+(the `api` service), `db/migrations/versions/00NN_api_role_grants.py` (next free number,
+`down_revision` = current head), `bin/gaictl` (doctor check), `tests/db/test_api_role.py`,
+`tests/unit/test_portal_stack_config.py`, `docs/database.md`, `docs/how-to/08-operate-the-portal.md`.
+
+- **Login role:** the installer creates `gai_api` (`LOGIN`, `NOSUPERUSER`, `NOCREATEDB`,
+  `NOCREATEROLE`, `NOINHERIT`, `NOBYPASSRLS`) next to the existing roles, with a new generated
+  secret `GAI_API_DB_PASSWORD` in OpenBao (same pattern as `GAI_DB_PASSWORD`). On `--upgrade` an
+  existing install gets the role and the secret; re-running changes nothing.
+- **Grants, in a migration** (run as `gai`, so it grants and never creates roles; it stops with a
+  clear message if `gai_api` doesn't exist yet): `USAGE` on schema `gai`; `SELECT` on the existing
+  tables and views; `INSERT` on `gai.audit_log` and `USAGE` on the sequences that insert needs.
+  Nothing else: no `UPDATE`, `DELETE`, `TRUNCATE`, `TRIGGER`, `REFERENCES`, no `CREATE` on the
+  schema, never the owner of anything. `downgrade()` revokes them.
+- **Rule for every later migration** (added to `docs/database.md` and `AGENTS.md`): a migration
+  that adds a table states the `gai_api` grants it needs, explicitly; no `ALTER DEFAULT
+  PRIVILEGES`. `tests/db/test_api_role.py` compares the role's actual privileges on every table
+  in schema `gai` with an expected table kept in that test, so a new table without a decision, or
+  a grant nobody asked for, fails the test.
+- **The API uses it:** the `api` service's `GAI_DATABASE_URL` uses `gai_api` and
+  `GAI_API_DB_PASSWORD`. The `gai` password is no longer given to the `api` container.
+- **`gaictl doctor`:** new check "API database account is least-privilege": `gai_api` exists, is
+  not a superuser and owns nothing.
+
+**Acceptance criteria**
+1. Connected as `gai_api`, a test can `SELECT` from the tables and `INSERT` an audit row (the
+   chain trigger still fills `prev_hash` and `row_hash`), and is refused for `UPDATE` / `DELETE` /
+   `TRUNCATE` on `audit_log`, `ALTER TABLE … DISABLE TRIGGER`, `CREATE TABLE`, `DROP`, and writing
+   to an approved plan.
+2. The privilege test fails if a table in `gai` has no entry in the expected grants, or if
+   `gai_api` has a privilege the table doesn't list.
+3. Fresh install and `--upgrade` both end with `gaictl doctor` all OK, `/api/v1/ready` reports
+   `database: ok`, and the `api` container's environment has no `GAI_DB_PASSWORD`.
+4. Migration up → down → up works; running the installer twice changes nothing; `shellcheck`
+   clean.
+
 ## T11 — Admin console: External Integrations and Jira Cloud connection setup (Antigravity)
 
 Added 2026-11-28 (PORTAL-PLAN §11 items 23 and 24). **Scope:** the Admin console under System →
@@ -214,7 +262,8 @@ the connection through its REST API. **Out of scope (WP-13, deferred):** creatin
 from tickets, polling, webhooks, status write-back, comments and attachments. T11 only reads from
 Jira, and only to prove the settings work.
 
-**Depends on:** T3 (API), T4 (web shell), T6 (worker; the check runs as a script).
+**Depends on:** T3 (API), T4 (web shell), T6 (worker; the check runs as a script), T12 (the API's
+least-privilege database account; T11 grants `gai_api` exactly the writes it needs on its new tables).
 
 **Files:**
 - `db/migrations/versions/00NN_integration_settings.py`: the next free revision at build time,
@@ -429,7 +478,7 @@ the field list, issue types and statuses that fill the page's pickers (**Refresh
 
 Start with **T2**: it needs only Postgres, so it can run before the lab VM is resized. T1 waits
 for the resize (Prerequisite above). Order after T2: T5, T7, then T1 (after the resize), T3, T4,
-T6, T11, T8, T9. For each later task reuse this prompt with the task, branch and plan file changed.
+T6, T12, T11, T8, T9 (T12 can also run straight after T3). For each later task reuse this prompt with the task, branch and plan file changed.
 
 > Read `AGENTS.md`, `CLAUDE.md`, `docs/workpackages/README.md`, `docs/workpackages/PORTAL-PLAN.md`,
 > `docs/workpackages/WP-10-portal-platform.md`, `docs/design/design-system.md` and
