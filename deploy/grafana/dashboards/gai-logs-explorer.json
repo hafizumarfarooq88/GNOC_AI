@@ -1,0 +1,50 @@
+{
+  "uid": "gai-logs-explorer",
+  "title": "GAI Logs Explorer",
+  "tags": ["gai", "logs", "loki"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "panels": [
+    {
+      "id": 1,
+      "type": "timeseries",
+      "title": "Log Line Rate by Service",
+      "gridPos": { "h": 6, "w": 12, "x": 0, "y": 0 },
+      "datasource": { "type": "loki", "uid": "gai-loki" },
+      "targets": [
+        {
+          "expr": "sum by (compose_service) (rate({compose_service=~\".+\"}[1m]))",
+          "legendFormat": "{{compose_service}}"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "Error / Warning Log Rate",
+      "gridPos": { "h": 6, "w": 12, "x": 12, "y": 0 },
+      "datasource": { "type": "loki", "uid": "gai-loki" },
+      "targets": [
+        {
+          "expr": "sum by (compose_service) (rate({compose_service=~\".+\"} |~ \"(?i)(error|exception|traceback|critical)\" [5m]))",
+          "legendFormat": "{{compose_service}}"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "logs",
+      "title": "Redacted Service Logs",
+      "gridPos": { "h": 14, "w": 24, "x": 0, "y": 6 },
+      "datasource": { "type": "loki", "uid": "gai-loki" },
+      "targets": [
+        {
+          "expr": "{compose_service=~\"api|worker|caddy|keycloak|temporal|postgres|netbox\"}",
+          "legendFormat": "{{compose_service}}"
+        }
+      ]
+    }
+  ]
+}

@@ -23,6 +23,7 @@ GAI_SECRETS=(
   NETBOX_DB_PASSWORD VALKEY_PASSWORD NETBOX_SECRET_KEY NETBOX_API_TOKEN_PEPPER
   NETBOX_ADMIN_PASSWORD KEYCLOAK_DB_PASSWORD TEMPORAL_DB_PASSWORD KEYCLOAK_ADMIN_PASSWORD
   KEYCLOAK_ADMIN_CLIENT_SECRET GAI_ADMIN_PASSWORD KEYCLOAK_API_CLIENT_SECRET
+  GRAFANA_ADMIN_PASSWORD KEYCLOAK_GRAFANA_CLIENT_SECRET
 )
 
 GAI_ROLES=(gai-engineer gai-senior gai-principal gai-hod gai-change-manager gai-auditor gai-admin)
@@ -32,13 +33,13 @@ GAI_FINAL_APPROVER_ROLES=(gai-senior gai-principal gai-hod)
 # API token pepper is shorter than 50 characters.
 secret_min_length() {
   case "$1" in
-    NETBOX_SECRET_KEY|NETBOX_API_TOKEN_PEPPER|KEYCLOAK_ADMIN_CLIENT_SECRET|KEYCLOAK_API_CLIENT_SECRET) echo 50 ;;
+    NETBOX_SECRET_KEY|NETBOX_API_TOKEN_PEPPER|KEYCLOAK_ADMIN_CLIENT_SECRET|KEYCLOAK_API_CLIENT_SECRET|KEYCLOAK_GRAFANA_CLIENT_SECRET) echo 50 ;;
     *) echo 0 ;;
   esac
 }
 secret_length() {
   case "$1" in
-    NETBOX_SECRET_KEY|NETBOX_API_TOKEN_PEPPER|KEYCLOAK_ADMIN_CLIENT_SECRET|KEYCLOAK_API_CLIENT_SECRET) echo 64 ;;
+    NETBOX_SECRET_KEY|NETBOX_API_TOKEN_PEPPER|KEYCLOAK_ADMIN_CLIENT_SECRET|KEYCLOAK_API_CLIENT_SECRET|KEYCLOAK_GRAFANA_CLIENT_SECRET) echo 64 ;;
     *) echo 40 ;;
   esac
 }
@@ -69,6 +70,7 @@ portal_env_defaults() {
   GAI_AUTH_HOST="${GAI_AUTH_HOST:-auth.${GAI_DOMAIN}}"
   GAI_API_HOST="${GAI_API_HOST:-api.${GAI_DOMAIN}}"
   GAI_NETBOX_HOST="${GAI_NETBOX_HOST:-netbox.${GAI_DOMAIN}}"
+  GAI_GRAFANA_HOST="${GAI_GRAFANA_HOST:-grafana.${GAI_DOMAIN}}"
   GAI_TLS_MODE="${GAI_TLS_MODE:-internal}"
   GAI_PORTAL_MFA="${GAI_PORTAL_MFA:-optional}"
   GAI_ENV_LABEL="${GAI_ENV_LABEL:-LAB}"
@@ -155,6 +157,74 @@ render_portal_config() {
   mv "$tmp" "$run_dir/portal-config.json"
 }
 
+render_alertmanager_config() {
+  local run_dir="${1:-$GAI_RUN}" tmp smtp_host smtp_port smtp_from smtp_to smtp_user smtp_pass cred_json
+  install -d -m 755 "$run_dir" 2>/dev/null || true
+  smtp_host="${GAI_SMTP_HOST:-}"
+  smtp_port="${GAI_SMTP_PORT:-587}"
+  smtp_from="${GAI_SMTP_FROM:-gai-alerts@${GAI_DOMAIN:-gai.internal}}"
+  smtp_to="${GAI_SMTP_TO:-}"
+  smtp_user="${GAI_SMTP_USER:-}"
+  smtp_pass="${GAI_SMTP_PASSWORD:-}"
+  if [[ -n "$smtp_host" && -z "$smtp_pass" && -n "${BAO_TOKEN:-}" ]]; then
+    cred_json="$(cred_get_json alertmanager-smtp 2>/dev/null || true)"
+    if [[ -n "$cred_json" ]]; then
+      smtp_pass="$(jq -r '.data.data.password // empty' <<<"$cred_json" 2>/dev/null || true)"
+      [[ -z "$smtp_user" ]] && smtp_user="$(jq -r '.data.data.username // empty' <<<"$cred_json" 2>/dev/null || true)"
+    fi
+  fi
+
+  tmp="$(mktemp "$run_dir/.am.XXXXXX")"
+  chmod 644 "$tmp"
+  if [[ -n "$smtp_host" && -n "$smtp_to" ]]; then
+    python3 - "$tmp" "$smtp_host" "$smtp_port" "$smtp_from" "$smtp_to" "$smtp_user" "$smtp_pass" <<'PY'
+import sys, yaml
+out_path, host, port, mail_from, mail_to, user, password = sys.argv[1:8]
+email_cfg = {
+    "to": mail_to,
+    "from": mail_from,
+    "smarthost": f"{host}:{port}",
+    "require_tls": True,
+    "send_resolved": True,
+}
+if user:
+    email_cfg["auth_username"] = user
+if password:
+    email_cfg["auth_password"] = password
+doc = {
+    "route": {
+        "group_by": ["alertname", "job"],
+        "group_wait": "10s",
+        "group_interval": "5m",
+        "repeat_interval": "4h",
+        "receiver": "gai-email",
+    },
+    "receivers": [
+        {"name": "gai-email", "email_configs": [email_cfg]},
+        {"name": "gai-local"},
+    ],
+}
+with open(out_path, "w", encoding="utf-8") as handle:
+    yaml.safe_dump(doc, handle, sort_keys=False)
+PY
+  else
+    cat > "$tmp" <<'EOF'
+route:
+  group_by:
+    - alertname
+    - job
+  group_wait: 10s
+  group_interval: 5m
+  repeat_interval: 4h
+  receiver: gai-local
+
+receivers:
+  - name: gai-local
+EOF
+  fi
+  mv "$tmp" "$run_dir/alertmanager.yml"
+}
+
 compose() {
   portal_env_defaults
   local args=(--project-directory "$GAI_ROOT/deploy/compose" -f "$COMPOSE_FILE")
@@ -169,6 +239,7 @@ compose() {
     [[ -f "$boot_dir/portal-config.json" ]] || printf '{"authHost":"%s","apiHost":"%s","clientId":"gai-portal","envLabel":"LAB","version":"0.1.0"}\n' "$GAI_AUTH_HOST" "$GAI_API_HOST" > "$boot_dir/portal-config.json"
     [[ -f "$boot_dir/bao-worker.token" ]] || touch "$boot_dir/bao-worker.token"
     [[ -f "$boot_dir/bao-api-secret-write.token" ]] || touch "$boot_dir/bao-api-secret-write.token"
+    [[ -f "$boot_dir/alertmanager.yml" ]] || render_alertmanager_config "$boot_dir"
     local boot_env="$boot_dir/.bootstrap.env"
     local tmp; tmp="$(mktemp "$boot_dir/.boot.XXXXXX" 2>/dev/null || mktemp)"
     chmod 600 "$tmp"
@@ -183,6 +254,7 @@ compose() {
       echo "GAI_AUTH_HOST=${GAI_AUTH_HOST}"
       echo "GAI_API_HOST=${GAI_API_HOST}"
       echo "GAI_NETBOX_HOST=${GAI_NETBOX_HOST}"
+      echo "GAI_GRAFANA_HOST=${GAI_GRAFANA_HOST}"
       echo "GAI_TLS_MODE=${GAI_TLS_MODE}"
       echo "GAI_PORTAL_MFA=${GAI_PORTAL_MFA}"
       echo "GAI_ACME_EMAIL=${GAI_ACME_EMAIL}"
@@ -366,6 +438,8 @@ render_stack_env() {
   install -d -m 700 "$GAI_RUN"
   render_caddy_tls "$GAI_RUN"
   render_portal_config "$GAI_RUN"
+  render_alertmanager_config "$GAI_RUN"
+  install -d -m 755 "$GAI_JOBS/metrics" 2>/dev/null || true
   bao_jobs_token "$GAI_RUN/bao-worker.token" "1000:1000"
   bao_api_secret_write_token "$GAI_RUN/bao-api-secret-write.token" "1000:1000"
   local tmp; tmp="$(mktemp "$GAI_RUN/.stack.XXXXXX")"
@@ -381,6 +455,7 @@ render_stack_env() {
     echo "GAI_AUTH_HOST=${GAI_AUTH_HOST}"
     echo "GAI_API_HOST=${GAI_API_HOST}"
     echo "GAI_NETBOX_HOST=${GAI_NETBOX_HOST}"
+    echo "GAI_GRAFANA_HOST=${GAI_GRAFANA_HOST}"
     echo "GAI_TLS_MODE=${GAI_TLS_MODE}"
     echo "GAI_PORTAL_MFA=${GAI_PORTAL_MFA}"
     echo "GAI_ACME_EMAIL=${GAI_ACME_EMAIL}"

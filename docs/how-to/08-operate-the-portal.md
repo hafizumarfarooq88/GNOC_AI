@@ -356,3 +356,50 @@ Portal administrators (`gai-admin`) configure external systems under **System ->
 scripts/jira-connection-check.py --input /tmp/jira-nonsecret.json --credential-ref ticketing-jira-cloud-main --json
 scripts/jira-fields-collect.py --input /tmp/jira-nonsecret.json --credential-ref ticketing-jira-cloud-main --json
 ```
+
+---
+
+## Part H: Observability, Grafana, Logs, and Alerts (WP-10 T5)
+
+### H1. Opening Grafana & OIDC access rules
+
+- **URL:** `https://<GAI_GRAFANA_HOST>` (`https://grafana.gai.internal` by default, proxied by Caddy with HSTS and `X-Frame-Options: DENY` / `frame-ancestors 'none'`).
+- **Authentication:** Local login forms, basic auth, analytics, and self-signup are disabled. Users authenticate through Keycloak (`gai-grafana` client, OIDC):
+  - `gai-admin` members receive Grafana `Admin`.
+  - `gai-auditor` members receive Grafana read-only `Viewer` (with Grafana Explore disabled: `GF_USERS_VIEWERS_CAN_EDIT=false`).
+  - All other users are rejected by `GF_AUTH_GENERIC_OAUTH_ROLE_ATTRIBUTE_STRICT=true`.
+- **Break-glass emergency access:** If Keycloak is down during an incident, reset the local Grafana admin password and temporarily re-enable basic login only during recovery:
+
+```bash
+sudo docker compose -f deploy/compose/docker-compose.yml exec grafana grafana cli admin reset-admin-password <new-password>
+```
+
+### H2. Dashboards, logs, and internal metrics isolation
+
+- **Provisioned dashboards** (folder `GAI Platform`):
+  - **GAI Platform Overview:** Up/probe targets, active NetBox RQ workers (`gai_netbox_rq_workers`), audit hash-chain status, API request rates and p95 latency per bounded route template.
+  - **GAI Worker & Jobs:** Worker heartbeat age, active script activities, pre-zeroed activity completions by script & outcome, and script p95 execution durations.
+  - **GAI Logs Explorer:** Centralized Loki logs (30-day retention).
+- **Log pipeline without Docker socket:** Grafana Alloy reads Docker `json-file` logs read-only (`/var/lib/docker/containers/*/*-json.log`), extracts the `compose_service` label, drops sensitive preview/cookie log lines, and masks `Bearer`/`Authorization`/`Cookie`/`password=`/`token=` patterns before forwarding to Loki. No container mounts `/var/run/docker.sock`.
+- **Internal metrics isolation:** `api:9101` and `worker:9102` listen only inside internal Docker networks. Caddy returns `404` for external `/metrics` requests on `GAI_API_HOST` and never proxies Prometheus, Alertmanager, Loki, Alloy, or Blackbox Exporter.
+
+### H3. Optional SMTP alerting & daily audit verification
+
+- By default (`/run/gai/alertmanager.yml`), Alertmanager routes alerts with `group_wait: 10s` to the `gai-local` receiver so active alerts appear in Alertmanager and Grafana without external mail dependencies.
+- To enable email notifications, set `GAI_SMTP_HOST`, `GAI_SMTP_PORT` (`587`), `GAI_SMTP_FROM`, `GAI_SMTP_TO`, and `GAI_SMTP_USER` in `/etc/gai/gai.env`, store the SMTP password in OpenBao via `sudo gaictl cred-put alertmanager-smtp`, and run `sudo ./install.sh --upgrade` or `sudo gaictl unseal`.
+- Both fresh installation and `--upgrade` run `gai-audit-chain-verify.service` immediately so `/var/lib/gai-jobs/metrics/audit_chain.prom` is populated right away before the daily `03:15` timer fires.
+
+### H4. Alert runbooks
+
+| Alert | Severity | Cause | First response |
+| --- | --- | --- | --- |
+| `GaiServiceDown` | `critical` | Target `up == 0`, Blackbox `probe_success == 0`, or `gai_netbox_rq_workers == 0` for 1m | Run `sudo gaictl status`, `sudo gaictl doctor`, and inspect `sudo gaictl logs <service>` (`netbox-worker` if RQ count is 0) |
+| `GaiApiHighErrorRate` | `warning` | API `5xx` error ratio > 5% over 5m | Inspect `GAI Logs Explorer` (`compose_service="api"`) and `sudo gaictl logs api` |
+| `GaiWorkerJobFailed` | `warning` | Worker activity completed with `failed`, `interrupted`, or `refused` | Check worker logs and `gai.script_executions` ledger rows for the failing `script` |
+| `GaiAuditChainBroken` | `critical` | Audit chain verification failed (`0`) or last verification > 26h old | Run `sudo gaictl audit-verify --json` and inspect `journalctl -u gai-audit-chain-verify.service` |
+| `GaiBackupStale` | `warning` | Backup enabled (`gai_backup_enabled == 1`) with last success > 26h old | Check host backup timer logs and disk space under `/var/lib/gai/backups` |
+| `GaiAuthSpike` | `warning` | API `4xx` responses > 0.5 req/s over 5m | Review Keycloak events and `caddy`/`api` logs for credential stuffing or misconfigured clients |
+
+### H5. What this does not catch
+
+- **Self-monitoring limit:** Prometheus and Alertmanager run inside the same GAI host stack and cannot fire alerts if Prometheus, Alertmanager, Grafana, or the VM itself goes down. Run `sudo gaictl doctor` during maintenance and pair this stack with external host/VM uptime checks against the VM and HTTPS endpoints.

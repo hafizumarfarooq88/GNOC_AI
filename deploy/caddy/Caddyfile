@@ -12,7 +12,7 @@ import /etc/caddy/tls-mode.caddy
 	}
 }
 
-http://{$GAI_PORTAL_HOST}, http://{$GAI_AUTH_HOST}, http://{$GAI_API_HOST}, http://{$GAI_NETBOX_HOST} {
+http://{$GAI_PORTAL_HOST}, http://{$GAI_AUTH_HOST}, http://{$GAI_API_HOST}, http://{$GAI_NETBOX_HOST}, http://{$GAI_GRAFANA_HOST} {
 	redir https://{host}{uri} permanent
 }
 
@@ -45,6 +45,8 @@ http://{$GAI_PORTAL_HOST}, http://{$GAI_AUTH_HOST}, http://{$GAI_API_HOST}, http
 		Content-Security-Policy "default-src 'none'; frame-ancestors 'none'"
 		Cache-Control "no-store"
 	}
+	@blocked_metrics path /metrics /metrics/*
+	respond @blocked_metrics 404
 	reverse_proxy api:8000
 }
 
@@ -66,4 +68,14 @@ http://{$GAI_PORTAL_HOST}, http://{$GAI_AUTH_HOST}, http://{$GAI_API_HOST}, http
 	}
 	respond @kc_admin 403
 	reverse_proxy keycloak:8080
+}
+
+{$GAI_GRAFANA_HOST} {
+	import gai_tls
+	import gai_common_headers
+	header {
+		X-Frame-Options "DENY"
+		Content-Security-Policy "frame-ancestors 'none'"
+	}
+	reverse_proxy grafana:3000
 }

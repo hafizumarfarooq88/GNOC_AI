@@ -1,0 +1,67 @@
+{
+  "uid": "gai-worker-jobs",
+  "title": "GAI Worker & Jobs",
+  "tags": ["gai", "worker"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Worker Heartbeat Age (s)",
+      "gridPos": { "h": 5, "w": 8, "x": 0, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "gai-prometheus" },
+      "targets": [
+        { "expr": "time() - gai_worker_heartbeat_timestamp_seconds", "legendFormat": "Age (s)" }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "In-Flight Script Activities",
+      "gridPos": { "h": 5, "w": 8, "x": 8, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "gai-prometheus" },
+      "targets": [
+        { "expr": "sum(gai_worker_activities_in_flight)", "legendFormat": "In Flight" }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Audit Rows Verified",
+      "gridPos": { "h": 5, "w": 8, "x": 16, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "gai-prometheus" },
+      "targets": [
+        { "expr": "gai_audit_chain_verify_row_count", "legendFormat": "Rows" }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Worker Activities Completed by Script & Outcome",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 5 },
+      "datasource": { "type": "prometheus", "uid": "gai-prometheus" },
+      "targets": [
+        {
+          "expr": "sum by (script, outcome) (increase(gai_worker_activities_completed_total[15m]))",
+          "legendFormat": "{{script}} [{{outcome}}]"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Worker Script p95 Duration (s)",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 5 },
+      "datasource": { "type": "prometheus", "uid": "gai-prometheus" },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum by (le, script) (rate(gai_worker_activity_duration_seconds_bucket[15m])))",
+          "legendFormat": "p95 {{script}}"
+        }
+      ]
+    }
+  ]
+}

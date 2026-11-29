@@ -1,0 +1,77 @@
+{
+  "uid": "gai-platform-overview",
+  "title": "GAI Platform Overview",
+  "tags": ["gai", "platform"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "30s",
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Scrape Targets & Probes Up",
+      "gridPos": { "h": 5, "w": 8, "x": 0, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "gai-prometheus" },
+      "targets": [
+        { "expr": "count(up == 1) + count(probe_success == 1)", "legendFormat": "Healthy Targets" }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "stat",
+      "title": "Active NetBox RQ Workers",
+      "gridPos": { "h": 5, "w": 8, "x": 8, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "gai-prometheus" },
+      "targets": [
+        { "expr": "gai_netbox_rq_workers", "legendFormat": "RQ Workers" }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "stat",
+      "title": "Audit Hash Chain Status",
+      "gridPos": { "h": 5, "w": 8, "x": 16, "y": 0 },
+      "datasource": { "type": "prometheus", "uid": "gai-prometheus" },
+      "targets": [
+        { "expr": "gai_audit_chain_verify_ok", "legendFormat": "Chain OK (1=OK, 0=Broken)" }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "API Request Rate by Route & Status Class",
+      "gridPos": { "h": 8, "w": 12, "x": 0, "y": 5 },
+      "datasource": { "type": "prometheus", "uid": "gai-prometheus" },
+      "targets": [
+        {
+          "expr": "sum by (route, status_class) (rate(gai_http_requests_total[5m]))",
+          "legendFormat": "{{route}} [{{status_class}}]"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "API p95 Request Latency (s)",
+      "gridPos": { "h": 8, "w": 12, "x": 12, "y": 5 },
+      "datasource": { "type": "prometheus", "uid": "gai-prometheus" },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum by (le, route) (rate(gai_http_request_duration_seconds_bucket[5m])))",
+          "legendFormat": "p95 {{route}}"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "type": "timeseries",
+      "title": "Service Down / Probe Failures",
+      "gridPos": { "h": 7, "w": 24, "x": 0, "y": 13 },
+      "datasource": { "type": "prometheus", "uid": "gai-prometheus" },
+      "targets": [
+        { "expr": "up == 0 or probe_success == 0", "legendFormat": "{{job}} {{instance}}" }
+      ]
+    }
+  ]
+}

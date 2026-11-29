@@ -56,6 +56,8 @@ class ApiSettings(BaseModel):
     readiness_timeout_seconds: float = 2.0
     tls_verify: bool | str = True
     version: str = "0.1.0"
+    metrics_enabled: bool = True
+    metrics_port: int = 0
 
     @classmethod
     def from_env(cls) -> ApiSettings:
@@ -99,6 +101,9 @@ class ApiSettings(BaseModel):
             ),
             tls_verify=get_settings().gai_verify_tls,
             version=os.environ.get("GAI_VERSION", "0.1.0").strip() or "0.1.0",
+            metrics_enabled=os.environ.get("GAI_API_METRICS_ENABLED", "true").strip().lower()
+            not in {"0", "false", "no", "off"},
+            metrics_port=int(os.environ.get("GAI_API_METRICS_PORT", "0")),
         )
 
 

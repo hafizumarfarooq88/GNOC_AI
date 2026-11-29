@@ -22,7 +22,7 @@ set -Eeuo pipefail
 # shellcheck source=deploy/lib.sh
 . "$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)/deploy/lib.sh"
 
-SERVICES=(openbao postgres valkey netbox netbox-worker batfish opa temporal temporal-ui keycloak api worker caddy)
+SERVICES=(openbao postgres valkey netbox netbox-worker batfish opa temporal temporal-ui keycloak api worker caddy prometheus blackbox-exporter alertmanager loki alloy grafana)
 
 usage() { sed -n '2,20p' "$(readlink -f "$0")"; exit "${1:-0}"; }
 
@@ -220,12 +220,48 @@ for host, port in (("temporal", 7233), ("opa", 8181)):
         pass
 PY
   }
+  prometheus_ready_ok() {
+    compose --profile tools run --rm -T tools python - <<'PY'
+import urllib.request
+with urllib.request.urlopen("http://prometheus:9090/-/ready", timeout=5) as resp:
+    assert resp.status == 200
+PY
+  }
+  prometheus_targets_up_ok() {
+    compose --profile tools run --rm -T tools python - <<'PY'
+import json, urllib.request
+with urllib.request.urlopen("http://prometheus:9090/api/v1/targets?state=active", timeout=5) as resp:
+    assert resp.status == 200
+    data = json.loads(resp.read())
+targets = data["data"]["activeTargets"]
+assert targets, "no active Prometheus targets"
+down = [f"{t.get('labels', {}).get('job')}:{t.get('scrapeUrl')}" for t in targets if t.get("health") != "up"]
+assert not down, f"targets down: {down}"
+PY
+  }
+  loki_ready_ok() {
+    compose --profile tools run --rm -T tools python - <<'PY'
+import urllib.request
+with urllib.request.urlopen("http://loki:3100/ready", timeout=5) as resp:
+    assert resp.status == 200
+PY
+  }
+  grafana_https_ok() {
+    local body code
+    body="$(caddy_curl "$GAI_GRAFANA_HOST" "https://${GAI_GRAFANA_HOST}/api/health" 2>/dev/null)" || return 1
+    jq -e '.database == "ok"' <<<"$body" >/dev/null || return 1
+    code="$(curl -sS ${GAI_TLS_MODE:+--resolve "${GAI_API_HOST}:443:${caddy_ip}"} -o /dev/null -w '%{http_code}' "https://${GAI_API_HOST}/metrics" 2>/dev/null || true)"
+    if [[ "$GAI_TLS_MODE" == "internal" && -s "$GAI_ETC/caddy-root.crt" ]]; then
+      code="$(curl -sS --cacert "$GAI_ETC/caddy-root.crt" --resolve "${GAI_API_HOST}:443:${caddy_ip}" -o /dev/null -w '%{http_code}' "https://${GAI_API_HOST}/metrics" 2>/dev/null || true)"
+    fi
+    [[ "$code" == "404" ]]
+  }
 
   check "Docker daemon running"            docker info
   check "OpenBao reachable"                bao_up
   check "OpenBao unsealed"                 bao_open
   check "Stack secrets rendered"           test -s "$GAI_STACK_ENV"
-  for svc in postgres valkey netbox opa temporal temporal-ui keycloak api worker caddy; do
+  for svc in postgres valkey netbox opa temporal temporal-ui keycloak api worker caddy prometheus blackbox-exporter alertmanager loki alloy grafana; do
     check "$svc healthy"                   is_healthy "$svc"
   done
   check "netbox-worker running"            is_running netbox-worker
@@ -247,6 +283,10 @@ PY
   check "Temporal cluster healthy & namespace gai registered" temporal_ok
   check "OPA approval policy loaded & policy PUT refused" opa_ok
   check "Audit-log chain verified in the last 26 h (gai-audit-chain-verify)" audit_verify_recent_ok
+  check "Prometheus ready (/-/ready)"      prometheus_ready_ok
+  check "Prometheus active targets all up" prometheus_targets_up_ok
+  check "Loki ready (/ready)"              loki_ready_ok
+  check "HTTPS Grafana healthy & /metrics blocked externally" grafana_https_ok
 
   # Condition 5: warn (with usernames) if any final-approver member lacks OTP or WebAuthn.
   local fa_missing=() token role gid uid uname
@@ -282,14 +322,17 @@ PY
 # The anchor file (the last verified head) lives on the host in $GAI_JOBS so it survives the
 # container; GAI_AUDIT_ANCHOR_FILE points the script at it.
 AUDIT_ANCHOR_FILE="$GAI_JOBS/audit-chain-anchor.json"
+AUDIT_METRICS_FILE="$GAI_JOBS/metrics/audit_chain.prom"
 cmd_audit_verify() {
   load_config
   [[ -s "$GAI_STACK_ENV" ]] || die "Stack secrets are not rendered (is OpenBao sealed? run: gaictl unseal)."
   install -d -m 2770 -g "$GAI_JOBS_GROUP" "$GAI_JOBS" 2>/dev/null || true
+  install -d -m 755 -g "$GAI_JOBS_GROUP" "$GAI_JOBS/metrics" 2>/dev/null || true
   compose --profile tools run --rm -T \
     -e PYTHONPATH=/gai -e GAI_AUDIT_ANCHOR_FILE="$AUDIT_ANCHOR_FILE" \
+    -e GAI_AUDIT_METRICS_FILE="$AUDIT_METRICS_FILE" \
     -v "$GAI_JOBS:$GAI_JOBS" \
-    tools python scripts/gai-audit-chain-verify.py --anchor-file "$AUDIT_ANCHOR_FILE" "$@"
+    tools python scripts/gai-audit-chain-verify.py --anchor-file "$AUDIT_ANCHOR_FILE" --metrics-file "$AUDIT_METRICS_FILE" "$@"
 }
 
 # Doctor: the last daily check succeeded and is under 26 hours old. The anchor file is written

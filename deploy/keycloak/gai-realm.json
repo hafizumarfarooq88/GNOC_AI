@@ -193,6 +193,60 @@
       "serviceAccountsEnabled": false,
       "bearerOnly": false,
       "fullScopeAllowed": false
+    },
+    {
+      "clientId": "gai-grafana",
+      "name": "GAI Grafana Observability",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "__KEYCLOAK_GRAFANA_CLIENT_SECRET__",
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "fullScopeAllowed": false,
+      "rootUrl": "https://grafana.gai.internal",
+      "baseUrl": "/",
+      "redirectUris": ["https://grafana.gai.internal/login/generic_oauth"],
+      "webOrigins": ["https://grafana.gai.internal"],
+      "attributes": {
+        "post.logout.redirect.uris": "https://grafana.gai.internal/*"
+      },
+      "defaultClientScopes": ["profile", "email"],
+      "optionalClientScopes": [],
+      "protocolMappers": [
+        {
+          "name": "realm roles",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-realm-role-mapper",
+          "consentRequired": false,
+          "config": {
+            "claim.name": "realm_access.roles",
+            "jsonType.label": "String",
+            "multivalued": "true",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true",
+            "introspection.token.claim": "true"
+          }
+        },
+        {
+          "name": "groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "consentRequired": false,
+          "config": {
+            "claim.name": "groups",
+            "full.path": "false",
+            "id.token.claim": "true",
+            "access.token.claim": "true",
+            "userinfo.token.claim": "true",
+            "introspection.token.claim": "true"
+          }
+        }
+      ]
     }
   ],
   "scopeMappings": [
@@ -207,6 +261,13 @@
         "gai-auditor",
         "gai-admin",
         "final-approver"
+      ]
+    },
+    {
+      "client": "gai-grafana",
+      "roles": [
+        "gai-auditor",
+        "gai-admin"
       ]
     }
   ],

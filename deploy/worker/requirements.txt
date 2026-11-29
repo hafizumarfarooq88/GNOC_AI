@@ -9,3 +9,4 @@ python-docx==1.2.0
 dnspython==2.8.0
 temporalio==1.37.0
 valkey==6.2.0
+prometheus-client==0.26.0

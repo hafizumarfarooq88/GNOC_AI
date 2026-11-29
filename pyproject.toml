@@ -29,6 +29,8 @@ dependencies = [
     # Temporal worker & Valkey pub/sub (WP-10 T6): both MIT
     "temporalio==1.37.0",
     "valkey==6.2.0",
+    # Prometheus metrics exposition (WP-10 T5): Apache-2.0
+    "prometheus-client==0.26.0",
 ]
 
 [project.optional-dependencies]

@@ -1,0 +1,68 @@
+groups:
+  - name: gai-platform-alerts
+    rules:
+      - alert: GaiServiceDown
+        expr: up == 0 or probe_success == 0 or gai_netbox_rq_workers == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "GAI platform service or probe down ({{ $labels.job }} / {{ $labels.instance }})"
+          description: >-
+            A scraped target, blackbox TCP/TLS probe, or NetBox RQ worker (gai_netbox_rq_workers == 0)
+            has been down for more than 1 minute.
+
+      - alert: GaiApiHighErrorRate
+        expr: >-
+          (sum(rate(gai_http_requests_total{status_class="5xx"}[5m])) or vector(0))
+          / clamp_min(sum(rate(gai_http_requests_total[5m])), 0.001) > 0.05
+          and (sum(rate(gai_http_requests_total{status_class="5xx"}[5m])) or vector(0)) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "GAI API 5xx error ratio above 5%"
+          description: "More than 5% of GAI API HTTP requests returned 5xx over the last 5 minutes."
+
+      - alert: GaiWorkerJobFailed
+        expr: increase(gai_worker_activities_completed_total{outcome=~"failed|interrupted|refused"}[15m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "GAI worker script {{ $labels.script }} ended with outcome {{ $labels.outcome }}"
+          description: >-
+            At least one Temporal script activity for {{ $labels.script }} completed with outcome
+            {{ $labels.outcome }} in the last 15 minutes.
+
+      - alert: GaiAuditChainBroken
+        expr: >-
+          gai_audit_chain_verify_ok == 0
+          or (time() - gai_audit_chain_verify_timestamp_seconds) > 93600
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: "GAI audit hash chain broken or verification stale"
+          description: >-
+            gai_audit_chain_verify_ok is 0 (hash chain verification failed) or the last
+            verification run is older than 26 hours (93600s).
+
+      - alert: GaiBackupStale
+        expr: >-
+          gai_backup_enabled == 1
+          and (time() - gai_backup_last_success_timestamp_seconds) > 93600
+        for: 15m
+        labels:
+          severity: warning
+        annotations:
+          summary: "GAI automated backup is older than 26 hours"
+          description: "No successful backup has been recorded in the last 26 hours while backups are enabled."
+
+      - alert: GaiAuthSpike
+        expr: sum(rate(gai_http_requests_total{route=~"/api/v1/.*",status_class="4xx"}[5m])) > 0.5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High rate of 4xx API authentication/authorization failures"
+          description: "Rate of 4xx responses across GAI API routes exceeded 0.5 req/s over 5 minutes."

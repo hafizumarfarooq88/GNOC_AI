@@ -1,0 +1,97 @@
+// Grafana Alloy configuration for GAI (WP-10 T5).
+// C1: No Docker socket is mounted; Alloy tails Docker json-file logs read-only.
+
+logging {
+  level  = "warn"
+  format = "logfmt"
+}
+
+local.file_match "docker_logs" {
+  path_targets = [
+    { __path__ = "/var/lib/docker/containers/*/*-json.log" },
+  ]
+  sync_period = "10s"
+}
+
+loki.source.file "docker_logs" {
+  targets    = local.file_match.docker_logs.targets
+  forward_to = [loki.process.gai_redaction.receiver]
+}
+
+loki.process "gai_redaction" {
+  // Parse the Docker json-file envelope and extract attrs["com.docker.compose.service"].
+  stage.json {
+    expressions = {
+      log             = "log",
+      stream          = "stream",
+      time            = "time",
+      compose_service = "attrs.\"com.docker.compose.service\"",
+    }
+  }
+
+  stage.labels {
+    values = {
+      compose_service = "",
+      stream          = "",
+    }
+  }
+
+  // Drop or suppress transient sample preview streams and cookie endpoints before Loki ingestion.
+  stage.drop {
+    source              = "log"
+    expression          = "(?i)(/auth/cookie|PREVIEW\\s+[:=])"
+    drop_counter_reason = "sensitive_log_line"
+  }
+
+  // Belt-and-braces secret redaction in case third-party container output includes headers or tokens.
+  stage.replace {
+    source     = "log"
+    expression = "(?i)((Authorization|Cookie|Set-Cookie)\\s*[:=]\\s*)(\\S+(?:\\s+\\S+)?)"
+    replace    = "${1}[REDACTED]"
+  }
+
+  stage.replace {
+    source     = "log"
+    expression = "(?i)(Bearer\\s+)([A-Za-z0-9._~+/=-]{8,})"
+    replace    = "${1}[REDACTED]"
+  }
+
+  stage.replace {
+    source     = "log"
+    expression = "(?i)((password|passwd|secret|api_token|token)=)([^\\s\"'&]+)"
+    replace    = "${1}[REDACTED]"
+  }
+
+  stage.output {
+    source = "log"
+  }
+
+  forward_to = [loki.write.local_loki.receiver]
+}
+
+loki.write "local_loki" {
+  endpoint {
+    url = "http://loki:3100/loki/api/v1/push"
+  }
+}
+
+// Export host-written Prometheus textfiles (/var/lib/gai-jobs/metrics -> /var/lib/gai/metrics:ro)
+// such as audit_chain.prom and backup.prom directly to Prometheus via remote_write.
+prometheus.exporter.unix "gai_textfiles" {
+  set_collectors = ["textfile"]
+  textfile {
+    directory = "/var/lib/gai/metrics"
+  }
+}
+
+prometheus.scrape "gai_textfiles" {
+  targets         = prometheus.exporter.unix.gai_textfiles.targets
+  scrape_interval = "15s"
+  forward_to      = [prometheus.remote_write.local_prometheus.receiver]
+}
+
+prometheus.remote_write "local_prometheus" {
+  endpoint {
+    url = "http://prometheus:9090/api/v1/write"
+  }
+}
