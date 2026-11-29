@@ -30,11 +30,11 @@ sudo gaictl status
 sudo gaictl doctor
 ```
 
-- **Purpose:** verifies every database, least-privilege `gai_api` database account, HTTPS endpoints, HTTP-to-HTTPS redirect, Keycloak realm `gai`
+- **Purpose:** verifies every database, least-privilege `gai_api` database account, HTTPS portal web shell (`/` and `/config.json`), HTTPS endpoints, HTTP-to-HTTPS redirect, Keycloak realm `gai`
   OIDC metadata, `/admin/` and path-bypass blocks on public `auth`, zero roles for the ungrouped
   probe user `gai-doctor-probe`, final-approver MFA warnings, NetBox network isolation from
   `temporal:7233` and `opa:8181`, Temporal namespace `gai`, and OPA policy/authorization rules.
-- **Expected:** every line prints `[ OK ]` (including `API database account is least-privilege`), ending with `All checks passed`. A `[WARN]` on a
+- **Expected:** every line prints `[ OK ]` (including `API database account is least-privilege` and `HTTPS portal web shell responds`), ending with `All checks passed`. A `[WARN]` on a
   final approver without MFA is advisory until that user completes their next login and TOTP setup.
 - **If it fails:**
   - If `API database account is least-privilege <-- FAILED`: run `sudo ./install.sh --upgrade` to restore the `gai_api` role attributes and re-apply migration grants, and verify `gai_api` owns zero objects in Postgres (`sudo docker exec gai-postgres-1 psql -U postgres -d gai -c '\du gai_api'`).
@@ -72,6 +72,48 @@ curl -sS --cacert /etc/gai/caddy-root.crt --resolve api.gai.internal:443:127.0.0
   - `"database":"fail"` → check `sudo gaictl status`, confirm OpenBao is unsealed (`sudo gaictl unseal`), and inspect `sudo gaictl logs postgres` and `sudo gaictl logs api`.
   - `"keycloak":"fail"` → verify Keycloak is healthy (`sudo gaictl logs keycloak`), then re-run `sudo gaictl doctor`.
   - `"temporal":"fail"` → verify Temporal is healthy (`sudo gaictl logs temporal`), then re-run `sudo gaictl doctor`.
+
+### A4. Check the portal web shell (`/` and `/config.json`)
+
+1. Verify that Caddy serves the compiled React web shell and its non-secret runtime configuration:
+
+```bash
+curl -fsS --cacert /etc/gai/caddy-root.crt --resolve portal.gai.internal:443:127.0.0.1 \
+  https://portal.gai.internal/config.json
+```
+
+- **Purpose:** confirms Caddy serves `/config.json` (generated from `/etc/gai/gai.env` with `authHost`, `apiHost`, `clientId`, `envLabel`, and `version`, containing zero secrets) so the browser knows where to reach Keycloak and the API.
+- **Expected:** HTTP `200` with JSON similar to:
+  ```json
+  {"authHost":"auth.gai.internal","apiHost":"api.gai.internal","clientId":"gai-portal","envLabel":"LAB","version":"0.1.0"}
+  ```
+- **If it fails:** verify `caddy` is healthy (`sudo gaictl status`), check `sudo gaictl logs caddy`, or re-run `sudo gaictl restart caddy` (or `sudo ./install.sh --upgrade`) to re-render `/run/gai/portal-config.json`.
+
+2. Confirm the portal HTML entry page loads over HTTPS:
+
+```bash
+curl -fsS --cacert /etc/gai/caddy-root.crt --resolve portal.gai.internal:443:127.0.0.1 \
+  https://portal.gai.internal/ | grep -o '<title>.*</title>'
+```
+
+- **Purpose:** verifies Caddy is serving the built React application from `/srv/portal` over TLS.
+- **Expected:** `<title>GAI Portal</title>`.
+- **If it fails:** rebuild and restart Caddy via `sudo ./install.sh --upgrade`, then check `sudo gaictl logs caddy`.
+
+3. Check the browser security policy (Content-Security-Policy) that Caddy sends with the portal:
+
+```bash
+curl -fsS -o /dev/null -D - --cacert /etc/gai/caddy-root.crt --resolve portal.gai.internal:443:127.0.0.1 \
+  https://portal.gai.internal/ | grep -i '^content-security-policy'
+```
+
+- **Purpose:** the policy tells the browser to run only GAI's own script files. That blocks injected
+  scripts, which are the main danger. Inline styles are allowed, because the portal's pop-up dialogs
+  add small `<style>` blocks while they are open. Styles cannot run code.
+- **Expected:** one line that contains `script-src 'self';` and `style-src 'self' 'unsafe-inline';`.
+- **If it fails:** a missing line means Caddy is not using the shipped `deploy/caddy/Caddyfile`.
+  Run `sudo ./install.sh --upgrade`. If dialogs look broken and the browser console (F12) shows
+  "Content Security Policy" errors, send `sudo gaictl support-bundle` to the GAI maintainers.
 
 ---
 

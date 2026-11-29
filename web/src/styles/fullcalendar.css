@@ -1,0 +1,28 @@
+/* FullCalendar theme mapped to GAI design tokens (light & dark). */
+.fc-theme-gai {
+  --fc-border-color: hsl(var(--border));
+  --fc-page-bg-color: hsl(var(--card));
+  --fc-neutral-bg-color: hsl(var(--background));
+  --fc-neutral-text-color: hsl(var(--muted-foreground));
+  --fc-button-bg-color: #045081;
+  --fc-button-border-color: #045081;
+  --fc-button-text-color: #ffffff;
+  --fc-button-hover-bg-color: #033b60;
+  --fc-button-hover-border-color: #033b60;
+  --fc-button-active-bg-color: #033b60;
+  --fc-button-active-border-color: #033b60;
+  --fc-event-bg-color: #038181;
+  --fc-event-border-color: #026262;
+  --fc-event-text-color: #ffffff;
+  --fc-today-bg-color: #edf3fa;
+}
+
+.dark .fc-theme-gai {
+  --fc-button-bg-color: #3b699c;
+  --fc-button-border-color: #3b699c;
+  --fc-button-hover-bg-color: #4d81bd;
+  --fc-button-hover-border-color: #4d81bd;
+  --fc-event-bg-color: #026262;
+  --fc-event-border-color: #038181;
+  --fc-today-bg-color: #172554;
+}

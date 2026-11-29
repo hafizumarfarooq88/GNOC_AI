@@ -1,0 +1,24 @@
+/* AG Grid Community theme mapped to GAI design tokens (light & dark). */
+.ag-theme-gai {
+  --ag-font-family: "Lato", ui-sans-serif, system-ui, sans-serif;
+  --ag-font-size: 13px;
+  --ag-background-color: hsl(var(--card));
+  --ag-foreground-color: hsl(var(--foreground));
+  --ag-header-background-color: #f3f5f8;
+  --ag-header-foreground-color: #045081;
+  --ag-odd-row-background-color: hsl(var(--background));
+  --ag-row-hover-color: #edf3fa;
+  --ag-selected-row-background-color: #e6eff5;
+  --ag-border-color: hsl(var(--border));
+  --ag-input-focus-border-color: #045081;
+  --ag-border-radius: 0.5rem;
+}
+
+.dark .ag-theme-gai {
+  --ag-header-background-color: #211e1f;
+  --ag-header-foreground-color: #93c5fd;
+  --ag-odd-row-background-color: #1c191a;
+  --ag-row-hover-color: #2a2728;
+  --ag-selected-row-background-color: #172554;
+  --ag-input-focus-border-color: #4d81bd;
+}

@@ -49,9 +49,35 @@ jobs:
           '
           npx --yes openapi-typescript@7.13.0 /tmp/gai-openapi.json -o /tmp/gai-api-schema.d.ts
           test -s /tmp/gai-api-schema.d.ts
-          grep -q '/api/v1/health' /tmp/gai-api-schema.d.ts
-          grep -q '/api/v1/ready' /tmp/gai-api-schema.d.ts
-          grep -q '/api/v1/me' /tmp/gai-api-schema.d.ts
+          diff -u web/src/api/schema.d.ts /tmp/gai-api-schema.d.ts
+
+  web:
+    name: Web shell (lint, unit, build, Playwright, axe, Lighthouse)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: bash tools/qa/web-design-guard.sh
+      - run: npm ci
+        working-directory: web
+      - run: npm run lint
+        working-directory: web
+      - run: npm run typecheck
+        working-directory: web
+      - run: npm run test:coverage
+        working-directory: web
+      - run: npm run build
+        working-directory: web
+      - run: npx playwright install --with-deps chromium
+        working-directory: web
+      - run: npm run test:e2e
+        working-directory: web
+      - run: npm run test:lighthouse
+        working-directory: web
 
   fwexpert:
     name: Cisco Firewall Expert tests

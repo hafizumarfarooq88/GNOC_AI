@@ -270,3 +270,52 @@ def test_jwks_outage_keeps_last_good_keys_and_backs_off(
     fake_clock.advance(1.0)
     assert client.get("/api/v1/me", headers=_auth_header(tok)).status_code == 200
     assert mock_jwks_server.request_count == 2
+
+
+def test_missing_azp_rejected_with_401(client: TestClient, primary_keypair: KeyPair) -> None:
+    tok = primary_keypair.mint_token(azp=None)
+    resp = client.get("/api/v1/me", headers=_auth_header(tok))
+    assert resp.status_code == 401
+
+
+def test_wrong_azp_rejected_with_401(client: TestClient, primary_keypair: KeyPair) -> None:
+    tok = primary_keypair.mint_token(azp="other-client")
+    resp = client.get("/api/v1/me", headers=_auth_header(tok))
+    assert resp.status_code == 401
+
+
+def test_verifies_with_signing_key_algorithm_not_header_alg(
+    client: TestClient,
+    primary_keypair: KeyPair,
+    mock_jwks_server: MockJwksServer,
+) -> None:
+    """Audit F8: token header alg must match the JWKS signing key algorithm."""
+    # JWK advertises RS256, token signed with PS256 using same RSA private key must be rejected.
+    ps_tok = primary_keypair.mint_token(alg="PS256")
+    assert client.get("/api/v1/me", headers=_auth_header(ps_tok)).status_code == 401
+
+    # EC key advertising ES256 accepts ES256 and rejects mismatched header alg.
+    ec_kp = KeyPair.generate_ec("kid-ec", jwk_alg="ES256")
+    mock_jwks_server.active_keys = [primary_keypair, ec_kp]
+    es_tok = ec_kp.mint_token(alg="ES256")
+    assert client.get("/api/v1/me", headers=_auth_header(es_tok)).status_code == 200
+
+
+def test_cors_does_not_allow_credentials(client: TestClient) -> None:
+    """Audit F8: bearer-token API must not set Access-Control-Allow-Credentials: true."""
+    preflight = client.options(
+        "/api/v1/me",
+        headers={
+            "Origin": "https://portal.example.com",
+            "Access-Control-Request-Method": "GET",
+            "Access-Control-Request-Headers": "Authorization, Content-Type",
+        },
+    )
+    assert preflight.status_code == 200
+    assert preflight.headers.get("access-control-allow-origin") == "https://portal.example.com"
+    assert preflight.headers.get("access-control-allow-credentials") != "true"
+
+    health_resp = client.get("/api/v1/health", headers={"Origin": "https://portal.example.com"})
+    assert health_resp.status_code == 200
+    assert health_resp.headers.get("access-control-allow-origin") == "https://portal.example.com"
+    assert "access-control-allow-credentials" not in {k.lower() for k in health_resp.headers}

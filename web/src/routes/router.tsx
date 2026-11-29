@@ -1,0 +1,398 @@
+import { Suspense, lazy, useCallback, useEffect, useState } from "react";
+import {
+  Outlet,
+  createRootRoute,
+  createRoute,
+  createRouter,
+  type RouterHistory,
+  useNavigate,
+  useRouterState,
+} from "@tanstack/react-router";
+import { useAuth } from "@/auth/AuthProvider";
+import { canAccessRoute, getNavItemsForPermissions } from "@/auth/rbac";
+import { PageContainer } from "@/components/layout/PageContainer";
+import { ErrorState, LoadingState } from "@/components/StateViews";
+import { ErrorPage } from "@/pages/ErrorPage";
+import { ForbiddenPage } from "@/pages/ForbiddenPage";
+import { SignInPage } from "@/pages/SignInPage";
+
+const TopBar = lazy(() =>
+  import("@/components/layout/TopBar").then((m) => ({ default: m.TopBar })),
+);
+
+const CommandPalette = lazy(() =>
+  import("@/components/CommandPalette").then((m) => ({ default: m.CommandPalette })),
+);
+const KeyboardShortcutsDialog = lazy(() =>
+  import("@/components/KeyboardShortcutsDialog").then((m) => ({
+    default: m.KeyboardShortcutsDialog,
+  })),
+);
+const HomePage = lazy(() => import("@/pages/HomePage").then((m) => ({ default: m.HomePage })));
+const AboutPage = lazy(() => import("@/pages/AboutPage").then((m) => ({ default: m.AboutPage })));
+const ComingSoonPage = lazy(() =>
+  import("@/pages/ComingSoonPage").then((m) => ({ default: m.ComingSoonPage })),
+);
+
+function ShellRoot() {
+  const { status, config, me, errorMessage, signIn, signOut, refreshProfile } = useAuth();
+  const navigate = useNavigate();
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const [commandOpen, setCommandOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        setCommandOpen((prev) => !prev);
+        return;
+      }
+      const target = e.target as HTMLElement | null;
+      const inInput =
+        target instanceof HTMLInputElement ||
+        target instanceof HTMLTextAreaElement ||
+        target?.isContentEditable;
+      if (!inInput && e.key === "?") {
+        e.preventDefault();
+        setShortcutsOpen((prev) => !prev);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, []);
+
+  const handleNavigate = useCallback(
+    (to: string) => {
+      void navigate({ to });
+    },
+    [navigate],
+  );
+
+  if (status === "loading" || pathname === "/auth/callback") {
+    return (
+      <div className="min-h-screen bg-background text-foreground">
+        <PageContainer>
+          <LoadingState label="Signing in to GAI Portal..." />
+        </PageContainer>
+      </div>
+    );
+  }
+
+  if (status === "unauthenticated") {
+    return (
+      <SignInPage
+        envLabel={config?.envLabel ?? "LAB"}
+        onSignIn={() => void signIn()}
+      />
+    );
+  }
+
+  if (status === "error" || !me) {
+    return (
+      <div className="min-h-screen bg-background text-foreground">
+        <PageContainer>
+          <ErrorState
+            title="Authentication or API error"
+            description={errorMessage ?? "Unable to reach the GAI API."}
+            onRetry={() => void refreshProfile()}
+          />
+        </PageContainer>
+      </div>
+    );
+  }
+
+  const navItems = getNavItemsForPermissions(me.permissions);
+  const allowed = canAccessRoute(pathname, me.permissions);
+
+  return (
+    <div className="min-h-screen flex flex-col bg-background text-foreground">
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-2 focus:top-2 focus:z-50 focus:rounded focus:bg-primary focus:px-3 focus:py-2 focus:text-sm focus:font-semibold focus:text-primary-foreground"
+      >
+        Skip to content
+      </a>
+
+      <Suspense fallback={<div className="h-14 bg-brand-charcoal" />}>
+        <TopBar
+          envLabel={config?.envLabel ?? "LAB"}
+          username={me.username}
+          roles={me.roles}
+          permissions={me.permissions}
+          currentPath={pathname}
+          onNavigate={handleNavigate}
+          onOpenCommandPalette={() => setCommandOpen(true)}
+          onOpenShortcuts={() => setShortcutsOpen(true)}
+          onSignOut={() => void signOut()}
+        />
+      </Suspense>
+
+      {commandOpen ? (
+        <Suspense fallback={null}>
+          <CommandPalette
+            open={commandOpen}
+            onOpenChange={setCommandOpen}
+            navItems={navItems}
+            onNavigate={handleNavigate}
+            onOpenShortcuts={() => setShortcutsOpen(true)}
+            onSignOut={() => void signOut()}
+          />
+        </Suspense>
+      ) : null}
+
+      {shortcutsOpen ? (
+        <Suspense fallback={null}>
+          <KeyboardShortcutsDialog open={shortcutsOpen} onOpenChange={setShortcutsOpen} />
+        </Suspense>
+      ) : null}
+
+      {me.roles.length === 0 || !allowed ? (
+        <ForbiddenPage
+          onGoHome={me.roles.length > 0 ? () => handleNavigate("/") : undefined}
+        />
+      ) : (
+        <Suspense
+          fallback={
+            <PageContainer>
+              <LoadingState label="Loading page..." />
+            </PageContainer>
+          }
+        >
+          <Outlet />
+        </Suspense>
+      )}
+    </div>
+  );
+}
+
+function HomeRouteView() {
+  const navigate = useNavigate();
+  return <HomePage onNavigate={(to) => void navigate({ to })} />;
+}
+
+function makeComingSoonRoute(title: string, phaseLabel: string, description: string) {
+  return function ComingSoonView() {
+    const navigate = useNavigate();
+    return (
+      <ComingSoonPage
+        title={title}
+        phaseLabel={phaseLabel}
+        description={description}
+        onGoHome={() => void navigate({ to: "/" })}
+      />
+    );
+  };
+}
+
+function ForbiddenRouteView() {
+  const navigate = useNavigate();
+  return <ForbiddenPage onGoHome={() => void navigate({ to: "/" })} />;
+}
+
+function NotFoundRouteView() {
+  const navigate = useNavigate();
+  return <ErrorPage onGoHome={() => void navigate({ to: "/" })} />;
+}
+
+const rootRoute = createRootRoute({
+  component: ShellRoot,
+  notFoundComponent: NotFoundRouteView,
+});
+
+const routes = [
+  createRoute({ getParentRoute: () => rootRoute, path: "/", component: HomeRouteView }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/auth/callback",
+    component: () => null,
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/queue",
+    component: makeComingSoonRoute(
+      "My queue",
+      "Coming in Phase 1 (WP-11)",
+      "Your assigned FCRs, pending reviews, and runs appear here once Phase 1 intake is deployed.",
+    ),
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/changes",
+    component: makeComingSoonRoute(
+      "Firewall Change Requests",
+      "Coming in Phase 1 (WP-11)",
+      "Browse all FCRs, coverage verdicts, and packet-tracer proof in Phase 1.",
+    ),
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/changes/upload",
+    component: makeComingSoonRoute(
+      "Upload FCR",
+      "Coming in Phase 1 (WP-11)",
+      "Upload Word FCR documents with SD ticket, GCR, and GNOC CR references in Phase 1.",
+    ),
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/changes/calendar",
+    component: makeComingSoonRoute(
+      "Change calendar",
+      "Coming in Phase 2 (WP-12)",
+      "Manage maintenance windows, freezes, and scheduled firewall changes in Phase 2.",
+    ),
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/changes/implementation",
+    component: makeComingSoonRoute(
+      "Implementation status",
+      "Coming in Phase 2 (WP-12)",
+      "Track per-device implementation status and post-check verification in Phase 2.",
+    ),
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/changes/defects",
+    component: makeComingSoonRoute(
+      "GAI defects",
+      "Coming in Phase 2 (WP-12)",
+      "Review engineer findings and GAI plan corrections in Phase 2.",
+    ),
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/devices",
+    component: makeComingSoonRoute(
+      "Devices",
+      "Coming in Phase 3 (WP-20)",
+      "CatTools-style configuration backups and show commands arrive in Phase 3.",
+    ),
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/devices/backups",
+    component: makeComingSoonRoute(
+      "Config backups",
+      "Coming in Phase 3 (WP-20)",
+      "On-demand and scheduled device configuration backups arrive in Phase 3.",
+    ),
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/devices/show",
+    component: makeComingSoonRoute(
+      "Show commands",
+      "Coming in Phase 3 (WP-20)",
+      "Allowlisted read-only show command sets across NetBox devices arrive in Phase 3.",
+    ),
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/devices/compare",
+    component: makeComingSoonRoute(
+      "Compare configurations",
+      "Coming in Phase 3 (WP-20)",
+      "Side-by-side Monaco configuration diffs between snapshots arrive in Phase 3.",
+    ),
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/devices/drift",
+    component: makeComingSoonRoute(
+      "Configuration drift",
+      "Coming in Phase 3 (WP-20)",
+      "Out-of-band drift detection and FCR reconciliation arrive in Phase 3.",
+    ),
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/ipam",
+    component: makeComingSoonRoute(
+      "IPAM Planner",
+      "Coming in Phase 3b (WP-21)",
+      "Free VLAN/subnet planning and public IP tracking arrive in Phase 3b.",
+    ),
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/ipam/planner",
+    component: makeComingSoonRoute(
+      "VLAN and subnet planner",
+      "Coming in Phase 3b (WP-21)",
+      "NetBox free VLAN and subnet reservation workflows arrive in Phase 3b.",
+    ),
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/ipam/public-ips",
+    component: makeComingSoonRoute(
+      "Public IP tracker",
+      "Coming in Phase 3b (WP-21)",
+      "Public IP usage across firewall interfaces and NAT rules arrives in Phase 3b.",
+    ),
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/system",
+    component: makeComingSoonRoute(
+      "System",
+      "Coming in Phase 1 / WP-10 T11",
+      "Runs, audit log viewer, and external integrations console.",
+    ),
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/system/runs",
+    component: makeComingSoonRoute(
+      "Runs and logs",
+      "Coming in Phase 1 (WP-11)",
+      "Live job execution stream and run history arrive in Phase 1.",
+    ),
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/system/audit",
+    component: makeComingSoonRoute(
+      "Audit log",
+      "Coming in Phase 1 (WP-11)",
+      "Tamper-evident hash-chained audit log viewer and export arrive in Phase 1.",
+    ),
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/system/admin",
+    component: makeComingSoonRoute(
+      "Admin console — External Integrations",
+      "Coming in WP-10 T11",
+      "External Integrations (Jira Cloud connection setup) arrives in WP-10 T11.",
+    ),
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/about",
+    component: AboutPage,
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/403",
+    component: ForbiddenRouteView,
+  }),
+];
+
+const routeTree = rootRoute.addChildren(routes);
+
+export function createPortalRouter(history?: RouterHistory) {
+  return createRouter({ routeTree, history });
+}
+
+export const router = createPortalRouter();
+
+export type PortalRouter = typeof router;
+
+declare module "@tanstack/react-router" {
+  interface Register {
+    router: typeof router;
+  }
+}

@@ -37,6 +37,7 @@ class ApiSettings(BaseModel):
     oidc_issuer: str
     oidc_jwks_url: str
     oidc_audience: str = "gai-api"
+    oidc_authorized_party: str = "gai-portal"
     jwks_cache_ttl_seconds: int = 300
     jwks_refresh_cooldown_seconds: int = 10
     step_up_acr: str = "gai-step-up"
@@ -58,6 +59,7 @@ class ApiSettings(BaseModel):
             oidc_issuer=issuer,
             oidc_jwks_url=jwks_url,
             oidc_audience=os.environ.get("GAI_OIDC_AUDIENCE", "gai-api").strip() or "gai-api",
+            oidc_authorized_party=os.environ.get("GAI_OIDC_AZP", "gai-portal").strip() or "gai-portal",
             jwks_cache_ttl_seconds=int(os.environ.get("GAI_JWKS_CACHE_TTL_SECONDS", "300")),
             jwks_refresh_cooldown_seconds=int(
                 os.environ.get("GAI_JWKS_REFRESH_COOLDOWN_SECONDS", "10")

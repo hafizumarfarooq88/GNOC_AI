@@ -25,6 +25,23 @@ def _load_compose() -> dict[str, object]:
     return yaml.safe_load((ROOT / "deploy" / "compose" / "docker-compose.yml").read_text(encoding="utf-8"))
 
 
+
+def _assert_portal_csp_scripts_strict(caddyfile: str) -> None:
+    """Portal CSP: scripts strictly 'self'. Inline *styles* only, because Radix dialogs
+    (react-remove-scroll) inject <style> elements (QA PR #17 F1); web/e2e/shell.spec.ts runs the
+    bundle under this exact CSP and fails on any violation."""
+    assert "unsafe-eval" not in caddyfile
+    portal_csp = re.search(r'Content-Security-Policy "([^"]+)"', caddyfile)
+    assert portal_csp is not None
+    directives = {d.split()[0]: d.split()[1:] for d in portal_csp.group(1).split(";") if d.strip()}
+    assert directives["default-src"] == ["'self'"]
+    assert directives["script-src"] == ["'self'"]
+    assert directives["style-src"] == ["'self'", "'unsafe-inline'"]
+    for name, sources in directives.items():
+        if name != "style-src":
+            assert "'unsafe-inline'" not in sources, name
+
+
 def test_versions_env_pins_all_portal_images_without_latest() -> None:
     versions = _load_versions()
     required = [
@@ -124,18 +141,17 @@ def test_caddyfile_redirects_http_blocks_admin_bypass_probes_serves_netbox_and_s
     ):
         assert header in caddyfile
 
-    assert "unsafe-inline" not in caddyfile
-    assert "unsafe-eval" not in caddyfile
+    _assert_portal_csp_scripts_strict(caddyfile)
 
     assert "@kc_admin" in caddyfile
     assert "respond @kc_admin 403" in caddyfile
     for blocked in ("/admin", "/admin/*", "/realms/master", "/realms/master/*"):
         assert blocked in caddyfile
 
-    placeholder = (ROOT / "deploy" / "caddy" / "portal-placeholder" / "index.html").read_text(encoding="utf-8")
-    assert "GAI Portal" in placeholder
-    assert "<script" not in placeholder.lower()
-    assert "<style" not in placeholder.lower()
+    web_index = (ROOT / "web" / "index.html").read_text(encoding="utf-8")
+    assert "GAI Portal" in web_index
+    assert not re.search(r"<script(?![^>]*\bsrc=)", web_index, re.I)
+    assert "<style" not in web_index.lower()
 
 
 def test_keycloak_realm_json_structure_mfa_stepup_tokens_and_security() -> None:
@@ -373,5 +389,55 @@ def test_api_db_role_secrets_shared_sql_installer_compose_and_doctor() -> None:
     ci_yml = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     assert "ensure_gai_api_role.sql" in ci_yml
     assert "GAI_API_DB_PASSWORD" in ci_yml
+
+
+def test_versions_env_pins_node_and_playwright_images_without_latest() -> None:
+    versions = _load_versions()
+    for key in ("NODE_IMAGE", "PLAYWRIGHT_IMAGE"):
+        assert key in versions, f"{key} missing from deploy/versions.env"
+        val = versions[key]
+        assert ":" in val, f"{key} must have an explicit version tag: {val}"
+        assert not val.endswith(":latest"), f"{key} must not use :latest"
+
+
+def test_caddy_serves_web_shell_and_runtime_config_without_unsafe_csp() -> None:
+    """WP-10 T4 deployment contract: multi-stage Caddy SPA build, /config.json, SPA fallback, doctor."""
+    dockerfile = (ROOT / "deploy" / "caddy" / "Dockerfile").read_text(encoding="utf-8")
+    assert "NODE_IMAGE" in dockerfile
+    assert "CADDY_IMAGE" in dockerfile
+    assert "npm ci" in dockerfile
+    assert "npm run build" in dockerfile
+    assert "/srv/portal" in dockerfile
+
+    compose = _load_compose()
+    caddy_svc = compose["services"]["caddy"]  # type: ignore[index]
+    assert caddy_svc["build"]["dockerfile"] == "deploy/caddy/Dockerfile"
+    assert caddy_svc["build"]["args"]["NODE_IMAGE"] == "${NODE_IMAGE}"
+    assert caddy_svc["build"]["args"]["CADDY_IMAGE"] == "${CADDY_IMAGE}"
+    vols = [str(v) for v in caddy_svc["volumes"]]
+    assert any("/run/gai/portal-config.json:/etc/caddy/portal-config.json:ro" in v for v in vols)
+    assert not any("portal-placeholder" in v for v in vols)
+
+    caddyfile = (ROOT / "deploy" / "caddy" / "Caddyfile").read_text(encoding="utf-8")
+    assert "/srv/portal" in caddyfile
+    assert "try_files {path} /index.html" in caddyfile
+    assert "handle /config.json" in caddyfile
+    assert "/portal-config.json" in caddyfile
+    assert "portal-placeholder" not in caddyfile
+    _assert_portal_csp_scripts_strict(caddyfile)
+
+    lib_text = (ROOT / "deploy" / "lib.sh").read_text(encoding="utf-8")
+    assert "render_portal_config" in lib_text
+    assert "portal-config.json" in lib_text
+
+    inst_text = (ROOT / "install.sh").read_text(encoding="utf-8")
+    assert "compose build api caddy" in inst_text or "compose build caddy" in inst_text
+    assert "render_portal_config" in inst_text
+    assert "placeholder until WP-10 T4" not in inst_text
+
+    gaictl_text = (ROOT / "bin" / "gaictl").read_text(encoding="utf-8")
+    assert "/config.json" in gaictl_text
+    assert '<div id="root">' in gaictl_text
+    assert "HTTPS portal web shell responds" in gaictl_text
 
 
