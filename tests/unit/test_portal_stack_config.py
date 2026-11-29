@@ -305,3 +305,38 @@ def test_ci_and_check_sh_export_every_required_compose_variable() -> None:
     check = (ROOT / "tools" / "qa" / "check.sh").read_text(encoding="utf-8")
     assert required <= _dummy_secret_list(ci), f"ci.yml missing {required - _dummy_secret_list(ci)}"
     assert required <= _dummy_secret_list(check), f"check.sh missing {required - _dummy_secret_list(check)}"
+
+
+def test_api_container_deployment_caddy_proxy_and_doctor_check() -> None:
+    """WP-10 T3 deployment contract: pinned base image, core-only API container, Caddy proxy, doctor check."""
+    versions = _load_versions()
+    assert "PYTHON_BASE_IMAGE" in versions
+    py_img = versions["PYTHON_BASE_IMAGE"]
+    assert ":" in py_img and not py_img.endswith(":latest")
+
+    compose = _load_compose()
+    services = compose["services"]  # type: ignore[index]
+    api_svc = services["api"]
+    assert api_svc["networks"] == ["core"]
+    assert not api_svc.get("ports")
+    assert "mem_limit" in api_svc and "cpus" in api_svc and "healthcheck" in api_svc
+    assert api_svc["environment"]["GAI_OIDC_JWKS_URL"].startswith("http://keycloak:8080/")
+    assert api_svc["environment"]["GAI_TEMPORAL_ADDRESS"] == "temporal:7233"
+
+    dockerfile = (ROOT / "deploy" / "api" / "Dockerfile").read_text(encoding="utf-8")
+    assert "uvicorn" in dockerfile
+    assert "gai.api.app:app" in dockerfile
+
+    caddyfile = (ROOT / "deploy" / "caddy" / "Caddyfile").read_text(encoding="utf-8")
+    assert "reverse_proxy api:8000" in caddyfile
+    assert "GAI API skeleton is deployed in WP-10 T3" not in caddyfile
+
+    inst = (ROOT / "install.sh").read_text(encoding="utf-8")
+    assert "compose build api" in inst or "compose build tools api" in inst
+    assert "wait_healthy api" in inst
+
+    gaictl = (ROOT / "bin" / "gaictl").read_text(encoding="utf-8")
+    assert "api" in re.search(r"^SERVICES=\(([^)]+)\)", gaictl, re.M).group(1).split()  # type: ignore[union-attr]
+    assert "/api/v1/ready" in gaictl
+    assert "is_healthy" in gaictl
+

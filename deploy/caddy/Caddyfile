@@ -35,8 +35,7 @@ http://{$GAI_PORTAL_HOST}, http://{$GAI_AUTH_HOST}, http://{$GAI_API_HOST}, http
 		Content-Security-Policy "default-src 'none'; frame-ancestors 'none'"
 		Cache-Control "no-store"
 	}
-	header Content-Type "application/json"
-	respond `{"status":"unavailable","detail":"GAI API skeleton is deployed in WP-10 T3"}` 503
+	reverse_proxy api:8000
 }
 
 {$GAI_NETBOX_HOST} {

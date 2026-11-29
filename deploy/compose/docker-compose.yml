@@ -226,12 +226,42 @@ services:
       timeout: 5s
       retries: 10
 
+  api:
+    <<: *restart
+    image: gai-api:local
+    build:
+      context: ../..
+      dockerfile: deploy/api/Dockerfile
+      args:
+        BASE_IMAGE: ${PYTHON_BASE_IMAGE}
+    depends_on:
+      postgres: {condition: service_healthy}
+      keycloak: {condition: service_healthy}
+      temporal: {condition: service_healthy}
+    environment:
+      GAI_DATABASE_URL: postgresql+psycopg://gai:${GAI_DB_PASSWORD:?run via gaictl}@postgres:5432/gai
+      GAI_OIDC_ISSUER: https://${GAI_AUTH_HOST:-auth.gai.internal}/realms/gai
+      GAI_OIDC_JWKS_URL: http://keycloak:8080/realms/gai/protocol/openid-connect/certs
+      GAI_OIDC_AUDIENCE: gai-api
+      GAI_TEMPORAL_ADDRESS: temporal:7233
+      GAI_CORS_ORIGINS: https://${GAI_PORTAL_HOST:-portal.gai.internal}
+    networks: [core]
+    mem_limit: 512m
+    cpus: 1.0
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=2)"]
+      start_period: 15s
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
   caddy:
     <<: *restart
     image: ${CADDY_IMAGE}
     depends_on:
       keycloak: {condition: service_healthy}
       netbox: {condition: service_healthy}
+      api: {condition: service_healthy}
     environment:
       GAI_PORTAL_HOST: ${GAI_PORTAL_HOST:-portal.gai.internal}
       GAI_AUTH_HOST: ${GAI_AUTH_HOST:-auth.gai.internal}

@@ -29,11 +29,14 @@ gate "G1 guard tests" python3 -m pytest -q tests/guards
 # G2. Cisco Firewall Expert toolkit must keep every existing test passing.
 gate "G2 fwexpert tests" bash -c 'cd fwexpert && python3 -m pytest -q'
 
-# G3. GAI package unit tests (exist from WP-01 onwards).
+# G3. GAI package unit and API tests (exist from WP-01 onwards).
 if [[ -d tests/unit ]]; then
   gate "G3 unit tests" python3 -m pytest -q tests/unit
 else
   skip "G3 unit tests" "tests/unit does not exist yet"
+fi
+if [[ -d tests/api ]]; then
+  gate "G3a API tests" python3 -m pytest -q tests/api
 fi
 
 # G4. Lint and type checks on the gai package (fwexpert is imported unchanged, so it is excluded).

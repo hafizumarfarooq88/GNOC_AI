@@ -22,7 +22,7 @@ set -Eeuo pipefail
 # shellcheck source=deploy/lib.sh
 . "$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)/deploy/lib.sh"
 
-SERVICES=(openbao postgres valkey netbox netbox-worker batfish opa temporal temporal-ui keycloak caddy)
+SERVICES=(openbao postgres valkey netbox netbox-worker batfish opa temporal temporal-ui keycloak api caddy)
 
 usage() { sed -n '2,20p' "$(readlink -f "$0")"; exit "${1:-0}"; }
 
@@ -88,6 +88,11 @@ PY
     local code
     code="$(caddy_curl "$GAI_NETBOX_HOST" -o /dev/null -w '%{http_code}' "https://${GAI_NETBOX_HOST}/login/" 2>/dev/null || true)"
     [[ "$code" == "200" || "$code" == "302" ]]
+  }
+  api_ready_ok() {
+    local body
+    body="$(caddy_curl "$GAI_API_HOST" "https://${GAI_API_HOST}/api/v1/ready" 2>/dev/null)" || return 1
+    jq -e '.status == "ok" and .checks.database == "ok" and .checks.keycloak == "ok" and .checks.temporal == "ok"' <<<"$body"
   }
   http_redirect_ok() {
     local out code loc
@@ -175,7 +180,7 @@ PY
   check "OpenBao reachable"                bao_up
   check "OpenBao unsealed"                 bao_open
   check "Stack secrets rendered"           test -s "$GAI_STACK_ENV"
-  for svc in postgres valkey netbox opa temporal temporal-ui keycloak caddy; do
+  for svc in postgres valkey netbox opa temporal temporal-ui keycloak api caddy; do
     check "$svc healthy"                   is_healthy "$svc"
   done
   check "netbox-worker running"            is_running netbox-worker
@@ -185,6 +190,7 @@ PY
   check "NetBox API responds"              netbox_api_ok
   check "HTTPS portal placeholder responds" portal_https_ok
   check "HTTPS netbox responds"            netbox_https_ok
+  check "HTTPS API readiness responds (/api/v1/ready)" api_ready_ok
   check "HTTP redirects to HTTPS"          http_redirect_ok
   check "Keycloak realm gai OIDC ready"    kc_oidc_ok
   check "Keycloak /admin/ and bypass probes blocked (403/404)" kc_admin_blocked_ok

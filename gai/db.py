@@ -8,7 +8,7 @@ import os
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import Any, Literal, NamedTuple
 
 import psycopg
 from psycopg.types.json import Jsonb
@@ -61,8 +61,11 @@ def audit(
     object_type: str | None = None,
     object_id: str | int | None = None,
     detail: dict[str, Any] | None = None,
+    *,
+    actor_type: Literal["system", "user", "agent"] = "system",
+    fcr_id: int | None = None,
 ) -> AuditEntry:
-    """Record an audit row in gai.audit_log with actor_type='system'.
+    """Record an audit row in gai.audit_log.
 
     The BEFORE INSERT trigger on gai.audit_log is the sole writer of chain_seq,
     prev_hash and row_hash. Callers should make audit() the last write in a
@@ -72,11 +75,11 @@ def audit(
     detail_val = Jsonb(detail) if detail is not None else None
 
     query = """
-        INSERT INTO gai.audit_log (actor_type, actor, action, object_type, object_id, detail)
-        VALUES ('system', %s, %s, %s, %s, %s)
+        INSERT INTO gai.audit_log (actor_type, actor, action, object_type, object_id, fcr_id, detail)
+        VALUES (%s, %s, %s, %s, %s, %s, %s)
         RETURNING id, row_hash
     """
-    cur = conn.execute(query, (actor, action, object_type, obj_id_str, detail_val))
+    cur = conn.execute(query, (actor_type, actor, action, object_type, obj_id_str, fcr_id, detail_val))
     row = cur.fetchone()
     if not row:
         return AuditEntry(id=0, row_hash="")

@@ -20,6 +20,12 @@ dependencies = [
     "python-docx==1.2.0",
     # DNS names in FCRs: aliases and TTLs (the standard library can't show them); ISC licence
     "dnspython==2.8.0",
+    # API skeleton (WP-10 T3): MIT / BSD-3-Clause / Apache-2.0-or-BSD-3-Clause
+    "fastapi==0.165.0",
+    "uvicorn==0.55.0",
+    "pyjwt==2.15.1",
+    "cryptography==50.0.2",
+    "httpx==0.28.1",
 ]
 
 [project.optional-dependencies]
