@@ -85,6 +85,25 @@ def _dist_license_summary(dist: md.Distribution) -> str:
     return "; ".join(classifiers) if classifiers else "UNKNOWN"
 
 
+def _find_dist(pkg: str, site_packages: list[pathlib.Path] | None) -> md.Distribution | None:
+    """Find an installed distribution, optionally only inside the given site-packages dirs.
+
+    Each lock file is installed into its own venv in CI (their pins differ, e.g. pyyaml), so the
+    checker reads that venv's metadata instead of the interpreter running this script.
+    """
+    if site_packages is None:
+        try:
+            return md.distribution(pkg)
+        except md.PackageNotFoundError:
+            return None
+    paths = [str(sp) for sp in site_packages]
+    for candidate in {pkg, pkg.replace("-", "_")}:
+        found = next(iter(md.distributions(name=candidate, path=paths)), None)
+        if found is not None:
+            return found
+    return None
+
+
 def validate_allowlist(path: pathlib.Path) -> list[str]:
     """Validate license-allowlist.yml structure and C6 strong-copyleft approval rules."""
     issues: list[str] = []
@@ -144,6 +163,7 @@ def check_pypi_lockfiles(
     *,
     allowlist: list[dict[str, str]],
     require_all_installed: bool = True,
+    site_packages: list[pathlib.Path] | None = None,
 ) -> tuple[list[str], list[str]]:
     """Check resolved transitive packages across Python hashed lockfiles."""
     allowed = {
@@ -160,9 +180,8 @@ def check_pypi_lockfiles(
     issues: list[str] = []
     missing_pkgs: list[str] = []
     for pkg in sorted(pkgs):
-        try:
-            dist = md.distribution(pkg)
-        except md.PackageNotFoundError:
+        dist = _find_dist(pkg, site_packages)
+        if dist is None:
             if require_all_installed:
                 missing_pkgs.append(pkg)
             continue
@@ -176,7 +195,13 @@ def check_pypi_lockfiles(
     return issues, missing_pkgs
 
 
-def check_all_licenses(root: pathlib.Path, *, require_all_pypi_installed: bool = True) -> list[str]:
+def check_all_licenses(
+    root: pathlib.Path,
+    *,
+    require_all_pypi_installed: bool = True,
+    python_locks: list[pathlib.Path] | None = None,
+    site_packages: list[pathlib.Path] | None = None,
+) -> list[str]:
     allow_path = root / "deploy" / "qa" / "license-allowlist.yml"
     issues = validate_allowlist(allow_path)
     doc = yaml.safe_load(allow_path.read_text(encoding="utf-8"))
@@ -194,9 +219,12 @@ def check_all_licenses(root: pathlib.Path, *, require_all_pypi_installed: bool =
     if npm_lock.is_file():
         issues.extend(check_npm_lockfile(npm_lock, allowlist=entries))
 
-    py_locks = [root / "deploy" / s / "requirements.txt" for s in ("api", "worker", "tools")]
+    py_locks = python_locks or [root / "deploy" / s / "requirements.txt" for s in ("api", "worker", "tools")]
     py_issues, missing_pkgs = check_pypi_lockfiles(
-        py_locks, allowlist=entries, require_all_installed=require_all_pypi_installed
+        py_locks,
+        allowlist=entries,
+        require_all_installed=require_all_pypi_installed,
+        site_packages=site_packages,
     )
     issues.extend(py_issues)
     for pkg in missing_pkgs:
@@ -212,10 +240,24 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Do not fail on lockfile PyPI packages absent from the current local venv",
     )
+    parser.add_argument(
+        "--python-lock",
+        type=pathlib.Path,
+        action="append",
+        help="Check only this hashed lock file (repeatable); default: api, worker and tools locks",
+    )
+    parser.add_argument(
+        "--site-packages",
+        type=pathlib.Path,
+        action="append",
+        help="Read package metadata only from this site-packages dir (the venv the lock was installed into)",
+    )
     args = parser.parse_args(argv)
     issues = check_all_licenses(
         args.root.resolve(),
         require_all_pypi_installed=not args.allow_uninstalled_pypi,
+        python_locks=args.python_lock,
+        site_packages=args.site_packages,
     )
     if issues:
         if all("metadata missing from Python environment" in i for i in issues):

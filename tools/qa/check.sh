@@ -347,11 +347,11 @@ trivy_gate() {
   mkdir -p "$cache_dir"
   python3 tools/qa/check_trivy_allowlist.py --emit-ignorefile "$tmp_ign" || { rm -f "$tmp_ign"; return 1; }
 
-  # Build GAI images locally without touching /opt/gai.
-  docker build -q -t gai-api:local --build-arg "BASE_IMAGE=$py_image" -f deploy/api/Dockerfile . >/dev/null || rc=1
-  docker build -q -t gai-worker:local --build-arg "BASE_IMAGE=$py_image" -f deploy/worker/Dockerfile . >/dev/null || rc=1
-  docker build -q -t gai-tools:local --build-arg "BASE_IMAGE=$py_image" -f deploy/tools/Dockerfile deploy/tools >/dev/null || rc=1
-  docker build -q -t gai-caddy:local --build-arg "NODE_IMAGE=$node_image" --build-arg "CADDY_IMAGE=$caddy_image" -f deploy/caddy/Dockerfile . >/dev/null || rc=1
+  # Build GAI images under qa-scan tags: never retag the lab stack's gai-*:local images.
+  docker build -q -t gai-api:qa-scan --build-arg "BASE_IMAGE=$py_image" -f deploy/api/Dockerfile . >/dev/null || rc=1
+  docker build -q -t gai-worker:qa-scan --build-arg "BASE_IMAGE=$py_image" -f deploy/worker/Dockerfile . >/dev/null || rc=1
+  docker build -q -t gai-tools:qa-scan --build-arg "BASE_IMAGE=$py_image" -f deploy/tools/Dockerfile deploy/tools >/dev/null || rc=1
+  docker build -q -t gai-caddy:qa-scan --build-arg "NODE_IMAGE=$node_image" --build-arg "CADDY_IMAGE=$caddy_image" -f deploy/caddy/Dockerfile . >/dev/null || rc=1
 
   if (( rc == 0 )); then
     local fs_out
@@ -370,7 +370,7 @@ trivy_gate() {
   fi
 
   if (( rc == 0 )); then
-    for img in gai-api:local gai-worker:local gai-tools:local gai-caddy:local; do
+    for img in gai-api:qa-scan gai-worker:qa-scan gai-tools:qa-scan gai-caddy:qa-scan; do
       docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
         -v "$tmp_ign:/tmp/trivy.ignore:ro" -v "$cache_dir:/root/.cache/trivy" \
         "$trivy_image" image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 \

@@ -20,7 +20,10 @@ jobs:
         with:
           python-version: "3.12"
       - run: sudo apt-get install -y shellcheck
-      - run: pip install pytest ruff mypy -r fwexpert/requirements.txt -r deploy/tools/requirements.txt
+      # Hashed lock files switch pip into --require-hashes mode for the whole call, so the
+      # lock is installed on its own and the unhashed dev tools in a second call.
+      - run: pip install --require-hashes -r deploy/tools/requirements.txt
+      - run: pip install pytest ruff mypy -r fwexpert/requirements.txt
       - name: Install the gai package when it exists
         run: if [ -f pyproject.toml ]; then pip install -e ".[dev]"; fi
       - run: tools/qa/check.sh --quick
@@ -111,7 +114,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -r deploy/tools/requirements.txt pytest -e ".[dev]"
+      - run: pip install --require-hashes -r deploy/tools/requirements.txt
+      - run: pip install pytest -e ".[dev]"
       - name: Create least-privilege API and worker roles (gai_api, gai_worker)
         run: |
           python3 - <<'PY'
@@ -148,7 +152,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -r deploy/tools/requirements.txt pytest -e ".[dev]"
+      - run: pip install --require-hashes -r deploy/tools/requirements.txt
+      - run: pip install pytest -e ".[dev]"
       - name: Start pinned Temporal dev server and ensure least-privilege DB roles
         run: |
           set -a
@@ -189,7 +194,8 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: pip install -r deploy/tools/requirements.txt pytest -e ".[dev]"
+      - run: pip install --require-hashes -r deploy/tools/requirements.txt
+      - run: pip install pytest -e ".[dev]"
       - name: Start pinned OpenBao dev server and verify write-only policy
         run: |
           set -a
@@ -278,11 +284,19 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: |
-          pip install uv==0.13.10 pyyaml==6.0.3 pytest==9.1.1
-          pip install --require-hashes -r deploy/api/requirements.txt -r deploy/worker/requirements.txt -r deploy/tools/requirements.txt
+      - run: pip install uv==0.13.10 pyyaml==6.0.3 pytest==9.1.1
       - run: python3 tools/qa/check_locks.py --verify-compile
-      - run: python3 tools/qa/check_licenses.py
+      # The three locks pin different versions (e.g. pyyaml), so each one is installed into its
+      # own venv and its resolved, transitive set is licence-checked from that venv's metadata.
+      - name: Licence check over each resolved lock set
+        run: |
+          set -euo pipefail
+          for svc in api worker tools; do
+            python3 -m venv "/tmp/lic-$svc"
+            "/tmp/lic-$svc/bin/pip" install -q --require-hashes -r "deploy/$svc/requirements.txt"
+            sp="$("/tmp/lic-$svc/bin/python" -c 'import sysconfig; print(sysconfig.get_paths()["purelib"])')"
+            python3 tools/qa/check_licenses.py --python-lock "deploy/$svc/requirements.txt" --site-packages "$sp"
+          done
       - run: python3 -m pytest -q tests/guards/test_secret_sink_boundary.py tests/guards/test_ci_gates.py -k "lock or license or planted_secret or allowlist or realm or compose_isolation"
 
   gitleaks:
@@ -325,14 +339,14 @@ jobs:
           . deploy/versions.env
           set +a
           python3 tools/qa/check_trivy_allowlist.py --emit-ignorefile /tmp/trivy.ignore
-          docker build -q -t gai-api:local --build-arg "BASE_IMAGE=$PYTHON_BASE_IMAGE" -f deploy/api/Dockerfile .
-          docker build -q -t gai-worker:local --build-arg "BASE_IMAGE=$PYTHON_BASE_IMAGE" -f deploy/worker/Dockerfile .
-          docker build -q -t gai-tools:local --build-arg "BASE_IMAGE=$PYTHON_BASE_IMAGE" -f deploy/tools/Dockerfile deploy/tools
-          docker build -q -t gai-caddy:local --build-arg "NODE_IMAGE=$NODE_IMAGE" --build-arg "CADDY_IMAGE=$CADDY_IMAGE" -f deploy/caddy/Dockerfile .
+          docker build -q -t gai-api:qa-scan --build-arg "BASE_IMAGE=$PYTHON_BASE_IMAGE" -f deploy/api/Dockerfile .
+          docker build -q -t gai-worker:qa-scan --build-arg "BASE_IMAGE=$PYTHON_BASE_IMAGE" -f deploy/worker/Dockerfile .
+          docker build -q -t gai-tools:qa-scan --build-arg "BASE_IMAGE=$PYTHON_BASE_IMAGE" -f deploy/tools/Dockerfile deploy/tools
+          docker build -q -t gai-caddy:qa-scan --build-arg "NODE_IMAGE=$NODE_IMAGE" --build-arg "CADDY_IMAGE=$CADDY_IMAGE" -f deploy/caddy/Dockerfile .
           docker run --rm -v "$PWD:/repo:ro" -v /tmp/trivy.ignore:/tmp/trivy.ignore:ro \
             "$TRIVY_IMAGE" fs --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 \
             --ignorefile /tmp/trivy.ignore /repo
-          for img in gai-api:local gai-worker:local gai-tools:local gai-caddy:local; do
+          for img in gai-api:qa-scan gai-worker:qa-scan gai-tools:qa-scan gai-caddy:qa-scan; do
             docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
               -v /tmp/trivy.ignore:/tmp/trivy.ignore:ro \
               "$TRIVY_IMAGE" image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 \

@@ -117,7 +117,17 @@ def test_e2e_compose_isolation_from_host_stack_and_project_guard(tmp_path: pathl
         merged_name = str(net_cfg.get("name", net_key))
         assert merged_name not in base_net_names, f"Network {net_key} keeps host name {merged_name}"
 
+    base_gai_images = {
+        str(cfg["image"])
+        for cfg in (base.get("services") or {}).values()
+        if str(cfg.get("image", "")).startswith("gai-")
+    }
+    assert {"gai-api:local", "gai-worker:local", "gai-caddy:local", "gai-tools:local"} <= base_gai_images
     for svc_name, svc_cfg in (merged.get("services") or {}).items():
+        # Building under the lab's image names would retag the lab stack with branch code.
+        assert svc_cfg.get("image") not in base_gai_images, (
+            f"E2E service {svc_name} reuses lab image name {svc_cfg.get('image')}"
+        )
         assert not svc_cfg.get("ports"), f"E2E service {svc_name} still publishes host ports: {svc_cfg.get('ports')}"
         for vol in svc_cfg.get("volumes") or []:
             src = str(vol.get("source") if isinstance(vol, dict) else str(vol).split(":")[0])
@@ -480,3 +490,12 @@ def test_check_sh_and_ci_preserve_existing_gates_and_c4_c5_c7_rules() -> None:
 
     ops_doc = (ROOT / "docs" / "how-to" / "08-operate-the-portal.md").read_text(encoding="utf-8")
     assert "third-party" in ops_doc.lower() and "trivy" in ops_doc.lower()
+
+
+def test_scan_builds_never_retag_lab_images() -> None:
+    """The Trivy gate builds under gai-*:qa-scan, never the lab stack's gai-*:local tags (QA PR #21)."""
+    for rel in ("tools/qa/check.sh", ".github/workflows/ci.yml"):
+        text = (ROOT / rel).read_text(encoding="utf-8")
+        offenders = re.findall(r"docker build[^\n]*-t\s+(gai-[a-z]+:local)\b", text)
+        assert not offenders, f"{rel} builds under lab image tags: {offenders}"
+        assert "gai-api:qa-scan" in text, f"{rel} lost the qa-scan image tags"
