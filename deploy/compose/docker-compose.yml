@@ -514,7 +514,10 @@ services:
   # One-shot helper for migrations, seed data and health checks.
   tools:
     image: gai-tools:local
-    build: ../tools
+    build:
+      context: ../tools
+      args:
+        BASE_IMAGE: ${PYTHON_BASE_IMAGE}
     profiles: [tools]
     environment:
       GAI_DATABASE_URL: postgresql+psycopg://gai:${GAI_DB_PASSWORD:?run via gaictl}@postgres:5432/gai

@@ -1,0 +1,94 @@
+# Isolated E2E compose override (WP-10 T7 Condition C1).
+# Never run directly without tools/qa/ci-compose-e2e.sh (-p gai-e2e).
+# - Renames every explicitly named network (never touches gai_core / gai_netbox / gai_events / gai_observability).
+# - Strips every host port mapping (!reset []) so a running host/lab GAI stack never collides.
+# - Replaces every /run/gai or /opt/gai bind mount with ${E2E_RUN_DIR}.
+
+networks:
+  core:
+    name: gai_e2e_core
+  netbox:
+    name: gai_e2e_netbox
+  events:
+    name: gai_e2e_events
+  observability:
+    name: gai_e2e_observability
+
+services:
+  openbao:
+    ports: !reset []
+
+  netbox:
+    ports: !reset []
+
+  keycloak:
+    ports: !reset []
+
+  temporal-ui:
+    ports: !reset []
+
+  api:
+    environment:
+      GAI_JIRA_ALLOWED_HOSTS: "mock-jira.example.com"
+      GAI_JIRA_CA_BUNDLE: "/run/gai/jira-ca.crt"
+    volumes: !override
+      - ${E2E_RUN_DIR:?set via ci-compose-e2e.sh}:/run/gai:ro
+
+  worker:
+    environment:
+      GAI_JIRA_ALLOWED_HOSTS: "mock-jira.example.com"
+      GAI_JIRA_CA_BUNDLE: "/run/gai/jira-ca.crt"
+    volumes: !override
+      - ${E2E_RUN_DIR:?set via ci-compose-e2e.sh}:/run/gai:ro
+
+  caddy:
+    depends_on: !override
+      keycloak: {condition: service_healthy}
+      api: {condition: service_healthy}
+    ports: !reset []
+    volumes: !override
+      - ../caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ${E2E_RUN_DIR:?set via ci-compose-e2e.sh}/portal-config.json:/etc/caddy/portal-config.json:ro
+      - ${E2E_RUN_DIR:?set via ci-compose-e2e.sh}/tls-mode.caddy:/etc/caddy/tls-mode.caddy:ro
+      - ${E2E_RUN_DIR:?set via ci-compose-e2e.sh}/custom-tls:/etc/caddy/custom-tls:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    networks:
+      core:
+        aliases:
+          - portal.gai.internal
+          - auth.gai.internal
+          - api.gai.internal
+      netbox: {}
+
+  alertmanager:
+    volumes: !override
+      - ${E2E_RUN_DIR:?set via ci-compose-e2e.sh}/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager-data:/alertmanager
+
+  alloy:
+    volumes: !override
+      - ../alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - ${E2E_RUN_DIR:?set via ci-compose-e2e.sh}/empty-logs:/var/lib/docker/containers:ro
+      - ${E2E_RUN_DIR:?set via ci-compose-e2e.sh}/metrics:/var/lib/gai/metrics:ro
+      - alloy-data:/var/lib/alloy/data
+
+  mock-jira:
+    image: ${PYTHON_BASE_IMAGE}
+    profiles: [e2e]
+    command:
+      - python3
+      - /qa/mock-jira-e2e.py
+      - --cert
+      - /run/e2e/mock-jira.crt
+      - --key
+      - /run/e2e/mock-jira.key
+      - --port
+      - "443"
+    volumes:
+      - ../../tools/qa/mock-jira-e2e.py:/qa/mock-jira-e2e.py:ro
+      - ${E2E_RUN_DIR:?set via ci-compose-e2e.sh}:/run/e2e:ro
+    networks:
+      core:
+        aliases:
+          - mock-jira.example.com

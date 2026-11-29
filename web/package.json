@@ -12,6 +12,7 @@
     "test": "vitest run",
     "test:coverage": "vitest run --coverage",
     "test:e2e": "playwright test",
+    "test:e2e:compose": "playwright test --config playwright.compose.config.ts",
     "test:lighthouse": "node e2e/lighthouse.mjs"
   },
   "dependencies": {

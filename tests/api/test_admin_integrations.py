@@ -742,3 +742,82 @@ def test_planted_token_and_sample_value_absent_from_persistent_stores_logs_and_t
 
     # Verify the transient sample preview actually reached SSE pass-through (C3).
     assert planted_sample in sse_resp.text
+
+
+def test_temporal_runner_discover_fields_reads_script_run_output_result_field(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Regression (caught by WP-10 T7 compose E2E): ScriptRunOutput exposes .result, not .output."""
+    import json
+    from types import SimpleNamespace
+
+    from gai.api.admin.integrations import StoredIntegrationSettings, TemporalIntegrationScriptRunner
+    from gai.api.config import ApiSettings
+
+    discovered = {"provider": "jira_cloud", "fields": [{"id": "customfield_10010", "name": "Source CIDR"}], "issue_types": [], "statuses": []}
+
+    class _FakeTemporalClient:
+        async def execute_workflow(self, *args: Any, **kwargs: Any) -> dict[str, Any]:
+            return {
+                "run_id": "integration-fields-1",
+                "script": "jira-fields-collect.py",
+                "ok": True,
+                "exit_code": 0,
+                "result": {
+                    "results": [
+                        {
+                            "device": "https://mock-jira.example.com",
+                            "status": "ok",
+                            "changes": [json.dumps(discovered)],
+                        }
+                    ]
+                },
+                "channel": "gai:run:integration-fields-1",
+                "step_lines_published": 0,
+            }
+
+    runner = TemporalIntegrationScriptRunner(
+        ApiSettings(
+            database_url="",
+            oidc_issuer="https://auth.example.com/realms/gai",
+            oidc_jwks_url="https://auth.example.com/realms/gai/protocol/openid-connect/certs",
+            temporal_address="temporal:7233",
+        )
+    )
+
+    async def _connect() -> Any:
+        return _FakeTemporalClient()
+
+    monkeypatch.setattr(runner, "_connect_temporal", _connect)
+    settings = StoredIntegrationSettings(
+        id=1,
+        kind="ticketing",
+        provider="jira_cloud",
+        name="main",
+        config={"site_url": "https://mock-jira.example.com"},
+        credential_ref="ticketing-jira-cloud-main",
+        enabled=False,
+        version=1,
+    )
+    out = runner.discover_fields(run_id="integration-fields-1", provider="jira_cloud", settings=settings)
+    assert out == discovered
+
+    class _FakeAttrClient:
+        async def execute_workflow(self, *args: Any, **kwargs: Any) -> Any:
+            return SimpleNamespace(
+                result={
+                    "results": [
+                        {
+                            "device": "https://mock-jira.example.com",
+                            "status": "ok",
+                            "changes": [json.dumps(discovered)],
+                        }
+                    ]
+                }
+            )
+
+    async def _connect_attr() -> Any:
+        return _FakeAttrClient()
+
+    monkeypatch.setattr(runner, "_connect_temporal", _connect_attr)
+    assert runner.discover_fields(run_id="integration-fields-2", provider="jira_cloud", settings=settings) == discovered

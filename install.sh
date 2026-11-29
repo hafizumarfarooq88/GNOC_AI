@@ -353,6 +353,15 @@ setup_keycloak() {
   ' <<<"$portal_json")"
   kc_api "$token" PUT "/admin/realms/gai/clients/${portal_cid}" "$portal_patch" >/dev/null
 
+  # gai-portal needs Keycloak 26's built-in "basic" scope for the `sub` claim required by gai-api.
+  local basic_scope_id
+  if ! kc_api "$token" GET "/admin/realms/gai/clients/${portal_cid}/default-client-scopes" \
+      | jq -e '.[] | select(.name == "basic")' >/dev/null; then
+    basic_scope_id="$(kc_api "$token" GET "/admin/realms/gai/client-scopes" \
+      | jq -er '.[] | select(.name == "basic") | .id' | head -n1)"
+    kc_api "$token" PUT "/admin/realms/gai/clients/${portal_cid}/default-client-scopes/${basic_scope_id}" "{}" >/dev/null
+  fi
+
   # gai-portal has fullScopeAllowed=false, so only realm roles in its scope reach the token's
   # realm_access.roles (what T3 authorises on). Without this every user has zero roles.
   local want_scope have_scope missing_scope

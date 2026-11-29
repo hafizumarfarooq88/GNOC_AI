@@ -1,0 +1,15 @@
+# Structured Trivy CVE allowlist (C4).
+# Every entry MUST include:
+#   - id: CVE-YYYY-NNNNN
+#     target: "<image or package>"
+#     reason: "<why unfixed / mitigated in GAI (>= 15 chars)>"
+#     expires: "YYYY-MM-DD"   # UTC date; expired entries fail CI even with 0 CVEs
+vulnerabilities:
+  - id: CVE-2026-18140
+    target: "aws-smithy-json (bundled in temporalio==1.37.0)"
+    reason: "Statically compiled Rust crate bundled inside upstream temporalio 1.37.0 wheel (latest release); GAI does not invoke aws-smithy-json directly."
+    expires: "2026-12-29"
+  - id: CVE-2026-78661
+    target: "usr/bin/caddy (caddy:2.11.9-alpine)"
+    reason: "golang.org/x/net/html compiled inside upstream caddy:2.11.9-alpine (latest release); Caddy only serves static SPA assets and proxies TLS traffic."
+    expires: "2026-12-29"

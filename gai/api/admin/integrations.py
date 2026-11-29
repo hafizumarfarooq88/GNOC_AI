@@ -281,9 +281,12 @@ class TemporalIntegrationScriptRunner:
                 task_queue=self._settings.temporal_task_queue,
             )
             if isinstance(out, dict):
-                results = (out.get("output") or {}).get("results") or []
+                out_payload = out.get("result") or out.get("output") or {}
+                results = out_payload.get("results") or [] if isinstance(out_payload, dict) else []
             else:
-                out_payload = getattr(out, "output", None)
+                out_payload = getattr(out, "result", None)
+                if out_payload is None:
+                    out_payload = getattr(out, "output", None)
                 results = out_payload.get("results", []) if isinstance(out_payload, dict) else []
             if not results or results[0].get("status") != "ok":
                 err = results[0].get("error") if results else "Field discovery failed"

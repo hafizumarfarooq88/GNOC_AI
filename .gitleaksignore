@@ -1,0 +1,6 @@
+# Gitleaks exact-fingerprint allowlist (C3).
+# Full git history currently passes with zero findings under zricethezav/gitleaks:v8.30.1.
+# Every future entry added here MUST follow:
+#   # Commit <sha>: <why synthetic / false positive>
+#   <commit>:<file>:<rule-id>:<line>
+# Path-wide or wildcard allowlists are forbidden (enforced by tests/guards/test_ci_gates.py).

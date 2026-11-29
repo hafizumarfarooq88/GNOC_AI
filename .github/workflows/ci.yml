@@ -269,3 +269,120 @@ jobs:
           bash -c 'source deploy/lib.sh; GAI_SMTP_HOST="" render_alertmanager_config "$1"' _ "$tmp_dir"
           docker run --rm --entrypoint amtool -v "$tmp_dir/alertmanager.yml:/etc/am/alertmanager.yml:ro" \
             "$ALERTMANAGER_IMAGE" check-config /etc/am/alertmanager.yml
+
+  lockfiles-and-licenses:
+    name: Python hashed lockfiles and licence policy
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: |
+          pip install uv==0.13.10 pyyaml==6.0.3 pytest==9.1.1
+          pip install --require-hashes -r deploy/api/requirements.txt -r deploy/worker/requirements.txt -r deploy/tools/requirements.txt
+      - run: python3 tools/qa/check_locks.py --verify-compile
+      - run: python3 tools/qa/check_licenses.py
+      - run: python3 -m pytest -q tests/guards/test_secret_sink_boundary.py tests/guards/test_ci_gates.py -k "lock or license or planted_secret or allowlist or realm or compose_isolation"
+
+  gitleaks:
+    name: Gitleaks full-history secret scan
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pytest==9.1.1 pyyaml==6.0.3
+      - name: Scan full repository history with pinned gitleaks image
+        run: |
+          set -euo pipefail
+          set -a
+          . deploy/versions.env
+          set +a
+          docker run --rm -v "$PWD:/repo:ro" "$GITLEAKS_IMAGE" git /repo \
+            --log-opts="--all" \
+            --gitleaks-ignore-path=/repo/.gitleaksignore \
+            --config=/repo/deploy/qa/gitleaks.toml \
+            --redact
+      - run: python3 -m pytest -q tests/guards/test_ci_gates.py -k gitleaks
+
+  trivy:
+    name: Trivy image & dependency scans
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pyyaml==6.0.3 pytest==9.1.1
+      - name: Validate Trivy allowlist expiry and scan GAI images + lockfiles (blocking)
+        run: |
+          set -euo pipefail
+          set -a
+          . deploy/versions.env
+          set +a
+          python3 tools/qa/check_trivy_allowlist.py --emit-ignorefile /tmp/trivy.ignore
+          docker build -q -t gai-api:local --build-arg "BASE_IMAGE=$PYTHON_BASE_IMAGE" -f deploy/api/Dockerfile .
+          docker build -q -t gai-worker:local --build-arg "BASE_IMAGE=$PYTHON_BASE_IMAGE" -f deploy/worker/Dockerfile .
+          docker build -q -t gai-tools:local --build-arg "BASE_IMAGE=$PYTHON_BASE_IMAGE" -f deploy/tools/Dockerfile deploy/tools
+          docker build -q -t gai-caddy:local --build-arg "NODE_IMAGE=$NODE_IMAGE" --build-arg "CADDY_IMAGE=$CADDY_IMAGE" -f deploy/caddy/Dockerfile .
+          docker run --rm -v "$PWD:/repo:ro" -v /tmp/trivy.ignore:/tmp/trivy.ignore:ro \
+            "$TRIVY_IMAGE" fs --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 \
+            --ignorefile /tmp/trivy.ignore /repo
+          for img in gai-api:local gai-worker:local gai-tools:local gai-caddy:local; do
+            docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+              -v /tmp/trivy.ignore:/tmp/trivy.ignore:ro \
+              "$TRIVY_IMAGE" image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 \
+              --ignorefile /tmp/trivy.ignore "$img"
+          done
+          # Planted SBOM CVE self-test must exit non-zero.
+          if docker run --rm -v "$PWD/tests/fixtures/qa:/fx:ro" \
+              "$TRIVY_IMAGE" sbom --severity HIGH,CRITICAL --exit-code 1 /fx/vulnerable-sbom.cdx.json; then
+            echo "Expected Trivy SBOM self-test to fail on planted CVE" >&2
+            exit 1
+          fi
+      - name: Scan pinned third-party images (report-only artifact)
+        run: |
+          set -a
+          . deploy/versions.env
+          set +a
+          mkdir -p /tmp/trivy-third-party
+          for var in POSTGRES_IMAGE VALKEY_IMAGE OPENBAO_IMAGE NETBOX_IMAGE BATFISH_IMAGE KEYCLOAK_IMAGE TEMPORAL_IMAGE TEMPORAL_UI_IMAGE OPA_IMAGE PROMETHEUS_IMAGE ALERTMANAGER_IMAGE GRAFANA_IMAGE LOKI_IMAGE ALLOY_IMAGE BLACKBOX_EXPORTER_IMAGE; do
+            img="${!var}"
+            safe_name="$(tr '/:' '__' <<<"$img")"
+            docker run --rm -v /tmp/trivy-third-party:/out "$TRIVY_IMAGE" image \
+              --severity HIGH,CRITICAL --format json --output "/out/${safe_name}.json" "$img" || true
+          done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: trivy-third-party-reports
+          path: /tmp/trivy-third-party
+
+  compose-e2e-and-zap:
+    name: Compose-stack Playwright E2E and OWASP ZAP baseline
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+        working-directory: web
+      - name: Boot isolated gai-e2e compose stack and run Playwright + ZAP baseline
+        env:
+          ZAP_ARTIFACT_DIR: /tmp/zap-reports
+        run: bash tools/qa/ci-compose-e2e.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: zap-baseline-reports
+          path: /tmp/zap-reports

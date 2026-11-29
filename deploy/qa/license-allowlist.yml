@@ -1,0 +1,59 @@
+# GAI dependency license allowlist (C6).
+# Strong copyleft (GPL, AGPL, SSPL) requires an entry whose `approved_by` names Hafiz and a YYYY-MM-DD date.
+# Currently there must be zero GPL / AGPL / SSPL entries.
+packages:
+  - package: "@axe-core/playwright"
+    ecosystem: npm
+    license: MPL-2.0
+    scope: test-only
+    approved_by: "WP-10 T4/T7 (devDependency only)"
+    reason: "Accessibility test runner in web/devDependencies; excluded from production Vite bundle"
+
+  - package: "axe-core"
+    ecosystem: npm
+    license: MPL-2.0
+    scope: test-only
+    approved_by: "WP-10 T4/T7 (transitive devDependency)"
+    reason: "Accessibility audit engine required by @axe-core/playwright and lighthouse (test-only)"
+
+  - package: "certifi"
+    ecosystem: pypi
+    license: MPL-2.0
+    scope: runtime-existing
+    approved_by: "WP-01 baseline"
+    reason: "Mozilla Root CA bundle transitive dependency of requests/httpx (file-level MPL-2.0)"
+
+  - package: "psycopg"
+    ecosystem: pypi
+    license: LGPL-3.0
+    scope: runtime-existing
+    approved_by: "WP-01 baseline"
+    reason: "PostgreSQL database driver used dynamically via unmodified PyPI package under LGPL-3.0"
+
+  - package: "psycopg-binary"
+    ecosystem: pypi
+    license: LGPL-3.0
+    scope: runtime-existing
+    approved_by: "WP-01 baseline"
+    reason: "Precompiled libpq binary wheels backing psycopg under LGPL-3.0"
+
+  - package: "paramiko"
+    ecosystem: pypi
+    license: LGPL-2.1
+    scope: runtime-existing
+    approved_by: "WP-01 baseline"
+    reason: "SSH client pinned at 4.0.0 for legacy Cisco ASA ssh-rsa support under LGPL-2.1"
+
+  - package: "scp"
+    ecosystem: pypi
+    license: LGPL-2.1-or-later
+    scope: runtime-existing
+    approved_by: "WP-01 baseline"
+    reason: "Transitive dependency of netmiko for ASA SCP file transfer under LGPL-2.1+"
+
+  - package: "hypothesis"
+    ecosystem: pypi
+    license: MPL-2.0
+    scope: test-only
+    approved_by: "WP-01 baseline"
+    reason: "Property-based testing framework in pyproject.toml dev dependencies only"

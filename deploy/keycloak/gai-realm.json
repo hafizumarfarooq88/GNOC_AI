@@ -85,7 +85,7 @@
     {"name": "gai-auditor", "path": "/gai-auditor", "realmRoles": ["gai-auditor"]},
     {"name": "gai-admin", "path": "/gai-admin", "realmRoles": ["gai-admin"]}
   ],
-  "defaultDefaultClientScopes": ["profile", "email", "roles"],
+  "defaultDefaultClientScopes": ["basic", "profile", "email", "roles"],
   "defaultOptionalClientScopes": [],
   "clients": [
     {
@@ -107,7 +107,7 @@
         "pkce.code.challenge.method": "S256",
         "post.logout.redirect.uris": "https://portal.gai.internal/*"
       },
-      "defaultClientScopes": ["profile", "email"],
+      "defaultClientScopes": ["basic", "profile", "email"],
       "optionalClientScopes": [],
       "protocolMappers": [
         {
