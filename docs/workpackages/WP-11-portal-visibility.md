@@ -32,7 +32,7 @@ T1 (runs in the DB) ─ T2 (recording + import) ─ T3 (read API) ─┬─ T4 (
 
 ## T1 — Runs, steps, artifacts, intake references and FCR states in the database (Antigravity)
 
-**Files:** `db/migrations/versions/0005_runs_and_intake.py`, `docs/database.md`, `tests/db/test_runs.py`.
+**Files:** `db/migrations/versions/<next>_runs_and_intake.py` (next free revision number; 0005 is taken by WP-10 T12), `docs/database.md`, `tests/db/test_runs.py`.
 
 - `gai.runs`: id, kind (`fcr_inbox`, `fcr_device`, `netbox_sync`, `script`), parent run, FCR,
   device, started/finished, status, trigger (`timer`, `portal`, `cli`), actor, summary JSON.

@@ -265,6 +265,7 @@ def test_migration_0005_fails_clearly_when_gai_api_role_missing() -> None:
         assert res.returncode != 0
         combined = f"{res.stdout}\n{res.stderr}"
         assert "gai_api" in combined
+        assert "install.sh" in combined
     finally:
         if renamed:
             with psycopg.connect(_clean_pg_url(URL), autocommit=True) as conn:
