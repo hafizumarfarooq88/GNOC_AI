@@ -1,0 +1,12 @@
+# OWASP ZAP baseline rules for Caddy HTTPS portal + API endpoints (WP-10 T7).
+# Column format: <plugin_id>\t<WARN|IGNORE|FAIL>\t<comment>
+# High/Critical alerts (riskcode >= 3) are additionally blocked by tools/qa/check_zap_report.py.
+10020	FAIL	Anti-clickjacking Header (X-Frame-Options / frame-ancestors)
+10021	FAIL	X-Content-Type-Options Header Missing
+10035	FAIL	Strict-Transport-Security Header Not Set
+10038	FAIL	Content Security Policy Header Not Set
+10055	WARN	CSP Wildcard Directive (styles intentionally use 'unsafe-inline' only)
+10027	WARN	Information Disclosure - Suspicious Comments (Vite/vendor bundle comments)
+10049	IGNORE	Storable and Cacheable Content (static immutable Vite /assets/* bundles)
+10096	WARN	Timestamp Disclosure - Unix (timestamps in JS bundles and JSON responses)
+10109	IGNORE	Modern Web Application (expected React SPA detection notice)

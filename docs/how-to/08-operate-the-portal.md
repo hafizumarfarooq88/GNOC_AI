@@ -403,3 +403,14 @@ sudo docker compose -f deploy/compose/docker-compose.yml exec grafana grafana cl
 ### H5. What this does not catch
 
 - **Self-monitoring limit:** Prometheus and Alertmanager run inside the same GAI host stack and cannot fire alerts if Prometheus, Alertmanager, Grafana, or the VM itself goes down. Run `sudo gaictl doctor` during maintenance and pair this stack with external host/VM uptime checks against the VM and HTTPS endpoints.
+
+---
+
+## Part I: Supply-Chain Security & Portal CI Gates (WP-10 T7)
+
+- **Hashed container dependency locks (`deploy/{api,worker,tools}/requirements.txt`):** Container dependencies are compiled from `.in` manifests with `uv pip compile --generate-hashes` and installed with `pip install --require-hashes`. Run `python3 tools/qa/check_locks.py --verify-compile` locally after editing Python dependencies.
+- **Trivy image and dependency scans:**
+  - **Blocking:** GAI-built images (`gai-api`, `gai-worker`, `gai-tools`, `gai-caddy`) plus `web/package-lock.json` and Python lockfiles fail CI on fixed `HIGH`/`CRITICAL` CVEs (`--ignore-unfixed`). Any temporary exception must be placed in `deploy/qa/trivy-ignore.yml` with a mitigation reason and an `expires` date (`YYYY-MM-DD`); expired allowlist entries fail CI immediately.
+  - **Report-only third-party images:** Pinned upstream images (`POSTGRES_IMAGE`, `KEYCLOAK_IMAGE`, `GRAFANA_IMAGE`, etc.) are scanned non-blocking in CI and uploaded as the `trivy-third-party-reports` build artifact so upstream CVEs are tracked cleanly during scheduled image pin bumps in `deploy/versions.env`.
+- **Licence allowlist & secret isolation:** `tools/qa/check_licenses.py` inspects the resolved transitive packages across `web/package-lock.json` and the Python lockfiles against `deploy/qa/license-allowlist.yml` (where test-only `@axe-core/playwright` under `MPL-2.0` is documented). `zricethezav/gitleaks:v8.30.1` scans full git commit history against `.gitleaksignore` (exact fingerprints only).
+- **Live Compose Playwright & OWASP ZAP baseline (`tools/qa/ci-compose-e2e.sh`):** Boots an isolated `-p gai-e2e` Compose project (`deploy/compose/docker-compose.e2e.yml`) with throwaway per-run secrets, separate Docker networks (`gai_e2e_*`), zero published host ports, and an ephemeral E2E OTP credential via Keycloak partial import, then runs Playwright (`web/e2e/compose/portal-compose.spec.ts`) and OWASP ZAP (`deploy/qa/zap-rules.tsv`) through Caddy without touching `/opt/gai` or running `sudo`.

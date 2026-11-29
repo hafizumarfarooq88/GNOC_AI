@@ -1,0 +1,6 @@
+title = "GAI Gitleaks Configuration"
+
+[extend]
+useDefault = true
+
+# Exact historical synthetic-fixture fingerprints go in .gitleaksignore only.

@@ -111,9 +111,11 @@ def _req_names(text: str) -> dict[str, str]:
     out: dict[str, str] = {}
     for line in text.splitlines():
         line = line.strip()
-        if line and not line.startswith("#"):
-            name, _, ver = line.partition("==")
-            out[re.sub(r"\[.*\]", "", name).lower()] = ver
+        if line and not line.startswith("#") and not line.startswith("--hash="):
+            name, sep, ver = line.partition("==")
+            if sep:
+                clean_ver = ver.rstrip("\\").strip().split()[0]
+                out[re.sub(r"\[.*\]", "", name).lower()] = clean_ver
     return out
 
 

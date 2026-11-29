@@ -2,11 +2,14 @@
 ARG BASE_IMAGE=python:3.12.16-slim-bookworm
 FROM ${BASE_IMAGE}
 
-RUN groupadd --system --gid 1000 gai \
+RUN apt-get update \
+ && apt-get upgrade -y --no-install-recommends \
+ && rm -rf /var/lib/apt/lists/* \
+ && groupadd --system --gid 1000 gai \
  && useradd --system --uid 1000 --gid gai --no-create-home gai
 
 COPY deploy/api/requirements.txt /tmp/requirements.txt
-RUN pip install --no-cache-dir -r /tmp/requirements.txt \
+RUN pip install --no-cache-dir --require-hashes -r /tmp/requirements.txt \
  && rm -f /tmp/requirements.txt
 
 WORKDIR /app

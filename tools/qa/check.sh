@@ -53,7 +53,7 @@ fi
 # G5. Shell scripts.
 if have shellcheck; then
   gate "G5 shellcheck" shellcheck -x -P . -s bash install.sh bin/gaictl deploy/lib.sh tools/qa/check.sh \
-    deploy/systemd/user/install-timers.sh deploy/systemd/gai-job
+    tools/qa/ci-compose-e2e.sh deploy/systemd/user/install-timers.sh deploy/systemd/gai-job
 else
   FAIL+=("G5 shellcheck (not installed: sudo apt-get install -y shellcheck)")
 fi
@@ -282,6 +282,128 @@ web_playwright_gate() {
 if (( QUICK )); then skip "G12 web E2E, axe & Lighthouse" "--quick"
 elif docker_up; then gate "G12 web E2E, axe & Lighthouse" web_playwright_gate
 else FAIL+=("G12 web E2E, axe & Lighthouse (Docker daemon not reachable)"); fi
+
+# G13. Hashed Python requirement lockfiles (api, worker, tools).
+lockfiles_gate() {
+  python3 tools/qa/check_locks.py || return 1
+  if (( QUICK )); then
+    return 0
+  fi
+  if have uv; then
+    local rc=0
+    python3 tools/qa/check_locks.py --verify-compile || rc=$?
+    if (( rc == 2 )); then
+      skip "G13a lockfile uv compile diff" "uv compile unreachable (PyPI offline)"
+      return 0
+    elif (( rc != 0 )); then
+      return 1
+    fi
+  else
+    skip "G13a lockfile uv compile diff" "uv CLI not installed"
+  fi
+}
+gate "G13 lockfiles" lockfiles_gate
+
+# G14. Dependency copyleft/unknown licence check.
+licenses_gate() {
+  local rc=0
+  python3 tools/qa/check_licenses.py || rc=$?
+  if (( rc == 0 )); then
+    return 0
+  elif (( rc == 2 )); then
+    skip "G14a full resolved PyPI licenses" "not all lockfile Python packages installed in local venv"
+    python3 tools/qa/check_licenses.py --allow-uninstalled-pypi || return 1
+    return 0
+  fi
+  return 1
+}
+gate "G14 licenses" licenses_gate
+
+# G15. Gitleaks secret scan over full git history (pinned GITLEAKS_IMAGE).
+gitleaks_gate() {
+  local gl_image
+  gl_image=$(grep '^GITLEAKS_IMAGE=' deploy/versions.env | cut -d= -f2)
+  docker run --rm -v "$ROOT:/repo:ro" "$gl_image" git /repo \
+    --log-opts="--all" \
+    --gitleaks-ignore-path=/repo/.gitleaksignore \
+    --config=/repo/deploy/qa/gitleaks.toml \
+    --redact
+}
+if (( QUICK )); then skip "G15 gitleaks history" "--quick"
+elif docker_up; then gate "G15 gitleaks history" gitleaks_gate
+else skip "G15 gitleaks history" "Docker daemon not available"; fi
+
+# G16. Trivy vulnerability scan (allowlist expiry always checked; images + fs when Docker available).
+gate "G16a trivy allowlist" python3 tools/qa/check_trivy_allowlist.py
+trivy_gate() {
+  local trivy_image py_image node_image caddy_image tmp_ign cache_dir rc=0
+  trivy_image=$(grep '^TRIVY_IMAGE=' deploy/versions.env | cut -d= -f2)
+  py_image=$(grep '^PYTHON_BASE_IMAGE=' deploy/versions.env | cut -d= -f2)
+  node_image=$(grep '^NODE_IMAGE=' deploy/versions.env | cut -d= -f2)
+  caddy_image=$(grep '^CADDY_IMAGE=' deploy/versions.env | cut -d= -f2)
+
+  tmp_ign="$(mktemp /tmp/gai-trivy-ign.XXXXXX)"
+  cache_dir="${TRIVY_CACHE_DIR:-/tmp/gai-trivy-cache}"
+  mkdir -p "$cache_dir"
+  python3 tools/qa/check_trivy_allowlist.py --emit-ignorefile "$tmp_ign" || { rm -f "$tmp_ign"; return 1; }
+
+  # Build GAI images under qa-scan tags: never retag the lab stack's gai-*:local images.
+  docker build -q -t gai-api:qa-scan --build-arg "BASE_IMAGE=$py_image" -f deploy/api/Dockerfile . >/dev/null || rc=1
+  docker build -q -t gai-worker:qa-scan --build-arg "BASE_IMAGE=$py_image" -f deploy/worker/Dockerfile . >/dev/null || rc=1
+  docker build -q -t gai-tools:qa-scan --build-arg "BASE_IMAGE=$py_image" -f deploy/tools/Dockerfile deploy/tools >/dev/null || rc=1
+  docker build -q -t gai-caddy:qa-scan --build-arg "NODE_IMAGE=$node_image" --build-arg "CADDY_IMAGE=$caddy_image" -f deploy/caddy/Dockerfile . >/dev/null || rc=1
+
+  if (( rc == 0 )); then
+    local fs_out
+    if ! fs_out="$(docker run --rm -v "$ROOT:/repo:ro" -v "$tmp_ign:/tmp/trivy.ignore:ro" -v "$cache_dir:/root/.cache/trivy" \
+        "$trivy_image" fs --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 \
+        --ignorefile /tmp/trivy.ignore --skip-dirs /repo/.venv --skip-dirs /repo/web/node_modules /repo 2>&1)"; then
+      if grep -qiE "DB error|failed to download vulnerability DB|timeout|connection refused|temporary failure" <<<"$fs_out" \
+          && [[ ! -f "$cache_dir/db/trivy.db" ]]; then
+        printf '%s\n' "$fs_out" >&2
+        rm -f "$tmp_ign"
+        return 2
+      fi
+      printf '%s\n' "$fs_out" >&2
+      rc=1
+    fi
+  fi
+
+  if (( rc == 0 )); then
+    for img in gai-api:qa-scan gai-worker:qa-scan gai-tools:qa-scan gai-caddy:qa-scan; do
+      docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+        -v "$tmp_ign:/tmp/trivy.ignore:ro" -v "$cache_dir:/root/.cache/trivy" \
+        "$trivy_image" image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 \
+        --ignorefile /tmp/trivy.ignore "$img" || { rc=1; break; }
+    done
+  fi
+
+  # Planted-problem self-test: Trivy must exit non-zero on synthetic vulnerable SBOM fixture.
+  if (( rc == 0 )); then
+    if docker run --rm -v "$ROOT/tests/fixtures/qa:/fx:ro" -v "$cache_dir:/root/.cache/trivy" \
+        "$trivy_image" sbom --severity HIGH,CRITICAL --exit-code 1 /fx/vulnerable-sbom.cdx.json >/dev/null 2>&1; then
+      echo "Planted Trivy SBOM CVE fixture unexpectedly passed!" >&2
+      rc=1
+    fi
+  fi
+
+  rm -f "$tmp_ign"
+  return "$rc"
+}
+if (( QUICK )); then skip "G16 trivy scan" "--quick"
+elif docker_up; then
+  printf '\n=== %s ===\n' "G16 trivy scan"
+  trivy_rc=0
+  trivy_gate || trivy_rc=$?
+  if (( trivy_rc == 0 )); then PASS+=("G16 trivy scan")
+  elif (( trivy_rc == 2 )); then skip "G16 trivy scan" "Trivy vulnerability DB unavailable offline"
+  else FAIL+=("G16 trivy scan"); fi
+else skip "G16 trivy scan" "Docker daemon not available"; fi
+
+# G17. Isolated Compose-stack Playwright E2E + OWASP ZAP baseline through Caddy.
+if (( QUICK )); then skip "G17 compose E2E & ZAP" "--quick"
+elif docker_up; then gate "G17 compose E2E & ZAP" bash tools/qa/ci-compose-e2e.sh
+else skip "G17 compose E2E & ZAP" "Docker daemon not available"; fi
 
 printf '\n================ QA SUMMARY ================\n'
 for g in "${PASS[@]}"; do printf 'PASS  %s\n' "$g"; done
