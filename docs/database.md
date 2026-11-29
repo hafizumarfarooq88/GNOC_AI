@@ -22,6 +22,7 @@ database. NetBox has its own database, and LangGraph's checkpoint tables go in a
 | `audit_log` | Every action by people, agents and the system, including downloads, linked in a tamper-evident SHA-256 hash chain (`chain_seq`, `prev_hash`, `row_hash`) |
 | `settings` | GNOC policy: naming prefix, batch size, edit rules, license re-check age, Jira mode |
 | `knowledge_chunks` | Past FCRs and runbooks with embeddings, for agent retrieval |
+| `worker_idempotency` | Temporal worker execution ledger preventing duplicate script runs or audit entries across crash/retry attempts (`running`, `completed`, `failed`, `interrupted`) |
 
 ## Rules enforced by the database
 
@@ -66,12 +67,19 @@ These hold no matter which code writes to the database. Each has a test in `test
 - **Every FTD has a manager.** An FTD device can't exist without its FMC.
 - **Seed data never overwrites GNOC's changes.** Re-running the seed keeps values GNOC
   has edited.
-- **Least-privilege API role (`gai_api`).** The web API connects as `gai_api`, never as schema
-  owner `gai` (`db/ensure_gai_api_role.sql`, `NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS`).
-  Every new migration that creates a table or view in schema `gai` must state the explicit `gai_api`
-  grants it needs (with matching `REVOKE` statements in `downgrade()`), and update
-  `EXPECTED_GAI_API_TABLE_PRIVILEGES` in `tests/db/test_api_role.py`. Never use
-  `ALTER DEFAULT PRIVILEGES` or grant ownership to `gai_api`.
+- **Least-privilege API and worker roles (`gai_api`, `gai_worker`).** Neither service connects
+  as schema owner `gai` (`db/ensure_gai_api_role.sql`, `db/ensure_gai_worker_role.sql`, both
+  `NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS`). Every new migration that creates a
+  table or view in schema `gai` must state the explicit `gai_api` (and any `gai_worker`) grants it
+  needs (with matching `REVOKE` statements in `downgrade()`), and update
+  `EXPECTED_GAI_API_TABLE_PRIVILEGES` in `tests/db/test_api_role.py` (and
+  `EXPECTED_GAI_WORKER_TABLE_PRIVILEGES` in `tests/db/test_worker_role.py`). Never use
+  `ALTER DEFAULT PRIVILEGES` or grant ownership to `gai_api` or `gai_worker`.
+- **Valkey Pub/Sub live stream semantics (not replayed).** The Temporal worker publishes live step
+  lines to Valkey Pub/Sub channels using the `gai:run:` prefix (`gai:run:<run_id>`). Because Valkey
+  Pub/Sub channels are server-wide across database numbers (ignoring DB selection) and fire-and-forget,
+  subscribers receive only lines published after they subscribe; durable run storage and SSE
+  `Last-Event-ID` replay are added in WP-11 (`gai.runs` and `gai.run_steps`).
 
 ## Open items
 

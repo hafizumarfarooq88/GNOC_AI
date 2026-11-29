@@ -78,7 +78,7 @@ def test_compose_network_split_isolates_netbox_from_temporal_and_opa() -> None:
         assert "netbox" in nets, f"{svc} must join netbox network"
         assert "core" not in nets, f"{svc} must not join core network (Temporal/OPA isolation)"
 
-    for svc in ("caddy", "postgres"):
+    for svc in ("caddy", "postgres", "worker"):
         nets = services[svc]["networks"]
         assert {"core", "netbox"}.issubset(set(nets)), f"{svc} must join both core and netbox"
 
@@ -439,5 +439,63 @@ def test_caddy_serves_web_shell_and_runtime_config_without_unsafe_csp() -> None:
     assert "/config.json" in gaictl_text
     assert '<div id="root">' in gaictl_text
     assert "HTTPS portal web shell responds" in gaictl_text
+
+
+def test_worker_container_deployment_networks_secrets_and_doctor_check() -> None:
+    """WP-10 T6 deployment contract: worker service, least-privilege DB role, Valkey env, PID 1, OpenBao RO token."""
+    versions = _load_versions()
+    assert "PYTHON_BASE_IMAGE" in versions
+
+    compose = _load_compose()
+    worker = compose["services"]["worker"]  # type: ignore[index]
+    assert set(worker["networks"]) == {"core", "netbox"}
+    assert not worker.get("ports")
+    assert worker.get("init") is None, "C2: worker Python must run as PID 1 without tini/init"
+    assert "mem_limit" in worker and "cpus" in worker and "healthcheck" in worker
+    assert worker["build"]["dockerfile"] == "deploy/worker/Dockerfile"
+
+    env = worker["environment"]
+    assert "gai_worker:${GAI_WORKER_DB_PASSWORD:?run via gaictl}" in env["GAI_DATABASE_URL"]
+    assert "GAI_DB_PASSWORD" not in str(env)
+    assert env["GAI_TEMPORAL_ADDRESS"] == "temporal:7233"
+    assert env["GAI_TEMPORAL_TASK_QUEUE"] == "gai-scripts"
+    assert env["GAI_VALKEY_PASSWORD"] == "${VALKEY_PASSWORD:?run via gaictl}"
+    assert "VALKEY_PASSWORD" not in env.get("GAI_VALKEY_HOST", "")
+    assert env["GAI_SECRETS_BACKEND"] == "openbao"
+    assert env["BAO_TOKEN_FILE"] == "/run/gai/bao-worker.token"
+    vols = [str(v) for v in worker["volumes"]]
+    assert any("/run/gai/bao-worker.token:/run/gai/bao-worker.token:ro" in v for v in vols)
+
+    dockerfile = (ROOT / "deploy" / "worker" / "Dockerfile").read_text(encoding="utf-8")
+    assert 'CMD ["python", "-m", "gai.worker.main"]' in dockerfile
+    assert "USER gai" in dockerfile
+
+    role_sql = (ROOT / "db" / "ensure_gai_worker_role.sql").read_text(encoding="utf-8")
+    assert "CREATE ROLE gai_worker" in role_sql
+    for flag in ("LOGIN", "NOSUPERUSER", "NOCREATEDB", "NOCREATEROLE", "NOINHERIT", "NOBYPASSRLS"):
+        assert flag in role_sql
+
+    lib_text = (ROOT / "deploy" / "lib.sh").read_text(encoding="utf-8")
+    assert "GAI_WORKER_DB_PASSWORD" in lib_text
+    assert "bao-worker.token" in lib_text
+
+    inst_text = (ROOT / "install.sh").read_text(encoding="utf-8")
+    assert "ensure_gai_worker_role.sql" in inst_text
+    assert "GAI_WORKER_DB_PASSWORD" in inst_text
+    assert "wait_healthy worker" in inst_text
+
+    gaictl = (ROOT / "bin" / "gaictl").read_text(encoding="utf-8")
+    assert "worker" in re.search(r"^SERVICES=\(([^)]+)\)", gaictl, re.M).group(1).split()  # type: ignore[union-attr]
+    assert "worker_db_role_ok" in gaictl
+    assert "Worker database account is least-privilege" in gaictl
+
+    check_sh = (ROOT / "tools" / "qa" / "check.sh").read_text(encoding="utf-8")
+    assert "ensure_gai_worker_role.sql" in check_sh
+    assert "GAI_WORKER_DB_PASSWORD" in check_sh
+    assert "tests/worker" in check_sh
+
+    ci_yml = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    assert "ensure_gai_worker_role.sql" in ci_yml
+    assert "GAI_WORKER_DB_PASSWORD" in ci_yml
 
 

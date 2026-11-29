@@ -22,7 +22,7 @@ set -Eeuo pipefail
 # shellcheck source=deploy/lib.sh
 . "$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)/deploy/lib.sh"
 
-SERVICES=(openbao postgres valkey netbox netbox-worker batfish opa temporal temporal-ui keycloak api caddy)
+SERVICES=(openbao postgres valkey netbox netbox-worker batfish opa temporal temporal-ui keycloak api worker caddy)
 
 usage() { sed -n '2,20p' "$(readlink -f "$0")"; exit "${1:-0}"; }
 
@@ -59,6 +59,17 @@ cmd_doctor() {
          AND NOT EXISTS (SELECT 1 FROM pg_namespace n JOIN pg_roles r ON r.oid = n.nspowner WHERE r.rolname = 'gai_api')
          AND NOT EXISTS (SELECT 1 FROM pg_class c JOIN pg_roles r ON r.oid = c.relowner WHERE r.rolname = 'gai_api')
          AND NOT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_roles r ON r.oid = p.proowner WHERE r.rolname = 'gai_api');
+    " 2>/dev/null | tr -d '[:space:]')" == "1" ]]
+  }
+  worker_db_role_ok() {
+    [[ "$(compose exec -T postgres psql -U postgres -d gai -tAc "
+      SELECT 1 FROM pg_roles
+       WHERE rolname = 'gai_worker'
+         AND rolcanlogin AND NOT rolsuper AND NOT rolinherit
+         AND NOT rolcreaterole AND NOT rolcreatedb AND NOT rolbypassrls
+         AND NOT EXISTS (SELECT 1 FROM pg_namespace n JOIN pg_roles r ON r.oid = n.nspowner WHERE r.rolname = 'gai_worker')
+         AND NOT EXISTS (SELECT 1 FROM pg_class c JOIN pg_roles r ON r.oid = c.relowner WHERE r.rolname = 'gai_worker')
+         AND NOT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_roles r ON r.oid = p.proowner WHERE r.rolname = 'gai_worker');
     " 2>/dev/null | tr -d '[:space:]')" == "1" ]]
   }
   batfish_ok()    {
@@ -194,13 +205,14 @@ PY
   check "OpenBao reachable"                bao_up
   check "OpenBao unsealed"                 bao_open
   check "Stack secrets rendered"           test -s "$GAI_STACK_ENV"
-  for svc in postgres valkey netbox opa temporal temporal-ui keycloak api caddy; do
+  for svc in postgres valkey netbox opa temporal temporal-ui keycloak api worker caddy; do
     check "$svc healthy"                   is_healthy "$svc"
   done
   check "netbox-worker running"            is_running netbox-worker
   check "batfish running"                  is_running batfish
   check "GAI database at latest migration" db_at_head
   check "API database account is least-privilege" api_db_role_ok
+  check "Worker database account is least-privilege" worker_db_role_ok
   check "Batfish answers a test question"  batfish_ok
   check "NetBox API responds"              netbox_api_ok
   check "HTTPS portal web shell responds" portal_https_ok

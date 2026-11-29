@@ -19,9 +19,9 @@ GAI_JOB_TIMERS=(gai-fcr-inbox gai-netbox-sync gai-audit-chain-verify)
 
 # Secrets GAI generates and keeps in OpenBao (kv path secret/gai/<name>, field "value").
 GAI_SECRETS=(
-  POSTGRES_SUPERUSER_PASSWORD GAI_DB_PASSWORD GAI_API_DB_PASSWORD NETBOX_DB_PASSWORD VALKEY_PASSWORD
-  NETBOX_SECRET_KEY NETBOX_API_TOKEN_PEPPER NETBOX_ADMIN_PASSWORD
-  KEYCLOAK_DB_PASSWORD TEMPORAL_DB_PASSWORD KEYCLOAK_ADMIN_PASSWORD
+  POSTGRES_SUPERUSER_PASSWORD GAI_DB_PASSWORD GAI_API_DB_PASSWORD GAI_WORKER_DB_PASSWORD
+  NETBOX_DB_PASSWORD VALKEY_PASSWORD NETBOX_SECRET_KEY NETBOX_API_TOKEN_PEPPER
+  NETBOX_ADMIN_PASSWORD KEYCLOAK_DB_PASSWORD TEMPORAL_DB_PASSWORD KEYCLOAK_ADMIN_PASSWORD
   KEYCLOAK_ADMIN_CLIENT_SECRET GAI_ADMIN_PASSWORD KEYCLOAK_API_CLIENT_SECRET
 )
 
@@ -167,6 +167,7 @@ compose() {
     install -d -m 755 "$boot_dir/custom-tls" 2>/dev/null || true
     [[ -f "$boot_dir/tls-mode.caddy" ]] || printf '(gai_tls) {\n\ttls internal\n}\n' > "$boot_dir/tls-mode.caddy"
     [[ -f "$boot_dir/portal-config.json" ]] || printf '{"authHost":"%s","apiHost":"%s","clientId":"gai-portal","envLabel":"LAB","version":"0.1.0"}\n' "$GAI_AUTH_HOST" "$GAI_API_HOST" > "$boot_dir/portal-config.json"
+    [[ -f "$boot_dir/bao-worker.token" ]] || touch "$boot_dir/bao-worker.token"
     local boot_env="$boot_dir/.bootstrap.env"
     local tmp; tmp="$(mktemp "$boot_dir/.boot.XXXXXX" 2>/dev/null || mktemp)"
     chmod 600 "$tmp"
@@ -350,6 +351,7 @@ render_stack_env() {
   install -d -m 700 "$GAI_RUN"
   render_caddy_tls "$GAI_RUN"
   render_portal_config "$GAI_RUN"
+  bao_jobs_token "$GAI_RUN/bao-worker.token" "1000:1000"
   local tmp; tmp="$(mktemp "$GAI_RUN/.stack.XXXXXX")"
   chmod 600 "$tmp"
   {

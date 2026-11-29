@@ -20,7 +20,7 @@ sudo gaictl status
 
 - **Purpose:** checks OpenBao seal status and lists every Docker service state.
 - **Expected:** `OpenBao: unsealed`, and `healthy` / `running` for `openbao`, `postgres`, `valkey`,
-  `netbox`, `netbox-worker`, `batfish`, `opa`, `temporal`, `temporal-ui`, `keycloak`, and `caddy`.
+  `netbox`, `netbox-worker`, `batfish`, `opa`, `temporal`, `temporal-ui`, `keycloak`, `api`, `worker`, and `caddy`.
 - **If it fails:** if `OpenBao: SEALED`, run `sudo gaictl unseal` then `sudo gaictl start`. For any
   unhealthy service, check its logs with `sudo gaictl logs <service>`.
 
@@ -30,14 +30,15 @@ sudo gaictl status
 sudo gaictl doctor
 ```
 
-- **Purpose:** verifies every database, least-privilege `gai_api` database account, HTTPS portal web shell (`/` and `/config.json`), HTTPS endpoints, HTTP-to-HTTPS redirect, Keycloak realm `gai`
+- **Purpose:** verifies every database, least-privilege `gai_api` and `gai_worker` database accounts, HTTPS portal web shell (`/` and `/config.json`), HTTPS endpoints, HTTP-to-HTTPS redirect, Keycloak realm `gai`
   OIDC metadata, `/admin/` and path-bypass blocks on public `auth`, zero roles for the ungrouped
   probe user `gai-doctor-probe`, final-approver MFA warnings, NetBox network isolation from
   `temporal:7233` and `opa:8181`, Temporal namespace `gai`, and OPA policy/authorization rules.
-- **Expected:** every line prints `[ OK ]` (including `API database account is least-privilege` and `HTTPS portal web shell responds`), ending with `All checks passed`. A `[WARN]` on a
+- **Expected:** every line prints `[ OK ]` (including `API database account is least-privilege`, `Worker database account is least-privilege`, `worker healthy`, and `HTTPS portal web shell responds`), ending with `All checks passed`. A `[WARN]` on a
   final approver without MFA is advisory until that user completes their next login and TOTP setup.
 - **If it fails:**
-  - If `API database account is least-privilege <-- FAILED`: run `sudo ./install.sh --upgrade` to restore the `gai_api` role attributes and re-apply migration grants, and verify `gai_api` owns zero objects in Postgres (`sudo docker exec gai-postgres-1 psql -U postgres -d gai -c '\du gai_api'`).
+  - If `API database account is least-privilege <-- FAILED` or `Worker database account is least-privilege <-- FAILED`: run `sudo ./install.sh --upgrade` to restore the `gai_api` / `gai_worker` role attributes and re-apply migration grants, and verify zero object ownership (`sudo docker exec gai-postgres-1 psql -U postgres -d gai -c '\du gai_api gai_worker'`).
+  - If `worker healthy <-- FAILED`: inspect `sudo gaictl logs worker`, confirm `temporal` and `valkey` are healthy, confirm `/run/gai/bao-worker.token` exists (`sudo gaictl start` re-renders `/run/gai`), and note that live step streams on Valkey (`gai:run:<id>` prefix) are real-time Pub/Sub only without replay until WP-11.
   - For any other `FAILED` line: inspect `sudo gaictl logs <service>` and capture diagnostics with `sudo gaictl support-bundle` (all secrets automatically redacted).
 
 ### A3. Check the GAI API liveness (`/api/v1/health`) and readiness (`/api/v1/ready`)

@@ -112,7 +112,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: pip install -r deploy/tools/requirements.txt pytest -e ".[dev]"
-      - name: Create least-privilege API role (gai_api)
+      - name: Create least-privilege API and worker roles (gai_api, gai_worker)
         run: |
           python3 - <<'PY'
           import os, pathlib, psycopg
@@ -120,8 +120,66 @@ jobs:
           with psycopg.connect(url) as conn:
               conn.execute("SELECT set_config('gai.api_db_pw', 'ci', false)")
               conn.execute(pathlib.Path("db/ensure_gai_api_role.sql").read_text(encoding="utf-8"))
+              conn.execute("SELECT set_config('gai.worker_db_pw', 'ci', false)")
+              conn.execute(pathlib.Path("db/ensure_gai_worker_role.sql").read_text(encoding="utf-8"))
           PY
       - run: pytest -q tests/db
+
+  worker-integration:
+    name: Temporal worker kill-restart integration
+    runs-on: ubuntu-24.04
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.7-pg16-bookworm
+        env:
+          POSTGRES_PASSWORD: ci
+          POSTGRES_DB: gai_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      GAI_TEST_DATABASE_URL: postgresql+psycopg://postgres:ci@localhost:5432/gai_test
+      GAI_DATABASE_URL: postgresql+psycopg://postgres:ci@localhost:5432/gai_test
+      GAI_TEST_TEMPORAL_ADDRESS: 127.0.0.1:57233
+      GAI_TEST_TEMPORAL_NAMESPACE: gai
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r deploy/tools/requirements.txt pytest -e ".[dev]"
+      - name: Start pinned Temporal dev server and ensure least-privilege DB roles
+        run: |
+          set -a
+          . deploy/versions.env
+          set +a
+          docker run -d --name gai-ci-temporal --entrypoint temporal -p 127.0.0.1:57233:7233 \
+            "$TEMPORAL_ADMIN_TOOLS_IMAGE" server start-dev --ip 0.0.0.0 --port 7233 --namespace gai --headless
+          python3 - <<'PY'
+          import os, pathlib, socket, time, psycopg
+          deadline = time.monotonic() + 30.0
+          while time.monotonic() < deadline:
+              try:
+                  with socket.create_connection(("127.0.0.1", 57233), timeout=1):
+                      break
+              except OSError:
+                  time.sleep(0.5)
+          else:
+              raise RuntimeError("Temporal dev server did not listen on 127.0.0.1:57233")
+          url = os.environ["GAI_TEST_DATABASE_URL"].replace("postgresql+psycopg://", "postgresql://")
+          with psycopg.connect(url) as conn:
+              conn.execute("SELECT set_config('gai.api_db_pw', 'ci', false)")
+              conn.execute(pathlib.Path("db/ensure_gai_api_role.sql").read_text(encoding="utf-8"))
+              conn.execute("SELECT set_config('gai.worker_db_pw', 'ci', false)")
+              conn.execute(pathlib.Path("db/ensure_gai_worker_role.sql").read_text(encoding="utf-8"))
+          PY
+          cd db && alembic upgrade head
+      - name: Run kill-restart Temporal integration test
+        run: pytest -v -rs tests/worker/test_kill_restart_integration.py
+      - name: Stop Temporal container
+        if: always()
+        run: docker rm -f gai-ci-temporal || true
 
   installer:
     name: Installer lint
@@ -134,7 +192,7 @@ jobs:
         run: |
           set -a
           . deploy/versions.env
-          for v in POSTGRES_SUPERUSER_PASSWORD GAI_DB_PASSWORD GAI_API_DB_PASSWORD NETBOX_DB_PASSWORD VALKEY_PASSWORD \
+          for v in POSTGRES_SUPERUSER_PASSWORD GAI_DB_PASSWORD GAI_API_DB_PASSWORD GAI_WORKER_DB_PASSWORD NETBOX_DB_PASSWORD VALKEY_PASSWORD \
                    NETBOX_SECRET_KEY NETBOX_API_TOKEN_PEPPER NETBOX_ADMIN_PASSWORD \
                    KEYCLOAK_DB_PASSWORD TEMPORAL_DB_PASSWORD KEYCLOAK_ADMIN_PASSWORD; do export "$v=ci"; done
           docker compose -f deploy/compose/docker-compose.yml --profile tools config --quiet
