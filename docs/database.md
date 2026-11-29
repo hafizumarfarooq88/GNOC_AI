@@ -66,6 +66,12 @@ These hold no matter which code writes to the database. Each has a test in `test
 - **Every FTD has a manager.** An FTD device can't exist without its FMC.
 - **Seed data never overwrites GNOC's changes.** Re-running the seed keeps values GNOC
   has edited.
+- **Least-privilege API role (`gai_api`).** The web API connects as `gai_api`, never as schema
+  owner `gai` (`db/ensure_gai_api_role.sql`, `NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT NOBYPASSRLS`).
+  Every new migration that creates a table or view in schema `gai` must state the explicit `gai_api`
+  grants it needs (with matching `REVOKE` statements in `downgrade()`), and update
+  `EXPECTED_GAI_API_TABLE_PRIVILEGES` in `tests/db/test_api_role.py`. Never use
+  `ALTER DEFAULT PRIVILEGES` or grant ownership to `gai_api`.
 
 ## Open items
 

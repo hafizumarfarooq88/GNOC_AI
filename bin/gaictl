@@ -50,6 +50,17 @@ cmd_doctor() {
   is_healthy()    { [[ "$(docker inspect -f '{{.State.Health.Status}}' "gai-$1-1" 2>/dev/null)" == healthy ]]; }
   is_running()    { [[ "$(docker inspect -f '{{.State.Status}}' "gai-$1-1" 2>/dev/null)" == running ]]; }
   db_at_head()    { compose --profile tools run --rm -T tools alembic -c db/alembic.ini current | grep -q "(head)"; }
+  api_db_role_ok() {
+    [[ "$(compose exec -T postgres psql -U postgres -d gai -tAc "
+      SELECT 1 FROM pg_roles
+       WHERE rolname = 'gai_api'
+         AND rolcanlogin AND NOT rolsuper AND NOT rolinherit
+         AND NOT rolcreaterole AND NOT rolcreatedb AND NOT rolbypassrls
+         AND NOT EXISTS (SELECT 1 FROM pg_namespace n JOIN pg_roles r ON r.oid = n.nspowner WHERE r.rolname = 'gai_api')
+         AND NOT EXISTS (SELECT 1 FROM pg_class c JOIN pg_roles r ON r.oid = c.relowner WHERE r.rolname = 'gai_api')
+         AND NOT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_roles r ON r.oid = p.proowner WHERE r.rolname = 'gai_api');
+    " 2>/dev/null | tr -d '[:space:]')" == "1" ]]
+  }
   batfish_ok()    {
     compose --profile tools run --rm -T tools python - <<'PY'
 from pybatfish.client.session import Session
@@ -186,6 +197,7 @@ PY
   check "netbox-worker running"            is_running netbox-worker
   check "batfish running"                  is_running batfish
   check "GAI database at latest migration" db_at_head
+  check "API database account is least-privilege" api_db_role_ok
   check "Batfish answers a test question"  batfish_ok
   check "NetBox API responds"              netbox_api_ok
   check "HTTPS portal placeholder responds" portal_https_ok

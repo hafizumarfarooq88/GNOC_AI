@@ -48,6 +48,10 @@ and ask; do not pick one yourself.
   without a change, stop and report it under **Blocked**.
 - **Never edit a released migration** (`db/migrations/versions/0001_*` and any merged one).
   Schema changes are new Alembic revisions with a working `downgrade()`.
+- **State `gai_api` grants on every new table or view.** Every migration that adds a table or
+  view in schema `gai` must declare the exact `gai_api` grants it needs (with matching revokes in
+  `downgrade()`) and update `EXPECTED_GAI_API_TABLE_PRIVILEGES` in `tests/db/test_api_role.py`.
+  Never use `ALTER DEFAULT PRIVILEGES`.
 - **No secrets, no customer data.** No passwords, tokens, real hostnames, real IPs or real
   configs in code, tests, fixtures, docs, commit messages or logs. Use `192.0.2.0/24`,
   `198.51.100.0/24`, `203.0.113.0/24` and `*.example.com`. Recorded FMC/ASA outputs must be

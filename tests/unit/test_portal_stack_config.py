@@ -340,3 +340,38 @@ def test_api_container_deployment_caddy_proxy_and_doctor_check() -> None:
     assert "/api/v1/ready" in gaictl
     assert "is_healthy" in gaictl
 
+
+def test_api_db_role_secrets_shared_sql_installer_compose_and_doctor() -> None:
+    """WP-10 T12: single SQL source for gai_api, OpenBao secret, Compose least-priv DSN, doctor."""
+    role_sql = (ROOT / "db" / "ensure_gai_api_role.sql").read_text(encoding="utf-8")
+    assert "CREATE ROLE gai_api" in role_sql
+    for flag in ("LOGIN", "NOSUPERUSER", "NOCREATEDB", "NOCREATEROLE", "NOINHERIT", "NOBYPASSRLS"):
+        assert flag in role_sql
+
+    lib_text = (ROOT / "deploy" / "lib.sh").read_text(encoding="utf-8")
+    assert "GAI_API_DB_PASSWORD" in lib_text
+
+    inst_text = (ROOT / "install.sh").read_text(encoding="utf-8")
+    assert "ensure_gai_api_role.sql" in inst_text
+    assert "GAI_API_DB_PASSWORD" in inst_text
+
+    compose = _load_compose()
+    api_env = compose["services"]["api"]["environment"]  # type: ignore[index]
+    assert "gai_api:${GAI_API_DB_PASSWORD:?run via gaictl}" in api_env["GAI_DATABASE_URL"]
+    assert "GAI_DB_PASSWORD" not in str(api_env)
+    tools_env = compose["services"]["tools"]["environment"]  # type: ignore[index]
+    assert "gai:${GAI_DB_PASSWORD:?run via gaictl}" in tools_env["GAI_DATABASE_URL"]
+
+    gaictl = (ROOT / "bin" / "gaictl").read_text(encoding="utf-8")
+    assert "api_db_role_ok" in gaictl
+    assert "API database account is least-privilege" in gaictl
+
+    check_sh = (ROOT / "tools" / "qa" / "check.sh").read_text(encoding="utf-8")
+    assert "ensure_gai_api_role.sql" in check_sh
+    assert "GAI_API_DB_PASSWORD" in check_sh
+
+    ci_yml = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+    assert "ensure_gai_api_role.sql" in ci_yml
+    assert "GAI_API_DB_PASSWORD" in ci_yml
+
+
