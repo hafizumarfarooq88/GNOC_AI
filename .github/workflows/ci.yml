@@ -181,6 +181,57 @@ jobs:
         if: always()
         run: docker rm -f gai-ci-temporal || true
 
+  openbao-acl:
+    name: OpenBao write-only ACL check
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r deploy/tools/requirements.txt pytest -e ".[dev]"
+      - name: Start pinned OpenBao dev server and verify write-only policy
+        run: |
+          set -a
+          . deploy/versions.env
+          set +a
+          docker run -d --name gai-ci-openbao -e BAO_DEV_ROOT_TOKEN_ID=ci-root -e BAO_DEV_LISTEN_ADDRESS=0.0.0.0:8200 \
+            -p 127.0.0.1:58200:8200 "$OPENBAO_IMAGE" server -dev
+          TOK="$(python3 - <<'PY'
+          import json, pathlib, time, urllib.request
+          addr = "http://127.0.0.1:58200"
+          hdr = {"X-Vault-Token": "ci-root", "Content-Type": "application/json"}
+          deadline = time.monotonic() + 30.0
+          while time.monotonic() < deadline:
+              try:
+                  urllib.request.urlopen(f"{addr}/v1/sys/health", timeout=1)
+                  break
+              except Exception:
+                  time.sleep(0.3)
+          else:
+              raise RuntimeError("OpenBao dev server did not start")
+          hcl = pathlib.Path("deploy/openbao/gai-api-secret-write.hcl").read_text(encoding="utf-8")
+          urllib.request.urlopen(urllib.request.Request(
+              f"{addr}/v1/sys/policies/acl/gai-api-secret-write",
+              data=json.dumps({"policy": hcl}).encode("utf-8"),
+              headers=hdr,
+              method="PUT",
+          ), timeout=5)
+          with urllib.request.urlopen(urllib.request.Request(
+              f"{addr}/v1/auth/token/create",
+              data=json.dumps({"policies": ["gai-api-secret-write"], "no_parent": True}).encode("utf-8"),
+              headers=hdr,
+              method="POST",
+          ), timeout=5) as resp:
+              print(json.loads(resp.read())["auth"]["client_token"])
+          PY
+          )"
+          GAI_TEST_OPENBAO_ADDR="http://127.0.0.1:58200" GAI_TEST_OPENBAO_WRITE_TOKEN="$TOK" \
+            pytest -v -rs tests/unit/test_secret_sink.py -k openbao_dev
+      - name: Stop OpenBao container
+        if: always()
+        run: docker rm -f gai-ci-openbao || true
+
   installer:
     name: Installer lint
     runs-on: ubuntu-24.04

@@ -21,6 +21,12 @@ from typing import Any
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 
+# A stderr line starting with this prefix carries transient display data (for example the
+# sample-ticket preview of jira-connection-check.py). It is forwarded live to ``on_line`` only:
+# never echoed to this process's stderr (container logs), never written to ``log``, and never kept
+# in the stderr buffer that becomes an error result (Temporal history, ledger).
+TRANSIENT_LINE_PREFIX = "PREVIEW "
+
 
 def say(text: str = "", on_line: Callable[[str], None] | None = None) -> None:
     """Write one human line to stderr and optionally forward it to ``on_line`` in order."""
@@ -108,6 +114,10 @@ def _stream_with_cancel(
             watcher.start()
 
         for line in proc.stderr:  # type: ignore[union-attr]
+            if line.startswith(TRANSIENT_LINE_PREFIX):
+                if on_line is not None:
+                    on_line(line.rstrip("\n"))
+                continue
             err.append(line)
             if log_fh is not None:
                 log_fh.write(line)

@@ -144,6 +144,59 @@ if (( QUICK )); then skip "G7a worker integration" "--quick"
 elif docker_up; then gate "G7a worker integration" worker_integration_gate
 else skip "G7a worker integration" "Docker daemon and Temporal dev server not available (never auto-passed)"; fi
 
+# G7b. OpenBao write-only ACL verification against real OpenBao dev server (WP-10 T11).
+openbao_acl_gate() {
+  local ob_name=gai-qa-openbao rc=0 ob_image
+  ob_image=$(grep '^OPENBAO_IMAGE=' deploy/versions.env | cut -d= -f2)
+  docker rm -f "$ob_name" >/dev/null 2>&1 || true
+  docker run -d --name "$ob_name" -e BAO_DEV_ROOT_TOKEN_ID=qa-root -e BAO_DEV_LISTEN_ADDRESS=0.0.0.0:8200 \
+    -p 127.0.0.1:58200:8200 "$ob_image" server -dev >/dev/null || return 1
+  local tok
+  tok="$(python3 - <<'PY'
+import json, pathlib, time, urllib.request
+addr = "http://127.0.0.1:58200"
+root_headers = {"X-Vault-Token": "qa-root", "Content-Type": "application/json"}
+deadline = time.monotonic() + 30.0
+while time.monotonic() < deadline:
+    try:
+        urllib.request.urlopen(f"{addr}/v1/sys/health", timeout=1)
+        break
+    except Exception:
+        time.sleep(0.3)
+else:
+    raise SystemExit("OpenBao dev server did not become ready")
+hcl = pathlib.Path("deploy/openbao/gai-api-secret-write.hcl").read_text(encoding="utf-8")
+req = urllib.request.Request(
+    f"{addr}/v1/sys/policies/acl/gai-api-secret-write",
+    data=json.dumps({"policy": hcl}).encode("utf-8"),
+    headers=root_headers,
+    method="PUT",
+)
+urllib.request.urlopen(req, timeout=5)
+tok_req = urllib.request.Request(
+    f"{addr}/v1/auth/token/create",
+    data=json.dumps({"policies": ["gai-api-secret-write"], "no_parent": True}).encode("utf-8"),
+    headers=root_headers,
+    method="POST",
+)
+with urllib.request.urlopen(tok_req, timeout=5) as resp:
+    print(json.loads(resp.read())["auth"]["client_token"])
+PY
+)" || rc=1
+  if (( rc == 0 )) && [[ -n "$tok" ]]; then
+    export GAI_TEST_OPENBAO_ADDR="http://127.0.0.1:58200"
+    export GAI_TEST_OPENBAO_WRITE_TOKEN="$tok"
+    python3 -m pytest -v -rs tests/unit/test_secret_sink.py -k openbao_dev || rc=1
+  else
+    rc=1
+  fi
+  docker rm -f "$ob_name" >/dev/null 2>&1 || true
+  return $rc
+}
+if (( QUICK )); then skip "G7b openbao ACL policy" "--quick"
+elif docker_up; then gate "G7b openbao ACL policy" openbao_acl_gate
+else skip "G7b openbao ACL policy" "Docker daemon not available (CI runs this gate on every PR)"; fi
+
 # G8. How-to guide rule: install/operate changes must update docs/how-to in the same change.
 howto_gate() {
   local base changed

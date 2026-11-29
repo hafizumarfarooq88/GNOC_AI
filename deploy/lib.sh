@@ -168,6 +168,7 @@ compose() {
     [[ -f "$boot_dir/tls-mode.caddy" ]] || printf '(gai_tls) {\n\ttls internal\n}\n' > "$boot_dir/tls-mode.caddy"
     [[ -f "$boot_dir/portal-config.json" ]] || printf '{"authHost":"%s","apiHost":"%s","clientId":"gai-portal","envLabel":"LAB","version":"0.1.0"}\n' "$GAI_AUTH_HOST" "$GAI_API_HOST" > "$boot_dir/portal-config.json"
     [[ -f "$boot_dir/bao-worker.token" ]] || touch "$boot_dir/bao-worker.token"
+    [[ -f "$boot_dir/bao-api-secret-write.token" ]] || touch "$boot_dir/bao-api-secret-write.token"
     local boot_env="$boot_dir/.bootstrap.env"
     local tmp; tmp="$(mktemp "$boot_dir/.boot.XXXXXX" 2>/dev/null || mktemp)"
     chmod 600 "$tmp"
@@ -305,6 +306,20 @@ bao_jobs_token() {
   chmod 600 "$file"
 }
 
+# Write-only OpenBao token for gai-api to save ticketing integration credentials without read/list.
+bao_api_secret_write_token() {
+  local file="$1" owner="$2"
+  bao_exec --stdin policy write gai-api-secret-write - < "$GAI_ROOT/deploy/openbao/gai-api-secret-write.hcl" >/dev/null
+  if [[ -s "$file" ]] && printf 'X-Vault-Token: %s\n' "$(<"$file")" \
+       | curl -sf -H @- http://127.0.0.1:8200/v1/auth/token/lookup-self >/dev/null; then
+    return 0
+  fi
+  ( umask 077; bao_exec token create -orphan -period=720h -policy=gai-api-secret-write \
+      -display-name=gai-api-secret-write -field=token > "$file" )
+  chown "$owner" "$file"
+  chmod 600 "$file"
+}
+
 # Twice as many random bytes as characters needed, so enough remain after removing + / =.
 gen_secret() { openssl rand -base64 $(( ${1:-40} * 2 )) | tr -dc 'A-Za-z0-9' | head -c "${1:-40}"; }
 
@@ -352,6 +367,7 @@ render_stack_env() {
   render_caddy_tls "$GAI_RUN"
   render_portal_config "$GAI_RUN"
   bao_jobs_token "$GAI_RUN/bao-worker.token" "1000:1000"
+  bao_api_secret_write_token "$GAI_RUN/bao-api-secret-write.token" "1000:1000"
   local tmp; tmp="$(mktemp "$GAI_RUN/.stack.XXXXXX")"
   chmod 600 "$tmp"
   {
@@ -369,6 +385,8 @@ render_stack_env() {
     echo "GAI_PORTAL_MFA=${GAI_PORTAL_MFA}"
     echo "GAI_ACME_EMAIL=${GAI_ACME_EMAIL}"
     echo "GAI_ACME_CA=${GAI_ACME_CA}"
+    echo "GAI_JIRA_ALLOWED_HOSTS=${GAI_JIRA_ALLOWED_HOSTS:-}"
+    echo "GAI_JIRA_CA_BUNDLE=${GAI_JIRA_CA_BUNDLE:-}"
     echo "BATFISH_HEAP=${BATFISH_HEAP:-6g}"
     local name val
     for name in "${GAI_SECRETS[@]}"; do

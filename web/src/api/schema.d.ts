@@ -4,6 +4,150 @@
  */
 
 export interface paths {
+    "/api/v1/admin/integrations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List External Integrations
+         * @description List all 5 Admin External Integrations groups using the ticketing provider registry.
+         */
+        get: operations["list_external_integrations_api_v1_admin_integrations_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/integrations/runs/{run_id}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Stream Integration Run Events
+         * @description Stream live check steps and transient sample-ticket previews via authenticated SSE (C5).
+         */
+        get: operations["stream_integration_run_events_api_v1_admin_integrations_runs__run_id__events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/integrations/ticketing/{provider}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Ticketing Provider Detail
+         * @description Return dynamic schema metadata, saved non-secret settings, and latest check status.
+         */
+        get: operations["get_ticketing_provider_detail_api_v1_admin_integrations_ticketing__provider__get"];
+        /**
+         * Save Ticketing Provider Settings
+         * @description Validate and save ticketing configuration; requires step-up MFA for token or site_url changes.
+         */
+        put: operations["save_ticketing_provider_settings_api_v1_admin_integrations_ticketing__provider__put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/integrations/ticketing/{provider}/check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Ticketing Connection Check
+         * @description Trigger asynchronous worker connection check with Valkey SSE streaming.
+         */
+        post: operations["start_ticketing_connection_check_api_v1_admin_integrations_ticketing__provider__check_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/integrations/ticketing/{provider}/enabled": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Set Ticketing Provider Enabled
+         * @description Enable/disable ticketing integration (requires step-up, passed check on version, single enabled).
+         */
+        put: operations["set_ticketing_provider_enabled_api_v1_admin_integrations_ticketing__provider__enabled_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/integrations/ticketing/{provider}/fields": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Discover Ticketing Fields
+         * @description Run synchronous Temporal discovery script returning fields, issue types, and workflow statuses.
+         */
+        post: operations["discover_ticketing_fields_api_v1_admin_integrations_ticketing__provider__fields_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/admin/integrations/ticketing/{provider}/token": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Replace Ticketing Token
+         * @description Write-only token replacement with mandatory step-up MFA; bumps version & disables connection (C1).
+         */
+        post: operations["replace_ticketing_token_api_v1_admin_integrations_ticketing__provider__token_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/health": {
         parameters: {
             query?: never;
@@ -69,6 +213,76 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         /**
+         * CheckSummaryResponse
+         * @description Latest persisted connection check outcome (sanitized).
+         */
+        CheckSummaryResponse: {
+            /** Checked At */
+            checked_at?: string | null;
+            /** Checked By */
+            checked_by: string;
+            /**
+             * Outcome
+             * @enum {string}
+             */
+            outcome: "passed" | "failed";
+            /** Run Id */
+            run_id?: string | null;
+            /** Settings Version */
+            settings_version: number;
+            /** Steps */
+            steps: {
+                [key: string]: unknown;
+            }[];
+        };
+        /**
+         * DiscoverFieldsResponse
+         * @description Jira/ticketing fields, issue types, and workflow statuses returned by discovery script.
+         */
+        DiscoverFieldsResponse: {
+            /** Fields */
+            fields: {
+                [key: string]: unknown;
+            }[];
+            /** Issue Types */
+            issue_types: {
+                [key: string]: unknown;
+            }[];
+            /** Provider */
+            provider: string;
+            /** Statuses */
+            statuses: {
+                [key: string]: unknown;
+            }[];
+        };
+        /**
+         * FcrFieldSpec
+         * @description Definition of one neutral GAI Firewall Change Request (FCR) field.
+         */
+        FcrFieldSpec: {
+            /** Description */
+            description: string;
+            /** Key */
+            key: string;
+            /** Label */
+            label: string;
+            /**
+             * Required
+             * @default true
+             */
+            required: boolean;
+            /**
+             * Value Kind
+             * @enum {string}
+             */
+            value_kind: "text" | "ip_list" | "port_list" | "protocol" | "direction" | "enum";
+        };
+        /** HTTPValidationError */
+        HTTPValidationError: {
+            /** Detail */
+            detail?: components["schemas"]["ValidationError"][];
+        };
+        /**
          * HealthResponse
          * @description Process liveness probe payload.
          */
@@ -79,6 +293,74 @@ export interface components {
              * @constant
              */
             status: "ok";
+        };
+        /**
+         * IntegrationCardView
+         * @description Summary card displayed under one of the 5 Admin -> External Integrations groups.
+         */
+        IntegrationCardView: {
+            /**
+             * Configurable
+             * @default true
+             */
+            configurable: boolean;
+            /** Description */
+            description: string;
+            /** Display Name */
+            display_name: string;
+            /** Enabled */
+            enabled: boolean;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "ticketing" | "directory" | "notification" | "siem" | "ipam";
+            /** Last Checked At */
+            last_checked_at?: string | null;
+            /** Phase Note */
+            phase_note?: string | null;
+            /** Provider */
+            provider: string;
+            /** Read Only Reason */
+            read_only_reason?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "not_configured" | "saved_not_checked" | "connected" | "check_failed" | "token_expires_soon" | "disabled";
+            /** Status Label */
+            status_label: string;
+            /** Summary */
+            summary?: string | null;
+            /** Token Expires On */
+            token_expires_on?: string | null;
+            /** Version */
+            version?: number | null;
+        };
+        /**
+         * IntegrationGroupView
+         * @description One section on the External Integrations overview page.
+         */
+        IntegrationGroupView: {
+            /** Cards */
+            cards: components["schemas"]["IntegrationCardView"][];
+            /** Description */
+            description: string;
+            /**
+             * Key
+             * @enum {string}
+             */
+            key: "ticketing" | "directory" | "notification" | "security" | "ipam";
+            /** Title */
+            title: string;
+        };
+        /**
+         * IntegrationsOverviewResponse
+         * @description Grouped External Integrations view across all 5 categories.
+         */
+        IntegrationsOverviewResponse: {
+            /** Groups */
+            groups: components["schemas"]["IntegrationGroupView"][];
         };
         /**
          * MeResponse
@@ -133,6 +415,164 @@ export interface components {
              */
             status: "ok" | "degraded";
         };
+        /**
+         * ReplaceTokenRequest
+         * @description Write-only token replacement payload (always step-up protected).
+         */
+        ReplaceTokenRequest: {
+            /** Account Email */
+            account_email?: string | null;
+            /** Api Token */
+            api_token: string;
+            /** Token Expires On */
+            token_expires_on?: string | null;
+        };
+        /**
+         * SaveTicketingSettingsRequest
+         * @description Save non-secret ticketing settings and optionally write-only API token.
+         */
+        SaveTicketingSettingsRequest: {
+            /** Account Email */
+            account_email: string;
+            /**
+             * Api Token
+             * @description Write-only API token; never stored in DB or returned.
+             */
+            api_token?: string | null;
+            /**
+             * Business Approved Status
+             * @default
+             */
+            business_approved_status: string;
+            /** Field Mapping */
+            field_mapping?: {
+                [key: string]: string;
+            };
+            /**
+             * Intake Jql
+             * @default
+             */
+            intake_jql: string;
+            /**
+             * Project Key
+             * @default
+             */
+            project_key: string;
+            /**
+             * Request Type Id
+             * @default
+             */
+            request_type_id: string;
+            /** Site Url */
+            site_url: string;
+            /** Token Expires On */
+            token_expires_on?: string | null;
+            /**
+             * Token Type
+             * @default classic
+             * @enum {string}
+             */
+            token_type: "classic" | "scoped";
+        };
+        /**
+         * SetEnabledRequest
+         * @description Toggle ticketing integration enabled state.
+         */
+        SetEnabledRequest: {
+            /** Enabled */
+            enabled: boolean;
+        };
+        /**
+         * StartCheckRequest
+         * @description Start a worker connection check workflow with optional transient sample ticket preview.
+         */
+        StartCheckRequest: {
+            /** Sample Issue Key */
+            sample_issue_key?: string | null;
+        };
+        /**
+         * StartCheckResponse
+         * @description Accepted background check run reference.
+         */
+        StartCheckResponse: {
+            /** Channel */
+            channel: string;
+            /** Run Id */
+            run_id: string;
+            /** Settings Version */
+            settings_version: number;
+            /** Workflow Id */
+            workflow_id: string;
+        };
+        /**
+         * TicketingProviderDetailResponse
+         * @description Provider contract, schema, non-secret settings metadata, and latest check status.
+         */
+        TicketingProviderDetailResponse: {
+            /** Can Enable */
+            can_enable: boolean;
+            /** Capabilities */
+            capabilities: string[];
+            /** Config */
+            config: {
+                [key: string]: unknown;
+            };
+            /** Configured */
+            configured: boolean;
+            /** Description */
+            description: string;
+            /** Display Name */
+            display_name: string;
+            /** Enable Blocked Reason */
+            enable_blocked_reason?: string | null;
+            /** Enabled */
+            enabled: boolean;
+            /** Json Schema */
+            json_schema: {
+                [key: string]: unknown;
+            };
+            latest_check?: components["schemas"]["CheckSummaryResponse"] | null;
+            /** Provider */
+            provider: string;
+            /** Secret Fields */
+            secret_fields: string[];
+            /** Standard Fcr Fields */
+            standard_fcr_fields: components["schemas"]["FcrFieldSpec"][];
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "not_configured" | "saved_not_checked" | "connected" | "check_failed" | "token_expires_soon" | "disabled";
+            /** Status Label */
+            status_label: string;
+            /** Token Expires On */
+            token_expires_on?: string | null;
+            /** Token Set */
+            token_set: boolean;
+            /** Token Set At */
+            token_set_at?: string | null;
+            /** Token Set By */
+            token_set_by?: string | null;
+            /** Updated At */
+            updated_at?: string | null;
+            /** Updated By */
+            updated_by?: string | null;
+            /** Version */
+            version: number;
+        };
+        /** ValidationError */
+        ValidationError: {
+            /** Context */
+            ctx?: Record<string, never>;
+            /** Input */
+            input?: unknown;
+            /** Location */
+            loc: (string | number)[];
+            /** Message */
+            msg: string;
+            /** Error Type */
+            type: string;
+        };
     };
     responses: never;
     parameters: never;
@@ -142,6 +582,259 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    list_external_integrations_api_v1_admin_integrations_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntegrationsOverviewResponse"];
+                };
+            };
+        };
+    };
+    stream_integration_run_events_api_v1_admin_integrations_runs__run_id__events_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_ticketing_provider_detail_api_v1_admin_integrations_ticketing__provider__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketingProviderDetailResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    save_ticketing_provider_settings_api_v1_admin_integrations_ticketing__provider__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SaveTicketingSettingsRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketingProviderDetailResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_ticketing_connection_check_api_v1_admin_integrations_ticketing__provider__check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StartCheckRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["StartCheckResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    set_ticketing_provider_enabled_api_v1_admin_integrations_ticketing__provider__enabled_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SetEnabledRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketingProviderDetailResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    discover_ticketing_fields_api_v1_admin_integrations_ticketing__provider__fields_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DiscoverFieldsResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    replace_ticketing_token_api_v1_admin_integrations_ticketing__provider__token_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                provider: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ReplaceTokenRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TicketingProviderDetailResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     health_api_v1_health_get: {
         parameters: {
             query?: never;

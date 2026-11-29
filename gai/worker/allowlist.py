@@ -41,7 +41,7 @@ class AllowedScriptSpec:
     retry_safe: bool
     blocked_flags: frozenset[str] = frozenset({"-h", "--help", "--output"})
     url_flags: frozenset[str] = frozenset({"--netbox-url"})
-    ref_flags: frozenset[str] = frozenset({"--token-ref"})
+    ref_flags: frozenset[str] = frozenset({"--token-ref", "--credential-ref"})
 
 
 @lru_cache(maxsize=16)
@@ -66,12 +66,30 @@ def _netbox_ip_address_check_parser() -> argparse.ArgumentParser:
     return _load_script_parser_factory("netbox-ip-address-check.py")()
 
 
+def _jira_connection_check_parser() -> argparse.ArgumentParser:
+    return _load_script_parser_factory("jira-connection-check.py")()
+
+
+def _jira_fields_collect_parser() -> argparse.ArgumentParser:
+    return _load_script_parser_factory("jira-fields-collect.py")()
+
+
 # Immutable code-only allowlist. Never constructed from user input, env vars, or database rows.
 ALLOWED_SCRIPTS: Mapping[str, AllowedScriptSpec] = MappingProxyType(
     {
         "netbox-ip-address-check.py": AllowedScriptSpec(
             filename="netbox-ip-address-check.py",
             parser_factory=_netbox_ip_address_check_parser,
+            retry_safe=True,
+        ),
+        "jira-connection-check.py": AllowedScriptSpec(
+            filename="jira-connection-check.py",
+            parser_factory=_jira_connection_check_parser,
+            retry_safe=True,
+        ),
+        "jira-fields-collect.py": AllowedScriptSpec(
+            filename="jira-fields-collect.py",
+            parser_factory=_jira_fields_collect_parser,
             retry_safe=True,
         ),
     }

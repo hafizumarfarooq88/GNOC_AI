@@ -43,6 +43,15 @@ class ApiSettings(BaseModel):
     step_up_acr: str = "gai-step-up"
     step_up_max_age_seconds: int = 300
     temporal_address: str = "127.0.0.1:7233"
+    temporal_namespace: str = "default"
+    temporal_task_queue: str = "gai-scripts"
+    valkey_host: str = "127.0.0.1"
+    valkey_port: int = 6379
+    valkey_password: str = ""
+    bao_addr: str = "http://openbao:8200"
+    bao_api_write_token_file: str = "/run/gai/bao-api-secret-write.token"  # noqa: S105
+    jira_allowed_hosts: tuple[str, ...] = ()
+    jira_ca_bundle: str | None = None
     cors_origins: tuple[str, ...] = ("https://portal.gai.internal",)
     readiness_timeout_seconds: float = 2.0
     tls_verify: bool | str = True
@@ -68,6 +77,22 @@ class ApiSettings(BaseModel):
             step_up_max_age_seconds=int(os.environ.get("GAI_STEP_UP_MAX_AGE_SECONDS", "300")),
             temporal_address=os.environ.get("GAI_TEMPORAL_ADDRESS", "127.0.0.1:7233").strip()
             or "127.0.0.1:7233",
+            temporal_namespace=os.environ.get("GAI_TEMPORAL_NAMESPACE", "default").strip() or "default",
+            bao_addr=os.environ.get("BAO_ADDR", "http://openbao:8200").strip() or "http://openbao:8200",
+            bao_api_write_token_file=(
+                os.environ.get("BAO_API_WRITE_TOKEN_FILE", "/run/gai/bao-api-secret-write.token").strip()
+                or "/run/gai/bao-api-secret-write.token"
+            ),
+            temporal_task_queue=(
+                os.environ.get("GAI_TEMPORAL_TASK_QUEUE", "gai-scripts").strip() or "gai-scripts"
+            ),
+            valkey_host=os.environ.get("GAI_VALKEY_HOST", "127.0.0.1").strip() or "127.0.0.1",
+            valkey_port=int(os.environ.get("GAI_VALKEY_PORT", "6379")),
+            valkey_password=os.environ.get("GAI_VALKEY_PASSWORD", ""),
+            jira_allowed_hosts=tuple(
+                h.strip() for h in os.environ.get("GAI_JIRA_ALLOWED_HOSTS", "").split(",") if h.strip()
+            ),
+            jira_ca_bundle=os.environ.get("GAI_JIRA_CA_BUNDLE", "").strip() or None,
             cors_origins=_default_cors_origins(),
             readiness_timeout_seconds=float(
                 os.environ.get("GAI_API_READINESS_TIMEOUT_SECONDS", "2.0")

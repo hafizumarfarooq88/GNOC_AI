@@ -480,6 +480,7 @@ setup_services() {
   wait_healthy temporal-ui 60
   wait_healthy keycloak 240
   setup_keycloak
+  bao_api_secret_write_token "$GAI_RUN/bao-api-secret-write.token" "1000:1000"
   compose up -d api worker
   wait_healthy api 60
   wait_healthy worker 60

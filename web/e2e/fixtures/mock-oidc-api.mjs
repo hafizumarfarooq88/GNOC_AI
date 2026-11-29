@@ -166,6 +166,34 @@ export function startMockOidcApiServer({ distDir, port = 0, portalOrigin } = {})
   const authCodes = new Map();
   const refreshTokens = new Map();
   const accessTokens = new Map();
+  const integrationRuns = new Map();
+  let jiraState = {
+    configured: false,
+    version: 0,
+    enabled: false,
+    config: {},
+    tokenSetAt: null,
+    tokenSetBy: null,
+    tokenExpiresOn: null,
+    updatedAt: null,
+    updatedBy: null,
+    latestCheck: null,
+  };
+  const resetJiraState = () => {
+    integrationRuns.clear();
+    jiraState = {
+      configured: false,
+      version: 0,
+      enabled: false,
+      config: {},
+      tokenSetAt: null,
+      tokenSetBy: null,
+      tokenExpiresOn: null,
+      updatedAt: null,
+      updatedBy: null,
+      latestCheck: null,
+    };
+  };
 
   const MIME = {
     ".html": "text/html; charset=utf-8",
@@ -239,6 +267,7 @@ export function startMockOidcApiServer({ distDir, port = 0, portalOrigin } = {})
       const state = reqUrl.searchParams.get("state");
       const challenge = reqUrl.searchParams.get("code_challenge");
       const method = reqUrl.searchParams.get("code_challenge_method");
+      const acrValues = reqUrl.searchParams.get("acr_values") || "";
       if (!redirectUri || !state || !challenge || method !== "S256") {
         res.writeHead(400, { "Content-Type": "text/plain" });
         res.end("Missing PKCE S256 parameters");
@@ -246,7 +275,8 @@ export function startMockOidcApiServer({ distDir, port = 0, portalOrigin } = {})
       }
       ssoActive = true;
       const code = crypto.randomBytes(16).toString("hex");
-      authCodes.set(code, { challenge, user: { ...activeUser } });
+      const isStepUp = acrValues.split(/\s+/).includes("gai-step-up");
+      authCodes.set(code, { challenge, user: { ...activeUser, stepUp: isStepUp } });
       const cb = new URL(redirectUri);
       cb.searchParams.set("code", code);
       cb.searchParams.set("state", state);
@@ -418,10 +448,336 @@ export function startMockOidcApiServer({ distDir, port = 0, portalOrigin } = {})
           email: u.email,
           roles: u.roles,
           permissions: perms,
-          acr: "loa-1",
-          step_up_valid: false,
+          acr: u.stepUp ? "gai-step-up" : "loa-1",
+          step_up_valid: Boolean(u.stepUp),
         }),
       );
+      return;
+    }
+
+    // ---- External Integrations mock endpoints (WP-10 T11) ----
+    if (pathname.startsWith("/api/v1/admin/integrations")) {
+      const auth = req.headers.authorization || "";
+      if (!auth.startsWith("Bearer ")) {
+        res.writeHead(401, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ detail: "Not authenticated" }));
+        return;
+      }
+      const token = auth.slice(7);
+      const u = accessTokens.get(token);
+      if (!u) {
+        res.writeHead(401, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ detail: "Invalid token" }));
+        return;
+      }
+      const perms = new Set(u.roles.flatMap((r) => ROLE_PERMISSIONS[r] || []));
+      if (!perms.has("admin.integrations_read")) {
+        res.writeHead(403, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ detail: "Missing admin.integrations_read" }));
+        return;
+      }
+
+      const sendJson = (code, data) => {
+        res.writeHead(code, { "Content-Type": "application/json" });
+        res.end(JSON.stringify(data));
+      };
+
+      const buildDetail = () => {
+        const j = jiraState;
+        let statusCode = "not_configured";
+        let statusLabel = "Not configured";
+        if (j.configured) {
+          const curCheck = j.latestCheck && j.latestCheck.settings_version === j.version ? j.latestCheck : null;
+          if (curCheck && curCheck.outcome === "failed") {
+            statusCode = "check_failed";
+            statusLabel = "Check failed";
+          } else if (j.enabled) {
+            statusCode = "connected";
+            statusLabel = "Connected";
+          } else if (curCheck && curCheck.outcome === "passed") {
+            statusCode = "disabled";
+            statusLabel = "Disabled";
+          } else {
+            statusCode = "saved_not_checked";
+            statusLabel = "Saved, not checked";
+          }
+        }
+        const canEnable = Boolean(
+          j.configured &&
+            (j.enabled || (j.latestCheck && j.latestCheck.settings_version === j.version && j.latestCheck.outcome === "passed")),
+        );
+        return {
+          provider: "jira_cloud",
+          display_name: "Jira Cloud",
+          description: "Connect via Atlassian Cloud REST API v3 using a Classic or Scoped API token.",
+          capabilities: ["connection_check", "field_discovery"],
+          json_schema: {
+            type: "object",
+            properties: {
+              token_type: {
+                type: "string",
+                enum: ["classic", "scoped"],
+                enumLabels: {
+                  classic: "Classic API token (calls site URL directly)",
+                  scoped: "Scoped API token (uses api.atlassian.com gateway with read scopes)",
+                },
+                description: "Scoped tokens resolve cloudId via /_edge/tenant_info.",
+              },
+            },
+          },
+          secret_fields: ["api_token"],
+          standard_fcr_fields: [
+            { key: "source", label: "Source addresses", description: "Source IP CIDRs", value_kind: "ip_list", required: true },
+            { key: "destination", label: "Destination addresses", description: "Destination IP CIDRs", value_kind: "ip_list", required: true },
+            { key: "ports", label: "Ports / services", description: "TCP/UDP ports", value_kind: "port_list", required: true },
+          ],
+          configured: j.configured,
+          version: j.version,
+          enabled: j.enabled,
+          status: statusCode,
+          status_label: statusLabel,
+          config: j.config,
+          token_set: Boolean(j.tokenSetAt),
+          token_set_at: j.tokenSetAt,
+          token_set_by: j.tokenSetBy,
+          token_expires_on: j.tokenExpiresOn,
+          updated_at: j.updatedAt,
+          updated_by: j.updatedBy,
+          latest_check: j.latestCheck,
+          can_enable: canEnable,
+          enable_blocked_reason: canEnable ? null : "Run and pass a connection check on the current settings version before enabling.",
+        };
+      };
+
+      if (pathname === "/api/v1/admin/integrations" && req.method === "GET") {
+        const detail = buildDetail();
+        return sendJson(200, {
+          groups: [
+            {
+              key: "ticketing",
+              title: "Ticketing",
+              description: "Service desk systems for Firewall Change Requests.",
+              cards: [
+                {
+                  kind: "ticketing",
+                  provider: "jira_cloud",
+                  display_name: "Jira Cloud",
+                  description: detail.description,
+                  status: detail.status,
+                  status_label: detail.status_label,
+                  enabled: detail.enabled,
+                  configurable: true,
+                  version: detail.version || null,
+                  last_checked_at: detail.latest_check ? detail.latest_check.checked_at : null,
+                  token_expires_on: detail.token_expires_on,
+                  summary: detail.config.site_url || null,
+                },
+              ],
+            },
+            {
+              key: "directory",
+              title: "Directory / Identity",
+              description: "Enterprise directory sync.",
+              cards: [
+                {
+                  kind: "directory",
+                  provider: "active_directory",
+                  display_name: "Active Directory / LDAP",
+                  description: "Group and owner directory enrichment.",
+                  status: "disabled",
+                  status_label: "Phase 2",
+                  enabled: false,
+                  configurable: false,
+                  read_only_reason: "Scheduled for Phase 2",
+                  phase_note: "Coming in Phase 2",
+                },
+              ],
+            },
+            {
+              key: "notification",
+              title: "Notifications",
+              description: "Outbound approval and execution alerts.",
+              cards: [
+                {
+                  kind: "notification",
+                  provider: "email_teams",
+                  display_name: "Email / MS Teams",
+                  description: "Notify change owners.",
+                  status: "disabled",
+                  status_label: "Phase 2",
+                  enabled: false,
+                  configurable: false,
+                  read_only_reason: "Scheduled for Phase 2",
+                },
+              ],
+            },
+            {
+              key: "security",
+              title: "Security / SIEM",
+              description: "Audit log forwarding.",
+              cards: [
+                {
+                  kind: "siem",
+                  provider: "siem_syslog",
+                  display_name: "SIEM Syslog / Webhook",
+                  description: "Forward audit logs to SIEM.",
+                  status: "disabled",
+                  status_label: "Phase 2",
+                  enabled: false,
+                  configurable: false,
+                  read_only_reason: "Scheduled for Phase 2",
+                },
+              ],
+            },
+            {
+              key: "ipam",
+              title: "IPAM / Source of truth",
+              description: "Network prefix and segment truth.",
+              cards: [
+                {
+                  kind: "ipam",
+                  provider: "netbox",
+                  display_name: "NetBox IPAM",
+                  description: "Self-hosted NetBox instance synced into GAI.",
+                  status: "connected",
+                  status_label: "Connected",
+                  enabled: true,
+                  configurable: false,
+                  read_only_reason: "Configured at deploy time via gai.env and gaictl",
+                  summary: "Internal NetBox stack",
+                },
+              ],
+            },
+          ],
+        });
+      }
+
+      if (pathname === "/api/v1/admin/integrations/ticketing/jira_cloud" && req.method === "GET") {
+        return sendJson(200, buildDetail());
+      }
+
+      if (pathname.startsWith("/api/v1/admin/integrations/runs/") && pathname.endsWith("/events") && req.method === "GET") {
+        const runId = pathname.slice("/api/v1/admin/integrations/runs/".length, -"/events".length);
+        const run = integrationRuns.get(runId);
+        if (!run) {
+          return sendJson(404, { detail: "Integration run not found" });
+        }
+        res.writeHead(200, { "Content-Type": "text/event-stream", "Cache-Control": "no-cache" });
+        for (const step of run.steps) {
+          res.write(`event: step\ndata: ${JSON.stringify({ kind: "step", step })}\n\n`);
+        }
+        if (run.previewRows.length > 0) {
+          res.write(`event: preview\ndata: ${JSON.stringify({ kind: "preview", rows: run.previewRows })}\n\n`);
+        }
+        res.write(`event: result\ndata: ${JSON.stringify({ kind: "result", ok: true, outcome: "passed" })}\n\n`);
+        res.end();
+        return;
+      }
+
+      if (!perms.has("admin.integrations_manage")) {
+        return sendJson(403, { detail: "Missing permission admin.integrations_manage" });
+      }
+
+      let bodyStr = "";
+      req.on("data", (c) => {
+        bodyStr += c;
+      });
+      req.on("end", () => {
+        const body = bodyStr ? JSON.parse(bodyStr) : {};
+        if (pathname === "/api/v1/admin/integrations/ticketing/jira_cloud" && req.method === "PUT") {
+          if ((body.api_token || !jiraState.configured || body.site_url !== jiraState.config.site_url) && !u.stepUp) {
+            return sendJson(403, { detail: "Step-up MFA confirmation required" });
+          }
+          if (!String(body.site_url || "").startsWith("https://")) {
+            return sendJson(422, { detail: "Jira site URL must use https://" });
+          }
+          jiraState.configured = true;
+          jiraState.version += 1;
+          jiraState.enabled = false;
+          jiraState.config = {
+            site_url: String(body.site_url).trim(),
+            token_type: body.token_type || "classic",
+            account_email: String(body.account_email || "").trim(),
+            project_key: String(body.project_key || "").trim(),
+            request_type_id: String(body.request_type_id || "").trim(),
+            intake_jql: String(body.intake_jql || "").trim(),
+            business_approved_status: String(body.business_approved_status || "").trim(),
+            field_mapping: body.field_mapping || {},
+          };
+          if (body.api_token) {
+            jiraState.tokenSetAt = "2026-11-29T12:00:00Z";
+            jiraState.tokenSetBy = u.username;
+          }
+          jiraState.tokenExpiresOn = body.token_expires_on || jiraState.tokenExpiresOn;
+          jiraState.updatedAt = "2026-11-29T12:00:00Z";
+          jiraState.updatedBy = u.username;
+          return sendJson(200, buildDetail());
+        }
+
+        if (pathname === "/api/v1/admin/integrations/ticketing/jira_cloud/fields" && req.method === "POST") {
+          return sendJson(200, {
+            provider: "jira_cloud",
+            fields: [
+              { id: "customfield_10044", name: "Source IP / CIDR", custom: true, schema_type: "string", compatible_with: { source: true, destination: true, ports: true }, incompatible_reason: {} },
+              { id: "customfield_10045", name: "Destination IP / CIDR", custom: true, schema_type: "string", compatible_with: { source: true, destination: true, ports: true }, incompatible_reason: {} },
+              { id: "customfield_10046", name: "Ports", custom: true, schema_type: "string", compatible_with: { source: true, destination: true, ports: true }, incompatible_reason: {} },
+              { id: "customfield_10042", name: "Change Type", custom: true, schema_type: "option", compatible_with: { source: false, destination: false, ports: false }, incompatible_reason: { source: "Field schema 'option' is not readable as a plain string" } },
+            ],
+            issue_types: [{ id: "10100", name: "Firewall Change Request", description: "FCR" }],
+            statuses: [{ id: "3", name: "Business Approved", category: "indeterminate" }],
+          });
+        }
+
+        if (pathname === "/api/v1/admin/integrations/ticketing/jira_cloud/check" && req.method === "POST") {
+          const runId = `integration-check-${crypto.randomUUID()}`;
+          const steps = [
+            { id: "connectivity", label: "Connectivity & TLS", status: "pass", summary: "TLS verified" },
+            { id: "auth", label: "Sign-in", status: "pass", summary: "Signed in as GAI Service Account" },
+            { id: "project", label: "Project", status: "pass", summary: `Project ${jiraState.config.project_key || "SD"} visible` },
+            { id: "issue_type", label: "Request / issue type", status: "pass", summary: "Issue type Firewall Change Request present" },
+            { id: "fields", label: "Mapped fields", status: "pass", summary: "Mapped fields compatible" },
+            { id: "jql", label: "Intake JQL", status: "pass", summary: "JQL syntax parsed cleanly" },
+            { id: "sample_preview", label: "Sample ticket preview", status: body.sample_issue_key ? "pass" : "skipped", summary: body.sample_issue_key ? "Preview streamed" : "No sample key provided" },
+            { id: "permissions", label: "WP-13 permissions", status: "warn", summary: "ADD_COMMENTS missing (warning only)" },
+          ];
+          const previewRows = body.sample_issue_key
+            ? [{ field_key: "source", jira_field_id: "customfield_10044", present: true, preview_value: "198.51.100.42/32" }]
+            : [];
+          integrationRuns.set(runId, { steps, previewRows });
+          jiraState.latestCheck = {
+            settings_version: jiraState.version,
+            outcome: "passed",
+            steps,
+            run_id: runId,
+            checked_by: u.username,
+            checked_at: "2026-11-29T12:01:00Z",
+          };
+          return sendJson(202, {
+            run_id: runId,
+            workflow_id: `script-${runId}`,
+            channel: `gai:run:${runId}`,
+            settings_version: jiraState.version,
+          });
+        }
+
+        if (pathname === "/api/v1/admin/integrations/ticketing/jira_cloud/enabled" && req.method === "PUT") {
+          if (body.enabled && !u.stepUp) {
+            return sendJson(403, { detail: "Step-up MFA confirmation required" });
+          }
+          if (
+            body.enabled &&
+            (!jiraState.latestCheck ||
+              jiraState.latestCheck.settings_version !== jiraState.version ||
+              jiraState.latestCheck.outcome !== "passed")
+          ) {
+            return sendJson(409, { detail: "Run and pass a connection check first." });
+          }
+          jiraState.enabled = Boolean(body.enabled);
+          return sendJson(200, buildDetail());
+        }
+
+        return sendJson(404, { detail: "Not found" });
+      });
       return;
     }
 
@@ -474,6 +830,7 @@ export function startMockOidcApiServer({ distDir, port = 0, portalOrigin } = {})
         resetMetrics() {
           refreshCount = 0;
           logoutCount = 0;
+          resetJiraState();
         },
         close() {
           return new Promise((r) => server.close(() => r()));

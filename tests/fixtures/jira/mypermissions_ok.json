@@ -1,0 +1,8 @@
+{
+  "permissions": {
+    "BROWSE_PROJECTS": {"id": "10", "key": "BROWSE_PROJECTS", "havePermission": true},
+    "ADD_COMMENTS": {"id": "15", "key": "ADD_COMMENTS", "havePermission": true},
+    "TRANSITION_ISSUES": {"id": "46", "key": "TRANSITION_ISSUES", "havePermission": true},
+    "CREATE_ATTACHMENTS": {"id": "19", "key": "CREATE_ATTACHMENTS", "havePermission": true}
+  }
+}

@@ -1,0 +1,10 @@
+{
+  "id": "10001",
+  "key": "SD",
+  "name": "Service Desk Example",
+  "projectTypeKey": "service_desk",
+  "issueTypes": [
+    {"id": "10100", "name": "Firewall Change Request", "subtask": false},
+    {"id": "10101", "name": "General Service Request", "subtask": false}
+  ]
+}

@@ -167,7 +167,6 @@ const MENU_DEFINITIONS: readonly NavItem[] = [
         id: "admin",
         label: "Admin",
         path: "/system/admin",
-        phaseNote: "coming in WP-10 T11",
         requiredAnyPermissions: [
           "admin.integrations_read",
           "admin.settings_read",
@@ -177,6 +176,10 @@ const MENU_DEFINITIONS: readonly NavItem[] = [
     ],
   },
 ];
+
+export function hasPermission(userPermissions: readonly string[], required: string): boolean {
+  return userPermissions.includes(required);
+}
 
 export function hasAnyPermission(
   userPermissions: readonly string[],

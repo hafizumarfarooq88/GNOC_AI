@@ -1,0 +1,19 @@
+{
+  "id": "20001",
+  "key": "SD-101",
+  "fields": {
+    "customfield_10042": {"value": "Normal"},
+    "customfield_10043": "LAB",
+    "customfield_10044": "192.0.2.10",
+    "customfield_10045": "198.51.100.20",
+    "customfield_10046": "443",
+    "customfield_10047": {"value": "TCP"},
+    "customfield_10048": "inbound",
+    "customfield_10049": "dmz-app",
+    "customfield_10050": "dmz-db",
+    "customfield_10051": "2027-01-31",
+    "customfield_10052": "Example synthetic partner connectivity",
+    "customfield_10053": "GCR-0001",
+    "customfield_10054": "GNOC-CR-0001"
+  }
+}

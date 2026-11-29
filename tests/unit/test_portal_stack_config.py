@@ -333,7 +333,8 @@ def test_api_container_deployment_caddy_proxy_and_doctor_check() -> None:
     compose = _load_compose()
     services = compose["services"]  # type: ignore[index]
     api_svc = services["api"]
-    assert api_svc["networks"] == ["core"]
+    assert set(api_svc["networks"]) == {"core", "events"}
+    assert "netbox" not in api_svc["networks"]
     assert not api_svc.get("ports")
     assert "mem_limit" in api_svc and "cpus" in api_svc and "healthcheck" in api_svc
     assert api_svc["environment"]["GAI_OIDC_JWKS_URL"].startswith("http://keycloak:8080/")
@@ -463,6 +464,11 @@ def test_worker_container_deployment_networks_secrets_and_doctor_check() -> None
     assert "VALKEY_PASSWORD" not in env.get("GAI_VALKEY_HOST", "")
     assert env["GAI_SECRETS_BACKEND"] == "openbao"
     assert env["BAO_TOKEN_FILE"] == "/run/gai/bao-worker.token"
+    # T11: jira-connection-check.py runs in the worker, so it needs the same host allowlist and CA
+    # bundle as the API that validated the saved site URL.
+    api_env = compose["services"]["api"]["environment"]  # type: ignore[index]
+    for name in ("GAI_JIRA_ALLOWED_HOSTS", "GAI_JIRA_CA_BUNDLE"):
+        assert env[name] == api_env[name] == f"${{{name}:-}}"
     vols = [str(v) for v in worker["volumes"]]
     assert any("/run/gai/bao-worker.token:/run/gai/bao-worker.token:ro" in v for v in vols)
 
@@ -497,5 +503,36 @@ def test_worker_container_deployment_networks_secrets_and_doctor_check() -> None
     ci_yml = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
     assert "ensure_gai_worker_role.sql" in ci_yml
     assert "GAI_WORKER_DB_PASSWORD" in ci_yml
+
+
+def test_external_integrations_openbao_policy_worker_allowlist_and_api_sse_network() -> None:
+    """WP-10 T11 deployment contract: write-only OpenBao ACL, isolated events network for API SSE, and worker scripts."""
+    compose = _load_compose()
+    networks = compose["networks"]  # type: ignore[index]
+    assert "events" in networks
+
+    services = compose["services"]  # type: ignore[index]
+    api_svc = services["api"]
+    valkey_svc = services["valkey"]
+    assert set(api_svc["networks"]) == {"core", "events"}
+    assert set(valkey_svc["networks"]) == {"netbox", "events"}
+
+    api_env = api_svc["environment"]
+    assert api_env["BAO_API_WRITE_TOKEN_FILE"] == "/run/gai/bao-api-secret-write.token"
+    assert api_env["GAI_VALKEY_HOST"] == "valkey"
+    api_vols = [str(v) for v in api_svc["volumes"]]
+    assert any("/run/gai/bao-api-secret-write.token:/run/gai/bao-api-secret-write.token:ro" in v for v in api_vols)
+
+    hcl = (ROOT / "deploy" / "openbao" / "gai-api-secret-write.hcl").read_text(encoding="utf-8")
+    assert 'secret/data/gai/creds/ticketing-*' in hcl
+    assert '"create"' in hcl and '"update"' in hcl
+    assert '"read"' not in hcl
+    assert '"list"' not in hcl
+
+    gaictl = (ROOT / "bin" / "gaictl").read_text(encoding="utf-8")
+    assert "api_bao_write_only_ok" in gaictl
+    assert "bao-api-secret-write.token" in (ROOT / "deploy" / "lib.sh").read_text(encoding="utf-8")
+    assert "bao-api-secret-write.token" in (ROOT / "install.sh").read_text(encoding="utf-8")
+
 
 

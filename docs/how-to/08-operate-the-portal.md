@@ -324,3 +324,35 @@ sudo gaictl start && sudo gaictl doctor
 - **Purpose:** brings up the full stack after Caddy CA restore and verifies TLS, Keycloak, Temporal, OPA, and NetBox.
 - **Expected:** `All checks passed`.
 - **If it fails:** read the line marked `FAILED` and run `sudo gaictl logs <service>`.
+
+---
+
+## Part G: External Integrations and Connect Jira Cloud
+
+Portal administrators (`gai-admin`) configure external systems under **System -> Admin -> External Integrations**
+(`/system/admin/integrations`). Auditors (`gai-auditor`) have strictly read-only visibility across all five integration groups
+(`Ticketing`, `Directory / Identity`, `Notifications`, `Security / SIEM`, and `IPAM / Source of truth`).
+
+### G1. Write-only credential boundary
+
+- Jira API tokens are sent over HTTPS with an active step-up MFA confirmation (`gai-step-up`).
+- `gai-api` writes credentials write-only to OpenBao at `secret/data/gai/creds/ticketing-*` using `/run/gai/bao-api-secret-write.token`
+  (`deploy/openbao/gai-api-secret-write.hcl`: `create` and `update` capabilities only).
+- Check scripts run inside `gai-worker`, read secrets through `gai.secrets.get()`, and record sanitized step outcomes into
+  `gai.integration_checks` as `gai_worker`. Sample-ticket preview values travel only as transient Valkey SSE events and are never stored.
+- Verify the API write-only policy anytime with `sudo gaictl doctor` (`API OpenBao token is write-only (ticketing-* only)`).
+
+### G2. Connect Jira Cloud
+
+1. Sign in as a `gai-admin` user, open **System -> Admin -> External Integrations**, and click **Configure** on **Jira Cloud**.
+2. Enter the **Jira Cloud site URL** (`https://<tenant>.atlassian.net` or a host explicitly listed in `GAI_JIRA_ALLOWED_HOSTS` inside `/etc/gai/gai.env`), choose **Classic** or **Scoped** API token, enter the service account email and token, and optionally set the expiry date. Saving credentials or changing the site URL triggers step-up MFA.
+3. Click **Refresh fields** (`jira-fields-collect.py`) to populate project issue types, workflow statuses, and Jira custom fields, then map each neutral GAI FCR field (`source`, `destination`, `ports`, etc.) to its compatible Jira field.
+4. Enter an optional **Sample ticket key** and click **Run check** (`jira-connection-check.py`). Steps 1–8 stream live over SSE.
+5. Once Step 1–6 pass (missing WP-13 permissions in Step 8 warn without blocking Release 1 checkouts), click **Enable** (step-up MFA protected). Any future save or token replacement bumps `version` and resets `enabled = false` until a fresh check passes.
+
+### G3. Offline CLI verification (engineers & lab)
+
+```bash
+scripts/jira-connection-check.py --input /tmp/jira-nonsecret.json --credential-ref ticketing-jira-cloud-main --json
+scripts/jira-fields-collect.py --input /tmp/jira-nonsecret.json --credential-ref ticketing-jira-cloud-main --json
+```

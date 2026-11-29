@@ -187,9 +187,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!mgr) {
       throw new Error("OIDC manager not initialized");
     }
+    const returnTo = `${window.location.pathname}${window.location.search}`;
     await mgr.signinRedirect({
       acr_values: "gai-step-up",
       prompt: "login",
+      state: { returnTo },
     });
   }, []);
 

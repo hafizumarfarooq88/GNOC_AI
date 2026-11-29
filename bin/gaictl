@@ -72,6 +72,26 @@ cmd_doctor() {
          AND NOT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_roles r ON r.oid = p.proowner WHERE r.rolname = 'gai_worker');
     " 2>/dev/null | tr -d '[:space:]')" == "1" ]]
   }
+  api_bao_write_only_ok() {
+    local tok_file="$GAI_RUN/bao-api-secret-write.token"
+    [[ -s "$tok_file" ]] || return 1
+    python3 - "$tok_file" <<'PY'
+import json, sys, urllib.request
+tok = open(sys.argv[1], encoding="utf-8").read().strip()
+def caps(path: str) -> set[str]:
+    req = urllib.request.Request(
+        "http://127.0.0.1:8200/v1/sys/capabilities-self",
+        data=json.dumps({"paths": [path]}).encode("utf-8"),
+        headers={"X-Vault-Token": tok, "Content-Type": "application/json"},
+        method="POST",
+    )
+    with urllib.request.urlopen(req, timeout=5) as resp:
+        data = json.loads(resp.read())
+    return set((data.get("data") or data).get(path, []))
+assert caps("secret/data/gai/creds/ticketing-probe") == {"create", "update"}
+assert caps("secret/data/gai/creds/fmc-probe") == {"deny"}
+PY
+  }
   batfish_ok()    {
     compose --profile tools run --rm -T tools python - <<'PY'
 from pybatfish.client.session import Session
@@ -213,6 +233,7 @@ PY
   check "GAI database at latest migration" db_at_head
   check "API database account is least-privilege" api_db_role_ok
   check "Worker database account is least-privilege" worker_db_role_ok
+  check "API OpenBao token is write-only (ticketing-* only)" api_bao_write_only_ok
   check "Batfish answers a test question"  batfish_ok
   check "NetBox API responds"              netbox_api_ok
   check "HTTPS portal web shell responds" portal_https_ok

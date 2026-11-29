@@ -1,0 +1,17 @@
+[
+  {"id": "summary", "name": "Summary", "custom": false, "schema": {"type": "string"}},
+  {"id": "customfield_10042", "name": "Change Type", "custom": true, "schema": {"type": "option", "custom": "com.atlassian.jira.plugin.system.customfieldtypes:select"}},
+  {"id": "customfield_10043", "name": "Target Environment", "custom": true, "schema": {"type": "string", "custom": "com.atlassian.jira.plugin.system.customfieldtypes:textfield"}},
+  {"id": "customfield_10044", "name": "Source IP / CIDR", "custom": true, "schema": {"type": "string"}},
+  {"id": "customfield_10045", "name": "Destination IP / CIDR", "custom": true, "schema": {"type": "string"}},
+  {"id": "customfield_10046", "name": "Ports", "custom": true, "schema": {"type": "string"}},
+  {"id": "customfield_10047", "name": "Protocol", "custom": true, "schema": {"type": "option", "custom": "com.atlassian.jira.plugin.system.customfieldtypes:select"}},
+  {"id": "customfield_10048", "name": "Traffic Direction", "custom": true, "schema": {"type": "string"}},
+  {"id": "customfield_10049", "name": "Source Segment", "custom": true, "schema": {"type": "string"}},
+  {"id": "customfield_10050", "name": "Destination Segment", "custom": true, "schema": {"type": "string"}},
+  {"id": "customfield_10051", "name": "Access Duration", "custom": true, "schema": {"type": "string"}},
+  {"id": "customfield_10052", "name": "Business Justification", "custom": true, "schema": {"type": "string"}},
+  {"id": "customfield_10053", "name": "GCR Number", "custom": true, "schema": {"type": "string"}},
+  {"id": "customfield_10054", "name": "GNOC CR Number", "custom": true, "schema": {"type": "string"}},
+  {"id": "customfield_10055", "name": "Rich Notes (ADF)", "custom": true, "schema": {"type": "doc", "custom": "com.atlassian.jira.plugin.system.customfieldtypes:textarea"}}
+]

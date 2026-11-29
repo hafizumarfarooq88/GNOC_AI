@@ -15,7 +15,18 @@ def test_openapi_schema_is_3_1_with_expected_paths_and_security(client: TestClie
     assert resp.status_code == 200
     spec = resp.json()
     assert spec["openapi"].startswith("3.1.")
-    assert set(spec["paths"].keys()) == {"/api/v1/health", "/api/v1/ready", "/api/v1/me"}
+    assert set(spec["paths"].keys()) == {
+        "/api/v1/health",
+        "/api/v1/ready",
+        "/api/v1/me",
+        "/api/v1/admin/integrations",
+        "/api/v1/admin/integrations/ticketing/{provider}",
+        "/api/v1/admin/integrations/ticketing/{provider}/token",
+        "/api/v1/admin/integrations/ticketing/{provider}/check",
+        "/api/v1/admin/integrations/ticketing/{provider}/fields",
+        "/api/v1/admin/integrations/ticketing/{provider}/enabled",
+        "/api/v1/admin/integrations/runs/{run_id}/events",
+    }
     schemes = spec.get("components", {}).get("securitySchemes", {})
     assert any(s.get("type") == "http" and s.get("scheme") == "bearer" for s in schemes.values())
 

@@ -17,5 +17,5 @@ allow if {
 	input.path[0] == "v1"
 	input.path[1] == "data"
 	input.path[2] == "gai"
-	input.path[3] == "approval"
+	input.path[3] in {"approval", "integrations"}
 }
