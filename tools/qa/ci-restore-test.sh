@@ -97,7 +97,9 @@ compose build postgres caddy
 
 # Fix container-writeable ownership for pgbackrest dir cleanly when running non-root in CI.
 docker run --rm -u 0 -v "$RESTORE_RUN_DIR/backups/pgbackrest:/p" --entrypoint chown gai-restore-tools:test 999:999 /p
-docker run --rm -u 0 -v "$RESTORE_RUN_DIR/jobs:/j" --entrypoint chown gai-restore-tools:test -R 1000:1000 /j
+# The jobs dir belongs to whoever runs this gate (uid 1000 locally, 1001 on GitHub runners): a fixed
+# 1000 hands it to another user on CI, and the chmod and canary writes below then fail.
+docker run --rm -u 0 -v "$RESTORE_RUN_DIR/jobs:/j" --entrypoint chown gai-restore-tools:test -R "$(id -u):$(id -g)" /j
 chmod 755 "$RESTORE_RUN_DIR/jobs" "$RESTORE_RUN_DIR/jobs/metrics" "$RESTORE_RUN_DIR/jobs/output"
 
 echo "=== [G18] Generating throwaway age keypairs (good + wrong) ==="
