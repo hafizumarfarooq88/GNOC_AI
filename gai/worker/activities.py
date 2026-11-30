@@ -6,9 +6,10 @@ import contextlib
 import datetime
 import threading
 import time
+import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass, field
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 from temporalio import activity
 from temporalio.exceptions import ApplicationError
@@ -26,6 +27,9 @@ from gai.worker.metrics import WorkerMetrics
 from gai.worker.models import ScriptRunInput, ScriptRunOutput, ValkeyStepEvent
 from gai.worker.valkey_pub import NullStepPublisher, StepPublisher, channel_for_run
 
+if TYPE_CHECKING:
+    from gai.runs import DbRecorder
+
 logger = get_logger("gai.worker.activities")
 
 
@@ -38,6 +42,7 @@ class WorkerRuntime:
     allowlist: Mapping[str, AllowedScriptSpec] | None = None
     heartbeat_interval_seconds: float = 5.0
     metrics: WorkerMetrics | None = None
+    run_recorder: DbRecorder | None = None
 
 
 _default_runtime: WorkerRuntime | None = None
@@ -224,6 +229,14 @@ async def run_script_with_runtime(
     cancel_event = threading.Event()
     title = params.title or spec.filename
 
+    active_recorder: DbRecorder | None = None
+    if runtime.run_recorder is not None:
+        try:
+            uuid.UUID(run_id)
+            active_recorder = runtime.run_recorder
+        except ValueError:
+            active_recorder = None
+
     def _on_line(line: str) -> None:
         # A Valkey outage must never fail or orphan the script: _safe_publish logs and continues
         # (an exception here would escape the stderr loop in gai.steps and leave the child running).
@@ -243,8 +256,29 @@ async def run_script_with_runtime(
         )
 
     def _execute_steps() -> tuple[bool, dict[str, Any]]:
-        steps = Steps(dry_run=params.dry_run, on_line=_on_line, cancel_event=cancel_event)
-        return steps.run(title, spec.filename, clean_args)
+        if active_recorder is not None:
+            active_recorder.open_run(
+                run_id=run_id,
+                workflow_id=workflow_id or None,
+                kind="script",
+                trigger="portal",
+                actor=actor,
+            )
+        steps = Steps(
+            dry_run=params.dry_run,
+            on_line=_on_line,
+            cancel_event=cancel_event,
+            recorder=active_recorder,
+            run_id=run_id if active_recorder is not None else None,
+        )
+        ok_res, doc_res = steps.run(title, spec.filename, clean_args)
+        if active_recorder is not None:
+            active_recorder.finish_run(
+                run_id,
+                status="cancelled" if cancel_event.is_set() else ("ok" if ok_res else "failed"),
+                summary=_redact_obj(doc_res),
+            )
+        return ok_res, doc_res
 
     stop_heartbeat = asyncio.Event()
 

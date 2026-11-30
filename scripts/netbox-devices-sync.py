@@ -27,6 +27,7 @@ Examples:
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 
@@ -35,6 +36,7 @@ from gai.asa.discovery import load as load_discovery
 from gai.inventory import PLATFORMS, InventoryError, load, write_state
 from gai.joblock import holder, job_lock
 from gai.results import DeviceResult, RunResult
+from gai.runs import default_spool_recorder_from_env, run_status_from_result
 from gai.script_common import build_parser, run
 from gai.steps import Steps, say
 
@@ -60,51 +62,78 @@ def main(args: argparse.Namespace) -> RunResult:
         if not mine:
             return done([DeviceResult(device="inventory", status="skipped",
                                       changes=[f"{holder()} is running; the next run syncs"])])
-        steps = Steps(args.dry_run)
+        recorder = default_spool_recorder_from_env()
+        raw_cr = getattr(args, "collector_run_id", None) or os.environ.get("GAI_COLLECTOR_RUN_ID", "").strip()
+        collector_run_id = int(raw_cr) if raw_cr else None
+        run_id = (
+            recorder.open_run(
+                kind="netbox_sync",
+                actor=NAME,
+                collector_run_id=collector_run_id,
+            )
+            if recorder is not None
+            else None
+        )
+        steps = Steps(args.dry_run, recorder=recorder, run_id=run_id)
         nb = [*(["--netbox-url", inv.netbox_url] if inv.netbox_url else []), "--token-ref", inv.token_ref]
         results: list[DeviceResult] = []
         state: dict[str, dict[str, str]] = {}
-        for d in devices:
-            label = d.name or d.host
-            say(f"\n##### {label} ({PLATFORMS.get(d.platform, d.platform)}, {d.site})")
-            if not d.supported:
-                kind = PLATFORMS.get(d.platform, d.platform)
-                results.append(DeviceResult(device=label, status="skipped", changes=[
-                    f"no GAI collector for {kind} yet: add it to NetBox by hand"]))
-                continue
-            disc_path = OUT / f"discovery-{d.host}.json"
-            ok, doc = steps.run(f"Read {label}", "asa-firewall-config-collect.py",
-                                [*d.login_args(), "--output", str(disc_path)])
-            if not ok:
-                err = next((r.get("error") for r in doc.get("results", []) if r.get("error")), None)
-                results.append(DeviceResult(device=label, status="failed",
-                                            error=f"could not read the device: {err or doc.get('error')}"))
-                state[d.host] = {"name": d.name or "", "status": "failed", "synced_at": now().isoformat()}
-                continue
-            if args.dry_run:
-                results.append(DeviceResult(device=label, changes=["dry run"]))
-                continue
-            disc = load_discovery(disc_path)
-            state[d.host] = {"name": disc.name, "model": disc.version.model or "", "site": d.site,
-                             "platform": d.platform, "status": "read", "synced_at": now().isoformat()}
-            changes = [f"read {disc.name}: {len(disc.config.interfaces)} interface(s)"]
-            if not args.skip_netbox:
-                ok, doc = steps.run(f"Update NetBox from {disc.name}", "netbox-ipam-sync.py",
-                                    ["--input", str(disc_path), "--site", d.site, *nb])
-                changes += [c for r in doc.get("results", []) for c in r.get("changes", [])
-                            if c.startswith(("NEEDS APPROVAL", "created", "updated", "deprecated", "stale",
-                                             "conflict", "no changes"))][:20]
+        try:
+            for d in devices:
+                label = d.name or d.host
+                say(f"\n##### {label} ({PLATFORMS.get(d.platform, d.platform)}, {d.site})")
+                if not d.supported:
+                    kind = PLATFORMS.get(d.platform, d.platform)
+                    results.append(DeviceResult(device=label, status="skipped", changes=[
+                        f"no GAI collector for {kind} yet: add it to NetBox by hand"]))
+                    continue
+                disc_path = OUT / f"discovery-{d.host}.json"
+                ok, doc = steps.run(f"Read {label}", "asa-firewall-config-collect.py",
+                                    [*d.login_args(), "--output", str(disc_path)])
                 if not ok:
                     err = next((r.get("error") for r in doc.get("results", []) if r.get("error")), None)
-                    results.append(DeviceResult(device=disc.name, status="failed", changes=changes,
-                                                error=f"NetBox update failed: {err or doc.get('error')}"))
-                    state[d.host]["status"] = "netbox failed"
+                    msg = f"could not read the device: {err or doc.get('error')}"
+                    results.append(DeviceResult(device=label, status="failed", error=msg))
+                    state[d.host] = {"name": d.name or "", "status": "failed", "synced_at": now().isoformat()}
                     continue
-                state[d.host]["status"] = "synced"
-            results.append(DeviceResult(device=disc.name, changes=changes))
-        if state and not args.dry_run:
-            write_state(state)
-    return done(results)
+                if args.dry_run:
+                    results.append(DeviceResult(device=label, changes=["dry run"]))
+                    continue
+                if recorder is not None and run_id is not None and disc_path.exists():
+                    recorder.register_artifact(run_id, kind="discovery", path=disc_path)
+                disc = load_discovery(disc_path)
+                state[d.host] = {"name": disc.name, "model": disc.version.model or "", "site": d.site,
+                                 "platform": d.platform, "status": "read", "synced_at": now().isoformat()}
+                changes = [f"read {disc.name}: {len(disc.config.interfaces)} interface(s)"]
+                if not args.skip_netbox:
+                    ok, doc = steps.run(f"Update NetBox from {disc.name}", "netbox-ipam-sync.py",
+                                        ["--input", str(disc_path), "--site", d.site, *nb])
+                    prefixes = (
+                        "NEEDS APPROVAL", "created", "updated", "deprecated",
+                        "stale", "conflict", "no changes",
+                    )
+                    changes += [c for r in doc.get("results", []) for c in r.get("changes", [])
+                                if c.startswith(prefixes)][:20]
+                    if not ok:
+                        err = next((r.get("error") for r in doc.get("results", []) if r.get("error")), None)
+                        results.append(DeviceResult(device=disc.name, status="failed", changes=changes,
+                                                    error=f"NetBox update failed: {err or doc.get('error')}"))
+                        state[d.host]["status"] = "netbox failed"
+                        continue
+                    state[d.host]["status"] = "synced"
+                results.append(DeviceResult(device=disc.name, changes=changes))
+            if state and not args.dry_run:
+                write_state(state)
+            return done(results)
+        finally:
+            if recorder is not None and run_id is not None:
+                final_res = done(results)
+                recorder.finish_run(
+                    run_id,
+                    status=run_status_from_result(final_res),
+                    collector_run_id=collector_run_id,
+                    summary={"results": [r.model_dump() for r in results]},
+                )
 
 
 def make_parser() -> argparse.ArgumentParser:
@@ -112,6 +141,8 @@ def make_parser() -> argparse.ArgumentParser:
     parser.add_argument("--inventory",
                         help="Device inventory (default GAI_DEVICES or ~/.config/gai/devices.toml)")
     parser.add_argument("--skip-netbox", action="store_true", help="Read the devices only")
+    parser.add_argument("--collector-run-id", type=int,
+                        help="Optional gai.collector_runs.id to link to this NetBox sync run")
     return parser
 
 

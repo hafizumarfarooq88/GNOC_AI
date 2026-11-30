@@ -334,6 +334,35 @@ services:
       timeout: 5s
       retries: 10
 
+  gai-recorder:
+    <<: [*restart, *logging]
+    image: gai-worker:local
+    command: ["python", "-m", "gai.worker.recorder"]
+    depends_on:
+      postgres: {condition: service_healthy}
+      valkey: {condition: service_healthy}
+    environment:
+      GAI_DATABASE_URL: postgresql+psycopg://gai_worker:${GAI_WORKER_DB_PASSWORD:?run via gaictl}@postgres:5432/gai
+      GAI_VALKEY_HOST: valkey
+      GAI_VALKEY_PORT: "6379"
+      GAI_VALKEY_DB: "0"
+      GAI_VALKEY_PASSWORD: ${VALKEY_PASSWORD:?run via gaictl}
+      GAI_RUNS_SPOOL_DIR: /var/lib/gai-jobs/runs-spool
+      GAI_RECORDER_METRICS_PORT: "9103"
+    group_add:
+      - "${GAI_JOBS_GID:-1000}"
+    volumes:
+      - ${GAI_JOBS:-/var/lib/gai-jobs}/runs-spool:/var/lib/gai-jobs/runs-spool
+    networks: [core, events]
+    mem_limit: 512m
+    cpus: 0.5
+    healthcheck:
+      test: ["CMD", "python", "-c", "import pathlib, tempfile, time; p = pathlib.Path(tempfile.gettempdir()) / 'gai-recorder-heartbeat'; assert p.exists() and (time.time() - p.stat().st_mtime) < 30"]
+      start_period: 20s
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
   caddy:
     <<: [*restart, *logging]
     image: gai-caddy:local

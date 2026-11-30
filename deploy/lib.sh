@@ -231,6 +231,12 @@ EOF
 
 compose() {
   portal_env_defaults
+  export GAI_JOBS
+  if [[ -z "${GAI_JOBS_GID:-}" ]]; then
+    GAI_JOBS_GID="$(getent group "${GAI_JOBS_GROUP:-gai}" 2>/dev/null | cut -d: -f3 || true)"
+    GAI_JOBS_GID="${GAI_JOBS_GID:-1000}"
+  fi
+  export GAI_JOBS_GID
   local args=(-p "$GAI_PROJECT_NAME" --project-directory "$GAI_ROOT/deploy/compose" -f "$COMPOSE_FILE")
   if [[ -n "${GAI_COMPOSE_EXTRA_FILE:-}" ]]; then
     args+=(-f "$GAI_COMPOSE_EXTRA_FILE")
@@ -1223,7 +1229,7 @@ PY
   else
     compose up -d
     local svc
-    for svc in valkey netbox opa temporal keycloak api worker caddy prometheus alertmanager loki alloy grafana; do
+    for svc in valkey netbox opa temporal keycloak api worker gai-recorder caddy prometheus blackbox-exporter alertmanager loki alloy grafana; do
       wait_healthy "$svc" 300
     done
     if [[ "$GAI_TLS_MODE" == "internal" ]] && docker exec "${GAI_PROJECT_NAME}-caddy-1" test -s /data/caddy/pki/authorities/local/root.crt 2>/dev/null; then

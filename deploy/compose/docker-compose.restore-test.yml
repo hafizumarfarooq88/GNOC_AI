@@ -46,6 +46,12 @@ services:
     volumes: !override
       - ${RESTORE_RUN_DIR:?set via ci-restore-test.sh}/run/bao-worker.token:/run/gai/bao-worker.token:ro
 
+  gai-recorder:
+    image: gai-restore-worker:test
+    volumes: !reset []
+    tmpfs:
+      - /var/lib/gai-jobs/runs-spool:rw,uid=1000,gid=1000,mode=0770
+
   caddy:
     image: gai-restore-caddy:test
     depends_on: !override

@@ -17,6 +17,7 @@ from temporalio.worker import Worker
 import gai.steps as steps_mod
 import gai.worker.allowlist as allowlist_mod
 from gai.logging import configure_logging, get_logger, register_secret
+from gai.runs import DbRecorder
 from gai.worker.activities import WorkerRuntime, configure_default_runtime, run_script
 from gai.worker.ledger import PostgresExecutionLedger
 from gai.worker.metrics import (
@@ -106,12 +107,14 @@ async def run_worker(
         start_worker_metrics_server(cfg.metrics_port, metrics) if cfg.metrics_port > 0 else None
     )
 
+    run_recorder = DbRecorder(cfg.database_url, publisher=NullStepPublisher())
     configure_default_runtime(
         WorkerRuntime(
             ledger=ledger,
             publisher=publisher,
             heartbeat_interval_seconds=cfg.heartbeat_interval_seconds,
             metrics=metrics,
+            run_recorder=run_recorder,
         )
     )
 

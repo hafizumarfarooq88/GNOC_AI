@@ -51,6 +51,7 @@ from gai.fcr.report import decision, load_run
 from gai.inventory import Inventory, InventoryError, load
 from gai.joblock import holder, job_lock
 from gai.results import DeviceResult, RunResult
+from gai.runs import RunRecorder, default_spool_recorder_from_env, run_status_from_result
 from gai.script_common import build_parser, run
 from gai.steps import Steps, say
 
@@ -131,7 +132,15 @@ def _summary(intent: FcrIntent, folder: Path, sel: Selection, done: list[dict[st
     return path
 
 
-def process(f: Path, args: argparse.Namespace, inv: Inventory, steps: Steps) -> DeviceResult:
+def process(
+    f: Path,
+    args: argparse.Namespace,
+    inv: Inventory,
+    steps: Steps,
+    *,
+    recorder: RunRecorder | None = None,
+    run_id: str | None = None,
+) -> DeviceResult:
     """One FCR document, start to finish."""
     base = Path(args.out_dir)
     staged = base / "_inbox" / f"{_safe(f.stem)}.json"
@@ -147,6 +156,8 @@ def process(f: Path, args: argparse.Namespace, inv: Inventory, steps: Steps) -> 
     folder.mkdir(parents=True, exist_ok=True)
     intent_file = folder / "intent.json"
     intent_file.write_text(staged.read_text(encoding="utf-8"), encoding="utf-8")
+    if recorder is not None and run_id is not None:
+        recorder.register_artifact(run_id, kind="summary", path=intent_file)
     nb = [*(["--netbox-url", inv.netbox_url] if inv.netbox_url else []), "--token-ref", inv.token_ref]
     ok, _ = steps.run("Resolve names and classify destinations (internal or internet)",
                       "fcr-destinations-check.py",
@@ -172,6 +183,8 @@ def process(f: Path, args: argparse.Namespace, inv: Inventory, steps: Steps) -> 
         if not ok or not loc_path.exists():
             return DeviceResult(device=f.name, status="failed",
                                 error="NetBox could not say where the addresses are (see the step above)")
+        if recorder is not None and run_id is not None:
+            recorder.register_artifact(run_id, kind="discovery", path=loc_path)
         sel = pick(flows, json.loads(loc_path.read_text(encoding="utf-8")), inv)
 
     stamp = now().strftime("%Y-%m-%d_%H%M") + "UTC"
@@ -186,18 +199,21 @@ def process(f: Path, args: argparse.Namespace, inv: Inventory, steps: Steps) -> 
             continue
         d = r.device
         out = folder / _safe(d.name or d.host)
+        step_log = out / f"{stamp}_steps.log"
         say(f"\n##### {d.name or d.host}: flow(s) {', '.join(map(str, r.flows))}")
         ok, doc = steps.run(f"Check and prepare the FCR on {d.name or d.host}", "run-all-asa-fcr-steps.py",
                             ["--fcr-file", str(intent_file), *d.login_args(), "--site", d.site,
                              *(["--skip-netbox"] if args.skip_netbox else nb), "--out-dir", str(out)],
-                            log=out / f"{stamp}_steps.log")
+                            log=step_log)
+        if recorder is not None and run_id is not None and step_log.exists():
+            recorder.register_artifact(run_id, kind="log", path=step_log)
         reports = sorted(out.glob("*_evidence.docx"), key=lambda p: p.stat().st_mtime)
         if not ok or not reports:
             failed = True
             err = next((x.get("error") for x in doc.get("results", []) if x.get("error")), None)
             done.append({"device": d.name or d.host, "flows": r.flows,
                          "result": f"FAILED: {err or 'see the log'}",
-                         "log": str(out / f"{stamp}_steps.log")})
+                         "log": str(step_log)})
             continue
         text = decision(load_run(out))[0].replace(" (proof per flow below)", "").replace(
             " Already allowed flows are proved below.", "")
@@ -207,6 +223,11 @@ def process(f: Path, args: argparse.Namespace, inv: Inventory, steps: Steps) -> 
     if not sel.runs and not sel.unplaced:
         problems.append("the FCR has no flow GAI could place")
     summary = _summary(intent, folder, sel, done, stamp, problems)
+    if recorder is not None and run_id is not None:
+        recorder.register_artifact(run_id, kind="review", path=summary)
+        summary_json = folder / "summary.json"
+        if summary_json.exists():
+            recorder.register_artifact(run_id, kind="summary", path=summary_json)
     changes += [f"for an engineer: {p}" for p in problems] + [f"summary: {summary}"]
     checked = [d for d in done if d.get("report")]
     if failed or not checked:
@@ -235,27 +256,39 @@ def main(args: argparse.Namespace) -> RunResult:
         if not mine:
             return finish([DeviceResult(device=str(inbox), status="skipped",
                                         changes=[f"{holder()} is running; the next run picks the FCRs up"])])
-        steps = Steps(args.dry_run)
+        recorder = default_spool_recorder_from_env()
+        run_id = recorder.open_run(kind="fcr_inbox", actor=NAME) if recorder is not None else None
+        steps = Steps(args.dry_run, recorder=recorder, run_id=run_id)
         results: list[DeviceResult] = []
-        for f in rejected:
-            reason = (f"{f.name}: GAI reads Word .docx only: open it in Word, Save As > Word Document "
-                      "(.docx), "
-                      "and drop it in the inbox again.")
-            if not args.dry_run:
-                _move(f, inbox / "failed", reason)
-            results.append(DeviceResult(device=f.name, status="failed", error=reason))
-        for f in ready:
-            say(f"\n########## {f.name}")
-            try:
-                res = process(f, args, inv, steps)
-            except Exception as exc:  # noqa: BLE001 - one bad document must not stop the inbox
-                res = DeviceResult(device=f.name, status="failed", error=f"{type(exc).__name__}: {exc}")
-            if not args.dry_run:
-                where = _move(f, inbox / ("processed" if res.status == "ok" else "failed"),
-                              None if res.status == "ok" else "\n".join([res.error or "", *res.changes]))
-                res.changes.append(f"moved to {where}")
-            results.append(res)
-    return finish(results)
+        try:
+            for f in rejected:
+                reason = (f"{f.name}: GAI reads Word .docx only: open it in Word, Save As > Word Document "
+                          "(.docx), "
+                          "and drop it in the inbox again.")
+                if not args.dry_run:
+                    _move(f, inbox / "failed", reason)
+                results.append(DeviceResult(device=f.name, status="failed", error=reason))
+            for f in ready:
+                say(f"\n########## {f.name}")
+                try:
+                    res = process(f, args, inv, steps, recorder=recorder, run_id=run_id)
+                except Exception as exc:  # noqa: BLE001 - one bad document must not stop the inbox
+                    res = DeviceResult(device=f.name, status="failed", error=f"{type(exc).__name__}: {exc}")
+                if not args.dry_run:
+                    where = _move(f, inbox / ("processed" if res.status == "ok" else "failed"),
+                                  None if res.status == "ok" else "\n".join([res.error or "", *res.changes]))
+                    res.changes.append(f"moved to {where}")
+                results.append(res)
+            run_result = finish(results)
+            return run_result
+        finally:
+            if recorder is not None and run_id is not None:
+                final_res = finish(results)
+                recorder.finish_run(
+                    run_id,
+                    status=run_status_from_result(final_res),
+                    summary={"results": [r.model_dump() for r in results]},
+                )
 
 
 def make_parser() -> argparse.ArgumentParser:

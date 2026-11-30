@@ -17,7 +17,10 @@ import sys
 import threading
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
+
+if TYPE_CHECKING:
+    from gai.runs import RunRecorder, StepStatus
 
 SCRIPTS = Path(__file__).resolve().parents[1] / "scripts"
 
@@ -60,9 +63,11 @@ def _stream_with_cancel(
     log: Path | None,
     *,
     on_line: Callable[[str], None] | None = None,
+    on_record_line: Callable[[str], None] | None = None,
     cancel_event: threading.Event | None = None,
+    env: dict[str, str] | None = None,
 ) -> tuple[int, str, str, bool]:
-    """Run a child script, streaming stderr lines live to ``on_line`` and optionally writing ``log``."""
+    """Run a child script, streaming stderr lines live and optionally writing ``log``."""
     out: list[str] = []
     err: list[str] = []
     cancelled = False
@@ -81,6 +86,7 @@ def _stream_with_cancel(
             text=True,
             bufsize=1,
             preexec_fn=_linux_pdeathsig_preexec(),
+            env=env,
         )
         # stdout (the JSON result) is read on its own thread so a large payload cannot deadlock stderr.
         reader = threading.Thread(target=lambda: out.append(proc.stdout.read()), daemon=True)  # type: ignore[union-attr]
@@ -122,7 +128,10 @@ def _stream_with_cancel(
             if log_fh is not None:
                 log_fh.write(line)
                 log_fh.flush()
-            say(f"    | {line.rstrip()}", on_line=on_line)
+            formatted = f"    | {line.rstrip()}"
+            say(formatted, on_line=on_line)
+            if on_record_line is not None:
+                on_record_line(formatted)
 
         proc.wait()
         stop_watch.set()
@@ -155,11 +164,35 @@ class Steps:
         *,
         on_line: Callable[[str], None] | None = None,
         cancel_event: threading.Event | None = None,
+        recorder: RunRecorder | None = None,
+        run_id: str | None = None,
     ) -> None:
         self.n = 0
         self.dry_run = dry_run
         self._on_line = on_line
         self._cancel_event = cancel_event
+        self._recorder = recorder
+        self._run_id = run_id
+        self._seq = 0
+        self._seq_lock = threading.Lock()
+
+    def _emit_recorded(self, step_no: int | None, script: str, text: str) -> None:
+        if self._recorder is None or self._run_id is None:
+            return
+        with self._seq_lock:
+            self._seq += 1
+            seq = self._seq
+        self._recorder.record_line(
+            self._run_id,
+            step_no=step_no,
+            seq=seq,
+            text=text,
+            script=script,
+        )
+
+    def _say(self, text: str, *, step_no: int | None = None, script: str = "") -> None:
+        say(text, on_line=self._on_line)
+        self._emit_recorded(step_no, script, text)
 
     def run(
         self,
@@ -170,32 +203,54 @@ class Steps:
     ) -> tuple[bool, dict[str, Any]]:
         """Run one script; ``log`` saves streamed lines to a file when provided."""
         self.n += 1
+        step_no = self.n
         cmd = [sys.executable, str(SCRIPTS / script), *args, "--json"]
         shown = " ".join(shlex.quote(a) for a in [f"scripts/{script}", *args])
-        say(f"\n=== Step {self.n}: {title}" if self._on_line is None else f"=== Step {self.n}: {title}",
-            on_line=self._on_line)
-        say(f"    $ {shown}", on_line=self._on_line)
+        if self._recorder is not None and self._run_id is not None:
+            self._recorder.start_step(
+                self._run_id,
+                step_no=step_no,
+                title=title,
+                script=script,
+                command_line=shown,
+            )
+        self._say(
+            f"\n=== Step {step_no}: {title}" if self._on_line is None else f"=== Step {step_no}: {title}",
+            step_no=step_no,
+            script=script,
+        )
+        self._say(f"    $ {shown}", step_no=step_no, script=script)
         if self.dry_run:
+            if self._recorder is not None and self._run_id is not None:
+                self._recorder.finish_step(self._run_id, step_no=step_no, status="skipped", result={})
             return True, {}
         cancelled = False
-        if log is None and self._on_line is None and self._cancel_event is None:
+        child_env = {**os.environ, "GAI_PARENT_RUN_ID": self._run_id} if self._run_id else None
+        if log is None and self._on_line is None and self._cancel_event is None and self._recorder is None:
             proc = subprocess.run(  # noqa: S603 - argv list validated by caller, shell=False
                 cmd,
                 capture_output=True,
                 text=True,
                 check=False,
                 preexec_fn=_linux_pdeathsig_preexec(),
+                env=child_env,
             )
             returncode, out, err = proc.returncode, proc.stdout, proc.stderr
         else:
             if log is not None:
-                say(f"    (its steps, also in {log}:)", on_line=self._on_line)
+                self._say(f"    (its steps, also in {log}:)", step_no=step_no, script=script)
             returncode, out, err, cancelled = _stream_with_cancel(
                 cmd,
                 shown,
                 log,
                 on_line=self._on_line,
+                on_record_line=(
+                    (lambda line: self._emit_recorded(step_no, script, line))
+                    if self._recorder is not None and self._run_id is not None
+                    else None
+                ),
                 cancel_event=self._cancel_event,
+                env=child_env,
             )
         if cancelled:
             doc: dict[str, Any] = {
@@ -214,11 +269,14 @@ class Steps:
                 }
         for r in doc.get("results", []):
             for c in r.get("changes", []):
-                say(f"    {c}", on_line=self._on_line)
+                self._say(f"    {c}", step_no=step_no, script=script)
             if r.get("error"):
-                say(f"    ERROR: {r['error']}", on_line=self._on_line)
+                self._say(f"    ERROR: {r['error']}", step_no=step_no, script=script)
         if doc.get("status") == "error":
-            say(f"    ERROR: {doc.get('error')}", on_line=self._on_line)
+            self._say(f"    ERROR: {doc.get('error')}", step_no=step_no, script=script)
         ok = returncode == 0 and not cancelled
-        say(f"    -> {'OK' if ok else 'FAILED'}", on_line=self._on_line)
+        self._say(f"    -> {'OK' if ok else 'FAILED'}", step_no=step_no, script=script)
+        if self._recorder is not None and self._run_id is not None:
+            step_status: StepStatus = "cancelled" if cancelled else ("ok" if ok else "failed")
+            self._recorder.finish_step(self._run_id, step_no=step_no, status=step_status, result=doc)
         return ok, doc

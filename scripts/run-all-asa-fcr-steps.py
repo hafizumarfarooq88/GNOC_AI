@@ -53,6 +53,7 @@ from gai.asa.cli import now, read_json
 from gai.asa.review import VERDICT_TEXT
 from gai.fcr.intent import FcrIntent
 from gai.results import DeviceResult, RunResult
+from gai.runs import default_spool_recorder_from_env, run_status_from_result
 from gai.script_common import build_parser, run
 from gai.steps import Steps, say
 
@@ -119,90 +120,142 @@ def _intake(args: argparse.Namespace, steps: Steps) -> tuple[FcrIntent | None, P
 
 def main(args: argparse.Namespace) -> RunResult:
     started = now()
-    steps = Steps(args.dry_run)
-    intent: FcrIntent | None = None
-    intent_file: Path | None = None
-    if args.fcr_file:
-        say(f"GAI - reading {args.fcr_file}")
-        intent, intent_file, error = _intake(args, steps)
-        if error:
-            return _failed(started, args.fcr_file, error)
-    flows = [{**parse_flow(f.flow_arg()), "name": f.name, "scope": f.scope}
-             for f in (intent.flows if intent else [])] + list(args.flow or [])
-    fcr = args.fcr or (intent.fcr_id if intent else None)
-    if not fcr or not flows:
-        return _failed(started, args.host, "give --fcr-file, or --fcr with at least one --flow")
-    description = args.description or (intent.title or intent.purpose if intent else "")
-    out = intent_file.parent if intent_file else Path(args.out_dir or f"output/fcr/{_folder(fcr)}")
-    out.mkdir(parents=True, exist_ok=True)
-    for old in [*out.glob("flow*-*.*"), *out.glob("change.*"), out / "locations.json"]:  # an earlier run
-        old.unlink(missing_ok=True)
-    disc_path = out / f"discovery-{args.host}.json"
-    dev = ["--host", args.host, "--port", str(args.port)]
-    if args.replay:
-        dev += ["--replay", args.replay]
-    else:
-        if args.cred_ref:
-            dev += ["--cred-ref", args.cred_ref]
-        if args.enable_ref:
-            dev += ["--enable-ref", args.enable_ref]
-    nb = [*(["--netbox-url", args.netbox_url] if args.netbox_url else []), "--token-ref", args.token_ref]
-    mode = " [replay]" if args.replay else ""
-    say(f"GAI - {fcr}: {len(flows)} flow(s) on ASA {args.host}{mode}")
-
-    ok, _ = steps.run("Log in to the firewall", "asa-firewall-login-check.py", dev)
-    if not ok:
-        return _failed(started, args.host, "login failed")
-    ok, _ = steps.run("Discover the firewall configuration", "asa-firewall-config-collect.py",
-                      [*dev, "--output", str(disc_path)])
-    if not ok:
-        return _failed(started, args.host, "discovery failed")
-
-    if not args.skip_netbox:
-        steps.run("Update NetBox (IPAM) from the firewall", "netbox-ipam-sync.py",
-                  ["--input", str(disc_path), "--site", args.site, *nb])
-        ips = sorted({str(ipaddress.ip_network(f[k], strict=False).network_address)
-                      if "/" in f[k] else f[k] for f in flows for k in ("src", "dst")})
-        loc_path = out / "locations.json"
-        steps.run("Locate each endpoint in NetBox (DC, firewall, DMZ)", "netbox-ip-address-check.py",
-                  [*[a for ip in ips for a in ("--ip", ip)], *nb, "--output", str(loc_path)])
-
+    recorder = default_spool_recorder_from_env()
+    run_id = (
+        recorder.open_run(kind="fcr_device", actor="run-all-asa-fcr-steps")
+        if recorder is not None
+        else None
+    )
+    steps = Steps(args.dry_run, recorder=recorder, run_id=run_id)
     results: list[DeviceResult] = []
-    for i, f in enumerate(flows, 1):
-        label = f"{f['src']} -> {f['dst']} {f['proto']}/{f['port']}"
-        say(f"\n##### Flow {i}: {label}")
-        check_p, trace_p = (out / f"flow{i}-{kind}.json" for kind in ("check", "trace"))
-        ok_c, _ = steps.run("Is it already allowed? Which rule?", "asa-fcr-coverage-check.py",
-                            ["--input", str(disc_path), "--src", f["src"], "--dst", f["dst"],
-                             "--proto", f["proto"], "--port", f["port"], "--output", str(check_p),
-                             *(["--name", f["name"]] if f.get("name") else []),
-                             *(["--scope", f["scope"]] if f.get("scope") else [])])
-        ok_t, _ = steps.run("Validate with packet-tracer on the ASA", "asa-packet-tracer-validate.py",
-                            [*dev, "--input", str(check_p), "--discovery", str(disc_path),
-                             "--output", str(trace_p)])
-        if args.dry_run or not check_p.exists():
-            continue
-        check = read_json(check_p)
-        results.append(DeviceResult(device=label, status="ok" if ok_c and ok_t else "failed",
-                                    changes=[VERDICT_TEXT.get(check["verdict"], check["verdict"])]))
+    final_result: RunResult | None = None
+    try:
+        intent: FcrIntent | None = None
+        intent_file: Path | None = None
+        if args.fcr_file:
+            say(f"GAI - reading {args.fcr_file}")
+            intent, intent_file, error = _intake(args, steps)
+            if error:
+                final_result = _failed(started, args.fcr_file, error)
+                return final_result
+        flows = [{**parse_flow(f.flow_arg()), "name": f.name, "scope": f.scope}
+                 for f in (intent.flows if intent else [])] + list(args.flow or [])
+        fcr = args.fcr or (intent.fcr_id if intent else None)
+        if not fcr or not flows:
+            final_result = _failed(started, args.host, "give --fcr-file, or --fcr with at least one --flow")
+            return final_result
+        description = args.description or (intent.title or intent.purpose if intent else "")
+        out = intent_file.parent if intent_file else Path(args.out_dir or f"output/fcr/{_folder(fcr)}")
+        out.mkdir(parents=True, exist_ok=True)
+        for old in [*out.glob("flow*-*.*"), *out.glob("change.*"), out / "locations.json"]:  # an earlier run
+            old.unlink(missing_ok=True)
+        disc_path = out / f"discovery-{args.host}.json"
+        dev = ["--host", args.host, "--port", str(args.port)]
+        if args.replay:
+            dev += ["--replay", args.replay]
+        else:
+            if args.cred_ref:
+                dev += ["--cred-ref", args.cred_ref]
+            if args.enable_ref:
+                dev += ["--enable-ref", args.enable_ref]
+        nb = [*(["--netbox-url", args.netbox_url] if args.netbox_url else []), "--token-ref", args.token_ref]
+        mode = " [replay]" if args.replay else ""
+        say(f"GAI - {fcr}: {len(flows)} flow(s) on ASA {args.host}{mode}")
 
-    say("\n#####")
-    checks = [str(p) for i in range(1, len(flows) + 1)
-              if (p := out / f"flow{i}-check.json").exists() or args.dry_run]
-    steps.run("Prepare the configuration for the whole FCR (reusing existing objects)",
-              "asa-change-commands-generate.py",
-              ["--discovery", str(disc_path), *[a for c in checks for a in ("--input", c)], "--fcr", fcr,
-               "--description", description, "--output", str(out / "change.json")])
-    ok, _ = steps.run("Write the evidence report", "fcr-reviewer-pack-export.py",
-                      ["--run-dir", str(out), "--fcr", fcr, "--description", description])
-    reports = sorted(out.glob("*_evidence.docx"), key=lambda p: p.stat().st_mtime)
-    if ok and reports:
-        prefix = str(reports[-1]).removesuffix("_evidence.docx")
-        say(f"\nEvidence report: {reports[-1]}\nReviewer pack:   {prefix}_review.md")
-        if Path(f"{prefix}_config.txt").exists():
-            say(f"Configuration:   {prefix}_config.txt (rollback: {prefix}_rollback.txt)")
-    return RunResult(collector="run-all-asa-fcr-steps", started_at=started, finished_at=now(),
-                     results=results)
+        ok, _ = steps.run("Log in to the firewall", "asa-firewall-login-check.py", dev)
+        if not ok:
+            final_result = _failed(started, args.host, "login failed")
+            return final_result
+        ok, _ = steps.run("Discover the firewall configuration", "asa-firewall-config-collect.py",
+                          [*dev, "--output", str(disc_path)])
+        if not ok:
+            final_result = _failed(started, args.host, "discovery failed")
+            return final_result
+        if recorder is not None and run_id is not None and not args.dry_run and disc_path.exists():
+            recorder.register_artifact(run_id, kind="discovery", path=disc_path)
+
+        if not args.skip_netbox:
+            steps.run("Update NetBox (IPAM) from the firewall", "netbox-ipam-sync.py",
+                      ["--input", str(disc_path), "--site", args.site, *nb])
+            ips = sorted({str(ipaddress.ip_network(f[k], strict=False).network_address)
+                          if "/" in f[k] else f[k] for f in flows for k in ("src", "dst")})
+            loc_path = out / "locations.json"
+            steps.run("Locate each endpoint in NetBox (DC, firewall, DMZ)", "netbox-ip-address-check.py",
+                      [*[a for ip in ips for a in ("--ip", ip)], *nb, "--output", str(loc_path)])
+            if recorder is not None and run_id is not None and not args.dry_run and loc_path.exists():
+                recorder.register_artifact(run_id, kind="discovery", path=loc_path)
+
+        for i, f in enumerate(flows, 1):
+            label = f"{f['src']} -> {f['dst']} {f['proto']}/{f['port']}"
+            say(f"\n##### Flow {i}: {label}")
+            check_p, trace_p = (out / f"flow{i}-{kind}.json" for kind in ("check", "trace"))
+            ok_c, _ = steps.run("Is it already allowed? Which rule?", "asa-fcr-coverage-check.py",
+                                ["--input", str(disc_path), "--src", f["src"], "--dst", f["dst"],
+                                 "--proto", f["proto"], "--port", f["port"], "--output", str(check_p),
+                                 *(["--name", f["name"]] if f.get("name") else []),
+                                 *(["--scope", f["scope"]] if f.get("scope") else [])])
+            ok_t, _ = steps.run("Validate with packet-tracer on the ASA", "asa-packet-tracer-validate.py",
+                                [*dev, "--input", str(check_p), "--discovery", str(disc_path),
+                                 "--output", str(trace_p)])
+            if args.dry_run or not check_p.exists():
+                continue
+            if recorder is not None and run_id is not None:
+                recorder.register_artifact(run_id, kind="check", path=check_p)
+                if trace_p.exists():
+                    recorder.register_artifact(run_id, kind="trace", path=trace_p)
+            check = read_json(check_p)
+            results.append(DeviceResult(device=label, status="ok" if ok_c and ok_t else "failed",
+                                        changes=[VERDICT_TEXT.get(check["verdict"], check["verdict"])]))
+
+        say("\n#####")
+        checks = [str(p) for i in range(1, len(flows) + 1)
+                  if (p := out / f"flow{i}-check.json").exists() or args.dry_run]
+        change_path = out / "change.json"
+        steps.run("Prepare the configuration for the whole FCR (reusing existing objects)",
+                  "asa-change-commands-generate.py",
+                  ["--discovery", str(disc_path), *[a for c in checks for a in ("--input", c)], "--fcr", fcr,
+                   "--description", description, "--output", str(change_path)])
+        if recorder is not None and run_id is not None and not args.dry_run and change_path.exists():
+            recorder.register_artifact(run_id, kind="config", path=change_path)
+        ok, _ = steps.run("Write the evidence report", "fcr-reviewer-pack-export.py",
+                          ["--run-dir", str(out), "--fcr", fcr, "--description", description])
+        reports = sorted(out.glob("*_evidence.docx"), key=lambda p: p.stat().st_mtime)
+        if ok and reports:
+            prefix = str(reports[-1]).removesuffix("_evidence.docx")
+            say(f"\nEvidence report: {reports[-1]}\nReviewer pack:   {prefix}_review.md")
+            if recorder is not None and run_id is not None and not args.dry_run:
+                recorder.register_artifact(run_id, kind="evidence", path=reports[-1])
+                review_p = Path(f"{prefix}_review.md")
+                if review_p.exists():
+                    recorder.register_artifact(run_id, kind="review", path=review_p)
+                cfg_p = Path(f"{prefix}_config.txt")
+                if cfg_p.exists():
+                    recorder.register_artifact(run_id, kind="config", path=cfg_p)
+                rb_p = Path(f"{prefix}_rollback.txt")
+                if rb_p.exists():
+                    recorder.register_artifact(run_id, kind="rollback", path=rb_p)
+            if Path(f"{prefix}_config.txt").exists():
+                say(f"Configuration:   {prefix}_config.txt (rollback: {prefix}_rollback.txt)")
+        final_result = RunResult(collector="run-all-asa-fcr-steps", started_at=started, finished_at=now(),
+                                 results=results)
+        return final_result
+    finally:
+        if recorder is not None and run_id is not None:
+            done_res = final_result or RunResult(
+                collector="run-all-asa-fcr-steps",
+                started_at=started,
+                finished_at=now(),
+                results=results,
+            )
+            recorder.finish_run(
+                run_id,
+                status=run_status_from_result(done_res),
+                summary={
+                    "fcr": args.fcr,
+                    "host": args.host,
+                    "results": [r.model_dump() for r in done_res.results],
+                },
+            )
 
 
 def make_parser() -> argparse.ArgumentParser:

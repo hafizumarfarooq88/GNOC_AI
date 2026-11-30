@@ -52,6 +52,12 @@ services:
     volumes: !override
       - ${E2E_RUN_DIR:?set via ci-compose-e2e.sh}:/run/gai:ro
 
+  gai-recorder:
+    image: gai-e2e-worker:local
+    volumes: !reset []
+    tmpfs:
+      - /var/lib/gai-jobs/runs-spool:rw,uid=1000,gid=1000,mode=0770
+
   caddy:
     image: gai-e2e-caddy:local
     depends_on: !override
