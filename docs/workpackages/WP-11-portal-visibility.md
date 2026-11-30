@@ -45,7 +45,12 @@ The plan of 2026-11-15 was written before WP-10 was built. These changes bring i
 9. **Content Security Policy.** Monaco is bundled with the web shell and lazy-loaded; never the CDN
    loader. It must run under the current Caddy CSP (no `unsafe-eval`). A change to the CSP needs its own
    test and a line in the PR.
-10. **Recording never breaks a job.** If the database or Valkey is down, the script still finishes and
+10. **Two ways in, one path (Hafiz, 2026-11-30).** An FCR can arrive as a Word file (portal upload or the
+    inbox folder) or as a Jira ticket. Both go through one intake contract (`gai/fcr/intake.py`, T1/T7):
+    the same checks, the same duplicate rule, the same FCR page. WP-11 builds the Word path and proves a
+    Jira-shaped ticket goes through the same contract; the live Jira reader is WP-13 T4 and only has to
+    call it. Neither source is hard-wired into the database, API or screens.
+11. **Recording never breaks a job.** If the database or Valkey is down, the script still finishes and
     writes its files; the run is marked unrecorded and `gai-run-history-import.py` fills it in later.
 
 ## Order and dependencies
@@ -78,6 +83,12 @@ T1 (runs in the DB) ─ T2 (recording + import) ─ T3 (read API) ─┬─ T4 (
 - **Grants**, in the same migration: `gai_worker` may INSERT runs, steps, lines and artifacts and UPDATE
   only unfinished runs and steps; `gai_api` may SELECT them, and INSERT `gai.fcrs` (Word uploads) and
   `gai.fcr_attachments`. Nobody but the migration owner may DELETE.
+- **Intake contract** (`gai/fcr/intake.py`): one pydantic model, `FcrIntake`, for every source: the
+  source, the source reference (Jira key or uploaded file), the references below, the rule metadata, the
+  flows (the neutral fields of `gai/ticketing/fcr_fields.py`) and the attachments. One function,
+  `accept_intake()`, validates it, refuses duplicates and writes `gai.fcrs`, `gai.fcr_intents` and the
+  attachments in one transaction. The Word importer and (in WP-13 T4) the Jira reader both produce an
+  `FcrIntake` and call it; nothing else writes an FCR.
 - **Intake references** (decided 2026-11-15: business approval happens on email before GAI;
   GAI receives the approved FCR). New columns on `gai.fcrs`:
   `source text NOT NULL DEFAULT 'jira' CHECK (source IN ('word_upload','inbox','jira'))`,
@@ -91,7 +102,13 @@ T1 (runs in the DB) ─ T2 (recording + import) ─ T3 (read API) ─┬─ T4 (
   the access may be removed; NULL = permanent). A CHECK requires `business_reason` and `rule_owner`
   for `source='word_upload'`, and `access_until` > the upload date when set.
   `jira_key` becomes nullable (a Word upload has no GNOC Jira key); a CHECK requires `jira_key`
-  for `source='jira'` and `sd_ticket`, `gcr_number`, `gnoc_cr_number` for `source='word_upload'`.
+  for `source='jira'`, and `gcr_number` and `gnoc_cr_number` for every source; `sd_ticket` and
+  `email_subject` are required for `source='word_upload'` and optional for Jira (the ticket is the
+  record). The business-reason and rule-owner CHECK applies to every source, not only Word uploads.
+  A Jira ticket whose field mapping has no rule owner yet is accepted as `needs_clarification`, and an
+  engineer fills it in on the FCR page; it is never silently left empty.
+- `rule_owner` joins the neutral fields in `gai/ticketing/fcr_fields.py` (optional in the Jira field
+  mapping, so existing mappings stay valid).
   `UNIQUE (gnoc_cr_number)` (partial index, where not null). Indexes on `sd_ticket` and
   `gcr_number` for search. Upgrade: existing rows get `source='jira'`.
 - `gai.fcr_attachments`: id, fcr, kind (`fcr_word`, `approval_email`, `other`), original name
@@ -101,7 +118,9 @@ T1 (runs in the DB) ─ T2 (recording + import) ─ T3 (read API) ─┬─ T4 (
   (shown as "In review"), `no_change_needed`. WP-12 adds the review, approval and implementation
   states.
 
-**Acceptance criteria:** migration up/down/up; a finished run's rows reject UPDATE and DELETE;
+**Acceptance criteria:** migration up/down/up; a Word-shaped and a Jira-shaped intake (sanitized
+fixtures) both pass through `accept_intake()` and produce the same rows apart from the source fields; a
+Jira ticket and a Word upload with the same GNOC CR number are refused as duplicates of each other; a finished run's rows reject UPDATE and DELETE;
 each role's grants are tested (allowed and refused); a Word-upload FCR without a GNOC CR number is rejected by the database; a second FCR with the same
 GNOC CR number is rejected; existing rows survive the upgrade with `source='jira'`; a Word-upload
 FCR without a business reason or rule owner is rejected, and so is an `access_until` in the past.
@@ -133,7 +152,7 @@ is configured, so scripts still run by hand with no database), `scripts/gai-run-
 **Files:** `gai/api/routes/` (`fcrs.py`, `runs.py`, `artifacts.py`, `devices.py`, `search.py`),
 `tests/api/`.
 
-- `GET /fcrs` (filters: status, device, site, requester, date; sort; paging; saved-view ready),
+- `GET /fcrs` (filters: status, source, device, site, requester, date; sort; paging; saved-view ready),
   `GET /fcrs/{id}` (intent, flows with verdicts, per-device plan, runs), `GET /runs/{id}`,
   `GET /runs/{id}/events` (SSE: lines after `Last-Event-ID` from `run_step_lines`, then live from
   Valkey with no gap or duplicate, then the result), `GET /artifacts/{id}`
@@ -155,6 +174,9 @@ client that drops and reconnects with `Last-Event-ID` receives every line exactl
 
 - **Queue:** AG Grid with status chips, firewalls, age, owner; column filters, quick search,
   saved views (per user), CSV export.
+- **Source shown everywhere, built once:** the queue has a Source column (Word upload, Inbox, Jira) and
+  the FCR page header links to the Jira ticket or the uploaded Word file. No screen has a Word-only or
+  Jira-only layout.
 - **FCR page:** header (number, requester, status, firewalls); **timeline** of every event;
   **flows table** (source, destination, service, verdict: "already allowed by <ACL> line n",
   "denied by <ACL> line n: <rule>", "needs a rule"), with the packet-tracer result per flow
@@ -220,6 +242,8 @@ change shows exactly the changed lines.
 - Permissions: `fcr.submit` (engineer+), `fcr.analyse`, `netbox.sync`, `flow.check` (engineer+).
   Every action audited.
 
+- **Re-run** works the same for every source (it re-reads the stored intake, not the original file or
+  ticket).
 - **Download:** each file individually, or **Download all** as a ZIP (`GET /fcrs/{id}/evidence.zip`):
   every artifact of the latest run, the uploaded Word FCR and approval emails, `manifest.json`
   (path, kind, sha256, size, run, created) and `references.txt` (SD ticket, email subject, GCR, GNOC
