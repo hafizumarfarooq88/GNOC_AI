@@ -13,8 +13,9 @@ database. NetBox has its own database, and LangGraph's checkpoint tables go in a
 | `collector_runs` | Execution history of each collector run (`collector`, `started_at`, `finished_at`, `status`, `dry_run`, `summary`, `results`) |
 | `device_licenses` | Every license check (daily, per FCR, manual) with capabilities such as THREAT and URLFilter; the view `device_license_current` shows the latest check |
 | `snapshots` | Versioned config snapshots per device (FMC API export, ASA/FTD CLI) with hash and FMC/VDB/Talos versions |
-| `fcrs` | One row per Jira FCR and its lifecycle status |
+| `fcrs` | One row per FCR (from `word_upload`, `inbox`, or `jira`), its intake references (`sd_ticket`, `email_subject`, `gcr_number`, `gnoc_cr_number`, `fcr_number`, `uploaded_by`), rule metadata (`business_reason`, `rule_owner`, `access_until`), and lifecycle status |
 | `fcr_intents` | The structured request parsed from the ticket, versioned on each clarification |
+| `fcr_attachments` | Immutable attachment metadata (`fcr_word`, `approval_email`, `other`) with UUID storage name, media type, size, and SHA-256 |
 | `coverage_results` | Covered / partially covered / uncovered / blocked / conditional verdict per firewall, with the deciding rules |
 | `plans`, `plan_changes` | Proposed change set with every API body or CLI block, its inverse, dry-run output, risk score and rejected options |
 | `approvals` | The engineer's decision, tied to the exact plan hash they saw |
@@ -23,6 +24,10 @@ database. NetBox has its own database, and LangGraph's checkpoint tables go in a
 | `settings` | GNOC policy: naming prefix, batch size, edit rules, license re-check age, Jira mode |
 | `knowledge_chunks` | Past FCRs and runbooks with embeddings, for agent retrieval |
 | `worker_idempotency` | Temporal worker execution ledger preventing duplicate script runs or audit entries across crash/retry attempts (`running`, `completed`, `failed`, `interrupted`) |
+| `runs` | Execution runs (`fcr_inbox`, `fcr_device`, `netbox_sync`, `script`), keyed by UUID shared with Temporal/Valkey |
+| `run_steps` | Ordered steps per run (`step_no`, `title`, `script`, `command_line`, status, JSON result) |
+| `run_step_lines` | Immutable redacted output lines per run with contiguous per-run `seq` (`1..N`, SSE `Last-Event-ID`) |
+| `artifacts` | Immutable run outputs (`config`, `rollback`, `review`, `evidence`, `summary`, `trace`, `check`, `discovery`, `log`) with SHA-256 and byte size |
 
 ## Rules enforced by the database
 
@@ -86,8 +91,24 @@ These hold no matter which code writes to the database. Each has a test in `test
 - **Valkey Pub/Sub live stream semantics (not replayed).** The Temporal worker publishes live step
   lines to Valkey Pub/Sub channels using the `gai:run:` prefix (`gai:run:<run_id>`). Because Valkey
   Pub/Sub channels are server-wide across database numbers (ignoring DB selection) and fire-and-forget,
-  subscribers receive only lines published after they subscribe; durable run storage and SSE
-  `Last-Event-ID` replay are added in WP-11 (`gai.runs` and `gai.run_steps`).
+  subscribers receive only lines published after they subscribe; durable run storage (`gai.runs`,
+  `gai.run_steps`, `gai.run_step_lines`, `gai.artifacts`) backs replay from `Last-Event-ID`.
+- **Finished runs and attachments are immutable (`gai.runs`, `gai.run_steps`, `gai.run_step_lines`,
+  `gai.artifacts`, `gai.fcr_attachments`).** Once a `gai.runs` row leaves `status = 'running'`,
+  triggers block `UPDATE`/`DELETE` on the run and its steps and block late `INSERT`s of steps, lines,
+  or artifacts; `run_step_lines`, `artifacts`, and `fcr_attachments` never allow `UPDATE` or `DELETE`,
+  and `run_step_lines.seq` is enforced gap-free per `run_id` under a transaction advisory lock.
+  `gai_worker` receives `SELECT, INSERT, UPDATE` on `runs` and `run_steps` and `SELECT, INSERT` on
+  `run_step_lines` and `artifacts` (plus sequence `USAGE`); `gai_api` receives `SELECT` on all four
+  run tables. Neither role receives `DELETE`.
+- **Unified multi-source FCR intake (`gai.fcrs`, `gai.fcr_attachments`, `gai/fcr/intake.py`).**
+  Pre-`0008` rows keep `source = 'jira'` and survive upgrade (`CHECK ... NOT VALID`). New or updated
+  rows enforce `gcr_number` and `gnoc_cr_number` for all sources, a partial `UNIQUE` index on
+  `gnoc_cr_number` where not null (blocking cross-source duplicates), `jira_key` when `source = 'jira'`,
+  `sd_ticket` + `email_subject` when `source = 'word_upload'`, `business_reason` + `rule_owner` across
+  sources (exempting only `source = 'jira'` while `status = 'needs_clarification'`), and
+  `access_until > (received_at AT TIME ZONE 'UTC')::date` when set. `gai_api` receives
+  `SELECT, INSERT` on `gai.fcrs`, `gai.fcr_intents`, and `gai.fcr_attachments` (plus sequence `USAGE`).
 
 ## Open items
 

@@ -33,8 +33,9 @@ EXPECTED_GAI_API_TABLE_PRIVILEGES: dict[str, frozenset[str]] = {
     "device_licenses": frozenset({"SELECT"}),
     "device_license_current": frozenset({"SELECT"}),
     "snapshots": frozenset({"SELECT"}),
-    "fcrs": frozenset({"SELECT"}),
-    "fcr_intents": frozenset({"SELECT"}),
+    "fcrs": frozenset({"SELECT", "INSERT"}),
+    "fcr_intents": frozenset({"SELECT", "INSERT"}),
+    "fcr_attachments": frozenset({"SELECT", "INSERT"}),
     "coverage_results": frozenset({"SELECT"}),
     "plans": frozenset({"SELECT"}),
     "plan_changes": frozenset({"SELECT"}),
@@ -48,6 +49,10 @@ EXPECTED_GAI_API_TABLE_PRIVILEGES: dict[str, frozenset[str]] = {
     "worker_idempotency": frozenset({"SELECT"}),
     "integration_settings": frozenset({"SELECT", "INSERT", "UPDATE"}),
     "integration_checks": frozenset({"SELECT"}),
+    "runs": frozenset({"SELECT"}),
+    "run_steps": frozenset({"SELECT"}),
+    "run_step_lines": frozenset({"SELECT"}),
+    "artifacts": frozenset({"SELECT"}),
     "alembic_version": frozenset(),
 }
 
@@ -163,6 +168,9 @@ def test_gai_api_exact_privileges_match_expected_table() -> None:
     assert {k: frozenset(v) for k, v in actual.items()} == EXPECTED_GAI_API_TABLE_PRIVILEGES
     assert {(str(s), str(p)) for s, p in seq_rows} == {
         ("audit_log_id_seq", "USAGE"),
+        ("fcr_attachments_id_seq", "USAGE"),
+        ("fcr_intents_id_seq", "USAGE"),
+        ("fcrs_id_seq", "USAGE"),
         ("integration_settings_id_seq", "USAGE"),
     }
 

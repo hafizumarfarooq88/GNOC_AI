@@ -36,6 +36,7 @@ EXPECTED_KEYS = {
     "business_justification",
     "gcr_number",
     "gnoc_cr_number",
+    "rule_owner",
 }
 
 
@@ -93,7 +94,7 @@ class _FakeProvider:
 def test_fcr_fields_and_compatibility_rules() -> None:
     keys = {f.key for f in STANDARD_FCR_FIELDS}
     assert keys == EXPECTED_KEYS
-    assert len(STANDARD_FCR_FIELDS) == 13
+    assert len(STANDARD_FCR_FIELDS) == 14
 
     ok_str, err_str = is_jira_schema_compatible("source", "string")
     assert ok_str is True
