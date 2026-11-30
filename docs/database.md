@@ -111,6 +111,13 @@ These hold no matter which code writes to the database. Each has a test in `test
   sources (exempting only `source = 'jira'` while `status = 'needs_clarification'`), and
   `access_until > (received_at AT TIME ZONE 'UTC')::date` when set. `gai_api` receives
   `SELECT, INSERT` on `gai.fcrs`, `gai.fcr_intents`, and `gai.fcr_attachments` (plus sequence `USAGE`).
+- **Read API scale & search indexes (`0009`):** Migration `0009` enables `pg_trgm` and adds sorted B-tree
+  and partial indexes on `gai.fcrs` (`fcrs_received_id_desc_idx`, `fcrs_status_received_idx`,
+  `fcrs_source_received_idx`, `fcrs_fcr_number_idx`, `fcrs_requester_lower_idx`), trigram GIN indexes for
+  substring search (`fcrs_search_trgm_idx`, `coverage_results_rule_trgm_idx`), a composite device/FCR
+  coverage index (`coverage_results_device_fcr_idx`), and a `jsonb_path_ops` GIN index on
+  `gai.fcr_intents(intent)` (`fcr_intents_gin_idx`). These keep filtered listing and search below
+  300 ms at p95 under 100,000 FCRs and 50 concurrent users (`tests/load/locustfile.py`).
 
 ## Open items
 

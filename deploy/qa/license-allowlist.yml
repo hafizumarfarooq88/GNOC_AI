@@ -57,3 +57,24 @@ packages:
     scope: test-only
     approved_by: "WP-01 baseline"
     reason: "Property-based testing framework in pyproject.toml dev dependencies only"
+
+  - package: "bidict"
+    ecosystem: pypi
+    license: MPL-2.0
+    scope: test-only
+    approved_by: "WP-11 T3 (transitive devDependency of locust)"
+    reason: "File-level MPL-2.0 dependency of python-socketio used by locust load tests only"
+
+  - package: "zope-event"
+    ecosystem: pypi
+    license: ZPL-2.1
+    scope: test-only
+    approved_by: "WP-11 T3 (transitive devDependency of locust)"
+    reason: "Permissive Zope Public License 2.1 dependency of gevent used by locust load tests only"
+
+  - package: "zope-interface"
+    ecosystem: pypi
+    license: ZPL-2.1
+    scope: test-only
+    approved_by: "WP-11 T3 (transitive devDependency of locust)"
+    reason: "Permissive Zope Public License 2.1 dependency of gevent used by locust load tests only"

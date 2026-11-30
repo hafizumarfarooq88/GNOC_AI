@@ -43,6 +43,7 @@ services:
       GAI_JIRA_CA_BUNDLE: "/run/gai/jira-ca.crt"
     volumes: !override
       - ${E2E_RUN_DIR:?set via ci-compose-e2e.sh}:/run/gai:ro
+      - ${E2E_RUN_DIR:?set via ci-compose-e2e.sh}/empty-logs:/var/lib/gai-jobs/output:ro
 
   worker:
     image: gai-e2e-worker:local

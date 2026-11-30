@@ -53,7 +53,7 @@ fi
 # G5. Shell scripts.
 if have shellcheck; then
   gate "G5 shellcheck" shellcheck -x -P . -s bash install.sh bin/gaictl deploy/lib.sh tools/qa/check.sh \
-    tools/qa/ci-compose-e2e.sh deploy/systemd/user/install-timers.sh deploy/systemd/gai-job
+    tools/qa/ci-compose-e2e.sh tools/qa/ci-load-test.sh deploy/systemd/user/install-timers.sh deploy/systemd/gai-job
 else
   FAIL+=("G5 shellcheck (not installed: sudo apt-get install -y shellcheck)")
 fi
@@ -409,6 +409,11 @@ else skip "G17 compose E2E & ZAP" "Docker daemon not available"; fi
 if (( QUICK )); then skip "G18 restore round-trip" "--quick"
 elif docker_up; then gate "G18 restore round-trip" bash tools/qa/ci-restore-test.sh
 else skip "G18 restore round-trip" "Docker daemon not available"; fi
+
+# G19. 100k-FCR Read API Locust load benchmark (50 concurrent users, p95 < 300 ms).
+if (( QUICK )); then skip "G19 read api 100k load test" "--quick"
+elif docker_up; then gate "G19 read api 100k load test" bash tools/qa/ci-load-test.sh
+else skip "G19 read api 100k load test" "Docker daemon not available"; fi
 
 printf '\n================ QA SUMMARY ================\n'
 for g in "${PASS[@]}"; do printf 'PASS  %s\n' "$g"; done

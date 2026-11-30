@@ -1,0 +1,1161 @@
+"""Read-only API store models, protocol, and PostgreSQL implementation (least-privilege gai_api)."""
+from __future__ import annotations
+
+import datetime
+import difflib
+import os
+import pathlib
+import queue
+from collections.abc import Iterator
+from contextlib import contextmanager, suppress
+from typing import Any, Literal, Protocol
+
+import psycopg
+from psycopg import sql
+from pydantic import BaseModel, ConfigDict, Field
+
+from gai.config import get_settings
+
+FcrSortOrder = Literal[
+    "received_at_desc",
+    "received_at_asc",
+    "status_asc",
+    "status_desc",
+    "id_desc",
+    "id_asc",
+]
+
+
+class FcrSummary(BaseModel):
+    """Unified FCR queue row independent of intake source."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: int
+    source: Literal["word_upload", "inbox", "jira"]
+    jira_key: str | None = None
+    jira_url: str | None = None
+    sd_ticket: str | None = None
+    email_subject: str | None = None
+    gcr_number: str | None = None
+    gnoc_cr_number: str | None = None
+    uploaded_by: str | None = None
+    fcr_number: str | None = None
+    summary: str | None = None
+    requester: str | None = None
+    status: str
+    priority: str | None = None
+    business_reason: str | None = None
+    rule_owner: str | None = None
+    access_until: datetime.date | None = None
+    received_at: datetime.datetime
+    closed_at: datetime.datetime | None = None
+    devices: list[str] = Field(default_factory=list)
+    sites: list[str] = Field(default_factory=list)
+    flow_count: int = 0
+
+
+class FcrListPage(BaseModel):
+    """Bounded paginated list of FCRs."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[FcrSummary]
+    total: int
+    limit: int
+    offset: int
+
+
+class FcrAttachmentMeta(BaseModel):
+    """Non-filesystem attachment metadata exposed by FCR detail."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: int
+    kind: Literal["fcr_word", "approval_email", "other"]
+    original_name: str
+    media_type: str
+    size: int
+    sha256: str
+    uploaded_by: str
+    uploaded_at: datetime.datetime
+
+
+class FcrDetailData(BaseModel):
+    """Full FCR page payload: source references, intents, flows with verdicts, plans, runs, attachments."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    fcr: FcrSummary
+    intents: list[dict[str, Any]]
+    flows_with_verdicts: list[dict[str, Any]]
+    plans: list[dict[str, Any]]
+    runs: list[dict[str, Any]]
+    attachments: list[FcrAttachmentMeta]
+
+
+class RunStepItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: int
+    step_no: int
+    title: str
+    script: str
+    command_line: str
+    started_at: datetime.datetime
+    finished_at: datetime.datetime | None = None
+    status: str
+    result: dict[str, Any] | None = None
+
+
+class RunStepLineItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: int
+    step_id: int | None = None
+    seq: int
+    logged_at: datetime.datetime
+    text: str
+
+
+class ArtifactRecord(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: int
+    run_id: str
+    kind: str
+    path: str
+    sha256: str
+    size: int
+    created_at: datetime.datetime
+
+
+class RunDetailData(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    workflow_id: str | None = None
+    kind: str
+    parent_run_id: str | None = None
+    fcr_id: int | None = None
+    device_id: int | None = None
+    device_name: str | None = None
+    started_at: datetime.datetime
+    finished_at: datetime.datetime | None = None
+    status: str
+    trigger: str
+    actor: str
+    summary: dict[str, Any] = Field(default_factory=dict)
+    collector_run_id: int | None = None
+    recorded: bool = True
+    steps: list[RunStepItem] = Field(default_factory=list)
+    artifacts: list[ArtifactRecord] = Field(default_factory=list)
+
+
+class RunReplayData(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    run_id: str
+    status: str
+    finished: bool
+    summary: dict[str, Any] = Field(default_factory=dict)
+    lines: list[RunStepLineItem] = Field(default_factory=list)
+
+
+class DeviceSummary(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: int
+    name: str
+    platform: str
+    role: str | None = None
+    site: str | None = None
+    mgmt_host: str | None = None
+    manager_id: int | None = None
+    manager_name: str | None = None
+    ha_mode: str | None = None
+    netbox_id: int | None = None
+    enabled: bool = True
+    smart_status: str | None = None
+    capabilities: list[str] = Field(default_factory=list)
+    last_collected_at: datetime.datetime | None = None
+
+
+class SnapshotItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: int
+    device_id: int
+    source: str
+    taken_at: datetime.datetime
+    storage_path: str
+    sha256: str
+    size_bytes: int | None = None
+    versions: dict[str, Any] = Field(default_factory=dict)
+    created_at: datetime.datetime
+
+
+class NetBoxDeviceIpam(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    available: bool = False
+    interfaces: list[dict[str, Any]] = Field(default_factory=list)
+    prefixes: list[dict[str, Any]] = Field(default_factory=list)
+    error: str | None = None
+
+
+class DeviceDetailData(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    device: DeviceSummary
+    snapshots: list[SnapshotItem] = Field(default_factory=list)
+    netbox: NetBoxDeviceIpam = Field(default_factory=NetBoxDeviceIpam)
+
+
+class SnapshotDiffData(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    device_id: int
+    from_snapshot: SnapshotItem
+    to_snapshot: SnapshotItem
+    added_lines: int
+    removed_lines: int
+    diff: str
+
+
+class SearchHit(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["fcr", "device", "rule"]
+    id: str
+    title: str
+    subtitle: str = ""
+    source: str | None = None
+
+
+class SearchResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    query: str
+    hits: list[SearchHit]
+
+
+class ReadStoreProtocol(Protocol):
+    """Read-only persistence queries backing WP-11 T3 API routes."""
+
+    def list_fcrs(
+        self,
+        *,
+        status: str | None = None,
+        source: str | None = None,
+        device: str | None = None,
+        site: str | None = None,
+        site_devices: list[str] | None = None,
+        requester: str | None = None,
+        date_from: datetime.date | None = None,
+        date_to: datetime.date | None = None,
+        sort: FcrSortOrder = "received_at_desc",
+        limit: int = 50,
+        offset: int = 0,
+        cursor: int | None = None,
+    ) -> FcrListPage: ...
+
+    def get_fcr_detail(self, fcr_id: int) -> FcrDetailData | None: ...
+    def get_run_detail(self, run_id: str) -> RunDetailData | None: ...
+    def get_run_replay(self, run_id: str, *, after_seq: int = 0) -> RunReplayData | None: ...
+    def get_artifact(self, artifact_id: int) -> ArtifactRecord | None: ...
+
+    def list_devices(
+        self,
+        *,
+        site: str | None = None,
+        site_devices: list[str] | None = None,
+        platform: str | None = None,
+        limit: int = 100,
+    ) -> list[DeviceSummary]: ...
+
+    def get_device_detail(self, device_id: int) -> DeviceDetailData | None: ...
+    def list_device_snapshots(self, device_id: int, *, limit: int = 100) -> list[SnapshotItem] | None: ...
+
+    def get_snapshot_diff(
+        self,
+        device_id: int,
+        from_id: int,
+        to_id: int,
+        *,
+        snapshots_root: pathlib.Path,
+    ) -> SnapshotDiffData | None: ...
+
+    def search(self, query: str, *, limit: int = 25) -> list[SearchHit]: ...
+
+
+_SORT_CLAUSES: dict[str, sql.Composable] = {
+    "received_at_desc": sql.SQL("f.received_at DESC, f.id DESC"),
+    "received_at_asc": sql.SQL("f.received_at ASC, f.id ASC"),
+    "status_asc": sql.SQL("f.status ASC, f.received_at DESC, f.id DESC"),
+    "status_desc": sql.SQL("f.status DESC, f.received_at DESC, f.id DESC"),
+    "id_desc": sql.SQL("f.id DESC"),
+    "id_asc": sql.SQL("f.id ASC"),
+}
+
+
+def resolve_safe_path(
+    stored_path: str,
+    root: pathlib.Path,
+    *,
+    strip_output_prefix: bool = False,
+) -> pathlib.Path:
+    """Resolve ``stored_path`` inside ``root``, rejecting traversal and symlink escapes."""
+    if not stored_path or "\x00" in stored_path:
+        raise PermissionError("Invalid artifact path")
+    raw_p = pathlib.Path(stored_path)
+    if ".." in raw_p.parts:
+        raise PermissionError("Path traversal segments are forbidden")
+
+    resolved_root = pathlib.Path(os.path.realpath(root))
+    if not raw_p.is_absolute():
+        rel_parts = raw_p.parts
+        if strip_output_prefix and len(rel_parts) >= 2 and rel_parts[0] == "output":
+            raw_p = pathlib.Path(*rel_parts[1:])
+        candidate = resolved_root / raw_p
+    else:
+        candidate = raw_p
+
+    resolved_target = pathlib.Path(os.path.realpath(candidate))
+    if not resolved_target.is_relative_to(resolved_root):
+        raise PermissionError("Resolved file path escapes the permitted root directory")
+    return resolved_target
+
+
+class PostgresReadStore:
+    """PostgreSQL read queries executed under least-privilege ``gai_api``."""
+
+    def __init__(self, database_url: str | None = None, *, max_pool_size: int = 32) -> None:
+        self._database_url = database_url
+        self._pool: queue.LifoQueue[psycopg.Connection[Any]] = queue.LifoQueue(
+            maxsize=max(1, max_pool_size)
+        )
+
+    @contextmanager
+    def _conn(self) -> Iterator[psycopg.Connection[Any]]:
+        raw_url = self._database_url or get_settings().gai_database_url
+        if not raw_url:
+            raise ValueError("GAI_DATABASE_URL is not set")
+        clean_url = raw_url.replace("postgresql+psycopg://", "postgresql://")
+
+        conn: psycopg.Connection[Any] | None = None
+        while not self._pool.empty():
+            with suppress(queue.Empty):
+                cand = self._pool.get_nowait()
+                if not cand.closed and not cand.broken:
+                    conn = cand
+                    break
+                with suppress(Exception):
+                    cand.close()
+
+        if conn is None:
+            conn = psycopg.connect(clean_url, autocommit=True)
+
+        discard = False
+        try:
+            yield conn
+        except psycopg.Error:
+            discard = True
+            raise
+        finally:
+            if discard or conn.closed or conn.broken:
+                with suppress(Exception):
+                    conn.close()
+            else:
+                try:
+                    self._pool.put_nowait(conn)
+                except queue.Full:
+                    with suppress(Exception):
+                        conn.close()
+
+    def close(self) -> None:
+        """Close all pooled read-only database connections."""
+        while not self._pool.empty():
+            with suppress(queue.Empty, Exception):
+                self._pool.get_nowait().close()
+
+    def list_fcrs(
+        self,
+        *,
+        status: str | None = None,
+        source: str | None = None,
+        device: str | None = None,
+        site: str | None = None,
+        site_devices: list[str] | None = None,
+        requester: str | None = None,
+        date_from: datetime.date | None = None,
+        date_to: datetime.date | None = None,
+        sort: FcrSortOrder = "received_at_desc",
+        limit: int = 50,
+        offset: int = 0,
+        cursor: int | None = None,
+    ) -> FcrListPage:
+        where: list[sql.Composable] = [sql.SQL("TRUE")]
+        params: list[Any] = []
+        if status:
+            where.append(sql.SQL("f.status = %s"))
+            params.append(status)
+        if source:
+            where.append(sql.SQL("f.source = %s"))
+            params.append(source)
+        if requester:
+            where.append(sql.SQL("lower(coalesce(f.requester, '')) LIKE %s"))
+            params.append(f"%{requester.lower()}%")
+        if date_from:
+            where.append(sql.SQL("f.received_at >= %s::date"))
+            params.append(date_from)
+        if date_to:
+            where.append(sql.SQL("f.received_at < (%s::date + interval '1 day')"))
+            params.append(date_to)
+        if device:
+            where.append(
+                sql.SQL(
+                    "(EXISTS (SELECT 1 FROM gai.coverage_results cr "
+                    "JOIN gai.devices d ON d.id = cr.device_id "
+                    "WHERE cr.fcr_id = f.id AND d.name = %s) OR "
+                    "EXISTS (SELECT 1 FROM gai.runs r JOIN gai.devices d ON d.id = r.device_id "
+                    "WHERE r.fcr_id = f.id AND d.name = %s))"
+                )
+            )
+            params.extend([device, device])
+        if site:
+            if not site_devices:
+                return FcrListPage(items=[], total=0, limit=limit, offset=offset)
+            where.append(
+                sql.SQL(
+                    "(EXISTS (SELECT 1 FROM gai.coverage_results cr "
+                    "JOIN gai.devices d ON d.id = cr.device_id "
+                    "WHERE cr.fcr_id = f.id AND d.name = ANY(%s)) OR "
+                    "EXISTS (SELECT 1 FROM gai.runs r JOIN gai.devices d ON d.id = r.device_id "
+                    "WHERE r.fcr_id = f.id AND d.name = ANY(%s)))"
+                )
+            )
+            params.extend([site_devices, site_devices])
+        if cursor is not None:
+            where.append(sql.SQL("f.id < %s"))
+            params.append(cursor)
+
+        where_sql = sql.SQL(" AND ").join(where)
+        order_sql = _SORT_CLAUSES.get(sort, _SORT_CLAUSES["received_at_desc"])
+        use_fast_estimate = (
+            len(where) == 1
+        )  # exact count is quick with filters; full-table count avoids slow seqscan at 100k if huge
+
+        with self._conn() as conn:
+            if use_fast_estimate:
+                cnt_row = conn.execute("SELECT COUNT(*) FROM gai.fcrs").fetchone()
+            else:
+                cnt_query = sql.SQL("SELECT COUNT(*) FROM gai.fcrs f WHERE {where}").format(where=where_sql)
+                cnt_row = conn.execute(cnt_query, params).fetchone()
+            total = int(cnt_row[0]) if cnt_row else 0
+
+            list_query = sql.SQL(
+                """
+                SELECT f.id, f.source, f.jira_key, f.jira_url, f.sd_ticket, f.email_subject,
+                       f.gcr_number, f.gnoc_cr_number, f.uploaded_by, f.fcr_number,
+                       f.summary, f.requester, f.status, f.priority, f.business_reason,
+                       f.rule_owner, f.access_until, f.received_at, f.closed_at
+                  FROM gai.fcrs f
+                 WHERE {where}
+                 ORDER BY {order}
+                 LIMIT %s OFFSET %s
+                """
+            ).format(where=where_sql, order=order_sql)
+            rows = conn.execute(list_query, [*params, limit, offset]).fetchall()
+
+            fcr_ids = [int(r[0]) for r in rows]
+            devs_by_fcr: dict[int, list[str]] = {fid: [] for fid in fcr_ids}
+            sites_by_fcr: dict[int, list[str]] = {fid: [] for fid in fcr_ids}
+            flows_by_fcr: dict[int, int] = {fid: 0 for fid in fcr_ids}
+            if fcr_ids:
+                for (fid, dname) in conn.execute(
+                    """
+                    SELECT DISTINCT cr.fcr_id, d.name
+                      FROM gai.coverage_results cr
+                      JOIN gai.devices d ON d.id = cr.device_id
+                     WHERE cr.fcr_id = ANY(%s)
+                    UNION
+                    SELECT DISTINCT r.fcr_id, d.name
+                      FROM gai.runs r
+                      JOIN gai.devices d ON d.id = r.device_id
+                     WHERE r.fcr_id = ANY(%s)
+                    """,
+                    (fcr_ids, fcr_ids),
+                ):
+                    if dname and dname not in devs_by_fcr[int(fid)]:
+                        devs_by_fcr[int(fid)].append(str(dname))
+
+                for fid, flow_len in conn.execute(
+                    """
+                    SELECT DISTINCT ON (fcr_id) fcr_id,
+                           coalesce(jsonb_array_length(intent->'flows'), 0)
+                      FROM gai.fcr_intents
+                     WHERE fcr_id = ANY(%s)
+                     ORDER BY fcr_id, version DESC
+                    """,
+                    (fcr_ids,),
+                ):
+                    flows_by_fcr[int(fid)] = int(flow_len or 0)
+
+        items = [
+            FcrSummary(
+                id=int(r[0]),
+                source=str(r[1]),  # type: ignore[arg-type]
+                jira_key=r[2],
+                jira_url=r[3],
+                sd_ticket=r[4],
+                email_subject=r[5],
+                gcr_number=r[6],
+                gnoc_cr_number=r[7],
+                uploaded_by=r[8],
+                fcr_number=r[9],
+                summary=r[10],
+                requester=r[11],
+                status=str(r[12]),
+                priority=r[13],
+                business_reason=r[14],
+                rule_owner=r[15],
+                access_until=r[16],
+                received_at=r[17],
+                closed_at=r[18],
+                devices=sorted(devs_by_fcr[int(r[0])]),
+                sites=sorted(sites_by_fcr[int(r[0])]),
+                flow_count=flows_by_fcr[int(r[0])],
+            )
+            for r in rows
+        ]
+        return FcrListPage(items=items, total=total, limit=limit, offset=offset)
+
+    def get_fcr_detail(self, fcr_id: int) -> FcrDetailData | None:
+        with self._conn() as conn:
+            row = conn.execute(
+                """
+                SELECT id, source, jira_key, jira_url, sd_ticket, email_subject,
+                       gcr_number, gnoc_cr_number, uploaded_by, fcr_number,
+                       summary, requester, status, priority, business_reason,
+                       rule_owner, access_until, received_at, closed_at
+                  FROM gai.fcrs
+                 WHERE id = %s
+                """,
+                (fcr_id,),
+            ).fetchone()
+            if row is None:
+                return None
+
+            intents_rows = conn.execute(
+                """
+                SELECT id, version, schema_version, status, created_by, created_at, intent
+                  FROM gai.fcr_intents
+                 WHERE fcr_id = %s
+                 ORDER BY version DESC
+                """,
+                (fcr_id,),
+            ).fetchall()
+            cov_rows = conn.execute(
+                """
+                SELECT cr.id, cr.intent_id, cr.device_id, d.name, cr.engine, cr.verdict, cr.result
+                  FROM gai.coverage_results cr
+                  JOIN gai.devices d ON d.id = cr.device_id
+                 WHERE cr.fcr_id = %s
+                 ORDER BY cr.id ASC
+                """,
+                (fcr_id,),
+            ).fetchall()
+            plan_rows = conn.execute(
+                """
+                SELECT p.id, p.version, p.status, p.schema_version, p.plan_sha256, p.risk_score,
+                       p.reviewer_pack_path, p.created_at, p.updated_at,
+                       a.decision, a.decided_by, a.decided_at
+                  FROM gai.plans p
+                  LEFT JOIN gai.approvals a ON a.plan_id = p.id
+                 WHERE p.fcr_id = %s
+                 ORDER BY p.version DESC
+                """,
+                (fcr_id,),
+            ).fetchall()
+            run_rows = conn.execute(
+                """
+                SELECT r.id::text, r.kind, r.parent_run_id::text, r.device_id, d.name,
+                       r.status, r.trigger, r.actor, r.started_at, r.finished_at, r.summary, r.recorded
+                  FROM gai.runs r
+                  LEFT JOIN gai.devices d ON d.id = r.device_id
+                 WHERE r.fcr_id = %s
+                 ORDER BY r.started_at DESC
+                """,
+                (fcr_id,),
+            ).fetchall()
+            att_rows = conn.execute(
+                """
+                SELECT id, kind, original_name, media_type, size, sha256, uploaded_by, uploaded_at
+                  FROM gai.fcr_attachments
+                 WHERE fcr_id = %s
+                 ORDER BY id ASC
+                """,
+                (fcr_id,),
+            ).fetchall()
+
+        dev_names = sorted({str(r[3]) for r in cov_rows if r[3]} | {str(r[4]) for r in run_rows if r[4]})
+        dev_sites: list[str] = []
+        latest_intent = intents_rows[0][6] if intents_rows and isinstance(intents_rows[0][6], dict) else {}
+        raw_flows = list(latest_intent.get("flows") or [])
+
+        intents = [
+            {
+                "id": int(r[0]),
+                "version": int(r[1]),
+                "schema_version": r[2],
+                "status": r[3],
+                "created_by": r[4],
+                "created_at": r[5].isoformat(),
+                "intent": r[6],
+            }
+            for r in intents_rows
+        ]
+        verdicts = [
+            {
+                "coverage_id": int(r[0]),
+                "device_id": int(r[2]),
+                "device_name": r[3],
+                "engine": r[4],
+                "verdict": r[5],
+                "result": r[6],
+            }
+            for r in cov_rows
+        ]
+        flows_with_verdicts = [{**fl, "verdicts": verdicts} for fl in raw_flows]
+        plans = [
+            {
+                "id": int(r[0]),
+                "version": int(r[1]),
+                "status": r[2],
+                "schema_version": r[3],
+                "plan_sha256": r[4],
+                "risk_score": float(r[5]) if r[5] is not None else None,
+                "reviewer_pack_path": r[6],
+                "created_at": r[7].isoformat(),
+                "updated_at": r[8].isoformat(),
+                "approval": (
+                    {"decision": r[9], "decided_by": r[10], "decided_at": r[11].isoformat()}
+                    if r[9] is not None
+                    else None
+                ),
+            }
+            for r in plan_rows
+        ]
+        runs = [
+            {
+                "id": r[0],
+                "kind": r[1],
+                "parent_run_id": r[2],
+                "device_id": r[3],
+                "device_name": r[4],
+                "status": r[5],
+                "trigger": r[6],
+                "actor": r[7],
+                "started_at": r[8].isoformat(),
+                "finished_at": r[9].isoformat() if r[9] else None,
+                "summary": r[10] or {},
+                "recorded": bool(r[11]),
+            }
+            for r in run_rows
+        ]
+        attachments = [
+            FcrAttachmentMeta(
+                id=int(r[0]),
+                kind=str(r[1]),  # type: ignore[arg-type]
+                original_name=str(r[2]),
+                media_type=str(r[3]),
+                size=int(r[4]),
+                sha256=str(r[5]),
+                uploaded_by=str(r[6]),
+                uploaded_at=r[7],
+            )
+            for r in att_rows
+        ]
+        summary = FcrSummary(
+            id=int(row[0]),
+            source=str(row[1]),  # type: ignore[arg-type]
+            jira_key=row[2],
+            jira_url=row[3],
+            sd_ticket=row[4],
+            email_subject=row[5],
+            gcr_number=row[6],
+            gnoc_cr_number=row[7],
+            uploaded_by=row[8],
+            fcr_number=row[9],
+            summary=row[10],
+            requester=row[11],
+            status=str(row[12]),
+            priority=row[13],
+            business_reason=row[14],
+            rule_owner=row[15],
+            access_until=row[16],
+            received_at=row[17],
+            closed_at=row[18],
+            devices=dev_names,
+            sites=dev_sites,
+            flow_count=len(raw_flows),
+        )
+        return FcrDetailData(
+            fcr=summary,
+            intents=intents,
+            flows_with_verdicts=flows_with_verdicts,
+            plans=plans,
+            runs=runs,
+            attachments=attachments,
+        )
+
+    def get_run_detail(self, run_id: str) -> RunDetailData | None:
+        with self._conn() as conn:
+            row = conn.execute(
+                """
+                SELECT r.id::text, r.workflow_id, r.kind, r.parent_run_id::text, r.fcr_id, r.device_id,
+                       d.name, r.started_at, r.finished_at, r.status, r.trigger, r.actor,
+                       r.summary, r.collector_run_id, r.recorded
+                  FROM gai.runs r
+                  LEFT JOIN gai.devices d ON d.id = r.device_id
+                 WHERE r.id = %s::uuid
+                """,
+                (run_id,),
+            ).fetchone()
+            if row is None:
+                return None
+
+            steps_rows = conn.execute(
+                """
+                SELECT id, step_no, title, script, command_line, started_at, finished_at, status, result
+                  FROM gai.run_steps
+                 WHERE run_id = %s::uuid
+                 ORDER BY step_no ASC
+                """,
+                (run_id,),
+            ).fetchall()
+            art_rows = conn.execute(
+                """
+                SELECT id, run_id::text, kind, path, sha256, size, created_at
+                  FROM gai.artifacts
+                 WHERE run_id = %s::uuid
+                 ORDER BY id ASC
+                """,
+                (run_id,),
+            ).fetchall()
+
+        return RunDetailData(
+            id=str(row[0]),
+            workflow_id=row[1],
+            kind=str(row[2]),
+            parent_run_id=row[3],
+            fcr_id=row[4],
+            device_id=row[5],
+            device_name=row[6],
+            started_at=row[7],
+            finished_at=row[8],
+            status=str(row[9]),
+            trigger=str(row[10]),
+            actor=str(row[11]),
+            summary=dict(row[12] or {}),
+            collector_run_id=row[13],
+            recorded=bool(row[14]),
+            steps=[
+                RunStepItem(
+                    id=int(s[0]),
+                    step_no=int(s[1]),
+                    title=str(s[2]),
+                    script=str(s[3]),
+                    command_line=str(s[4]),
+                    started_at=s[5],
+                    finished_at=s[6],
+                    status=str(s[7]),
+                    result=s[8] if isinstance(s[8], dict) else None,
+                )
+                for s in steps_rows
+            ],
+            artifacts=[
+                ArtifactRecord(
+                    id=int(a[0]),
+                    run_id=str(a[1]),
+                    kind=str(a[2]),
+                    path=str(a[3]),
+                    sha256=str(a[4]),
+                    size=int(a[5]),
+                    created_at=a[6],
+                )
+                for a in art_rows
+            ],
+        )
+
+    def get_run_replay(self, run_id: str, *, after_seq: int = 0) -> RunReplayData | None:
+        with self._conn() as conn:
+            run_row = conn.execute(
+                "SELECT status, summary FROM gai.runs WHERE id = %s::uuid",
+                (run_id,),
+            ).fetchone()
+            if run_row is None:
+                return None
+            line_rows = conn.execute(
+                """
+                SELECT id, step_id, seq, logged_at, text
+                  FROM gai.run_step_lines
+                 WHERE run_id = %s::uuid
+                   AND seq > %s
+                 ORDER BY seq ASC
+                """,
+                (run_id, after_seq),
+            ).fetchall()
+        status_str = str(run_row[0])
+        return RunReplayData(
+            run_id=run_id,
+            status=status_str,
+            finished=status_str != "running",
+            summary=dict(run_row[1] or {}),
+            lines=[
+                RunStepLineItem(
+                    id=int(r[0]),
+                    step_id=r[1],
+                    seq=int(r[2]),
+                    logged_at=r[3],
+                    text=str(r[4]),
+                )
+                for r in line_rows
+            ],
+        )
+
+    def get_artifact(self, artifact_id: int) -> ArtifactRecord | None:
+        with self._conn() as conn:
+            row = conn.execute(
+                """
+                SELECT id, run_id::text, kind, path, sha256, size, created_at
+                  FROM gai.artifacts
+                 WHERE id = %s
+                """,
+                (artifact_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        return ArtifactRecord(
+            id=int(row[0]),
+            run_id=str(row[1]),
+            kind=str(row[2]),
+            path=str(row[3]),
+            sha256=str(row[4]),
+            size=int(row[5]),
+            created_at=row[6],
+        )
+
+    def list_devices(
+        self,
+        *,
+        site: str | None = None,
+        site_devices: list[str] | None = None,
+        platform: str | None = None,
+        limit: int = 100,
+    ) -> list[DeviceSummary]:
+        where: list[sql.Composable] = [sql.SQL("TRUE")]
+        params: list[Any] = []
+        if site:
+            if not site_devices:
+                return []
+            where.append(sql.SQL("d.name = ANY(%s)"))
+            params.append(site_devices)
+        if platform:
+            where.append(sql.SQL("d.platform = %s"))
+            params.append(platform)
+        dev_query = sql.SQL(
+            """
+            SELECT d.id, d.name, d.platform, d.role, d.mgmt_host,
+                   d.manager_id, m.name, d.ha_mode, d.netbox_id, d.enabled,
+                   lic.smart_status, lic.capabilities, d.last_collected_at
+              FROM gai.devices d
+              LEFT JOIN gai.managers m ON m.id = d.manager_id
+              LEFT JOIN gai.device_license_current lic ON lic.device_id = d.id
+             WHERE {where}
+             ORDER BY d.name ASC
+             LIMIT %s
+            """
+        ).format(where=sql.SQL(" AND ").join(where))
+        with self._conn() as conn:
+            rows = conn.execute(dev_query, [*params, limit]).fetchall()
+        return [
+            DeviceSummary(
+                id=int(r[0]),
+                name=str(r[1]),
+                platform=str(r[2]),
+                role=r[3],
+                site=None,
+                mgmt_host=r[4],
+                manager_id=r[5],
+                manager_name=r[6],
+                ha_mode=r[7],
+                netbox_id=r[8],
+                enabled=bool(r[9]),
+                smart_status=r[10],
+                capabilities=list(r[11] or []),
+                last_collected_at=r[12],
+            )
+            for r in rows
+        ]
+
+    def get_device_detail(self, device_id: int) -> DeviceDetailData | None:
+        with self._conn() as conn:
+            row = conn.execute(
+                """
+                SELECT d.id, d.name, d.platform, d.role, d.mgmt_host,
+                       d.manager_id, m.name, d.ha_mode, d.netbox_id, d.enabled,
+                       lic.smart_status, lic.capabilities, d.last_collected_at
+                  FROM gai.devices d
+                  LEFT JOIN gai.managers m ON m.id = d.manager_id
+                  LEFT JOIN gai.device_license_current lic ON lic.device_id = d.id
+                 WHERE d.id = %s
+                """,
+                (device_id,),
+            ).fetchone()
+            if row is None:
+                return None
+            snaps = self._query_snapshots(conn, device_id, limit=50)
+        dev = DeviceSummary(
+            id=int(row[0]),
+            name=str(row[1]),
+            platform=str(row[2]),
+            role=row[3],
+            site=None,
+            mgmt_host=row[4],
+            manager_id=row[5],
+            manager_name=row[6],
+            ha_mode=row[7],
+            netbox_id=row[8],
+            enabled=bool(row[9]),
+            smart_status=row[10],
+            capabilities=list(row[11] or []),
+            last_collected_at=row[12],
+        )
+        return DeviceDetailData(device=dev, snapshots=snaps)
+
+    def _query_snapshots(self, conn: Any, device_id: int, *, limit: int) -> list[SnapshotItem]:
+        rows = conn.execute(
+            """
+            SELECT id, device_id, source, taken_at, storage_path, sha256, size_bytes, versions, created_at
+              FROM gai.snapshots
+             WHERE device_id = %s
+             ORDER BY taken_at DESC, id DESC
+             LIMIT %s
+            """,
+            (device_id, limit),
+        ).fetchall()
+        return [
+            SnapshotItem(
+                id=int(r[0]),
+                device_id=int(r[1]),
+                source=str(r[2]),
+                taken_at=r[3],
+                storage_path=str(r[4]),
+                sha256=str(r[5]),
+                size_bytes=r[6],
+                versions=dict(r[7] or {}),
+                created_at=r[8],
+            )
+            for r in rows
+        ]
+
+    def list_device_snapshots(self, device_id: int, *, limit: int = 100) -> list[SnapshotItem] | None:
+        with self._conn() as conn:
+            exists = conn.execute("SELECT 1 FROM gai.devices WHERE id = %s", (device_id,)).fetchone()
+            if exists is None:
+                return None
+            return self._query_snapshots(conn, device_id, limit=limit)
+
+    def get_snapshot_diff(
+        self,
+        device_id: int,
+        from_id: int,
+        to_id: int,
+        *,
+        snapshots_root: pathlib.Path,
+    ) -> SnapshotDiffData | None:
+        with self._conn() as conn:
+            rows = conn.execute(
+                """
+                SELECT id, device_id, source, taken_at, storage_path, sha256, size_bytes, versions, created_at
+                  FROM gai.snapshots
+                 WHERE device_id = %s AND id IN (%s, %s)
+                """,
+                (device_id, from_id, to_id),
+            ).fetchall()
+        by_id = {
+            int(r[0]): SnapshotItem(
+                id=int(r[0]),
+                device_id=int(r[1]),
+                source=str(r[2]),
+                taken_at=r[3],
+                storage_path=str(r[4]),
+                sha256=str(r[5]),
+                size_bytes=r[6],
+                versions=dict(r[7] or {}),
+                created_at=r[8],
+            )
+            for r in rows
+        }
+        s1, s2 = by_id.get(from_id), by_id.get(to_id)
+        if s1 is None or s2 is None:
+            return None
+        p1 = resolve_safe_path(s1.storage_path, snapshots_root)
+        p2 = resolve_safe_path(s2.storage_path, snapshots_root)
+        t1 = (
+            p1.read_text(encoding="utf-8", errors="replace").splitlines(keepends=True)
+            if p1.is_file()
+            else []
+        )
+        t2 = (
+            p2.read_text(encoding="utf-8", errors="replace").splitlines(keepends=True)
+            if p2.is_file()
+            else []
+        )
+        diff_text = "".join(
+            difflib.unified_diff(t1, t2, fromfile=f"snapshot-{s1.id}", tofile=f"snapshot-{s2.id}")
+        )
+        added = sum(1 for ln in diff_text.splitlines() if ln.startswith("+") and not ln.startswith("+++"))
+        removed = sum(1 for ln in diff_text.splitlines() if ln.startswith("-") and not ln.startswith("---"))
+        return SnapshotDiffData(
+            device_id=device_id,
+            from_snapshot=s1,
+            to_snapshot=s2,
+            added_lines=added,
+            removed_lines=removed,
+            diff=diff_text,
+        )
+
+    def search(self, query: str, *, limit: int = 25) -> list[SearchHit]:
+        clean = query.strip()
+        if not clean:
+            return []
+        like_pat = f"%{clean}%"
+        hits: list[SearchHit] = []
+        seen: set[tuple[str, str]] = set()
+
+        with self._conn() as conn:
+            # 1. Indexed FCR ticket / CR / summary / requester match (fcrs_search_trgm_idx).
+            fcr_rows = conn.execute(
+                """
+                SELECT id, fcr_number, jira_key, sd_ticket, gcr_number, gnoc_cr_number, summary, source
+                  FROM gai.fcrs
+                 WHERE (
+                   coalesce(fcr_number, '') || ' ' ||
+                   coalesce(jira_key, '') || ' ' ||
+                   coalesce(sd_ticket, '') || ' ' ||
+                   coalesce(gcr_number, '') || ' ' ||
+                   coalesce(gnoc_cr_number, '') || ' ' ||
+                   coalesce(summary, '') || ' ' ||
+                   coalesce(requester, '')
+                 ) ILIKE %s
+                 ORDER BY received_at DESC, id DESC
+                 LIMIT %s
+                """,
+                (like_pat, limit),
+            ).fetchall()
+            for r in fcr_rows:
+                key = ("fcr", str(r[0]))
+                if key in seen:
+                    continue
+                seen.add(key)
+                title = r[1] or r[2] or r[4] or r[5] or f"FCR-{r[0]}"
+                hits.append(
+                    SearchHit(
+                        kind="fcr",
+                        id=str(r[0]),
+                        title=str(title),
+                        subtitle=str(r[6] or ""),
+                        source=str(r[7]),
+                    )
+                )
+
+            # 2. Devices match.
+            if len(hits) < limit:
+                dev_rows = conn.execute(
+                    """
+                    SELECT id, name, platform, coalesce(role, ''), coalesce(mgmt_host, '')
+                      FROM gai.devices
+                     WHERE name ILIKE %s OR coalesce(mgmt_host, '') ILIKE %s
+                        OR coalesce(role, '') ILIKE %s
+                     ORDER BY name ASC
+                     LIMIT %s
+                    """,
+                    (like_pat, like_pat, like_pat, limit - len(hits)),
+                ).fetchall()
+                for r in dev_rows:
+                    key = ("device", str(r[0]))
+                    if key not in seen:
+                        seen.add(key)
+                        hits.append(
+                            SearchHit(
+                                kind="device",
+                                id=str(r[0]),
+                                title=str(r[1]),
+                                subtitle=f"{r[2]} · {r[3] or ''}".strip(" ·"),
+                            )
+                        )
+
+            # 3. Flow IPs (JSONB containment index fcr_intents_gin_idx) & rule names on coverage_results.
+            if len(hits) < limit:
+                ip_rows = conn.execute(
+                    """
+                    SELECT DISTINCT ON (f.id) f.id, coalesce(f.fcr_number, f.jira_key, 'FCR-' || f.id::text),
+                           f.summary, f.source
+                      FROM gai.fcr_intents fi
+                      JOIN gai.fcrs f ON f.id = fi.fcr_id
+                    WHERE fi.intent @> jsonb_build_object(
+                              'flows', jsonb_build_array(jsonb_build_object('source', %s::text))
+                          )
+                       OR fi.intent @> jsonb_build_object(
+                              'flows', jsonb_build_array(jsonb_build_object('destination', %s::text))
+                          )
+                     ORDER BY f.id DESC
+                     LIMIT %s
+                    """,
+                    (clean, clean, limit - len(hits)),
+                ).fetchall()
+                for r in ip_rows:
+                    key = ("fcr", str(r[0]))
+                    if key not in seen:
+                        seen.add(key)
+                        hits.append(
+                            SearchHit(
+                                kind="fcr",
+                                id=str(r[0]),
+                                title=str(r[1]),
+                                subtitle=str(r[2] or ""),
+                                source=str(r[3]),
+                            )
+                        )
+
+            if len(hits) < limit:
+                rule_rows = conn.execute(
+                    """
+                    SELECT DISTINCT ON (f.id) f.id, coalesce(f.fcr_number, f.jira_key, 'FCR-' || f.id::text),
+                           cr.verdict, cr.result->>'rule', f.source
+                      FROM gai.coverage_results cr
+                      JOIN gai.fcrs f ON f.id = cr.fcr_id
+                     WHERE coalesce(cr.result->>'rule', '') ILIKE %s
+                     ORDER BY f.id DESC
+                     LIMIT %s
+                    """,
+                    (like_pat, limit - len(hits)),
+                ).fetchall()
+                for r in rule_rows:
+                    key = ("rule", f"{r[0]}:{r[3] or ''}")
+                    if key not in seen:
+                        seen.add(key)
+                        hits.append(
+                            SearchHit(
+                                kind="rule",
+                                id=str(r[0]),
+                                title=str(r[3] or r[1]),
+                                subtitle=f"{r[1]} · {r[2]}",
+                                source=str(r[4]),
+                            )
+                        )
+
+        return hits[:limit]

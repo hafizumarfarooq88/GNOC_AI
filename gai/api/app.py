@@ -28,6 +28,16 @@ from gai.api.health import router as health_router
 from gai.api.metrics import ApiMetrics, MetricsMiddleware, get_default_api_metrics, start_metrics_server
 from gai.api.models import MeResponse, Principal
 from gai.api.rbac import permissions_for_roles
+from gai.api.read_store import PostgresReadStore, ReadStoreProtocol
+from gai.api.routes import (
+    artifacts_router,
+    devices_router,
+    fcrs_router,
+    runs_router,
+    search_router,
+)
+from gai.api.routes.devices import LiveNetBoxDeviceReader, NetBoxDeviceReaderProtocol
+from gai.api.sse import RunEventPubSubProtocol, SseConnectionTracker, ValkeyRunEventPubSub
 from gai.integrations import (
     IntegrationStoreProtocol,
     OpenBaoWriteOnlySecretSink,
@@ -80,6 +90,10 @@ def create_app(
     secret_sink: SecretSinkProtocol | None = None,
     script_runner: IntegrationScriptRunnerProtocol | None = None,
     event_stream: RunEventStreamProtocol | None = None,
+    read_store: ReadStoreProtocol | None = None,
+    run_pubsub: RunEventPubSubProtocol | None = None,
+    netbox_reader: NetBoxDeviceReaderProtocol | None = None,
+    sse_tracker: SseConnectionTracker | None = None,
     metrics_registry: CollectorRegistry | None = None,
 ) -> FastAPI:
     """Build and configure the FastAPI application instance."""
@@ -102,6 +116,10 @@ def create_app(
     )
     effective_runner = script_runner or TemporalIntegrationScriptRunner(cfg)
     effective_stream = event_stream or ValkeyRunEventStream(cfg)
+    effective_read_store = read_store or PostgresReadStore()
+    effective_run_pubsub = run_pubsub or ValkeyRunEventPubSub(cfg)
+    effective_netbox_reader = netbox_reader or LiveNetBoxDeviceReader(cfg)
+    effective_sse_tracker = sse_tracker or SseConnectionTracker(max_per_user=cfg.sse_max_connections_per_user)
     api_metrics = (
         ApiMetrics(registry=metrics_registry)
         if metrics_registry is not None
@@ -122,6 +140,9 @@ def create_app(
                 metrics_server.stop()
             if owns_jwks:
                 jwks.close()
+            close_store = getattr(effective_read_store, "close", None)
+            if callable(close_store):
+                close_store()
 
     application = FastAPI(
         title="GAI Portal API",
@@ -141,6 +162,10 @@ def create_app(
     application.state.secret_sink = effective_sink
     application.state.script_runner = effective_runner
     application.state.event_stream = effective_stream
+    application.state.read_store = effective_read_store
+    application.state.run_pubsub = effective_run_pubsub
+    application.state.netbox_reader = effective_netbox_reader
+    application.state.sse_tracker = effective_sse_tracker
     application.state.metrics = api_metrics
 
     # Middleware order: MetricsMiddleware outermost, then CORSMiddleware, then AuditMiddleware.
@@ -156,6 +181,11 @@ def create_app(
 
     application.include_router(health_router, prefix="/api/v1")
     application.include_router(admin_integrations_router, prefix="/api/v1")
+    application.include_router(fcrs_router, prefix="/api/v1")
+    application.include_router(runs_router, prefix="/api/v1")
+    application.include_router(artifacts_router, prefix="/api/v1")
+    application.include_router(devices_router, prefix="/api/v1")
+    application.include_router(search_router, prefix="/api/v1")
 
     @application.get("/api/v1/me", response_model=MeResponse, tags=["auth"])
     def read_me(

@@ -412,3 +412,16 @@ jobs:
       - run: pip install pydantic==2.14.1
       - name: Run isolated gai-restore backup/WAL/restore round-trip gate
         run: bash tools/qa/ci-restore-test.sh
+
+  load-test:
+    name: Read API 100k-FCR load benchmark (Locust, 50 users, p95 < 300 ms)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install --require-hashes -r deploy/tools/requirements.txt
+      - run: pip install -e ".[dev]"
+      - name: Seed 100k FCRs and run 50-user Locust benchmark
+        run: bash tools/qa/ci-load-test.sh

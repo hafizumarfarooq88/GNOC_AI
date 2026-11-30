@@ -58,6 +58,13 @@ class ApiSettings(BaseModel):
     version: str = "0.1.0"
     metrics_enabled: bool = True
     metrics_port: int = 0
+    jobs_output_dir: str = "/var/lib/gai-jobs/output"
+    snapshots_dir: str = "/var/lib/gai/snapshots"
+    netbox_url: str = ""
+    netbox_read_token: str = ""
+    sse_keepalive_seconds: float = 15.0
+    sse_max_duration_seconds: float = 1800.0
+    sse_max_connections_per_user: int = 5
 
     @classmethod
     def from_env(cls) -> ApiSettings:
@@ -104,6 +111,19 @@ class ApiSettings(BaseModel):
             metrics_enabled=os.environ.get("GAI_API_METRICS_ENABLED", "true").strip().lower()
             not in {"0", "false", "no", "off"},
             metrics_port=int(os.environ.get("GAI_API_METRICS_PORT", "0")),
+            jobs_output_dir=(
+                os.environ.get("GAI_API_JOBS_OUTPUT_DIR", "/var/lib/gai-jobs/output").strip()
+                or "/var/lib/gai-jobs/output"
+            ),
+            snapshots_dir=(
+                os.environ.get("GAI_API_SNAPSHOTS_DIR", "/var/lib/gai/snapshots").strip()
+                or "/var/lib/gai/snapshots"
+            ),
+            netbox_url=os.environ.get("NETBOX_URL", "").strip(),
+            netbox_read_token=os.environ.get("GAI_NETBOX_READ_TOKEN", "").strip(),
+            sse_keepalive_seconds=float(os.environ.get("GAI_SSE_KEEPALIVE_SECONDS", "15.0")),
+            sse_max_duration_seconds=float(os.environ.get("GAI_SSE_MAX_DURATION_SECONDS", "1800.0")),
+            sse_max_connections_per_user=int(os.environ.get("GAI_SSE_MAX_CONNECTIONS_PER_USER", "5")),
         )
 
 

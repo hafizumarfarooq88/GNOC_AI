@@ -44,6 +44,8 @@ dev = [
     "hypothesis==6.170.15",
     # Lockfile compilation for container images (WP-10 T7): Apache-2.0 OR MIT
     "uv==0.13.10",
+    # Load testing for Read API 100k-FCR CI gate (WP-11 T3): MIT
+    "locust==2.46.6",
 ]
 
 [tool.setuptools.packages.find]

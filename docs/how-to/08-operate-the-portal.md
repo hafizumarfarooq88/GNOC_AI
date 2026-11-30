@@ -649,3 +649,20 @@ sudo gaictl run-history-import
 - **Purpose:** scans each `output/fcr/<FCR>/` folder (`summary.json`, `intent.json`, `*_steps.log`, and output files), opens each missing run as `running` with `recorded = false`, backfills steps, redacted lines, and artifact SHA-256 hashes, then marks the run finished. Safe to run repeatedly: already-imported runs are skipped without duplicates.
 - **Expected:** exit code `0` and one JSON `RunResult` document on stdout with `"status": "ok"` (showing `"imported"` on the first run and `"already_imported"` on subsequent runs).
 - **If it fails:** check `exit_code` (`1` = database connection or directory failure, `2` = one or more corrupted folders failed while others succeeded). Run `sudo gaictl doctor`: the line `GAI database at latest migration` must be OK. Then read the `"error"` message in the JSON output.
+
+---
+
+## Part K: Read API, SSE Console Replay & Artifact Integrity Checks (WP-11 T3)
+
+### K1. How read-only portal visibility endpoints work
+
+- **Endpoints (`/api/v1/fcrs`, `/runs`, `/artifacts`, `/devices`, `/search`):** All read routes enforce RBAC (`fcr.read`; artifact downloads and `/devices*` also require `device.read`) and query PostgreSQL using the least-privilege `gai_api` role without requester scoping. `GET /api/v1/devices/{id}` adds read-only NetBox interface and prefix context when NetBox is configured.
+- **Race-free live run console (`GET /api/v1/runs/{id}/events`):** Subscribes to Valkey `gai:run:<id>` *first*, replays persisted `gai.run_step_lines` with `seq > Last-Event-ID`, drops live duplicate frames whose `seq` was already replayed, and closes cleanly once the terminal `result` arrives. Both run consoles and integration checks share `gai/api/sse.py`, enforcing a keep-alive heartbeat, hard duration cap, and per-user active stream limit (`HTTP 429`).
+
+### K2. Artifact download SHA-256 verification and remediation
+
+- **`gai-api` mounts `${GAI_JOBS:-/var/lib/gai-jobs}/output` read-only at `/var/lib/gai-jobs/output:ro`.** Downloads validate containment inside that root (refusing `..` or symlink escapes with `HTTP 403`) and compute a streaming SHA-256 digest before serving bytes.
+- **If a download fails with `HTTP 409` (`File ... has changed since it was recorded`):**
+  1. Check the portal audit trail (`gai.audit_log`) for `action = 'artifact.integrity_failed'` to see the recorded vs. on-disk digest and which user requested it.
+  2. Inspect `/var/lib/gai-jobs/output` on the host (permissions, disk errors, or manual edits), and compare against your latest backup or Snapshot store. Do **not** edit `gai.artifacts` rows (triggers forbid `UPDATE`/`DELETE`).
+  3. Restore the untouched file from backup via `sudo gaictl restore`, or re-run the FCR job so a new run records fresh artifacts and hashes.

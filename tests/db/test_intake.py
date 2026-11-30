@@ -453,12 +453,13 @@ def test_new_rows_cannot_claim_legacy(db: psycopg.Connection) -> None:
 def test_downgrade_refuses_instead_of_deleting_word_uploads(db: psycopg.Connection) -> None:
     """Downgrading below 0008 must never silently delete FCRs that have no Jira key."""
     with _clean_fcrs(db):
+        before_rev = db.execute("SELECT version_num FROM gai.alembic_version").fetchone()
         result = accept_intake(db, _word_intake("GNOC-CR-7001"))
         with pytest.raises(subprocess.CalledProcessError) as exc_info:
             _alembic("downgrade", "0007")
         assert "downgrade below 0008 refused" in exc_info.value.stderr
         assert db.execute("SELECT count(*) FROM gai.fcrs WHERE id = %s", (result.fcr_id,)).fetchone()[0] == 1
-        assert db.execute("SELECT version_num FROM gai.alembic_version").fetchone() == ("0008",)
+        assert db.execute("SELECT version_num FROM gai.alembic_version").fetchone() == before_rev
 
 
 def test_concurrent_duplicate_intake_names_the_winner(db: psycopg.Connection) -> None:
