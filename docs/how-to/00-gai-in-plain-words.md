@@ -7,7 +7,7 @@ every job GAI can do today. No networking or programming background is needed to
 | --- | --- |
 | **For** | Anyone who runs GAI, or wants to understand what it does |
 | **Changes firewalls** | No. Nothing in GAI changes a firewall today |
-| **Last updated** | 2026-10-21 |
+| **Last updated** | 2026-11-30 |
 | **Word copy** | `00-gai-in-plain-words.docx` in this folder. After editing this guide, rebuild it: `.venv/bin/python tools/docs/md_to_docx.py docs/how-to/00-gai-in-plain-words.md docs/how-to/00-gai-in-plain-words.docx` |
 
 ## 1. What GAI is
@@ -55,8 +55,33 @@ Three promises hold for every script:
 | **Keycloak** | GAI's login and multi-factor authentication (MFA) server. It checks passwords and authenticator codes and issues short-lived login tokens with each engineer's role |
 | **Temporal** | The workflow engine that runs long multi-step GAI jobs reliably and remembers where each job reached across restarts |
 | **OPA** | Open Policy Agent: a dedicated rule checker that enforces who is allowed to review, final-approve, or second-approve an emergency change |
+| **Portal** | GAI's secure website (`portal.<domain>`) where staff sign in to view firewall requests, check network records, and manage connections |
+| **Role** | The job title on a user account (`Engineer`, `Senior`, `Principal`, `HOD`, `Change manager`, `Auditor`, or `Admin`) that decides which pages and buttons that person can see and use |
+| **Multi-factor authentication (MFA)** | Signing in with both your password and a 6-digit one-time code from an authenticator app on your phone |
+| **Step-up confirmation** | Asking an administrator for a fresh authenticator code right before saving sensitive settings or enabling an external system connection |
+| **Audit log** | GAI's tamper-evident history of every sign-in, settings change, and check, chained row by row so edits are caught |
+| **External Integrations** | The admin page in the portal where an administrator sets up and checks connections to outside tools (such as Jira Cloud) without storing passwords in GAI's database |
+| **Grafana** | The health-monitoring website (`grafana.<domain>`) where administrators and auditors can read charts, service status, and alerts |
 
-## 3. The big picture
+## 3. The portal
+
+The **portal** is GAI's secure website. Instead of signing in to a Linux terminal, team members
+open `portal.<domain>` in a browser. **Keycloak** checks each person's password and **MFA**
+(6-digit phone app code), and **Caddy** keeps every page encrypted over HTTPS.
+
+Who signs in, and what each **role** sees:
+
+- **Engineers** see their queue, firewall change requests (**FCR**s), firewall devices, and **NetBox** IP pages (to review requests and check paths).
+- **Seniors, Principals, and Heads of Department (`Senior`, `Principal`, `HOD`)** see everything engineers see, plus final approval authority. Because they can approve changes, authenticator codes (**MFA**) are always mandatory for them.
+- **Change managers** see the request list, change calendar, schedules, devices, and IP pages (so they can manage maintenance windows and freeze dates, without approving technical changes).
+- **Auditors** see a read-only view of requests, devices, the tamper-evident **audit log**, settings, **External Integrations**, and **Grafana** health dashboards, with nothing editable.
+- **Admins** see system administration (**External Integrations**, such as connecting Jira Cloud and running the connection check using a **step-up confirmation** code) plus **Grafana** dashboards, while **OPA** stops an admin from approving or changing firewall rules on their own.
+
+Even with the portal website, GAI's core promise stays unchanged: **every firewall change is still
+reviewed and approved by an engineer.** The scripts read and check; people always make the final
+decision before anything touches a network device.
+
+## 4. The big picture
 
 GAI does three jobs. Each is a chain of scripts.
 
@@ -85,7 +110,7 @@ flowchart LR
 3. **Prove it.** For every flow, GAI asks the firewall itself (packet-tracer) whether it agrees,
    then writes the evidence report with the decision, the proof and the commands.
 
-## 4. Each script in plain words
+## 5. Each script in plain words
 
 All scripts live in the `scripts/` folder. Every one of them explains itself:
 `scripts/<name>.py --help`. Most accept `--dry-run` (show what would happen, do nothing) and
@@ -276,7 +301,7 @@ All scripts live in the `scripts/` folder. Every one of them explains itself:
   without logging in to it. Not needed for day-to-day FCR work.
 - **Touches a firewall?** Reads only.
 
-## 5. Before running anything by hand
+## 6. Before running anything by hand
 
 Open a terminal on the GAI VM (for example with SSH from your laptop) and run these three
 lines. You need them once per terminal window.
@@ -303,9 +328,9 @@ scripts/run-all-asa-fcr-steps.py --fcr-file tests/fixtures/fcr/FCR-2001-sample.d
     --host fw-dc1-edge01 --replay tests/fixtures/asa/demo --skip-netbox
 ```
 
-## 6. How to: everyday tasks
+## 7. How to: everyday tasks
 
-### 6.1 Check GAI can log in to a firewall
+### 7.1 Check GAI can log in to a firewall
 
 ```bash
 scripts/asa-firewall-login-check.py --host <firewall address> --cred-ref asa-lab --enable-ref asa-enable
@@ -314,7 +339,7 @@ scripts/asa-firewall-login-check.py --host <firewall address> --cred-ref asa-lab
 You should see the firewall's name, version and model with status `ok`. If not, the message says
 why: wrong address, wrong password, or the firewall cannot be reached.
 
-### 6.2 Keep NetBox up to date
+### 7.2 Keep NetBox up to date
 
 **Usually you do nothing:** the 30-minute job does it. To do it now:
 
@@ -330,7 +355,7 @@ If you see **`NEEDS APPROVAL`**: another device in NetBox already uses that netw
 decides that on its own. A person checks it in NetBox and, if it is genuinely shared (for
 example a management network), approves it once (how-to 05, D5).
 
-### 6.3 Find out where an address lives
+### 7.3 Find out where an address lives
 
 ```bash
 scripts/netbox-ip-address-check.py --ip <address>
@@ -339,7 +364,7 @@ scripts/netbox-ip-address-check.py --ip <address>
 The answer names the data centre, the firewall, the DMZ and the VLAN. "Not on a network directly
 connected to any firewall GAI knows" means the address is further away, behind a router.
 
-### 6.4 Process an FCR: the easy way (inbox)
+### 7.4 Process an FCR: the easy way (inbox)
 
 Copy the FCR Word document into the inbox and wait a minute or two:
 
@@ -360,9 +385,9 @@ the inbox again.
 To process the inbox right now instead of waiting: `scripts/fcr-inbox-poll.py --settle 0`.
 
 It takes about 5 minutes per firewall, and the commands, the evidence report and the summary are
-written last. To watch it work, see 6.10.
+written last. To watch it work, see 7.10.
 
-### 6.5 Process an FCR: one command, one firewall
+### 7.5 Process an FCR: one command, one firewall
 
 When you already know which firewall to check:
 
@@ -374,9 +399,9 @@ scripts/run-all-asa-fcr-steps.py --fcr-file <path to the FCR .docx> \
 It takes 3 to 4 minutes. At the end it prints a table (one line per flow) and where the
 evidence report, the commands and the rollback are.
 
-### 6.6 Process an FCR: step by step, by hand
+### 7.6 Process an FCR: step by step, by hand
 
-The same as 6.5, one tool at a time. Useful to understand GAI, or to redo one step. Replace
+The same as 7.5, one tool at a time. Useful to understand GAI, or to redo one step. Replace
 `1234` with the FCR number and `fw1` with any short name for the firewall.
 
 ```bash
@@ -412,7 +437,7 @@ scripts/fcr-reviewer-pack-export.py --run-dir output/fcr/1234 --fcr 1234
 Keep the file names `flow<number>-check.json` and `flow<number>-trace.json`: the report uses the
 number to match each flow to the form.
 
-### 6.7 Check one flow without an FCR form
+### 7.7 Check one flow without an FCR form
 
 Someone asks "is 10.1.1.5 allowed to reach 10.2.2.8 on TCP 443?":
 
@@ -424,7 +449,7 @@ scripts/run-all-asa-fcr-steps.py --fcr CHECK-1 --flow 10.1.1.5,10.2.2.8,tcp,443 
 Add more `--flow` lines for more flows. The answer and its proof are in the report under
 `output/fcr/CHECK-1/`.
 
-### 6.8 Read the results
+### 7.8 Read the results
 
 | File | What it is | Who reads it |
 | --- | --- | --- |
@@ -444,7 +469,7 @@ The report starts with the **decision**, in one sentence:
 - **"Packet-tracer disagrees"** or **"An engineer must decide"**: GAI found something it will not
   guess about. The report says what.
 
-### 6.9 Add a new firewall
+### 7.9 Add a new firewall
 
 1. Add it to the inventory: open `~/.config/gai/devices.toml` (server:
    `sudo nano /etc/gai-jobs/devices.toml`) and copy an existing `[[device]]` block, changing
@@ -452,12 +477,12 @@ The report starts with the **decision**, in one sentence:
 2. If it has its own username and password, give it its own `cred_ref` name and add the
    matching `GAI_CRED_<NAME>_USERNAME` and `GAI_CRED_<NAME>_PASSWORD` lines to the credentials
    file (lab: `~/.config/gai/lab.env`; server: `/etc/gai-jobs/jobs.env`).
-3. Check the login (6.1), then fill NetBox from it (6.2, `--device <address>`).
+3. Check the login (7.1), then fill NetBox from it (7.2, `--device <address>`).
 
 From then on, FCRs whose addresses are behind it are checked on it automatically, and an FCR
 that crosses two firewalls is checked on both.
 
-### 6.10 See what the automatic jobs are doing
+### 7.10 See what the automatic jobs are doing
 
 Every job prints each step as it happens: a `=== Step` line, then the exact script command,
 then what it found, then `-> OK` or `-> FAILED`. A firewall's own steps are indented with `|`.
@@ -512,7 +537,7 @@ the same steps print in your terminal. To keep a copy, add `2>&1 | tee run.log` 
 | FCR inbox (`fcr-inbox-poll.py`) | `fcr-word-intent-import.py`, `fcr-intent-validate.py`, `netbox-ip-address-check.py`, then `run-all-asa-fcr-steps.py` on each firewall involved |
 | One firewall (`run-all-asa-fcr-steps.py`) | `asa-firewall-login-check.py`, `asa-firewall-config-collect.py`, `netbox-ipam-sync.py`, `netbox-ip-address-check.py`, `asa-fcr-coverage-check.py`, `asa-packet-tracer-validate.py`, the commands, `fcr-reviewer-pack-export.py` |
 
-### 6.11 Passwords: where they are kept
+### 7.11 Passwords: where they are kept
 
 - Today: in a credentials file only its owner (or root) can read: `~/.config/gai/lab.env` on the
   lab VM, `/etc/gai-jobs/jobs.env` on a server.
@@ -522,7 +547,7 @@ the same steps print in your terminal. To keep a copy, add `2>&1 | tee run.log` 
   password, and the AI assistant never sees a password.
 - To look inside OpenBao in a browser (status, secrets, access rules), see how-to 01, D3a.
 
-## 7. What GAI does not do (yet)
+## 8. What GAI does not do (yet)
 
 - **It does not apply changes.** It prepares them; an engineer applies them.
 - **Cisco ASA only.** FTD (FMC), routers and Nexus switches can be listed in the inventory, and
@@ -533,22 +558,22 @@ the same steps print in your terminal. To keep a copy, add `2>&1 | tee run.log` 
   dot (`jump-host01`) is reported back to the requester.
 - **Website names on the ASA.** The ASA can't limit a rule to one website: an internet rule allows
   any internet host on that port. Limiting by web address is for the edge firewall (FTD), later.
-- **No Jira yet.** FCRs come in as Word documents in the inbox.
+- **Automatic Jira ticket intake is not live yet.** Administrators can set up and test the Jira Cloud connection in the portal (**External Integrations**), while FCR intake still uses Word documents in the inbox for now.
 
-## 8. When something goes wrong
+## 9. When something goes wrong
 
 | You see | It means | Do this |
 | --- | --- | --- |
-| `Credential '<name>' not found` | The username/password for that name is not loaded | Run the three lines in section 5 again; check the names in the credentials file |
-| Login fails, `could not read the device` | Wrong address or password, or the firewall cannot be reached | Try 6.1 and read its message |
-| `NEEDS APPROVAL` | A network is used by two devices in NetBox | A person decides (6.2) |
+| `Credential '<name>' not found` | The username/password for that name is not loaded | Run the three lines in section 6 again; check the names in the credentials file |
+| Login fails, `could not read the device` | Wrong address or password, or the firewall cannot be reached | Try 7.1 and read its message |
+| `NEEDS APPROVAL` | A network is used by two devices in NetBox | A person decides (7.2) |
 | `not an IP address, network or DNS name` | The form has a short computer name instead of an address | Ask the requester for the full name or the address |
 | `the name does not exist (NXDOMAIN)` | DNS doesn't know the name: a typo, or the VM uses the wrong DNS servers | Check the spelling; ask an admin to check `resolvectl dns` (how-to 01, D2a) |
 | A red **INTERNET** note in the report | The rule allows the source to any internet host on that port | Approve only if that is fine for this source |
-| `NetBox places neither address on a network ...` | GAI can't tell which firewall to check | Tell it: run 6.5 with `--host` |
+| `NetBox places neither address on a network ...` | GAI can't tell which firewall to check | Tell it: run 7.5 with `--host` |
 | The form stays in the inbox | It is still being copied, or it is Word's `~$` file | Wait a minute |
 | The form went to `failed/` | Read the `.reason.txt` next to it | Fix the form and copy it in again |
-| The results folder has only `intent.json` and `locations.json` | The firewall steps are still running (about 5 minutes per firewall) | Watch the log (6.10); it is done at `-> OK` |
+| The results folder has only `intent.json` and `locations.json` | The firewall steps are still running (about 5 minutes per firewall) | Watch the log (7.10); it is done at `-> OK` |
 | `fcr-inbox-poll pid ... is running; the next run ...` | Only one GAI job runs at a time; that one goes first | Nothing: the next run picks it up. By hand: wait and run again |
 | `Packet-tracer DISAGREES` | The firewall's own test and GAI's answer differ | An engineer investigates before anything is approved |
 

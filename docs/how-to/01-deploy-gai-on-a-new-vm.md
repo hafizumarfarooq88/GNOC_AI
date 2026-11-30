@@ -6,10 +6,10 @@ with `#` are comments and don't need to be typed.
 
 | | |
 | --- | --- |
-| **Applies to** | GAI foundation release (build step 1) |
-| **Time needed** | About 45 minutes, most of it waiting for downloads |
+| **Applies to** | GAI portal platform release (WP-10) |
+| **Time needed** | About 45 minutes, most of it waiting for downloads and builds |
 | **You need** | VM console or SSH access, a GitHub login to the GNOC_AI repo, internet access from the VM |
-| **Last updated** | 2026-10-21 |
+| **Last updated** | 2026-11-30 |
 
 **Conventions in this guide**
 
@@ -179,6 +179,19 @@ ls
 
 ## Part C: Configure and install
 
+### Services included in the GAI portal platform
+
+Besides the foundation services (`openbao` for secrets, `valkey` for caching/events, `netbox` and `netbox-worker` for IPAM, and `batfish` for offline config analysis), WP-10 runs the GAI portal platform:
+
+- **`postgres` (GAI-built PostgreSQL with pgBackRest):** stores GAI, NetBox, Keycloak, and Temporal data on one Postgres 16 cluster while encrypting base backups and 15-minute WAL archives when backups are enabled.
+- **`caddy` (and portal web shell):** serves the built React portal (`/` and `/config.json`), acts as the single HTTPS reverse proxy for Portal, Auth, API, NetBox, and Grafana, and blocks public access to Keycloak admin paths and internal `/metrics`.
+- **`keycloak`:** handles human sign-in, single sign-on (SSO), multi-factor authentication (TOTP), and user role claims (`gai-engineer` through `gai-admin`).
+- **`temporal` and `temporal-ui`:** tracks long multi-step background workflows durably across restarts (`temporal-ui` gives engineers a read-only workflow viewer over SSH tunnel).
+- **`opa` (Open Policy Agent):** enforces GAI's approval and admin authorization rules (separation of duties and step-up MFA checks).
+- **`api` (`gai-api`):** serves the portal's authenticated REST endpoints using the least-privilege `gai_api` database account and write-only Jira token storage.
+- **`worker` (`gai-worker`):** runs allowlisted deterministic GAI scripts (`scripts/*.py`) inside Temporal activities under the least-privilege `gai_worker` database account.
+- **Monitoring stack (`prometheus`, `blackbox-exporter`, `alertmanager`, `loki`, `alloy`, `grafana`):** collects platform metrics, TLS expiry/endpoint probes, and redacted container logs (`alloy` without Docker socket access), evaluates alert rules, emails or records alerts, and shows dashboards at `https://grafana.<domain>`.
+
 ### C1. Create your settings file
 
 ```bash
@@ -191,21 +204,69 @@ sudo nano gai.env
 - **Using nano:** move with the arrow keys and type to edit. To save, press **Ctrl+O**, then
   **Enter**. To exit, press **Ctrl+X**.
 
-What to set:
+Every setting in `gai.env` (defaults match `gai.env.example` and `deploy/lib.sh`; secrets are never put in this file):
 
-| Setting | What it means | Lab value |
+| Setting | Default | What it means and when to change it |
 | --- | --- | --- |
-| `GAI_BIND_ADDR` | `127.0.0.1` makes Caddy (Portal, Auth, NetBox HTTPS) reachable only through an SSH tunnel (safest). The VM's own LAN address (for example `10.0.0.253`, see `hostname -I`) or `0.0.0.0` exposes HTTPS (`80`/`443`) on the LAN via Caddy | `127.0.0.1` to start, or the VM's LAN address |
-| `NETBOX_PORT` | Loopback port for NetBox (`127.0.0.1`) | `8000` |
-| `GAI_DOMAIN` | Base domain for `portal.<domain>`, `auth.<domain>`, `api.<domain>`, `netbox.<domain>` (use `.internal`, not `.local`) | `gai.internal` |
-| `GAI_TLS_MODE` | `internal` (Caddy's built-in root CA), `acme`, or `custom` | `internal` |
-| `GAI_PORTAL_MFA` | `optional` (lab default; final approvers still require TOTP) or `required` (production gate) | `optional` |
-| `BATFISH_HEAP` | Memory for Batfish | `6g` with 32 GB RAM, `3g` with 16 GB |
-| `GAI_REACH_CHECK` | Firewall `ip:port` pairs the installer test-connects to (warnings only) | Your lab FMC `:443` and ASA `:22` |
-| `GAI_JOBS_USER` | The user the scheduled FCR jobs run as. `gai` is created for you. It must be able to read the GAI folder: keep `gai` when GAI is in `/opt/gai`; if GAI is in your home folder (some lab VMs), put your own user name | `gai` |
+| `GAI_BIND_ADDR` | `127.0.0.1` | `127.0.0.1` keeps Caddy reachable only over SSH tunnels (safest). Set to the VM's LAN IP or `0.0.0.0` (which opens ports `80`/`443` in `ufw`) so engineers can open HTTPS directly |
+| `NETBOX_PORT` | `8000` | Loopback port (`127.0.0.1`) for NetBox admin tunnel access; change only if `8000` is in use on the VM |
+| `TEMPORAL_UI_PORT` | `8088` | Loopback port (`127.0.0.1`) for Temporal UI SSH tunnel access; change only if `8088` conflicts |
+| `KEYCLOAK_ADMIN_PORT` | `8089` | Loopback port (`127.0.0.1`) for the Keycloak master admin console tunnel; change only if `8089` conflicts |
+| `GAI_DOMAIN` | `gai.internal` | Base domain for all portal hostnames. Keep `.internal` (or your corporate suffix); never use `.local` (reserved for mDNS) |
+| `GAI_PORTAL_HOST` | `portal.<GAI_DOMAIN>` | Public hostname of the GAI web portal; override only if it cannot follow `<service>.<GAI_DOMAIN>` |
+| `GAI_AUTH_HOST` | `auth.<GAI_DOMAIN>` | Public hostname of Keycloak sign-in; override only for non-standard DNS names |
+| `GAI_API_HOST` | `api.<GAI_DOMAIN>` | Public hostname of `gai-api`; override only for non-standard DNS names |
+| `GAI_NETBOX_HOST` | `netbox.<GAI_DOMAIN>` | Public hostname of NetBox HTTPS via Caddy; override only for non-standard DNS names |
+| `GAI_GRAFANA_HOST` | `grafana.<GAI_DOMAIN>` | Public hostname of Grafana dashboards (`gai-admin` / `gai-auditor`); override only for non-standard DNS names |
+| `GAI_ENV_LABEL` | `LAB` | Badge shown in the portal top bar (`LAB` or `PROD`); set `PROD` on the production VM |
+| `GAI_TLS_MODE` | `internal` | TLS certificate mode: `internal` (Caddy built-in private CA), `acme` (automated ACME CA), or `custom` (your supplied cert/key). See certificate steps below |
+| `GAI_ACME_EMAIL` | *(unset)* | Required when `GAI_TLS_MODE=acme`: contact email sent to the ACME CA for expiry notices |
+| `GAI_ACME_CA` | *(unset)* | Optional when `GAI_TLS_MODE=acme`: custom internal ACME directory URL (defaults to Let's Encrypt if unset) |
+| `GAI_PORTAL_MFA` | `optional` | `optional` on a fresh lab VM (`gai-admin`, `gai-senior`, `gai-principal`, and `gai-hod` still require TOTP); switch to `required` before production so every user must enrol TOTP |
+| `GAI_SMTP_HOST` | *(unset)* | Optional SMTP relay hostname for Alertmanager email alerts; leave unset to keep alerts inside Alertmanager/Grafana (`gai-local` receiver) |
+| `GAI_SMTP_PORT` | `587` | SMTP port (`require_tls: True`); change only if your relay uses another TLS/STARTTLS port |
+| `GAI_SMTP_FROM` | `gai-alerts@<GAI_DOMAIN>` | Sender address on Alertmanager alert emails |
+| `GAI_SMTP_TO` | *(unset)* | Recipient address (for example `noc@example.com`) required alongside `GAI_SMTP_HOST` to turn email alerts on |
+| `GAI_SMTP_USER` | *(unset)* | Optional SMTP username; store the SMTP password in OpenBao via `sudo gaictl cred-put alertmanager-smtp` |
+| `GAI_JIRA_ALLOWED_HOSTS` | *(unset)* | Comma-separated host allowlist for Jira/mock servers outside `*.atlassian.net` (for example `mock-jira.example.com` or an enterprise Jira proxy host) |
+| `GAI_JIRA_CA_BUNDLE` | *(unset)* | Path visible inside `api`/`worker` containers to a custom PEM CA bundle if outbound Jira HTTPS goes through a corporate TLS-inspecting proxy |
+| `GAI_BACKUP_DIR` | `/var/lib/gai/backups` | Host directory where encrypted snapshots and `pgbackrest/` WAL archives live; mount dedicated backup disk/NFS here before enabling backups |
+| `GAI_BACKUP_RETENTION_DAYS` | `14` | Number of days `pgBackRest` and snapshot pruning retain full backups and needed WAL segments (newest backup is always kept) |
+| `GAI_BACKUP_AGE_RECIPIENT` | *(unset)* | Public `age1...` encryption key for encrypted backups + 15-min WAL archiving. Leave unset during first lab build if you have not generated your offline key yet, or set `age1...` before turning backups on |
+| `BATFISH_HEAP` | `6g` | Java heap size for Batfish (`6g` for 32 GB RAM, lower to `3g` on a 16 GB lab VM) |
+| `GAI_REACH_CHECK` | `"10.0.0.10:443 10.0.0.20:22"` | Space-separated `host:port` list test-connected during preflight (warnings only); set to your real lab FMC/ASA management ports |
+| `GAI_JOBS_USER` | `gai` | Linux user running the scheduled FCR timers; keep `gai` under `/opt/gai`, or set your username if cloned in a home directory |
 
-`gai.env` holds no passwords. GAI generates them during install and stores them in
-OpenBao.
+#### Certificate setup per `GAI_TLS_MODE`
+
+Choose one mode in `gai.env` before running the installer:
+
+1. **`GAI_TLS_MODE=internal` (default for labs and internal VMs):**
+   - Caddy automatically acts as its own internal Certification Authority and exports its public root certificate to `/etc/gai/caddy-root.crt` (and Ubuntu's trust store).
+   - Engineers copy `/etc/gai/caddy-root.crt` to their workstations once (see D3 step 2).
+2. **`GAI_TLS_MODE=acme` (automated certificate authority):**
+   - Set `GAI_BIND_ADDR` to your VM's IP or `0.0.0.0` (never `127.0.0.1`), set `GAI_ACME_EMAIL=noc@example.com`, and set `GAI_ACME_CA` if using an internal corporate ACME server instead of public Let's Encrypt.
+   - Ensure DNS records for all five hostnames point to the VM and ports `80`/`443` reach Caddy from the ACME server for HTTP-01/TLS-ALPN-01 challenges.
+3. **`GAI_TLS_MODE=custom` (corporate wildcard or SAN certificate):**
+   - Obtain one PEM certificate chain covering all five portal hostnames (`portal.<domain>`, `auth.<domain>`, `api.<domain>`, `netbox.<domain>`, `grafana.<domain>`) plus its unencrypted private key.
+   - Copy them onto the VM with strict permissions before running `install.sh`:
+     ```bash
+     sudo install -d -m 700 /etc/gai/tls
+     sudo install -m 644 /path/to/fullchain.pem /etc/gai/tls/fullchain.pem
+     sudo install -m 600 /path/to/privkey.pem /etc/gai/tls/privkey.pem
+     ```
+   - **Purpose:** stages the TLS certificate chain and root-only private key where `render_caddy_tls` copies them into Caddy at startup.
+
+#### Prepare backup storage and offline `age` key
+
+1. On a **separate, offline** administrator workstation (never stored on the GAI VM), install `age` and generate your keypair:
+   ```bash
+   age-keygen -o gai-backup.key
+   ```
+   - **Purpose:** creates the private `AGE-SECRET-KEY-...` identity inside `gai-backup.key` (store offline in a password manager/safe) and prints the public `# public key: age1...` line.
+   - Put **only** the public `age1...` string into `GAI_BACKUP_AGE_RECIPIENT=age1...` in `gai.env`. Never store `gai-backup.key` on the GAI VM.
+2. Mount a **separate disk or dedicated backup share** at `/var/lib/gai/backups` (or your `GAI_BACKUP_DIR` path) so a full root filesystem or VM loss does not destroy backups alongside live data.
+3. *(Optional)* Note: If you set `GAI_BACKUP_AGE_RECIPIENT` in `gai.env` before running `install.sh --config gai.env`, run `sudo gaictl backup` right after installation finishes so the first snapshot exists before `gaictl doctor` checks 26-hour backup freshness (if you leave `GAI_BACKUP_AGE_RECIPIENT` unset during initial bring-up, `doctor` logs an advisory `[WARN]` and passes).
 
 ### C2. Run the installer
 
@@ -215,37 +276,17 @@ sudo ./install.sh --config gai.env
 
 - **Purpose:** installs and starts everything. It runs these stages, printing
   `[ OK ]` after each:
-  1. **Preflight:** checks Ubuntu version, CPU, RAM, disk, DNS, clock and firewall
-     reachability.
+  1. **Preflight:** checks Ubuntu 24.04, CPU, RAM, disk, DNS, clock sync and firewall reachability (`GAI_REACH_CHECK`).
   2. **Base packages and Docker:** installs Docker from Docker's official repository,
-     adds the installer user to the `docker` group, and turns on the Ubuntu firewall (`ufw`),
-     allowing SSH (and TCP `80`/`443` for Caddy when `GAI_BIND_ADDR` is not `127.0.0.1`).
-  3. **OpenBao (secrets):** starts the vault with Raft integrated storage under a bootstrap
-     environment, initializes and unseals it, generates every internal password and client secret
-     into it, and renders `/run/gai/stack.env` and `/run/gai/tls-mode.caddy` with live secrets.
-  4. **Databases & schemas:** starts PostgreSQL and Valkey, creates the `gai`, `netbox`,
-     `keycloak`, `temporal`, and `temporal_visibility` databases, builds `gai-tools`, runs
-     Alembic migrations for `gai`, and runs `temporal-sql-tool` for Temporal's Postgres schemas.
-  5. **Services:** starts NetBox and Batfish, then OPA (policy engine with API authorization),
-     Temporal (and registers namespace `gai`) + Temporal UI (`127.0.0.1:8088`), Keycloak (imports
-     realm `gai`, creates `gai-ctl-admin`, break-glass `gai-admin`, `gai-doctor-probe`, and syncs
-     groups/MFA rules), and Caddy (HTTPS reverse proxy; exports its internal root CA to
-     `/etc/gai/caddy-root.crt`). NetBox's first start runs its migrations: about 5 minutes on 8
-     vCPU, up to 15 on 4 vCPU.
-  6. **`gaictl` and auto-start:** installs the `gaictl` command and a service that starts
-     GAI after every reboot.
-  7. **Scheduled FCR jobs:** creates the `gai` user and group (and adds you to the group),
-     a Python environment for GAI's scripts in `/var/lib/gai-jobs/venv`, the FCR inbox
-     `/var/lib/gai-jobs/input/fcr`, and the settings folder `/etc/gai-jobs` with
-     `devices.toml` (your devices) and `jobs.env` (their credentials, root only). Both are
-     created once and never overwritten. It then turns on two timers: the inbox every minute
-     and the NetBox sync every 30 minutes. They do nothing useful until you fill in the two
-     files: how-to 07, Part A.
+     adds the installer user to the `docker` group, and turns on `ufw` allowing SSH (and TCP `80`/`443` when `GAI_BIND_ADDR` is not `127.0.0.1`).
+  3. **OpenBao (secrets):** starts OpenBao with Raft integrated storage, initializes and unseals it, generates all 17 platform secrets (`POSTGRES_SUPERUSER_PASSWORD` through `KEYCLOAK_GRAFANA_CLIENT_SECRET`, including `GAI_ADMIN_PASSWORD` and `GAI_API_DB_PASSWORD`/`GAI_WORKER_DB_PASSWORD`), renders `/run/gai/stack.env` and `/run/gai/pgbackrest/` (either `pgbackrest.conf` or `disabled`).
+  4. **Databases & images:** builds `gai-postgres:local` (with `pgBackRest`) and starts PostgreSQL and Valkey; creates roles/databases (`gai`, `netbox`, `keycloak`, `temporal`, `temporal_visibility`) and least-privilege `gai_api` / `gai_worker` roles; builds `gai-tools`, `api`, `worker`, and `caddy` (with the compiled React portal web shell); runs GAI Alembic migrations, SQL seeds, and Temporal schema setup.
+  5. **Services:** starts `netbox`, `netbox-worker`, `batfish`, `opa`, `temporal` (registering namespace `gai`), `temporal-ui`, `keycloak` (syncing realm `gai`, roles, MFA defaults, and break-glass `gai-admin` user), `api`, `worker`, `caddy` (exporting `/etc/gai/caddy-root.crt` in `internal` mode), and the observability services (`prometheus`, `blackbox-exporter`, `alertmanager`, `loki`, `alloy`, `grafana`). NetBox's first start runs its migrations: about 5 minutes on 8 vCPU, up to 15 on 4 vCPU.
+  6. **`gaictl` and auto-start:** installs `/usr/local/bin/gaictl` and `gai.service` so GAI starts on boot.
+  7. **Scheduled jobs and verification timers:** creates the `gai` user/group, Python virtualenv in `/var/lib/gai-jobs/venv`, `/var/lib/gai-jobs/input/fcr` inbox, `/etc/gai-jobs/{devices.toml,jobs.env}`, and enables 5 systemd timers (`gai-fcr-inbox` every 1m, `gai-netbox-sync` every 30m, `gai-audit-chain-verify` daily at 03:15, `gai-backup` nightly at 02:15, and `gai-backup-wal` every 5m); runs `gai-audit-chain-verify.service` once so `audit_chain.prom` starts populated, and initializes `backup.prom`.
   8. **Health check:** runs `gaictl doctor`.
-- It ends with **"GAI foundation is installed."** and a summary.
-- Total time is usually 15 to 30 minutes, mostly downloading images. Don't close the SSH
-  window. If the connection drops, reconnect and run the same command again; it picks up
-  safely.
+- It prints the final connection summary starting with **"GAI platform stack is installed."** (followed by Portal, Grafana, Auth OIDC, NetBox, `gai-admin` secret hint, and log paths).
+- Total time is usually 15 to 30 minutes, mostly downloading and building images. Don't close the SSH window. If the connection drops, reconnect and run the same command again; it resumes safely.
 - Everything is also logged to `/var/log/gai/install-<date-time>.log`.
 
 ### C3. Back up the OpenBao key file (do this now)
@@ -296,8 +337,11 @@ sudo gaictl status
 
 - **Purpose:** shows the GAI version, whether OpenBao is unsealed, and every service with
   its state.
-- Expect: `OpenBao: unsealed`, and `running`/`healthy` for `openbao`, `postgres`, `valkey`,
-  `netbox`, `netbox-worker`, `batfish`, `opa`, `temporal`, `temporal-ui`, `keycloak`, and `caddy`.
+- **Expected:** `OpenBao: unsealed`, and `running` / `healthy` for all 19 services:
+  `openbao`, `postgres`, `valkey`, `netbox`, `netbox-worker`, `batfish`, `opa`, `temporal`,
+  `temporal-ui`, `keycloak`, `api`, `worker`, `caddy`, `prometheus`, `blackbox-exporter`,
+  `alertmanager`, `loki`, `alloy`, and `grafana`.
+- **If a service is restarting or stopped:** inspect its logs with `sudo gaictl logs <service>`.
 
 ### D2. Health check
 
@@ -305,8 +349,59 @@ sudo gaictl status
 sudo gaictl doctor
 ```
 
-- **Purpose:** runs every health check and prints `[ OK ]` or `FAILED` for each.
-- Expect: `All checks passed`.
+- **Purpose:** runs every platform check in `bin/gaictl` and prints `[ OK ]` or `FAILED` / `[WARN]` for each.
+- **Expected:** every check line below shows `[ OK ]`, ending with `[ OK ] All checks passed`:
+
+| Exact check line | What it verifies | If it shows `FAILED` (or `[WARN]`) |
+| --- | --- | --- |
+| `Docker daemon running` | Docker daemon responds (`docker info`) | Start Docker (`sudo systemctl start docker`) |
+| `OpenBao reachable` | OpenBao container accepts CLI requests | Check `sudo gaictl logs openbao` |
+| `OpenBao unsealed` | Secrets vault is unlocked | Run `sudo gaictl unseal` (enter unseal key in manual mode) |
+| `Stack secrets rendered` | `/run/gai/stack.env` exists and is non-empty | Run `sudo gaictl unseal` or `sudo gaictl start` |
+| `postgres healthy` | Postgres 16 + `pgvector` accepts queries (`pg_isready`) | Run `sudo gaictl logs postgres` |
+| `valkey healthy` | Valkey responds to authenticated `PING` | Run `sudo gaictl logs valkey` |
+| `netbox healthy` | NetBox web app responds (`http://localhost:8080/login/`) | Wait up to 15m on initial install; inspect `sudo gaictl logs netbox` |
+| `opa healthy` | OPA policy engine `/health` returns `200` | Run `sudo gaictl logs opa` |
+| `temporal healthy` | Temporal gRPC port `7233` is accepting connections | Run `sudo gaictl logs temporal` |
+| `temporal-ui healthy` | Temporal UI responds on `127.0.0.1:8080` | Run `sudo gaictl logs temporal-ui` |
+| `keycloak healthy` | Keycloak management `/health/ready` returns `200` | Run `sudo gaictl logs keycloak` |
+| `api healthy` | `gai-api` responds on `/api/v1/health` | Run `sudo gaictl logs api` |
+| `worker healthy` | `gai-worker` heartbeat file is younger than 30s | Inspect `sudo gaictl logs worker`, check `temporal`/`valkey` and `/run/gai/bao-worker.token` |
+| `caddy healthy` | Caddy admin config endpoint answers | Run `sudo gaictl logs caddy` |
+| `prometheus healthy` | Prometheus `/-/healthy` responds | Run `sudo gaictl logs prometheus` |
+| `blackbox-exporter healthy` | Blackbox Exporter `/-/healthy` responds | Run `sudo gaictl logs blackbox-exporter` |
+| `alertmanager healthy` | Alertmanager `/-/healthy` responds | Run `sudo gaictl logs alertmanager` |
+| `loki healthy` | Loki `/ready` responds | Run `sudo gaictl logs loki` |
+| `alloy healthy` | Alloy HTTP port `12345` is listening | Run `sudo gaictl logs alloy` |
+| `grafana healthy` | Grafana `/api/health` responds | Run `sudo gaictl logs grafana` |
+| `netbox-worker running` | NetBox `rqworker` container is running | Run `sudo gaictl logs netbox-worker` |
+| `batfish running` | Batfish container is running | Check `BATFISH_HEAP` and VM memory; inspect `sudo gaictl logs batfish` |
+| `GAI database at latest migration` | `alembic current` matches `(head)` | Re-run `sudo ./install.sh --upgrade` |
+| `API database account is least-privilege` | `gai_api` exists, has no superuser/DDL rights, and owns zero DB objects | Re-run `sudo ./install.sh --upgrade` to re-apply role and grants |
+| `Worker database account is least-privilege` | `gai_worker` exists, has no superuser/DDL rights, and owns zero DB objects | Re-run `sudo ./install.sh --upgrade` to re-apply role and grants |
+| `API OpenBao token is write-only (ticketing-* only)` | `/run/gai/bao-api-secret-write.token` allows only `create`/`update` on `secret/data/gai/creds/ticketing-*` and `deny` elsewhere | Run `sudo ./install.sh --upgrade` to refresh the OpenBao policy and token |
+| `Batfish answers a test question` | `pybatfish` can create/list a network on `batfish` | Check `sudo gaictl logs batfish` |
+| `NetBox API responds` | NetBox `/api/status/` returns `200` or DRF auth challenge | Wait for migrations to finish; run `sudo gaictl logs netbox` |
+| `HTTPS portal web shell responds` | Caddy serves React `<div id="root">` and valid `/config.json` on `GAI_PORTAL_HOST` | Run `sudo gaictl logs caddy` or `sudo ./install.sh --upgrade` |
+| `HTTPS netbox responds` | Caddy proxies HTTPS `https://<GAI_NETBOX_HOST>/login/` | Check `netbox` and `caddy` logs |
+| `HTTPS API readiness responds (/api/v1/ready)` | `api` reaches Postgres, Keycloak JWKS, and Temporal (`ok` for all three) | Check `sudo gaictl logs api` and verify `postgres`, `keycloak`, `temporal` are healthy |
+| `HTTP redirects to HTTPS` | HTTP `80` redirects (`301`/`308`) to `https://<GAI_PORTAL_HOST>/` | Check `sudo gaictl logs caddy` |
+| `Keycloak realm gai OIDC ready` | Realm `gai` discovery JSON matches `https://<GAI_AUTH_HOST>/realms/gai` | Check `keycloak` logs and `GAI_AUTH_HOST` in `gai.env` |
+| `Keycloak /admin/ and bypass probes blocked (403/404)` | Caddy blocks `/admin/`, `/realms/master/`, and path-traversal bypass probes | Re-run `sudo ./install.sh --upgrade` so `deploy/caddy/Caddyfile` is active |
+| `Keycloak roles: gai-doctor-probe gets none, gai-admin gets gai-admin` | Ungrouped user tokens get zero roles while `gai-admin` receives `gai-admin` | Re-run `sudo ./install.sh --upgrade` to re-sync Keycloak client scopes |
+| `NetBox isolated from temporal:7233 and opa:8181` | `netbox` cannot open TCP connections to `temporal` or `opa` | Re-run `sudo ./install.sh --upgrade`; verify `docker-compose.yml` networks were not altered |
+| `Temporal cluster healthy & namespace gai registered` | Temporal cluster health is OK and `gai` namespace exists | Check `sudo gaictl logs temporal`; re-run `sudo ./install.sh --upgrade` |
+| `OPA approval policy loaded & policy PUT refused` | OPA evaluates `gai/approval/allow` cleanly and blocks unauthenticated policy `PUT` (`401`/`403`) | Check `sudo gaictl logs opa` and `deploy/opa/` files |
+| `Audit-log chain verified in the last 26 h (gai-audit-chain-verify)` | `gai-audit-chain-verify.service` succeeded and anchor file is under 26h old | Run `sudo gaictl audit-verify` and inspect `journalctl -u gai-audit-chain-verify.service -n 25` |
+| `Prometheus ready (/-/ready)` | Prometheus answers `/-/ready` on `200` | Check `sudo gaictl logs prometheus` |
+| `Prometheus active targets all up` | Every Prometheus scrape job and Blackbox probe reports `up` | Check Grafana/Prometheus targets or `sudo gaictl logs <down-service>` |
+| `Loki ready (/ready)` | Loki log store answers `/ready` on `200` | Check `sudo gaictl logs loki` |
+| `HTTPS Grafana healthy & /metrics blocked externally` | `https://<GAI_GRAFANA_HOST>/api/health` is `ok` and external `https://<GAI_API_HOST>/metrics` returns `404` | Check `grafana` and `caddy` logs |
+| `Automated backups disabled: set GAI_BACKUP_AGE_RECIPIENT=age1...` | `[WARN]` shown (not a failure) when `GAI_BACKUP_AGE_RECIPIENT` is unset | Set `GAI_BACKUP_AGE_RECIPIENT=age1...` in `/etc/gai/gai.env` and run `sudo gaictl backup` when ready to enable backups |
+| `Encrypted backup succeeded within 26 h (gai-backup.timer)` | Shown when `GAI_BACKUP_AGE_RECIPIENT` is set: `backup.prom` shows success < 26h old | On a brand-new install, run `sudo gaictl backup` once to create the first snapshot; otherwise inspect `journalctl -u gai-backup.service` |
+| `PostgreSQL WAL archiving healthy (15-min RPO)` | Shown when `GAI_BACKUP_AGE_RECIPIENT` is set: `pg_stat_archiver` shows no stalled/failed archiving | Run `sudo gaictl backup-wal-check` and inspect `sudo gaictl logs postgres` |
+| `Final approver MFA check (all enrolled or none created yet)` | All `gai-senior`, `gai-principal`, `gai-hod` accounts have TOTP/WebAuthn enrolled (`[WARN]` lists missing usernames without failing) | Have named users complete first-login TOTP setup (or reset with `sudo gaictl user-reset <user>`) |
+| `Disk usage <n>%` | `/var/lib/docker` filesystem is below 85% full | If `FAILED` (`>= 85%`), free space or prune unused old images before backups/logs fill disk |
 
 ### D2a. Check the VM uses the company DNS servers
 
@@ -339,26 +434,28 @@ resolvectl query <an internal server name>
   `netplan apply` can drop your SSH session for a few seconds if the file has a mistake; run it
   from the VM console if you can.
 
-### D3. Resolve portal hostnames, trust the internal CA, and open NetBox / Portal
+### D3. Resolve portal hostnames, trust the internal CA, and open Portal / NetBox / Grafana
 
-NetBox and the new portal services sit behind Caddy HTTPS (`https://portal.<domain>`,
-`https://auth.<domain>`, `https://api.<domain>`, `https://netbox.<domain>`). Their raw internal
-ports stay on `127.0.0.1` on the VM.
+NetBox, Grafana, and the GAI portal services sit behind Caddy HTTPS (`https://portal.<domain>`,
+`https://auth.<domain>`, `https://api.<domain>`, `https://netbox.<domain>`, and
+`https://grafana.<domain>`). Raw ports stay on `127.0.0.1` on the VM.
 
 #### 1. Make your laptop resolve the `.internal` hostnames
 
 - **In production / shared lab:** create corporate DNS `A` records pointing `portal.gai.internal`,
-  `auth.gai.internal`, `api.gai.internal`, and `netbox.gai.internal` at the VM's LAN IP.
+  `auth.gai.internal`, `api.gai.internal`, `netbox.gai.internal`, and `grafana.gai.internal` at the VM's LAN IP.
 - **Quick test on an engineer's Windows PC:** run Notepad **as Administrator**, open
   `C:\Windows\System32\drivers\etc\hosts`, and add one line (use the VM's LAN IP):
 
   ```text
-  <vm-ip>  portal.gai.internal auth.gai.internal api.gai.internal netbox.gai.internal
+  <vm-ip>  portal.gai.internal auth.gai.internal api.gai.internal netbox.gai.internal grafana.gai.internal
   ```
 
   *(On Linux or macOS, add that same line to `/etc/hosts`.)*
 
 #### 2. Trust `/etc/gai/caddy-root.crt` (when `GAI_TLS_MODE=internal`)
+
+*(Skip this step if using `GAI_TLS_MODE=acme` or a corporate `GAI_TLS_MODE=custom` certificate already trusted by workstations.)*
 
 Copy `/etc/gai/caddy-root.crt` from the VM to your laptop (it is a public certificate, not a secret):
 
@@ -374,34 +471,59 @@ certutil -addstore -f "Root" .\caddy-root.crt
 
 - **Purpose:** lets Edge/Chrome/Firefox trust GAI's internal HTTPS certificates with zero browser warnings.
 - **Expected output:** `CertUtil: -addstore command completed successfully.`
-- **On Linux (Ubuntu):** copy `caddy-root.crt` to `/usr/local/share/ca-certificates/` and run `sudo update-ca-certificates`. On macOS: `sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain caddy-root.crt`.
+- **On Linux (Ubuntu):** copy `caddy-root.crt` to `/usr/local/share/ca-certificates/gai-caddy-root.crt` and run `sudo update-ca-certificates`. On macOS: `sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain caddy-root.crt`.
 
-#### 3. Open NetBox (and the Portal placeholder)
+#### 3. Open NetBox (and verify SSH tunnel option if `GAI_BIND_ADDR=127.0.0.1`)
 
 - **Via HTTPS (with `GAI_BIND_ADDR` set to your VM's LAN IP or `0.0.0.0`):** open
-  **https://netbox.gai.internal** (and **https://portal.gai.internal** for the placeholder).
-- **Via SSH tunnel (with `GAI_BIND_ADDR=127.0.0.1`):**
-
-On the VM, get the NetBox admin password (and break-glass portal `gai-admin` password):
+  **https://netbox.gai.internal**, **https://portal.gai.internal**, and **https://grafana.gai.internal**.
+- **Via SSH tunnel (with `GAI_BIND_ADDR=127.0.0.1`):** forward NetBox (`8000`) or Caddy (`8443:127.0.0.1:443`) from your **laptop** PowerShell window:
 
 ```bash
 sudo gaictl secret NETBOX_ADMIN_PASSWORD
-sudo gaictl secret GAI_ADMIN_PASSWORD
 ```
-
-On your **laptop**, in PowerShell:
 
 ```powershell
 ssh -L 8000:127.0.0.1:8000 <your-user>@<vm-ip>
 ```
 
-- **Purpose:** opens a normal SSH session and also forwards port 8000 on your laptop to
-  NetBox on the VM. Keep this window open while you use NetBox.
+- **Purpose:** prints NetBox's `admin` password (`secret NETBOX_ADMIN_PASSWORD`), then forwards local port `8000` over SSH to NetBox on the VM. Keep the PowerShell window open while using NetBox.
+- **Expected:** opening **http://localhost:8000** (or **https://netbox.gai.internal**) shows the NetBox login screen and signs in as `admin`.
+- **If it fails:** make sure `ssh -L` ran on your laptop (not inside the VM) and confirm `sudo gaictl status` shows `netbox` `healthy`.
 
-In your browser, go to **http://localhost:8000** (or **https://netbox.gai.internal** directly) and
-log in as `admin` with the password from above.
+### D4. Sign in as the first admin user (`gai-admin`) and create team accounts
 
-*(For managing portal users, MFA, and AD LDAPS tests, see [08 – Operate the GAI portal](08-operate-the-portal.md).)*
+During `install.sh` (`setup_keycloak`), GAI automatically creates one break-glass administrator account named **`gai-admin`** in Keycloak realm `gai` (if it does not already exist) and stores its 40-character initial password in OpenBao.
+
+1. Read the initial `gai-admin` password on the VM:
+
+   ```bash
+   sudo gaictl secret GAI_ADMIN_PASSWORD
+   ```
+
+   - **Purpose:** prints the generated initial password for the break-glass `gai-admin` user from OpenBao once on screen.
+   - **Expected:** one 40-character policy-compliant password string.
+   - **If it fails:** check OpenBao is unsealed (`sudo gaictl unseal`).
+
+2. Complete first sign-in and MFA enrolment in your browser:
+   - Open **https://portal.gai.internal** (or your `GAI_PORTAL_HOST`) and click **Sign in with Keycloak**.
+   - Enter username **`gai-admin`** and the password printed above.
+   - Keycloak immediately prompts for two one-time setup steps (`UPDATE_PASSWORD` and `CONFIGURE_TOTP`):
+     1. Set a permanent strong administrator password and store it in your password manager.
+     2. Scan the QR code with your authenticator app (such as Google Authenticator or Microsoft Authenticator) and enter the 6-digit code to enrol MFA.
+   - **Expected:** you land on the GAI Portal home page signed in as `gai-admin` (role badge **Admin**) and can open **System -> Admin -> External Integrations**.
+
+3. Create individual accounts for your engineers, approvers, and auditors with `gaictl user-add`:
+
+   ```bash
+   sudo gaictl user-add <username> --role <role> [--email <email>]
+   ```
+
+   - **Purpose:** creates a user in Keycloak realm `gai` (lowercase letters, digits, `.`, `_`, `-`), places them in `<role>` (`gai-engineer`, `gai-senior`, `gai-principal`, `gai-hod`, `gai-change-manager`, `gai-auditor`, or `gai-admin`), generates a 20-character temporary password, forces a password change on first login, and requires TOTP enrolment whenever `GAI_PORTAL_MFA=required` or `<role>` is a final approver (`gai-senior`, `gai-principal`, `gai-hod`).
+   - **Expected:** prints `Created user`, `Role`, `Email`, `Required actions`, and the `One-time password` once. Give the one-time password securely to the engineer (it is never saved in plain text).
+   - **If it fails:** verify OpenBao is unsealed, `keycloak` is healthy (`sudo gaictl status`), `<username>` already doesn't exist (`sudo gaictl user-list`), and `<role>` matches one of the seven `gai-*` roles.
+
+*(See [08 – Operate the GAI portal platform](08-operate-the-portal.md) for role permissions, MFA resets, certificate renewal, backups/restore, monitoring alerts, and connecting Jira Cloud.)*
 
 ### D3a. See OpenBao in a browser
 
@@ -478,10 +600,14 @@ sudo git pull
 sudo ./install.sh --upgrade
 ```
 
-- `git pull` downloads the new code.
-- `--upgrade` takes a backup first, then applies database changes, updates the
-  containers, updates the scripts' Python packages and the FCR job timers, and runs the health
-  check. Your `devices.toml` and `jobs.env` are kept as they are, with one exception below.
+- **Purpose:** `git pull` downloads the updated GAI code, and `sudo ./install.sh --upgrade` upgrades the running stack safely without deleting data volumes, `devices.toml`, or `jobs.env`.
+- **What `install.sh --upgrade` now does (in order):**
+  1. Ensures OpenBao is unsealed and generates any newly added secrets into OpenBao and `/run/gai/stack.env`.
+  2. **Pre-upgrade encrypted backup:** if `GAI_BACKUP_AGE_RECIPIENT` is set in `/etc/gai/gai.env`, runs `gai_backup_run` automatically before touching databases or services. If `GAI_BACKUP_AGE_RECIPIENT` is **not** set, prints `[WARN] Skipping pre-upgrade backup: GAI_BACKUP_AGE_RECIPIENT is not set in /etc/gai/gai.env.` and continues cleanly.
+  3. **Upgrades PostgreSQL once (~1 minute downtime on WAL setup):** on the first upgrade from an older Postgres image without `pgBackRest`, builds `gai-postgres:local` and restarts Postgres cleanly (keeping the exact same `postgres-data` volume and Postgres 16 major version — no `initdb`) to turn on `wal_level=replica` and 15-minute `archive_mode=on`. Expect about 1 minute of database downtime during that single restart before pre-upgrade backup runs.
+  4. **Builds GAI's images and pulls upstream images:** builds `gai-postgres`, `gai-tools`, `gai-api`, `gai-worker`, and `gai-caddy` locally (`--ignore-buildable` skips pulling those names from Docker Hub), pulls any updated pinned upstream images, runs Alembic + Temporal migrations, updates systemd timers, and finishes with `gaictl doctor`.
+- **Expected:** ends with `[ OK ] All checks passed` and `[ OK ] Upgrade complete`.
+- **If it fails:** inspect `/var/log/gai/install-*.log` or run `sudo gaictl doctor` and `sudo gaictl support-bundle`.
 
 **Upgrading to the portal stack (WP-10 T1) from an older release.** NetBox now listens only on
 the VM itself (`127.0.0.1:8000`); from your laptop you open it at `https://netbox.<domain>`. If

@@ -1,12 +1,12 @@
 # Operate the GAI portal platform
 
-This guide covers day-to-day checks, local user management, MFA policy switching, and
-Active Directory connection testing for the GAI portal platform stack (`caddy`, `keycloak`,
-`temporal`, `temporal-ui`, and `opa`).
+This guide covers day-to-day checks, portal user roles, MFA resets, certificate renewal,
+encrypted backups and restore drills, monitoring alerts, External Integrations (Jira Cloud),
+and CI supply-chain gates for the GAI portal platform.
 
 **Before you start:**
 - You have SSH access to the GAI VM with `sudo`.
-- GAI was installed or upgraded with WP-10 T1 (`portal`, `auth`, `api`, and `netbox` HTTPS).
+- GAI was installed or upgraded on WP-10 ([01 – Deploy GAI on a new VM](01-deploy-gai-on-a-new-vm.md)).
 
 ---
 
@@ -19,8 +19,10 @@ sudo gaictl status
 ```
 
 - **Purpose:** checks OpenBao seal status and lists every Docker service state.
-- **Expected:** `OpenBao: unsealed`, and `healthy` / `running` for `openbao`, `postgres`, `valkey`,
-  `netbox`, `netbox-worker`, `batfish`, `opa`, `temporal`, `temporal-ui`, `keycloak`, `api`, `worker`, and `caddy`.
+- **Expected:** `OpenBao: unsealed`, and `healthy` / `running` for all 19 services:
+  `openbao`, `postgres`, `valkey`, `netbox`, `netbox-worker`, `batfish`, `opa`, `temporal`,
+  `temporal-ui`, `keycloak`, `api`, `worker`, `caddy`, `prometheus`, `blackbox-exporter`,
+  `alertmanager`, `loki`, `alloy`, and `grafana`.
 - **If it fails:** if `OpenBao: SEALED`, run `sudo gaictl unseal` then `sudo gaictl start`. For any
   unhealthy service, check its logs with `sudo gaictl logs <service>`.
 
@@ -30,214 +32,244 @@ sudo gaictl status
 sudo gaictl doctor
 ```
 
-- **Purpose:** verifies every database, least-privilege `gai_api` and `gai_worker` database accounts, HTTPS portal web shell (`/` and `/config.json`), HTTPS endpoints, HTTP-to-HTTPS redirect, Keycloak realm `gai`
-  OIDC metadata, `/admin/` and path-bypass blocks on public `auth`, zero roles for the ungrouped
-  probe user `gai-doctor-probe`, final-approver MFA warnings, NetBox network isolation from
-  `temporal:7233` and `opa:8181`, Temporal namespace `gai`, and OPA policy/authorization rules.
-- **Expected:** every line prints `[ OK ]` (including `API database account is least-privilege`, `Worker database account is least-privilege`, `worker healthy`, and `HTTPS portal web shell responds`), ending with `All checks passed`. A `[WARN]` on a
-  final approver without MFA is advisory until that user completes their next login and TOTP setup.
+- **Purpose:** verifies every container, least-privilege `gai_api` and `gai_worker` database
+  accounts, the API's write-only OpenBao token (`ticketing-*` only), HTTPS portal web shell
+  (`/` and `/config.json`), NetBox/Grafana/API HTTPS endpoints, HTTP-to-HTTPS redirect, Keycloak
+  realm `gai` OIDC, `/admin/` and path-bypass blocks, role scopes, NetBox network isolation,
+  Temporal namespace `gai`, OPA policy rules, audit-log verification age, Prometheus/Loki/Grafana
+  health, encrypted backup/WAL freshness, final-approver MFA status, and disk usage.
+- **Expected:** every check line prints `[ OK ]`, ending with `All checks passed`.
+  Advisory `[WARN]` lines may appear if automated backups are disabled (`GAI_BACKUP_AGE_RECIPIENT`
+  unset) or if a final approver has not yet completed first-login TOTP setup.
 - **If it fails:**
-  - If `API database account is least-privilege <-- FAILED` or `Worker database account is least-privilege <-- FAILED`: run `sudo ./install.sh --upgrade` to restore the `gai_api` / `gai_worker` role attributes and re-apply migration grants, and verify zero object ownership (`sudo docker exec gai-postgres-1 psql -U postgres -d gai -c '\du gai_api gai_worker'`).
-  - If `worker healthy <-- FAILED`: inspect `sudo gaictl logs worker`, confirm `temporal` and `valkey` are healthy, confirm `/run/gai/bao-worker.token` exists (`sudo gaictl start` re-renders `/run/gai`), and note that live step streams on Valkey (`gai:run:<id>` prefix) are real-time Pub/Sub only without replay until WP-11.
-  - For any other `FAILED` line: inspect `sudo gaictl logs <service>` and capture diagnostics with `sudo gaictl support-bundle` (all secrets automatically redacted).
+  - `API database account is least-privilege <-- FAILED` or `Worker database account is least-privilege <-- FAILED`:
+    run `sudo ./install.sh --upgrade` to restore the `gai_api` / `gai_worker` attributes and grants.
+  - `worker healthy <-- FAILED`: inspect `sudo gaictl logs worker`, confirm `temporal` and `valkey`
+    are healthy, and ensure `/run/gai/bao-worker.token` exists (`sudo gaictl start` re-renders `/run/gai`).
+    Note that live step streams on Valkey (`gai:run:<id>`) use Pub/Sub without replay until WP-11.
+  - `Encrypted backup succeeded within 26 h <-- FAILED` on a newly installed VM with
+    `GAI_BACKUP_AGE_RECIPIENT` set: run `sudo gaictl backup` once to create the initial snapshot.
+  - For any other `FAILED` line: inspect `sudo gaictl logs <service>` and collect diagnostics with
+    `sudo gaictl support-bundle` (all secrets are automatically removed).
 
 ### A3. Check the GAI API liveness (`/api/v1/health`) and readiness (`/api/v1/ready`)
 
-1. Check that the API process is alive through Caddy HTTPS:
+1. Check that the API HTTP process is answering through Caddy HTTPS:
 
 ```bash
 curl -fsS --cacert /etc/gai/caddy-root.crt --resolve api.gai.internal:443:127.0.0.1 \
   https://api.gai.internal/api/v1/health
 ```
 
-- **Purpose:** asks the `api` container via Caddy whether the FastAPI HTTP process is answering requests. If you set custom `GAI_API_HOST` or `GAI_BIND_ADDR` in `/etc/gai/gai.env`, replace `api.gai.internal` with your configured API host. If using ACME/custom TLS, omit `--cacert /etc/gai/caddy-root.crt`.
-- **Expected:** HTTP `200` and JSON output:
-  ```json
-  {"status":"ok"}
-  ```
-- **If it fails:** check whether `api` and `caddy` containers are running (`sudo gaictl status`), inspect API logs (`sudo gaictl logs api`), and confirm `caddy-root.crt` exists when `GAI_TLS_MODE=internal`.
+- **Purpose:** verifies the FastAPI container (`api`) answers requests through Caddy TLS. Replace
+  `api.gai.internal` with your configured `GAI_API_HOST`, and omit `--cacert /etc/gai/caddy-root.crt`
+  if using `acme` or trusted `custom` certificates.
+- **Expected:** HTTP `200` and `{"status":"ok"}`.
+- **If it fails:** check `sudo gaictl status`, inspect `sudo gaictl logs api`, and verify
+  `/etc/gai/caddy-root.crt` exists in `internal` TLS mode.
 
-2. Check that the API can reach Postgres, Keycloak, and Temporal (`/api/v1/ready`):
+2. Check live API connectivity to Postgres, Keycloak, and Temporal (`/api/v1/ready`):
 
 ```bash
 curl -sS --cacert /etc/gai/caddy-root.crt --resolve api.gai.internal:443:127.0.0.1 \
   -w '\nHTTP %{http_code}\n' https://api.gai.internal/api/v1/ready
 ```
 
-- **Purpose:** tests live connectivity from inside the `api` container to Postgres (`database`), Keycloak's signing-key endpoint (`keycloak`), and Temporal's workflow server (`temporal`). Note the response reports only `"ok"` or `"fail"` per component without exposing hostnames, passwords, or versions. The API remembers the answer for 5 seconds, so after fixing a component wait 5 seconds before checking again.
-- **Expected:** HTTP `200` with JSON:
-  ```json
-  {"status":"ok","checks":{"database":"ok","keycloak":"ok","temporal":"ok"}}
-  ```
-- **If it fails (HTTP `503` with `"status":"degraded"`):** look at which component shows `"fail"`:
-  - `"database":"fail"` → check `sudo gaictl status`, confirm OpenBao is unsealed (`sudo gaictl unseal`), and inspect `sudo gaictl logs postgres` and `sudo gaictl logs api`.
-  - `"keycloak":"fail"` → verify Keycloak is healthy (`sudo gaictl logs keycloak`), then re-run `sudo gaictl doctor`.
-  - `"temporal":"fail"` → verify Temporal is healthy (`sudo gaictl logs temporal`), then re-run `sudo gaictl doctor`.
+- **Purpose:** confirms the `api` container reaches Postgres (`database`), Keycloak signing keys
+  (`keycloak`), and Temporal (`temporal`). The response is cached for 5 seconds, so wait 5 seconds
+  after fixing a service before re-testing.
+- **Expected:** HTTP `200` with `{"status":"ok","checks":{"database":"ok","keycloak":"ok","temporal":"ok"}}`.
+- **If it fails (HTTP `503`):** inspect `sudo gaictl logs <component>` for whichever entry shows `"fail"`.
 
 ### A4. Check the portal web shell (`/` and `/config.json`)
 
-1. Verify that Caddy serves the compiled React web shell and its non-secret runtime configuration:
+1. Confirm Caddy serves `/config.json` with zero secrets:
 
 ```bash
 curl -fsS --cacert /etc/gai/caddy-root.crt --resolve portal.gai.internal:443:127.0.0.1 \
   https://portal.gai.internal/config.json
 ```
 
-- **Purpose:** confirms Caddy serves `/config.json` (generated from `/etc/gai/gai.env` with `authHost`, `apiHost`, `clientId`, `envLabel`, and `version`, containing zero secrets) so the browser knows where to reach Keycloak and the API.
-- **Expected:** HTTP `200` with JSON similar to:
-  ```json
-  {"authHost":"auth.gai.internal","apiHost":"api.gai.internal","clientId":"gai-portal","envLabel":"LAB","version":"0.1.0"}
-  ```
-- **If it fails:** verify `caddy` is healthy (`sudo gaictl status`), check `sudo gaictl logs caddy`, or re-run `sudo gaictl restart caddy` (or `sudo ./install.sh --upgrade`) to re-render `/run/gai/portal-config.json`.
+- **Purpose:** verifies `/run/gai/portal-config.json` points the browser at your `auth`, `api`,
+  `envLabel`, and version.
+- **Expected:** JSON containing `"clientId":"gai-portal"`, `"authHost"`, and `"apiHost"`.
+- **If it fails:** check `sudo gaictl logs caddy` or run `sudo gaictl restart caddy`.
 
-2. Confirm the portal HTML entry page loads over HTTPS:
+2. Confirm the web shell HTML and Content-Security-Policy header load over HTTPS:
 
 ```bash
 curl -fsS --cacert /etc/gai/caddy-root.crt --resolve portal.gai.internal:443:127.0.0.1 \
   https://portal.gai.internal/ | grep -o '<title>.*</title>'
-```
-
-- **Purpose:** verifies Caddy is serving the built React application from `/srv/portal` over TLS.
-- **Expected:** `<title>GAI Portal</title>`.
-- **If it fails:** rebuild and restart Caddy via `sudo ./install.sh --upgrade`, then check `sudo gaictl logs caddy`.
-
-3. Check the browser security policy (Content-Security-Policy) that Caddy sends with the portal:
-
-```bash
 curl -fsS -o /dev/null -D - --cacert /etc/gai/caddy-root.crt --resolve portal.gai.internal:443:127.0.0.1 \
   https://portal.gai.internal/ | grep -i '^content-security-policy'
 ```
 
-- **Purpose:** the policy tells the browser to run only GAI's own script files. That blocks injected
-  scripts, which are the main danger. Inline styles are allowed, because the portal's pop-up dialogs
-  add small `<style>` blocks while they are open. Styles cannot run code.
-- **Expected:** one line that contains `script-src 'self';` and `style-src 'self' 'unsafe-inline';`.
-- **If it fails:** a missing line means Caddy is not using the shipped `deploy/caddy/Caddyfile`.
-  Run `sudo ./install.sh --upgrade`. If dialogs look broken and the browser console (F12) shows
-  "Content Security Policy" errors, send `sudo gaictl support-bundle` to the GAI maintainers.
+- **Purpose:** verifies Caddy serves the React app (`<title>GAI Portal</title>`) and enforces
+  `script-src 'self'` while allowing `style-src 'self' 'unsafe-inline'` for dialog overlays.
+- **Expected:** `<title>GAI Portal</title>` followed by the CSP header line.
+- **If it fails:** run `sudo ./install.sh --upgrade` to redeploy Caddy and its built web assets.
 
 ---
 
-## Part B: Manage local portal users
+## Part B: Users and roles
 
-Keycloak stores local users until you connect corporate Active Directory over LDAPS. Seven groups
-exist: `gai-engineer`, `gai-senior`, `gai-principal`, `gai-hod`, `gai-change-manager`,
-`gai-auditor`, and `gai-admin`. Members of `gai-senior`, `gai-principal`, and `gai-hod` carry the
-`final-approver` permission and **always** require TOTP enrollment.
+Local users live in Keycloak realm `gai` until corporate AD federation is turned on.
 
-### B1. Create a user (`gaictl user-add`)
+### B1. What each `gai-*` role can do
+
+Every account belongs to one role group in Keycloak (ungrouped users receive zero permissions):
+
+| Role | Display label | What this role can do |
+| --- | --- | --- |
+| `gai-engineer` | Engineer | Read/submit/analyse FCRs, peer-review plans (`fcr.review`), sign routine PIRs (`pir.sign`), run flow checks, read/sync NetBox IPAM, and trigger device discovery/backups |
+| `gai-senior` | Senior | All `gai-engineer` permissions plus `final-approver` authority (`fcr.final_approve`), urgent approvals/PIR sign-offs, backup schedule management, show-set management, and viewing GAI defects (TOTP MFA always mandatory) |
+| `gai-principal` | Principal | All `gai-engineer` permissions plus `final-approver` authority (`fcr.final_approve`), urgent approvals/PIR sign-offs, backup schedules, show sets, and GAI defects (TOTP MFA always mandatory) |
+| `gai-hod` | HOD | All `gai-engineer` permissions plus `final-approver` authority (`fcr.final_approve`), urgent approvals/PIR sign-offs, backup schedules, show sets, and GAI defects (TOTP MFA always mandatory) |
+| `gai-change-manager` | Change manager | View FCRs, devices, and IPAM read-only, plus manage the change calendar, reschedule windows, and manage freeze periods (cannot peer-review, final-approve, or run device changes) |
+| `gai-auditor` | Auditor | Strictly read-only across FCRs, schedules, devices, IPAM, defects, tamper-evident audit logs (with export), admin settings/integrations, and Grafana `Viewer` dashboards (cannot edit or run changes) |
+| `gai-admin` | Admin | Manage portal users/roles, settings, kill switch, External Integrations (including step-up MFA protected Jira credentials), view FCRs/devices/IPAM/audit read-only, and Grafana `Admin` dashboards (cannot peer-review or final-approve FCRs) |
+
+### B2. Create a user (`gaictl user-add`)
 
 ```bash
 sudo gaictl user-add <username> --role <role> [--email <email>]
 ```
 
-- **Purpose:** creates a user in realm `gai`, assigns their role group, sets a 20-character
-  policy-compliant temporary password, requires password change (`UPDATE_PASSWORD`) at first login,
-  and requires TOTP (`CONFIGURE_TOTP`) when `GAI_PORTAL_MFA=required` or for any final-approver role.
-  Omitting `--email` leaves the email field empty.
-- **Expected:** prints `Created user`, `Role`, `Email`, `Required actions`, and the `One-time password` once.
-  Share the one-time password securely with the user; GAI never saves it in plain text.
-- **If it fails:** check the username uses only lowercase letters, digits, `.`, `_`, `-` starting with
-  a letter or digit, and `<role>` is one of the 7 GAI roles.
+- **Purpose:** creates a user in realm `gai`, assigns `<role>`, sets a 20-character temporary
+  password, requires password change (`UPDATE_PASSWORD`) at first sign-in, and requires TOTP
+  (`CONFIGURE_TOTP`) when `GAI_PORTAL_MFA=required` or `<role>` is a final approver (`gai-senior`,
+  `gai-principal`, `gai-hod`).
+- **Expected:** prints `Created user`, `Role`, `Email`, `Required actions`, and the `One-time password`
+  once. Share it over a secure channel; it is never saved in plain text.
+- **If it fails:** use only lowercase letters, digits, `.`, `_`, `-` starting with a letter or
+  digit, confirm `<username>` does not already exist, and check `<role>` against the table in B1.
 
-### B2. List users (`gaictl user-list`)
+### B3. List users (`gaictl user-list`)
 
 ```bash
 sudo gaictl user-list
 sudo gaictl user-list --json
 ```
 
-- **Purpose:** shows every portal user, email, enabled flag, assigned roles, whether TOTP/WebAuthn
-  is enrolled, and pending required actions (`--json` outputs machine-readable JSON).
-- **Expected:** formatted table (or JSON array) excluding the internal `gai-doctor-probe` account.
+- **Purpose:** lists every user, email, enabled flag, assigned role, MFA enrolment (`yes`/`no`),
+  and pending required actions (`--json` prints JSON).
+- **Expected:** formatted user table (excluding internal `gai-doctor-probe`).
 - **If it fails:** verify `keycloak` and `openbao` are healthy with `sudo gaictl status`.
 
-### B3. Disable a user and revoke active sessions (`gaictl user-disable`)
+### B4. Disable a user and end all sessions (`gaictl user-disable`)
 
 ```bash
 sudo gaictl user-disable <username>
 ```
 
-- **Purpose:** sets `enabled=false` in Keycloak, terminates every active Keycloak SSO session
-  immediately, and verifies zero sessions remain. Access tokens expire within 5 minutes.
+- **Purpose:** sets `enabled=false` in Keycloak and terminates every active session immediately
+  (short-lived access tokens expire within 5 minutes).
 - **Expected:** `[ OK ] Disabled <username> and ended all active sessions.`
-- **If it fails:** check the exact spelling with `sudo gaictl user-list`.
+- **If it fails:** check exact username spelling with `sudo gaictl user-list`.
 
-### B4. Reset password and MFA (`gaictl user-reset`)
-
-```bash
-sudo gaictl user-reset <username>
-```
-
-- **Purpose:** removes all enrolled TOTP/WebAuthn credentials (for a lost authenticator), sets a new
-  temporary one-time password, re-applies `UPDATE_PASSWORD` (and `CONFIGURE_TOTP` if required by
-  policy or final-approver role), and ends all active sessions.
-- **Expected:** prints `Reset user`, `Cleared MFA creds`, `Required actions`, and the new
-  `One-time password` once.
-- **If it fails:** confirm the user exists via `sudo gaictl user-list`.
-
-### B5. Break-glass `gai-admin` password
+### B5. Break-glass `gai-admin` initial password
 
 ```bash
 sudo gaictl secret GAI_ADMIN_PASSWORD
 ```
 
-- **Purpose:** prints the initial break-glass password generated for the `gai-admin` local user
-  (who must change password and enroll TOTP on first sign-in).
-- **Expected:** prints the 40-character initial password once on stdout.
-- **If it fails:** ensure OpenBao is unsealed (`sudo gaictl unseal`).
+- **Purpose:** prints the initial 40-character password generated for break-glass `gai-admin`.
+- **Expected:** prints the password once; the first sign-in immediately forces a password change
+  and TOTP MFA setup.
+- **If it fails:** unseal OpenBao first (`sudo gaictl unseal`).
 
 ---
 
-## Part C: Switch MFA to mandatory before production
+## Part C: MFA reset and mandatory MFA
 
-In `/etc/gai/gai.env`, set:
+### C1. Reset a user's MFA authenticator and password (`gaictl user-reset`)
+
+```bash
+sudo gaictl user-reset <username>
+```
+
+- **Purpose:** deletes all enrolled TOTP/WebAuthn authenticators for `<username>` (for example,
+  when a phone is lost or replaced), generates a fresh 20-character one-time password, forces
+  `UPDATE_PASSWORD` (and `CONFIGURE_TOTP` if `GAI_PORTAL_MFA=required` or the user holds a
+  final-approver role), and logs out every active browser session.
+- **Expected:** prints `Reset user`, `Cleared MFA creds`, `Required actions`, and the new
+  `One-time password` once.
+- **If it fails:** verify `<username>` exists in `sudo gaictl user-list` and `keycloak` is running.
+
+### C2. Switch MFA to mandatory (`GAI_PORTAL_MFA=required`)
+
+Before moving from lab to production, edit `/etc/gai/gai.env` and set:
 
 ```ini
 GAI_PORTAL_MFA=required
 ```
 
-Then run:
+Then apply it:
 
 ```bash
 sudo ./install.sh --upgrade
 ```
 
-- **Purpose:** configures Keycloak so `CONFIGURE_TOTP` is a default required action for every new
-  and existing user in realm `gai`, and re-applies `CONFIGURE_TOTP` to any final-approver lacking a
-  second factor.
-- **Expected:** `install.sh` completes with `[ OK ] Upgrade complete` and `All checks passed`.
-- **If it fails:** check `/var/log/gai/install-*.log` and `sudo gaictl logs keycloak`.
+- **Purpose:** configures Keycloak so `CONFIGURE_TOTP` is a default required action across realm
+  `gai`, ensures every final approver (`gai-senior`, `gai-principal`, `gai-hod`) without MFA has
+  `CONFIGURE_TOTP` pending, and leaves `Final approver MFA check` in `gaictl doctor`.
+- **Expected:** finishes with `[ OK ] All checks passed` and `[ OK ] Upgrade complete`.
+- **If it fails:** inspect `/var/log/gai/install-*.log` and `sudo gaictl logs keycloak`.
 
 ---
 
-## Part D: Test Active Directory (LDAPS) without enabling it
+## Part D: Certificates and TLS renewal
 
-1. Edit `/etc/gai/gai.env` and set `GAI_AD_URL=ldaps://<dc>:636`, `GAI_AD_BASE_DN`, and `GAI_AD_BIND_DN`.
-2. Store the LDAP bind service-account password in OpenBao (never in `gai.env`):
+GAI's HTTPS endpoints (`portal`, `auth`, `api`, `netbox`, `grafana`) use Caddy according to
+`GAI_TLS_MODE` in `/etc/gai/gai.env`:
+
+### D1. How renewal works in each TLS mode
+
+| `GAI_TLS_MODE` | How certificates renew | Operator action |
+| --- | --- | --- |
+| `internal` | Caddy uses its own local root CA (saved at `gai_caddy-data`) and automatically renews short-lived leaf certificates inside the container before expiry | None on the VM once workstations trust `/etc/gai/caddy-root.crt` |
+| `acme` | Caddy automatically renews via your ACME CA (`Let's Encrypt` or `GAI_ACME_CA`) well before expiry, provided ports `80`/`443` and DNS stay reachable | Watch for `GaiCertificateExpiringSoon`; inspect `sudo gaictl logs caddy` if ACME challenges fail |
+| `custom` | Managed externally by your PKI team (no auto-renewal) | Replace `/etc/gai/tls/fullchain.pem` and `/etc/gai/tls/privkey.pem` before expiry and reload via `--upgrade` (see D2) |
+
+Check live certificate expiry dates anytime with `openssl`:
 
 ```bash
-sudo gaictl cred-put ldap-bind
+openssl s_client -connect 127.0.0.1:443 -servername portal.gai.internal </dev/null 2>/dev/null \
+  | openssl x509 -noout -subject -dates
 ```
 
-3. Run the non-mutating LDAPS check:
+- **Purpose:** connects to Caddy locally with SNI `portal.gai.internal` (replace with your
+  `GAI_PORTAL_HOST`) and prints the certificate subject and `notBefore`/`notAfter` dates.
+- **Expected:** valid `notAfter` date in the future (> 14 days so `GaiCertificateExpiringSoon` stays clear).
+- **If it fails:** check `sudo gaictl status` to confirm `caddy` is healthy.
+
+### D2. Replace a custom certificate (`GAI_TLS_MODE=custom`)
+
+When your corporate PKI issues a renewed SAN/wildcard certificate covering `portal`, `auth`,
+`api`, `netbox`, and `grafana`:
 
 ```bash
-sudo gaictl ldap-test [<username>]
+sudo install -d -m 700 /etc/gai/tls
+sudo install -m 644 /path/to/new-fullchain.pem /etc/gai/tls/fullchain.pem
+sudo install -m 600 /path/to/new-privkey.pem /etc/gai/tls/privkey.pem
+sudo ./install.sh --upgrade
 ```
 
-- **Purpose:** tests TLS certificate trust, TCP/LDAPS connectivity, and bind authentication via
-  Keycloak without enabling the `ad-ldaps` user federation provider.
-- **Expected:** `[ OK ] LDAPS connection & TLS trust succeeded` and `[ OK ] LDAPS bind succeeded`.
-- **If it fails:** confirm the AD domain controller port `636` is reachable from the VM, its TLS
-  certificate chain is trusted, and `GAI_AD_BIND_DN` + `ldap-bind` password match.
+- **Purpose:** installs the new PEM chain (`0644`) and private key (`0600`) under `/etc/gai/tls/`,
+  then re-renders `/run/gai/custom-tls/` and reloads Caddy cleanly (with pre-upgrade backup and
+  full `gaictl doctor` verification).
+- **Expected:** `[ OK ] All checks passed`, `[ OK ] Upgrade complete`, and `GaiCertificateExpiringSoon` clears within 1–2 minutes.
+- **If it fails:** verify `fullchain.pem` includes intermediates and matches `privkey.pem`, and confirm
+  `GAI_TLS_MODE=custom` in `/etc/gai/gai.env`.
 
 ---
 
-## Part E: Reach Temporal UI and Keycloak break-glass console
+## Part E: Reach admin consoles and test Active Directory (LDAPS)
 
-Both administration interfaces bind only to `127.0.0.1` on the VM (`/admin/` and `/realms/master/`
-are blocked with `403` on the public `https://auth.<domain>` host). Forward them over SSH from your laptop:
+### E1. Temporal UI and Keycloak master console
+
+Both admin UIs listen on `127.0.0.1` only (`/admin/` and `/realms/master/` are blocked with
+`403` on public `https://auth.<domain>`). Forward them from your **laptop** PowerShell window:
 
 ```powershell
 # Temporal UI: http://localhost:8088
@@ -247,8 +279,29 @@ ssh -L 8088:127.0.0.1:8088 <your-user>@<vm-ip>
 ssh -L 8089:127.0.0.1:8089 <your-user>@<vm-ip>
 ```
 
-- **Keycloak master `admin` password:** `sudo gaictl secret KEYCLOAK_ADMIN_PASSWORD`
-- **If a tunnel fails:** make sure you ran `ssh -L ...` on your laptop (not inside the VM shell).
+- **Purpose:** opens encrypted SSH port forwards for read-only workflow inspection or break-glass Keycloak admin access (`sudo gaictl secret KEYCLOAK_ADMIN_PASSWORD`).
+- **Expected:** `localhost:8088` opens Temporal UI; `localhost:8089/admin/master/console/` opens Keycloak master console.
+- **If it fails:** run `ssh -L` from your laptop, not from an SSH session already on the VM.
+
+### E2. Test Active Directory (LDAPS) without enabling federation
+
+1. Set `GAI_AD_URL=ldaps://<dc>:636`, `GAI_AD_BASE_DN`, and `GAI_AD_BIND_DN` in `/etc/gai/gai.env`.
+2. Save the service-account bind password in OpenBao:
+
+```bash
+sudo gaictl cred-put ldap-bind
+```
+
+3. Run the non-mutating LDAPS check:
+
+```bash
+sudo gaictl ldap-test
+```
+
+- **Purpose:** tests TLS certificate trust, TCP/636 connectivity, and simple bind authentication
+  through Keycloak without enabling AD federation.
+- **Expected:** `[ OK ] LDAPS connection & TLS trust succeeded` and `[ OK ] LDAPS bind succeeded`.
+- **If it fails:** verify TCP `636` reachability, AD DC certificate trust, and `GAI_AD_BIND_DN` / password.
 
 ---
 
@@ -355,10 +408,6 @@ sudo update-ca-certificates
 
 ### F3. Full restore onto a fresh VM (with optional PITR `--until`)
 
-1. Install the platform on the fresh VM with `sudo ./install.sh --config gai.env`, then copy the whole
-   `GAI_BACKUP_DIR` (`snapshots/` and `pgbackrest/`) and temporarily place your offline `gai-backup.key`
-   file cleanly accessible only to root (remove the key file again once restore finishes):
-
 ```bash
 sudo gaictl restore /var/lib/gai/backups/snapshots/<timestamp> --identity /root/gai-backup.key
 # Optional Point-in-Time Recovery to recover changes up to a specific UTC timestamp (RPO <= 15m):
@@ -372,46 +421,42 @@ sudo gaictl restore /var/lib/gai/backups/snapshots/<timestamp> --identity /root/
   token in manual-unseal mode), NetBox volumes (`netbox-media`, `netbox-reports`, `netbox-scripts`),
   Caddy TLS CA, and `/var/lib/gai-jobs/output`; restarts the stack; and runs `gaictl audit-verify`
   and `gaictl doctor`.
-- **Expected:** `[ OK ] Restore complete` followed by `All checks passed` and a printed list of every restored artefact. Delete `/root/gai-backup.key` from the VM immediately afterwards.
+- **Expected:** `[ OK ] Restore complete` followed by `All checks passed` and a printed list of every restored artefact. Delete `/root/gai-backup.key` from the VM immediately afterwards (`sudo shred -u /root/gai-backup.key`).
 - **If it fails:** wrong identity keys and tampered archives abort safely during pre-flight without touching running data. If `OpenBao` is in manual-unseal mode, make sure you enter the **source** VM's unseal key and root token when prompted.
 
----
+### F4. Restore drill checklist on a second VM (WP-10 T10 step 4)
 
-## Part G: External Integrations and Connect Jira Cloud
+Use this checklist whenever drilling disaster recovery onto a second VM (from a scheduled nightly
+backup or a pre-upgrade snapshot):
 
-Portal administrators (`gai-admin`) configure external systems under **System -> Admin -> External Integrations**
-(`/system/admin/integrations`). Auditors (`gai-auditor`) have strictly read-only visibility across all five integration groups
-(`Ticketing`, `Directory / Identity`, `Notifications`, `Security / SIEM`, and `IPAM / Source of truth`).
-
-### G1. Write-only credential boundary
-
-- Jira API tokens are sent over HTTPS with an active step-up MFA confirmation (`gai-step-up`).
-- `gai-api` writes credentials write-only to OpenBao at `secret/data/gai/creds/ticketing-*` using `/run/gai/bao-api-secret-write.token`
-  (`deploy/openbao/gai-api-secret-write.hcl`: `create` and `update` capabilities only).
-- Check scripts run inside `gai-worker`, read secrets through `gai.secrets.get()`, and record sanitized step outcomes into
-  `gai.integration_checks` as `gai_worker`. Sample-ticket preview values travel only as transient Valkey SSE events and are never stored.
-- Verify the API write-only policy anytime with `sudo gaictl doctor` (`API OpenBao token is write-only (ticketing-* only)`).
-
-### G2. Connect Jira Cloud
-
-1. Sign in as a `gai-admin` user, open **System -> Admin -> External Integrations**, and click **Configure** on **Jira Cloud**.
-2. Enter the **Jira Cloud site URL** (`https://<tenant>.atlassian.net` or a host explicitly listed in `GAI_JIRA_ALLOWED_HOSTS` inside `/etc/gai/gai.env`), choose **Classic** or **Scoped** API token, enter the service account email and token, and optionally set the expiry date. Saving credentials or changing the site URL triggers step-up MFA.
-3. Click **Refresh fields** (`jira-fields-collect.py`) to populate project issue types, workflow statuses, and Jira custom fields, then map each neutral GAI FCR field (`source`, `destination`, `ports`, etc.) to its compatible Jira field.
-4. Enter an optional **Sample ticket key** and click **Run check** (`jira-connection-check.py`). Steps 1–8 stream live over SSE.
-5. Once Step 1–6 pass (missing WP-13 permissions in Step 8 warn without blocking Release 1 checkouts), click **Enable** (step-up MFA protected). Any future save or token replacement bumps `version` and resets `enabled = false` until a fresh check passes.
-
-### G3. Offline CLI verification (engineers & lab)
-
-```bash
-scripts/jira-connection-check.py --input /tmp/jira-nonsecret.json --credential-ref ticketing-jira-cloud-main --json
-scripts/jira-fields-collect.py --input /tmp/jira-nonsecret.json --credential-ref ticketing-jira-cloud-main --json
-```
+1. **Install the second VM cleanly:** follow [01 – Deploy GAI on a new VM](01-deploy-gai-on-a-new-vm.md)
+   with the same `GAI_DOMAIN`, `GAI_TLS_MODE`, and `GAI_BACKUP_DIR` (`/var/lib/gai/backups`).
+2. **Copy backup storage and stage the private key temporarily:** copy the **entire** `GAI_BACKUP_DIR`
+   (both `snapshots/<timestamp>/` and `pgbackrest/`) onto `/var/lib/gai/backups/` on the second VM,
+   and copy your offline `gai-backup.key` to `/root/gai-backup.key` (`sudo chmod 600 /root/gai-backup.key`).
+3. **Run the restore:**
+   ```bash
+   sudo gaictl restore /var/lib/gai/backups/snapshots/<timestamp> --identity /root/gai-backup.key --yes
+   ```
+   - **Purpose:** restores all databases (including Keycloak users/MFA, NetBox, Temporal, and GAI audit logs), OpenBao Raft secrets, NetBox media/reports/scripts, Caddy internal CA, and `/var/lib/gai-jobs/output`.
+   - **Expected:** `[ OK ] Restore complete` and `[ OK ] All checks passed`.
+   - **If it fails:** verify both `snapshots/<timestamp>/` and `pgbackrest/` are present under `GAI_BACKUP_DIR` and confirm `/root/gai-backup.key` matches the snapshot's recipient.
+4. **Verify after restore (all four checks must pass):**
+   - **Portal sign-in:** open `https://<GAI_PORTAL_HOST>` in a browser (update `/etc/hosts` or DNS to point to the second VM) and sign in with an existing engineer account + enrolled TOTP code (`sudo gaictl user-list` confirms users and MFA state).
+   - **Audit hash-chain:** run `sudo gaictl audit-verify` and confirm `[ OK ]` / `"audit_chain_verify_ok": true` from row 1 to head.
+   - **NetBox IPAM data:** run `/var/lib/gai-jobs/venv/bin/python scripts/netbox-ip-address-check.py --ip <known-subnet-ip>` or sign in at `https://<GAI_NETBOX_HOST>` to verify restored prefixes, devices, and media exist.
+   - **Platform health:** run `sudo gaictl doctor` and confirm `[ OK ] All checks passed` (all 19 services, least-privilege DB accounts, write-only OpenBao token, and Prometheus/Loki/Grafana checks).
+5. **Remove the private identity key from the second VM:**
+   ```bash
+   sudo shred -u /root/gai-backup.key
+   ```
+   - **Purpose:** ensures the offline `age` identity does not stay behind on the restored VM.
 
 ---
 
-## Part H: Observability, Grafana, Logs, and Alerts (WP-10 T5)
+## Part G: Monitoring, Grafana, Logs, and Alerts
 
-### H1. Opening Grafana & OIDC access rules
+### G1. Opening Grafana & OIDC access rules
 
 - **URL:** `https://<GAI_GRAFANA_HOST>` (`https://grafana.gai.internal` by default, proxied by Caddy with HSTS and `X-Frame-Options: DENY` / `frame-ancestors 'none'`).
 - **Authentication:** Local login forms, basic auth, analytics, and self-signup are disabled. Users authenticate through Keycloak (`gai-grafana` client, OIDC):
@@ -424,7 +469,10 @@ scripts/jira-fields-collect.py --input /tmp/jira-nonsecret.json --credential-ref
 sudo docker compose -f deploy/compose/docker-compose.yml exec grafana grafana cli admin reset-admin-password <new-password>
 ```
 
-### H2. Dashboards, logs, and internal metrics isolation
+- **Purpose:** resets Grafana's emergency local `admin` password inside the container when Keycloak SSO is unavailable.
+- **If it fails:** check `sudo gaictl status` to confirm `grafana` is healthy.
+
+### G2. Dashboards, logs, and internal metrics isolation
 
 - **Provisioned dashboards** (folder `GAI Platform`):
   - **GAI Platform Overview:** Up/probe targets, active NetBox RQ workers (`gai_netbox_rq_workers`), audit hash-chain status, API request rates and p95 latency per bounded route template.
@@ -433,13 +481,13 @@ sudo docker compose -f deploy/compose/docker-compose.yml exec grafana grafana cl
 - **Log pipeline without Docker socket:** Grafana Alloy reads Docker `json-file` logs read-only (`/var/lib/docker/containers/*/*-json.log`), extracts the `compose_service` label, drops sensitive preview/cookie log lines, and masks `Bearer`/`Authorization`/`Cookie`/`password=`/`token=` patterns before forwarding to Loki. No container mounts `/var/run/docker.sock`.
 - **Internal metrics isolation:** `api:9101` and `worker:9102` listen only inside internal Docker networks. Caddy returns `404` for external `/metrics` requests on `GAI_API_HOST` and never proxies Prometheus, Alertmanager, Loki, Alloy, or Blackbox Exporter.
 
-### H3. Optional SMTP alerting & daily audit verification
+### G3. Optional SMTP alerting & daily audit verification
 
 - By default (`/run/gai/alertmanager.yml`), Alertmanager routes alerts with `group_wait: 10s` to the `gai-local` receiver so active alerts appear in Alertmanager and Grafana without external mail dependencies.
 - To enable email notifications, set `GAI_SMTP_HOST`, `GAI_SMTP_PORT` (`587`), `GAI_SMTP_FROM`, `GAI_SMTP_TO`, and `GAI_SMTP_USER` in `/etc/gai/gai.env`, store the SMTP password in OpenBao via `sudo gaictl cred-put alertmanager-smtp`, and run `sudo ./install.sh --upgrade` or `sudo gaictl unseal`.
 - Both fresh installation and `--upgrade` run `gai-audit-chain-verify.service` immediately so `/var/lib/gai-jobs/metrics/audit_chain.prom` is populated right away before the daily `03:15` timer fires.
 
-### H4. Alert runbooks
+### G4. Alert runbooks (all 7 alerts)
 
 | Alert | Severity | Cause | First response |
 | --- | --- | --- | --- |
@@ -449,11 +497,94 @@ sudo docker compose -f deploy/compose/docker-compose.yml exec grafana grafana cl
 | `GaiAuditChainBroken` | `critical` | Audit chain verification failed (`0`), last verification > 26h old, or the metric is missing (job never ran or `audit_chain.prom` was deleted) | Run `sudo gaictl audit-verify --json` and inspect `journalctl -u gai-audit-chain-verify.service` |
 | `GaiBackupStale` | `warning` | Backup enabled (`gai_backup_enabled == 1`) and the last success is > 26h old, the last run failed, or no success was ever recorded | Check `journalctl -u gai-backup.service` and disk space under `/var/lib/gai/backups` |
 | `GaiWalArchivingBroken` | `warning` | Backups enabled (`gai_backup_enabled == 1`) and PostgreSQL WAL archiving stopped for > 45 minutes or `pg_stat_archiver` recorded an error (15-min RPO at risk) | Run `sudo gaictl backup-wal-check`, check `journalctl -u gai-backup-wal.service`, inspect `sudo gaictl logs postgres`, and verify disk space under `${GAI_BACKUP_DIR}/pgbackrest` |
-| `GaiCertificateExpiringSoon` | `warning` | The HTTPS certificate Caddy serves expires within 14 days | With ACME, check `sudo gaictl logs caddy` for renewal errors (DNS, port 80/443 reachability). With a custom certificate, install the renewed one and run `sudo ./install.sh --upgrade` |
+| `GaiCertificateExpiringSoon` | `warning` | The HTTPS certificate Caddy serves expires within 14 days | With ACME, check `sudo gaictl logs caddy` for renewal errors (DNS, port 80/443 reachability). With a custom certificate, install the renewed one (Part D2) and run `sudo ./install.sh --upgrade` |
 
-### H5. What this does not catch
+### G5. What this does not catch
 
 - **Self-monitoring limit:** Prometheus and Alertmanager run inside the same GAI host stack and cannot fire alerts if Prometheus, Alertmanager, Grafana, or the VM itself goes down. Run `sudo gaictl doctor` during maintenance and pair this stack with external host/VM uptime checks against the VM and HTTPS endpoints.
+
+---
+
+## Part H: External Integrations and Connect Jira Cloud
+
+Portal administrators (`gai-admin`) open **System -> Admin -> External Integrations**
+(`/system/admin/integrations`). Auditors (`gai-auditor`) see the same page strictly read-only.
+
+### H1. What each group and card on External Integrations means
+
+| Group | Card | Status / Release 1 meaning |
+| --- | --- | --- |
+| **Ticketing** | **Jira Cloud** | Only live configurable ticketing provider in Release 1. Shows one of 6 status badges (`Not configured`, `Saved, not checked`, `Check failed`, `Disabled`, `Connected`, or `Token expires soon` within 30 days of expiry). Click **Configure** to edit settings, test connectivity, or enable |
+| **Directory / Identity** | **Active Directory / LDAP** | Read-only `Phase 2` card in Release 1 (`Coming in Phase 2 — Portal authentication uses Keycloak OIDC`). Local users and test LDAPS binds stay under `gaictl` |
+| **Notifications** | **Email / MS Teams** | Read-only `Phase 2` card in Release 1 for workflow FCR notifications (`Coming in Phase 2`). Platform Prometheus alert emails are configured separately via `GAI_SMTP_*` in `/etc/gai/gai.env` |
+| **Security / SIEM** | **SIEM Syslog / Webhook** | Read-only `Phase 2` card in Release 1 (`Coming in Phase 2`) |
+| **IPAM / Source of truth** | **NetBox IPAM** | Read-only live status reflecting the scheduled `netbox-devices-sync.py` runs: shows `Connected` when the latest sync succeeded or `Configured via gaictl` before the first sync |
+
+### H2. Write-only credential boundary
+
+- Jira API tokens are submitted over HTTPS under active step-up MFA (`gai-step-up`).
+- `gai-api` writes the token write-only to OpenBao at `secret/data/gai/creds/ticketing-jira-cloud-main`
+  using `/run/gai/bao-api-secret-write.token` (`create` and `update` only — the API can never read
+  or list any OpenBao secret).
+- `scripts/jira-connection-check.py` and `scripts/jira-fields-collect.py` run in `gai-worker`,
+  read the token through `gai.secrets.get()`, and persist sanitized check outcomes into
+  `gai.integration_checks` under `gai_worker`. Sample-ticket preview values stream transiently to
+  your browser over SSE and are never logged or stored.
+- Every settings edit or token replacement bumps `version` and automatically sets `enabled = false`
+  so an unverified token can never stay enabled (`sudo gaictl doctor` verifies the write-only token).
+
+### H3. Create the Atlassian API token and configure Jira Cloud
+
+1. **Create an Atlassian API token** for a dedicated Jira service account (`https://id.atlassian.com/manage-profile/security/api-tokens`):
+   - **Classic API token** (simpler): Authenticates directly to `https://<tenant>.atlassian.net`. Set the expiry date in Atlassian (at most 1 year) and note it down.
+   - **Scoped API token**: Authenticates via Atlassian API Gateway (`https://api.atlassian.com/ex/jira/<cloudId>`, resolved by GAI from `/_edge/tenant_info`). Grant Jira Cloud read scopes (plus browse/comment/transition/attachment scopes if preparing for WP-13).
+2. Open **System -> Admin -> External Integrations** as `gai-admin`, click **Configure** on **Jira Cloud**, and fill in the page:
+   - **Site URL:** `https://<tenant>.atlassian.net` (HTTPS only; custom or mock hosts must be listed in `GAI_JIRA_ALLOWED_HOSTS` inside `/etc/gai/gai.env`; set `GAI_JIRA_CA_BUNDLE` + `HTTPS_PROXY` if behind a TLS-inspecting proxy).
+   - **API token type:** choose **Classic API token** or **Scoped API token**.
+   - **Atlassian account email:** email address of the service account that owns the token.
+   - **Token expiry date (optional):** expiry date from Atlassian (triggers `Token expires soon` badge within 30 days).
+   - **Jira API token:** paste the token once (write-only; once saved, the page displays `"API token: Set · changed <date> by <user>"` and a **Replace token** button).
+   - **Project key:** key of your FCR Jira project (for example `SD`).
+3. Click **Save settings** (prompts for Keycloak step-up MFA confirmation when adding a token or changing the Site URL).
+4. Click **Refresh fields** (`jira-fields-collect.py`) to populate the Jira project's issue types, workflow statuses, and fields.
+5. Select **Request / issue type**, select **Business-approved workflow status**, enter **Intake JQL** (for example `project = SD`), map GAI's standard FCR fields (`change_type`, `environment`, `source`, `destination`, `ports`, etc.) to compatible Jira fields under **Field mapping**, and click **Save settings** again.
+6. Optionally enter a **Sample ticket key** (for example `SD-42`) to preview mapped field values cleanly in your browser, then click **Run check** (`jira-connection-check.py`). Watch Steps 1–8 appear live via SSE.
+7. Once Steps 1–6 pass (Step 8 permission warnings do not block enabling in Release 1), switch **Enabled** on (step-up MFA protected).
+
+### H4. What each failed `jira-connection-check.py` step means
+
+These step labels and error messages match `scripts/jira-connection-check.py` and `gai/ticketing/jira_cloud/provider.py`:
+
+| # | Step label (ID) | What a failure prints | What it means & how to fix it |
+| --- | --- | --- | --- |
+| — | *(Before step 1)* | `No saved settings found for ...` / `Settings version mismatch: expected <n>, current DB version is <m>` | Save settings on the page before running the check, or re-open the page so you test the latest `settings_version` |
+| 1 | **Connectivity & TLS** (`connectivity`) | `Refusing raw IP literal for Jira TLS connection`, `Connection timed out after 10s reaching <host>:443`, `TLS certificate verification failed for <host>: ...`, `Network or DNS failure reaching <host>:443: ...` | Check VM DNS, outbound firewall TCP `443`, `HTTPS_PROXY`, `GAI_JIRA_ALLOWED_HOSTS` (for custom hosts), and `GAI_JIRA_CA_BUNDLE` (for corporate inspection CAs) |
+| 2 | **Sign-in** (`auth`) | `API token not loaded for credential ref '...'`, `Token is wrong, revoked, or expired (HTTP 401)`, `Account has no Jira access (HTTP 403)`, `Jira returned a non-JSON response`, or HTTP redirect / `429` / `5xx` error | Verify `Atlassian account email` matches the token owner, ensure the account has Jira product access, or replace the token; confirm Site URL does not redirect through SSO login |
+| 3 | **Project** (`project`) | `Project key is required` or `Project key wrong, or the account can't see it (HTTP 404)` | Check the project key spelling and grant the service account `Browse Projects` on that project |
+| 4 | **Request / issue type** (`issue_type`) | `Could not fetch issue types: ...` or `Issue type '<id>' not found in project <key>` | Click **Refresh fields** and pick a valid issue type present in the project |
+| 5 | **Mapped fields** (`fields`) | `No FCR fields are mapped yet`, `Mapped Jira field '<jira_id>' for '<fcr_key>' was not found`, or `Field '<jira_id>' is incompatible with '<fcr_key>': ...` | Click **Refresh fields** and map required FCR fields to compatible Jira field types (text/string rather than incompatible ADF/select schemas) |
+| 6 | **Intake JQL** (`jql`) | `Intake JQL filter cannot be empty`, `JQL validation request failed: ...`, or Jira's JQL parser error | Enter valid Jira JQL (for example `project = SD`) with valid field names, operators, and status names |
+| 7 | **Sample ticket preview** (`sample_preview`) | `No sample ticket key provided (optional)` (`skipped`), `Sample ticket <key>: 0/... mapped fields populated` (`warn`), or `Could not fetch sample ticket '<key>': ...` (`fail`) | Optional step: either leave Sample ticket key empty, choose a key the service account can view, or populate mapped fields on that ticket |
+| 8 | **WP-13 permissions** (`permissions`) | `Some WP-13 writeback permissions are missing (not blocking T11)` or `Permission probe returned warning (...)` (`warn`) | Advisory warning only (does not block saving/enabling in Release 1); grant `BROWSE_PROJECTS`, `ADD_COMMENTS`, `TRANSITION_ISSUES`, and `CREATE_ATTACHMENTS` before WP-13 intake goes live |
+
+### H5. Replace an expiring API token
+
+1. Generate the new token in Atlassian and note its new expiry date.
+2. On the **Jira Cloud** page, click **Replace token** (triggers step-up MFA confirmation).
+3. Enter the new **API token**, update **Atlassian account email** / **Token expiry date**, and submit. Saving the new token bumps `version` and resets `Enabled` to **off**.
+4. Click **Run check** on the new version, confirm Steps 1–6 pass, and switch **Enabled** back on.
+
+### H6. Offline CLI verification (engineers & lab)
+
+```bash
+scripts/jira-connection-check.py --input /tmp/jira-nonsecret.json --credential-ref ticketing-jira-cloud-main --json
+scripts/jira-fields-collect.py --input /tmp/jira-nonsecret.json --credential-ref ticketing-jira-cloud-main --json
+```
+
+- **Purpose:** lets engineers test Jira connectivity and field discovery directly from the CLI
+  without touching the browser (reads the token from OpenBao via `credential-ref` cleanly).
+- **Expected:** exit `0` and one JSON `RunResult` document with `"status": "ok"`.
+- **If it fails:** check `BAO_TOKEN_FILE` / `GAI_SECRETS_BACKEND=openbao` and the non-secret config JSON fields (`site_url`, `token_type`, `account_email`, `project_key`, `request_type_id`, `intake_jql`, `field_mapping`).
 
 ---
 
