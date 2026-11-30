@@ -6,7 +6,7 @@ import { PageContainer } from "@/components/layout/PageContainer";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { fetchRunsList, type RunSummary } from "@/features/runs/api";
+import { fetchRunsList, mergeRunningFirst, type RunSummary } from "@/features/runs/api";
 
 export function HomePage({ onNavigate }: { onNavigate: (path: string) => void }) {
   const { me, config, apiClient } = useAuth();
@@ -20,9 +20,13 @@ export function HomePage({ onNavigate }: { onNavigate: (path: string) => void })
     let active = true;
     const loadRuns = async () => {
       try {
-        const page = await fetchRunsList(apiClient, { limit: 8 });
-        if (active && Array.isArray(page.items)) {
-          setRuns(page.items);
+        // Running runs first (they can be older than recent finished ones), then the newest.
+        const [running, recent] = await Promise.all([
+          fetchRunsList(apiClient, { status: "running", limit: 8 }),
+          fetchRunsList(apiClient, { limit: 8 }),
+        ]);
+        if (active) {
+          setRuns(mergeRunningFirst(running.items ?? [], recent.items ?? [], 8));
           setRunsLoaded(true);
         }
       } catch {

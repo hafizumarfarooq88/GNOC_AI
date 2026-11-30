@@ -94,7 +94,7 @@ export function RunsListPage({ onSelectRun, onSelectFcr }: RunsListPageProps) {
           <CardHeader>
             <CardTitle className="flex items-center gap-2 text-base">
               <Terminal className="h-4 w-4 text-primary dark:text-sky-300" aria-hidden="true" />
-              Execution runs ({runsQuery.data.total})
+              Execution runs ({runsQuery.data.total_exact === false ? `${runsQuery.data.total.toLocaleString("en-US")}+` : runsQuery.data.total})
             </CardTitle>
             <CardDescription>Open any run to watch live logs or replay recorded output.</CardDescription>
           </CardHeader>

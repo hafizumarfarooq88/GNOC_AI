@@ -200,3 +200,51 @@ def test_fcr_list_count_is_capped_and_never_scans_the_whole_table(
         assert len(filtered.items) == 3
         unfiltered = store.list_fcrs()
         assert (unfiltered.total, unfiltered.total_exact) == (3, False)
+
+
+def test_run_list_count_is_capped_and_ordered_by_the_started_at_index(
+    db: psycopg.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """QA T5 F1: GET /runs (polled by the home page) never counts or sorts the whole table."""
+    import gai.api.read_store as rs
+
+    idx = {
+        r[0]
+        for r in db.execute(
+            "SELECT indexname FROM pg_indexes WHERE schemaname = 'gai' AND tablename = 'runs'"
+        )
+    }
+    assert "runs_running_started_idx" in idx
+
+    with _clean_rows(db):
+        for n, st in enumerate(["ok", "running", "failed"]):
+            db.execute(
+                "INSERT INTO gai.runs (id, kind, trigger, actor, status, started_at, finished_at) "
+                "VALUES (%s, 'fcr_device', 'portal', 'alice.engineer', %s, "
+                "now() - make_interval(mins => %s), CASE WHEN %s THEN NULL ELSE now() END)",
+                (uuid.uuid4(), st, 10 - n, st == "running"),
+            )
+        store = PostgresReadStore(_api_url())
+        page = store.list_runs()
+        assert (page.total, page.total_exact) == (3, True)
+        assert [i.status for i in page.items] == ["failed", "running", "ok"]
+
+        monkeypatch.setattr(rs, "_COUNT_CAP", 2)
+        capped = store.list_runs()
+        assert (capped.total, capped.total_exact) == (2, False)
+        assert len(capped.items) == 3
+        assert store.list_runs(status="running").items[0].status == "running"
+
+
+def test_migration_0010_up_down_up(db: psycopg.Connection) -> None:
+    _alembic("downgrade", "0009")
+    try:
+        idx = {
+            r[0]
+            for r in db.execute(
+                "SELECT indexname FROM pg_indexes WHERE schemaname = 'gai' AND tablename = 'runs'"
+            )
+        }
+        assert "runs_running_started_idx" not in idx
+    finally:
+        _alembic("upgrade", "head")

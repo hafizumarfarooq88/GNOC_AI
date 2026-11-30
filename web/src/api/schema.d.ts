@@ -377,7 +377,7 @@ export interface paths {
         };
         /**
          * List Runs
-         * @description List running and recent execution runs ordered with active runs first.
+         * @description List execution runs, newest first (ask status=running for the active ones).
          */
         get: operations["list_runs_api_v1_runs_get"];
         put?: never;
@@ -942,6 +942,11 @@ export interface components {
             offset: number;
             /** Total */
             total: number;
+            /**
+             * Total Exact
+             * @default true
+             */
+            total_exact: boolean;
         };
         /** RunStepItem */
         RunStepItem: {

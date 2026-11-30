@@ -6,8 +6,11 @@ import {
   extractRunSummaryText,
   formatRunLogText,
   formatStepElapsed,
+  createLineBatcher,
   mergeDeduplicatedLines,
+  mergeRunningFirst,
   streamRunEventsWithReconnect,
+  type RunSummary,
   type RunLineEvent,
   type RunResultEvent,
   type RunStreamState,
@@ -85,6 +88,47 @@ describe("runs helpers (deduplication, formatting, summary)", () => {
       [3, "third"],
       [4, "fourth"],
     ]);
+  });
+
+  it("hands 50,000 one-at-a-time live lines to the log in a few batches, never once per line", () => {
+    // QA T5 F2: copying the shown log for every streamed line froze the page on long runs.
+    vi.useFakeTimers();
+    try {
+      let lines: RunLineEvent[] = [];
+      let deliveries = 0;
+      const batcher = createLineBatcher((batch) => {
+        deliveries += 1;
+        lines = mergeDeduplicatedLines(lines, batch);
+      }, 100);
+      for (let seq = 1; seq <= 50_000; seq += 1) {
+        batcher.push([{ seq, step_id: 1, logged_at: null, text: `line ${seq}` }]);
+        if (seq % 10_000 === 0) {
+          batcher.push([{ seq, step_id: 1, logged_at: null, text: "dup" }]);
+          vi.advanceTimersByTime(100);
+        }
+      }
+      expect(deliveries).toBe(5);
+      batcher.push([{ seq: 50_001, step_id: 1, logged_at: null, text: "last" }]);
+      batcher.flush();
+      expect(deliveries).toBe(6);
+      expect(lines).toHaveLength(50_001);
+      expect(lines.some((l) => l.text === "dup")).toBe(false);
+      expect(lines.at(-1)?.text).toBe("last");
+      batcher.dispose();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("puts running runs first on the home page even when they started before recent ones", () => {
+    const mk = (id: string, status: string): RunSummary =>
+      ({ id, status, kind: "fcr_device", started_at: "2026-11-30T10:00:00Z", trigger: "portal", actor: "a" }) as RunSummary;
+    const merged = mergeRunningFirst(
+      [mk("old-running", "running")],
+      [mk("new-ok", "ok"), mk("old-running", "running"), mk("new-failed", "failed")],
+      2,
+    );
+    expect(merged.map((r) => r.id)).toEqual(["old-running", "new-ok"]);
   });
 
   it("formats step elapsed time, download text, and verbatim stale failure summaries", () => {

@@ -100,6 +100,7 @@ function RunConsoleRouteView() {
   const runId = decodeURIComponent(parts[parts.length - 1] || "");
   return (
     <RunConsolePage
+      key={runId}
       runId={runId}
       onBack={() => void navigate({ to: "/runs" })}
       onSelectFcr={(id) => void navigate({ to: `/changes/${id}` })}

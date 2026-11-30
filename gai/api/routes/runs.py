@@ -34,7 +34,7 @@ async def list_runs(
     limit: Annotated[int, Query(ge=1, le=200)] = 25,
     offset: Annotated[int, Query(ge=0, le=100_000)] = 0,
 ) -> RunListPage:
-    """List running and recent execution runs ordered with active runs first."""
+    """List execution runs, newest first (ask status=running for the active ones)."""
     store: ReadStoreProtocol = request.app.state.read_store
     return await anyio.to_thread.run_sync(
         lambda: store.list_runs(

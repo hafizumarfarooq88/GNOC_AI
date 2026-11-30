@@ -92,12 +92,83 @@ export async function fetchRunDetail(
   return data;
 }
 
+/** Running runs first, then the newest others, without duplicates, at most ``limit``. */
+export function mergeRunningFirst(
+  running: readonly RunSummary[],
+  recent: readonly RunSummary[],
+  limit: number,
+): RunSummary[] {
+  const seen = new Set<string>();
+  const out: RunSummary[] = [];
+  for (const run of [...running, ...recent]) {
+    if (out.length >= limit) break;
+    if (seen.has(run.id)) continue;
+    seen.add(run.id);
+    out.push(run);
+  }
+  return out;
+}
+
+export interface LineBatcher {
+  push: (batch: readonly RunLineEvent[]) => void;
+  /** Deliver anything still buffered now (used when the run ends). */
+  flush: () => void;
+  dispose: () => void;
+}
+
+/**
+ * Buffer streamed lines and hand them over at most once per ``intervalMs``. Each hand-over copies
+ * the shown log once, so the cost follows elapsed time, not the number of lines (QA T5 F2).
+ */
+export function createLineBatcher(
+  deliver: (batch: RunLineEvent[]) => void,
+  intervalMs = 100,
+): LineBatcher {
+  let pending: RunLineEvent[] = [];
+  let timer: number | null = null;
+  const flush = () => {
+    if (timer !== null) {
+      window.clearTimeout(timer);
+      timer = null;
+    }
+    if (pending.length === 0) return;
+    const out = pending;
+    pending = [];
+    deliver(out);
+  };
+  return {
+    push: (batch) => {
+      for (const item of batch) pending.push(item);
+      if (timer === null) timer = window.setTimeout(flush, intervalMs);
+    },
+    flush,
+    dispose: () => {
+      if (timer !== null) window.clearTimeout(timer);
+      timer = null;
+      pending = [];
+    },
+  };
+}
+
 /** Merge new log lines into existing lines, dropping duplicates by ``seq`` and preserving ascending order. */
 export function mergeDeduplicatedLines(
   existing: readonly RunLineEvent[],
   incoming: readonly RunLineEvent[],
 ): RunLineEvent[] {
   if (incoming.length === 0) return [...existing];
+  // Live streaming appends one small batch at a time to a log that can hold 50,000 lines:
+  // when every new line is after the last one shown, append without rescanning the log.
+  const tail = existing.length > 0 ? existing[existing.length - 1]!.seq : 0;
+  let inOrder = true;
+  let prev = tail;
+  for (const item of incoming) {
+    if (item.seq <= prev) {
+      inOrder = false;
+      break;
+    }
+    prev = item.seq;
+  }
+  if (inOrder) return existing.concat(incoming);
   const seen = new Set<number>();
   const out: RunLineEvent[] = [];
   for (const item of existing) {
@@ -237,7 +308,7 @@ export async function streamRunEventsWithReconnect(
       if (response.status === 429) {
         handlers.onStatusChange(
           "rate_limited",
-          "Too many concurrent live console streams are open (limit 5 per user). Close another console stream and click Reconnect.",
+          "You have too many live consoles open at once. Close a console in another tab or window, then click Reconnect.",
         );
         return;
       }

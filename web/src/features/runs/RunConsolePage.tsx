@@ -26,6 +26,7 @@ import {
   extractRunSummaryText,
   fetchRunDetail,
   formatStepElapsed,
+  createLineBatcher,
   mergeDeduplicatedLines,
   streamRunEventsWithReconnect,
   triggerLogDownload,
@@ -80,7 +81,6 @@ export function RunConsolePage({ runId, onBack, onSelectFcr }: RunConsolePagePro
   const [searchQuery, setSearchQuery] = useState("");
   const [activeMatchCursor, setActiveMatchCursor] = useState(0);
   const [nowMs, setNowMs] = useState(() => Date.now());
-  const activeRunIdRef = useRef(runId);
 
   const runQuery = useQuery({
     queryKey: ["runs", "detail", runId],
@@ -109,17 +109,18 @@ export function RunConsolePage({ runId, onBack, onSelectFcr }: RunConsolePagePro
     const client = apiClientRef.current;
     if (!hasApiClient || !client || !canRead || !runId) return;
     const ac = new AbortController();
-    const resetRun = activeRunIdRef.current !== runId;
-    activeRunIdRef.current = runId;
+    // The route is keyed by run id, so a different run always mounts a fresh console.
+    const batcher = createLineBatcher((batch) => {
+      setLines((prev) => mergeDeduplicatedLines(prev, batch));
+    });
 
     void streamRunEventsWithReconnect(
       client,
       runId,
       {
-        onLines: (batch) => {
-          setLines((prev) => (resetRun ? mergeDeduplicatedLines([], batch) : mergeDeduplicatedLines(prev, batch)));
-        },
+        onLines: (batch) => batcher.push(batch),
         onResult: (res) => {
+          batcher.flush();
           setStreamResult(res);
           void queryClient.invalidateQueries({ queryKey: ["runs", "detail", runId] });
           void queryClient.invalidateQueries({ queryKey: ["runs", "list"] });
@@ -135,6 +136,7 @@ export function RunConsolePage({ runId, onBack, onSelectFcr }: RunConsolePagePro
 
     return () => {
       ac.abort();
+      batcher.dispose();
     };
   }, [hasApiClient, canRead, runId, reconnectEpoch, queryClient]);
 

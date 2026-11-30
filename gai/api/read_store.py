@@ -191,6 +191,7 @@ class RunListPage(BaseModel):
 
     items: list[RunSummary]
     total: int
+    total_exact: bool = True
     limit: int
     offset: int
 
@@ -847,11 +848,19 @@ class PostgresReadStore:
         where_sql = sql.SQL(" AND ").join(where)
 
         with self._conn() as conn:
+            # The home page polls this every few seconds: never COUNT(*) or sort the whole table.
+            # Count capped at _COUNT_CAP; order by the started_at index (running rows use the
+            # partial index from migration 0010 when status='running' is asked for).
             cnt_row = conn.execute(
-                sql.SQL("SELECT COUNT(*) FROM gai.runs r WHERE {where}").format(where=where_sql),
-                params,
+                sql.SQL(
+                    "SELECT COUNT(*) FROM (SELECT 1 FROM gai.runs r WHERE {where} LIMIT %s) capped"
+                ).format(where=where_sql),
+                [*params, _COUNT_CAP + 1],
             ).fetchone()
             total = int(cnt_row[0]) if cnt_row else 0
+            total_exact = total <= _COUNT_CAP
+            if not total_exact:
+                total = _COUNT_CAP
             rows = conn.execute(
                 sql.SQL(
                     """
@@ -863,9 +872,7 @@ class PostgresReadStore:
                       LEFT JOIN gai.fcrs f ON f.id = r.fcr_id
                       LEFT JOIN gai.devices d ON d.id = r.device_id
                      WHERE {where}
-                     ORDER BY CASE WHEN r.status = 'running' THEN 0 ELSE 1 END,
-                              r.started_at DESC,
-                              r.id DESC
+                     ORDER BY r.started_at DESC, r.id DESC
                      LIMIT %s OFFSET %s
                     """
                 ).format(where=where_sql),
@@ -893,6 +900,7 @@ class PostgresReadStore:
                 for r in rows
             ],
             total=total,
+            total_exact=total_exact,
             limit=limit,
             offset=offset,
         )
