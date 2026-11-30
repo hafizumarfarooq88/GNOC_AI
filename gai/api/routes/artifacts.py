@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import hashlib
+import os
 import pathlib
 from collections.abc import Iterator
 from typing import Annotated, Any
@@ -15,11 +16,12 @@ from gai.api.config import ApiSettings
 from gai.api.models import Principal
 from gai.api.rbac import Permission, require
 from gai.api.read_store import ReadStoreProtocol, resolve_safe_path
-from gai.logging import redact_text
+from gai.logging import get_logger, redact_text
 
 router = APIRouter(prefix="/artifacts", tags=["artifacts"])
 _REQUIRE_FCR_READ = require(Permission.FCR_READ)
 _CHUNK_SIZE = 65536
+logger = get_logger("gai.api.artifacts")
 
 
 def _write_artifact_audit(
@@ -45,30 +47,58 @@ def _write_artifact_audit(
         request.state.audit_written = True
 
 
+class ArtifactChangedWhileStreamingError(RuntimeError):
+    """The file was rewritten between the integrity check and the end of the download."""
+
+
 def _stream_verified_chunks(
     file_path: pathlib.Path, expected_sha256: str
-) -> tuple[bool, str, Iterator[bytes] | None]:
-    """Stream-hash file in 64 KiB chunks before serving bytes; abort if hash differs from recorded value."""
-    digest = hashlib.sha256()
-    with file_path.open("rb") as fh:
-        while True:
-            chunk = fh.read(_CHUNK_SIZE)
-            if not chunk:
-                break
+) -> tuple[bool, str, Iterator[bytes] | None, int]:
+    """Hash the file, then stream the same open file while hashing it again.
+
+    One file descriptor (opened with ``O_NOFOLLOW``) serves both passes, so swapping the path for
+    another file or a symlink after the check cannot change what is sent. If the file is rewritten
+    in place during the download, the second hash or the size no longer matches and the stream is
+    aborted, so the client gets an incomplete download instead of unverified bytes.
+    """
+    fd = os.open(file_path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    fh = os.fdopen(fd, "rb")
+    try:
+        size = os.fstat(fh.fileno()).st_size
+        digest = hashlib.sha256()
+        while chunk := fh.read(_CHUNK_SIZE):
             digest.update(chunk)
-    actual = digest.hexdigest().lower()
-    if actual != expected_sha256.lower():
-        return False, actual, None
+        actual = digest.hexdigest().lower()
+        if actual != expected_sha256.lower():
+            fh.close()
+            return False, actual, None, size
+    except BaseException:
+        fh.close()
+        raise
 
     def _iter() -> Iterator[bytes]:
-        with file_path.open("rb") as fh:
-            while True:
-                blk = fh.read(_CHUNK_SIZE)
-                if not blk:
+        try:
+            fh.seek(0)
+            second = hashlib.sha256()
+            sent = 0
+            while blk := fh.read(_CHUNK_SIZE):
+                second.update(blk)
+                sent += len(blk)
+                if sent > size:
                     break
                 yield blk
+            if sent != size or second.hexdigest().lower() != actual:
+                logger.error(
+                    "artifact %s changed while it was being downloaded; download aborted",
+                    redact_text(str(file_path)),
+                )
+                raise ArtifactChangedWhileStreamingError(
+                    "Artifact file changed since it was recorded (changed during download)"
+                )
+        finally:
+            fh.close()
 
-    return True, actual, _iter()
+    return True, actual, _iter(), size
 
 
 @router.get("/{artifact_id}")
@@ -104,11 +134,17 @@ async def download_artifact(
     if not safe_path.is_file():
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Artifact file not found on disk")
 
-    matched, actual_sha, chunk_iter = await anyio.to_thread.run_sync(
-        _stream_verified_chunks,
-        safe_path,
-        art.sha256,
-    )
+    try:
+        matched, actual_sha, chunk_iter, size = await anyio.to_thread.run_sync(
+            _stream_verified_chunks,
+            safe_path,
+            art.sha256,
+        )
+    except OSError as exc:
+        # ELOOP: the final path component became a symlink after it was resolved.
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="Artifact file could not be opened safely"
+        ) from exc
     if not matched or chunk_iter is None:
         await anyio.to_thread.run_sync(
             lambda: _write_artifact_audit(
@@ -148,6 +184,7 @@ async def download_artifact(
         media_type="application/octet-stream",
         headers={
             "Content-Disposition": f'attachment; filename="{safe_name}"',
+            "Content-Length": str(size),
             "X-Content-Type-Options": "nosniff",
         },
     )

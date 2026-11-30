@@ -245,6 +245,15 @@ async def stream_run_events(
 
             raw_seq = raw_msg.get("seq")
             msg_seq = int(raw_seq) if isinstance(raw_seq, int) and not isinstance(raw_seq, bool) else None
+            if msg_seq is not None and msg_seq > sent_max_seq + 1:
+                # Live feed skipped numbers (Valkey Pub/Sub drops messages for slow readers):
+                # fill the gap from the database before sending this event.
+                gap = await anyio.to_thread.run_sync(replay_fetcher, sent_max_seq)
+                if gap is not None:
+                    for seq, kind, payload in gap.lines:
+                        if seq > sent_max_seq:
+                            yield format_sse_frame(kind, payload, event_id=seq)
+                            sent_max_seq = seq
             if msg_seq is not None and msg_seq <= sent_max_seq:
                 continue
 
