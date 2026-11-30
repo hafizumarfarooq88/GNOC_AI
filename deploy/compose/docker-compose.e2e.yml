@@ -20,6 +20,13 @@ services:
   openbao:
     ports: !reset []
 
+  postgres:
+    image: gai-e2e-postgres:local
+    volumes: !override
+      - postgres-data:/var/lib/postgresql/data
+      - ${E2E_RUN_DIR:?set via ci-compose-e2e.sh}/pgbackrest-conf:/run/gai-pgbackrest:ro
+      - ${E2E_RUN_DIR:?set via ci-compose-e2e.sh}/pgbackrest-repo:/var/lib/pgbackrest
+
   netbox:
     ports: !reset []
 

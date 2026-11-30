@@ -69,3 +69,16 @@ groups:
         annotations:
           summary: "GAI HTTPS certificate expires within 14 days ({{ $labels.instance }})"
           description: "The certificate Caddy serves expires in less than 14 days. Renewal has failed or the custom certificate needs replacing."
+
+      - alert: GaiWalArchivingBroken
+        expr: >-
+          (gai_backup_enabled == 1
+            and on() (time() - gai_backup_wal_last_archived_timestamp_seconds) > 2700)
+          or (gai_backup_enabled == 1 and on() gai_backup_wal_archive_ok == 0)
+          or (gai_backup_enabled == 1 unless on() gai_backup_wal_last_archived_timestamp_seconds)
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "GAI PostgreSQL WAL archiving stalled or failing (15-min RPO at risk)"
+          description: "Backups are enabled but no WAL segment was archived in the last 45 minutes or pg_stat_archiver reported an error."

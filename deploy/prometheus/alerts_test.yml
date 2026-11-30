@@ -183,3 +183,49 @@ tests:
             exp_annotations:
               summary: "GAI HTTPS certificate expires within 14 days (https://caddy:443/)"
               description: "The certificate Caddy serves expires in less than 14 days. Renewal has failed or the custom certificate needs replacing."
+
+  # 7. GaiWalArchivingBroken: disabled stays silent; fresh WAL stays silent; stale > 45m fires
+  - interval: 1m
+    input_series:
+      - series: 'gai_backup_enabled{instance="host"}'
+        values: "0x10 1x70"
+      - series: 'gai_backup_wal_last_archived_timestamp_seconds{instance="host"}'
+        values: "0x10 0x70"
+      - series: 'gai_backup_wal_archive_ok{instance="host"}'
+        values: "1x80"
+    alert_rule_test:
+      - eval_time: 8m
+        alertname: GaiWalArchivingBroken
+        exp_alerts: []
+      - eval_time: 20m
+        alertname: GaiWalArchivingBroken
+        exp_alerts: []
+      - eval_time: 65m
+        alertname: GaiWalArchivingBroken
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              instance: host
+            exp_annotations:
+              summary: "GAI PostgreSQL WAL archiving stalled or failing (15-min RPO at risk)"
+              description: "Backups are enabled but no WAL segment was archived in the last 45 minutes or pg_stat_archiver reported an error."
+
+  # 7b. GaiWalArchivingBroken: wal_archive_ok == 0 while backups enabled fires
+  - interval: 1m
+    input_series:
+      - series: 'gai_backup_enabled{instance="host"}'
+        values: "1x20"
+      - series: 'gai_backup_wal_last_archived_timestamp_seconds{instance="host"}'
+        values: "0+60x20"
+      - series: 'gai_backup_wal_archive_ok{instance="host"}'
+        values: "0x20"
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: GaiWalArchivingBroken
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              instance: host
+            exp_annotations:
+              summary: "GAI PostgreSQL WAL archiving stalled or failing (15-min RPO at risk)"
+              description: "Backups are enabled but no WAL segment was archived in the last 45 minutes or pg_stat_archiver reported an error."

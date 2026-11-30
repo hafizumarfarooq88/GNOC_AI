@@ -17,6 +17,9 @@
 #   gaictl ldap-test [<username>]           test LDAPS TLS/bind/lookup without enabling AD federation
 #   gaictl support-bundle                   logs + versions + health, secrets removed, for troubleshooting
 #   gaictl audit-verify [--dry-run] [--json] verify the audit-log hash chain (the daily timer runs this)
+#   gaictl backup [--rotate-wal-key]        create an age-encrypted backup + WAL checkpoint
+#   gaictl backup-wal-check                 refresh PostgreSQL WAL archiving Prometheus metrics
+#   gaictl restore <dir> --identity <key> [--until <ts>] [--repo <dir>] [--yes]  restore from backup
 set -Eeuo pipefail
 
 # shellcheck source=deploy/lib.sh
@@ -24,7 +27,7 @@ set -Eeuo pipefail
 
 SERVICES=(openbao postgres valkey netbox netbox-worker batfish opa temporal temporal-ui keycloak api worker caddy prometheus blackbox-exporter alertmanager loki alloy grafana)
 
-usage() { sed -n '2,20p' "$(readlink -f "$0")"; exit "${1:-0}"; }
+usage() { sed -n '2,23p' "$(readlink -f "$0")"; exit "${1:-0}"; }
 
 kc_token_or_die() {
   bao_login_token
@@ -287,6 +290,28 @@ PY
   check "Prometheus active targets all up" prometheus_targets_up_ok
   check "Loki ready (/ready)"              loki_ready_ok
   check "HTTPS Grafana healthy & /metrics blocked externally" grafana_https_ok
+
+  backup_recent_ok() {
+    local bprom="$GAI_JOBS/metrics/backup.prom" ok_val last_ts
+    [[ -f "$bprom" ]] || return 1
+    ok_val="$(awk '/^gai_backup_last_run_ok[[:space:]]+/ { print $2; exit }' "$bprom")"
+    last_ts="$(awk '/^gai_backup_last_success_timestamp_seconds[[:space:]]+/ { print $2; exit }' "$bprom")"
+    [[ "$ok_val" == "1" && -n "$last_ts" ]] && (( last_ts > 0 && $(date +%s) - last_ts < 26 * 3600 ))
+  }
+  wal_archiving_recent_ok() {
+    gai_wal_metrics_refresh >/dev/null 2>&1 || return 1
+    local wprom="$GAI_JOBS/metrics/backup_wal.prom" ok_val last_ts
+    [[ -f "$wprom" ]] || return 1
+    ok_val="$(awk '/^gai_backup_wal_archive_ok[[:space:]]+/ { print $2; exit }' "$wprom")"
+    last_ts="$(awk '/^gai_backup_wal_last_archived_timestamp_seconds[[:space:]]+/ { print $2; exit }' "$wprom")"
+    [[ "$ok_val" == "1" && -n "$last_ts" ]] && (( last_ts == 0 || $(date +%s) - last_ts < 2700 ))
+  }
+  if [[ -z "${GAI_BACKUP_AGE_RECIPIENT:-}" ]]; then
+    warn "Automated backups disabled: set GAI_BACKUP_AGE_RECIPIENT=age1... in $GAI_ETC/gai.env and run: sudo gaictl backup"
+  else
+    check "Encrypted backup succeeded within 26 h (gai-backup.timer)" backup_recent_ok
+    check "PostgreSQL WAL archiving healthy (15-min RPO)" wal_archiving_recent_ok
+  fi
 
   # Condition 5: warn (with usernames) if any final-approver member lacks OTP or WebAuthn.
   local fa_missing=() token role gid uid uname
@@ -600,6 +625,9 @@ case "$cmd" in
   ldap-test)      require_root; cmd_ldap_test "$@" ;;
   support-bundle) require_root; cmd_support_bundle ;;
   audit-verify)   require_root; cmd_audit_verify "$@" ;;
+  backup)         require_root; load_config; gai_backup_run "$@" ;;
+  backup-wal-check) require_root; load_config; gai_wal_metrics_refresh ;;
+  restore)        require_root; load_config; gai_restore_run "$@" ;;
   -h|--help|help) usage 0 ;;
   *)              usage 1 ;;
 esac

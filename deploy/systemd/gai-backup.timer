@@ -1,0 +1,10 @@
+[Unit]
+Description=GAI: take an encrypted full backup every night
+
+[Timer]
+OnCalendar=*-*-* 02:15:00
+Persistent=true
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

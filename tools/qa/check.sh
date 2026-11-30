@@ -405,6 +405,11 @@ if (( QUICK )); then skip "G17 compose E2E & ZAP" "--quick"
 elif docker_up; then gate "G17 compose E2E & ZAP" bash tools/qa/ci-compose-e2e.sh
 else skip "G17 compose E2E & ZAP" "Docker daemon not available"; fi
 
+# G18. Isolated Backup & Restore round-trip gate (pgBackRest WAL + age encryption + OpenBao + Keycloak + NetBox).
+if (( QUICK )); then skip "G18 restore round-trip" "--quick"
+elif docker_up; then gate "G18 restore round-trip" bash tools/qa/ci-restore-test.sh
+else skip "G18 restore round-trip" "Docker daemon not available"; fi
+
 printf '\n================ QA SUMMARY ================\n'
 for g in "${PASS[@]}"; do printf 'PASS  %s\n' "$g"; done
 for g in "${SKIP[@]}"; do printf 'SKIP  %s\n' "$g"; done

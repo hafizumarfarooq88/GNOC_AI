@@ -1,6 +1,7 @@
 """Offline CLI and validation unit tests for portal gaictl commands."""
 from __future__ import annotations
 
+import os
 import pathlib
 import subprocess
 
@@ -170,62 +171,127 @@ def test_compose_bootstrap_ignores_stale_stack_env_and_upgrade_runs_setup_openba
     assert upgrade_section.index("setup_openbao") < upgrade_section.index("setup_databases")
 
 
-def test_install_does_not_autofallback_job_user_and_backs_up_caddy_data() -> None:
+def test_backup_uses_single_shared_implementation_and_warns_without_recipient_c9(tmp_path: pathlib.Path) -> None:
+    """C9: gaictl backup, install.sh --backup, and --upgrade share one implementation; no recipient refuses backup, warns upgrade, warns doctor."""
     inst_text = (ROOT / "install.sh").read_text(encoding="utf-8")
     assert "stat -c %U" not in inst_text
     assert "stat -c '%U'" not in inst_text
     assert 'die "User $user cannot read $GAI_ROOT' in inst_text
     assert "GAI_JOBS_USER" in inst_text
+    assert "alpine:3.22" not in inst_text
+    assert "gai_backup_run" in inst_text
 
-    do_backup_section = inst_text.split("do_backup()", 1)[1].split("# ---------------------------------------------------------------- main", 1)[0]
-    assert "caddy-data.tgz" in do_backup_section
-    assert "gai_caddy-data:/data:ro" in do_backup_section
-    assert "docker volume inspect gai_caddy-data" in do_backup_section
+    gaictl_text = (ROOT / "bin" / "gaictl").read_text(encoding="utf-8")
+    assert "gai_backup_run" in gaictl_text
+    assert "gai_restore_run" in gaictl_text
+    assert "backup)" in gaictl_text
+    assert "restore)" in gaictl_text
 
-
-@pytest.mark.parametrize("has_caddy", [True, False])
-def test_do_backup_caddy_volume_guard_runtime(tmp_path: pathlib.Path, has_caddy: bool) -> None:
-    log_file = tmp_path / "docker.calls"
+    # Running backup without GAI_BACKUP_AGE_RECIPIENT must exit non-zero cleanly without deleting or touching storage.
+    cfg = tmp_path / "gai.env"
+    cfg.write_text("GAI_DOMAIN=gai.internal\nGAI_BACKUP_DIR=" + str(tmp_path / "backups") + "\n", encoding="utf-8")
     res = subprocess.run(
         [
             "bash",
             "-c",
-            r"""
-            set -Eeuo pipefail
-            GAI_ROOT="$1"; GAI_LIB="$2"; GAI_ETC="$3"; HAS_CADDY="$4"; CALL_LOG="$5"
-            log() { printf 'LOG:%s\n' "$*"; }
-            ok() { printf 'OK:%s\n' "$*"; }
-            docker() {
-              printf '%s\n' "$*" >> "$CALL_LOG"
-              if [[ "$1 $2 $3" == "volume inspect gai_caddy-data" ]]; then
-                [[ "$HAS_CADDY" == "1" ]]
-                return $?
-              fi
-              return 0
-            }
-            eval "$(sed -n '/^do_backup()/,/^# ----/p' "$GAI_ROOT/install.sh" | head -n -1)"
-            do_backup
-            """,
-            "_",
-            str(ROOT),
-            str(tmp_path),
-            str(tmp_path / "etc"),
-            "1" if has_caddy else "0",
-            str(log_file),
+            f'source "{ROOT}/deploy/lib.sh"; GAI_ETC="{tmp_path}"; GAI_RUN="{tmp_path}/run"; GAI_JOBS="{tmp_path}/jobs"; '
+            f'load_config "{cfg}"; gai_backup_run',
         ],
         capture_output=True,
         text=True,
+        check=False,
     )
-    assert res.returncode == 0, res.stderr
-    calls = log_file.read_text(encoding="utf-8")
-    assert "volume inspect gai_caddy-data" in calls
-    assert "openbao-data.tgz" in calls
-    if has_caddy:
-        assert "caddy-data.tgz" in calls
-        assert "skipping caddy-data" not in res.stdout
-    else:
-        assert "caddy-data.tgz" not in calls
-        assert "Caddy not installed yet, skipping caddy-data" in res.stdout
+    assert res.returncode != 0
+    assert "GAI_BACKUP_AGE_RECIPIENT" in (res.stderr + res.stdout)
+
+    # Upgrade mode with no recipient prints WARN and continues rather than aborting upgrade.
+    res_upg = subprocess.run(
+        [
+            "bash",
+            "-c",
+            f'source "{ROOT}/deploy/lib.sh"; GAI_ETC="{tmp_path}"; GAI_RUN="{tmp_path}/run"; GAI_JOBS="{tmp_path}/jobs"; '
+            f'load_config "{cfg}"; pre_upgrade_backup',
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert res_upg.returncode == 0, res_upg.stderr
+    assert "GAI_BACKUP_AGE_RECIPIENT" in (res_upg.stderr + res_upg.stdout)
+
+
+def test_pgbackrest_archive_push_script_c1_behavior(tmp_path: pathlib.Path) -> None:
+    """C1: archive-push exits 0 ONLY with disabled marker; missing both fails non-zero; conf present calls pgbackrest."""
+    script = ROOT / "deploy" / "postgres" / "pgbackrest-archive-push.sh"
+    fake_bin = tmp_path / "bin"
+    fake_bin.mkdir()
+    calls_file = tmp_path / "pgbr.calls"
+    fake_pgbr = fake_bin / "pgbackrest"
+    fake_pgbr.write_text(
+        f'#!/usr/bin/env bash\nprintf "%s\\n" "$*" >> "{calls_file}"\nexit 0\n',
+        encoding="utf-8",
+    )
+    fake_pgbr.chmod(0o755)
+
+    cfg_dir = tmp_path / "pgbr-run"
+    cfg_dir.mkdir()
+    base_env = {**os.environ, "PATH": f"{fake_bin}:{os.environ['PATH']}", "GAI_PGBR_RUN_DIR": str(cfg_dir)}
+
+    # 1. Neither conf nor disabled marker -> non-zero so Postgres retains WAL and alerts fire.
+    res_missing = subprocess.run(["bash", str(script), "pg_wal/000000010000000000000001"], env=base_env, capture_output=True, text=True, check=False)
+    assert res_missing.returncode != 0
+
+    # 2. Disabled marker present -> exit 0 without calling pgbackrest.
+    (cfg_dir / "disabled").write_text("backups disabled\n", encoding="utf-8")
+    res_disabled = subprocess.run(["bash", str(script), "pg_wal/000000010000000000000001"], env=base_env, capture_output=True, text=True, check=False)
+    assert res_disabled.returncode == 0
+    assert not calls_file.exists()
+
+    # 3. pgbackrest.conf present (takes precedence over stale disabled or without disabled) -> invokes pgbackrest archive-push.
+    (cfg_dir / "disabled").unlink()
+    (cfg_dir / "pgbackrest.conf").write_text("[gai]\n", encoding="utf-8")
+    res_ok = subprocess.run(["bash", str(script), "pg_wal/000000010000000000000001"], env=base_env, capture_output=True, text=True, check=False)
+    assert res_ok.returncode == 0
+    assert "archive-push pg_wal/000000010000000000000001" in calls_file.read_text(encoding="utf-8")
+
+
+def test_pgbackrest_conf_renders_time_based_retention_c5_and_disabled_marker_c1(tmp_path: pathlib.Path) -> None:
+    """C1 & C5: render_pgbackrest_conf emits disabled marker when unset, or time-based retention conf when enabled."""
+    res_off = subprocess.run(
+        [
+            "bash",
+            "-c",
+            f'source "{ROOT}/deploy/lib.sh"; GAI_ETC="{tmp_path}/etc"; GAI_RUN="{tmp_path}/run"; '
+            'GAI_BACKUP_AGE_RECIPIENT=""; GAI_BACKUP_RETENTION_DAYS=14; render_pgbackrest_conf',
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert res_off.returncode == 0
+    assert (tmp_path / "run" / "pgbackrest" / "disabled").is_file()
+    assert not (tmp_path / "run" / "pgbackrest" / "pgbackrest.conf").exists()
+
+    pass_file = tmp_path / "etc" / "pgbackrest-cipher.pass"
+    pass_file.parent.mkdir(parents=True, exist_ok=True)
+    pass_file.write_text("synthetic-wal-passphrase-for-test\n", encoding="utf-8")
+    subprocess.run(
+        [
+            "bash",
+            "-c",
+            f'source "{ROOT}/deploy/lib.sh"; GAI_ETC="{tmp_path}/etc"; GAI_RUN="{tmp_path}/run"; '
+            'GAI_BACKUP_AGE_RECIPIENT="age1ql3z7hjy54pw3hyww5ayyfg7zqgvc7w3j2elw8zmrj2kg5sfn9aqmcac8p"; '
+            'GAI_BACKUP_RETENTION_DAYS=14; render_pgbackrest_conf',
+        ],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    conf_text = (tmp_path / "run" / "pgbackrest" / "pgbackrest.conf").read_text(encoding="utf-8")
+    assert not (tmp_path / "run" / "pgbackrest" / "disabled").exists()
+    assert "repo1-cipher-type=aes-256-cbc" in conf_text
+    assert "repo1-retention-full-type=time" in conf_text
+    assert "repo1-retention-full=14" in conf_text
 
 
 def test_restore_docs_use_find_delete_instead_of_rm_rf_glob() -> None:
