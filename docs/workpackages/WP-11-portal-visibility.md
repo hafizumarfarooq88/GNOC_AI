@@ -3,7 +3,7 @@
 | | |
 | --- | --- |
 | Master plan | [PORTAL-PLAN.md](PORTAL-PLAN.md), Phase 1 |
-| Depends on | WP-10 exit gate signed |
+| Depends on | WP-10 build tasks merged (2026-11-30). Hafiz chose on 2026-11-30 to start WP-11 while the WP-10 T10 lab checks run; anything they find becomes its own fix task |
 | Planned by | Claude |
 | Built by | **Antigravity, every task (T1–T9)** |
 | Audited and fixed by | Claude, against `docs/qa/QA_AUDIT.md` (B1–B10); Claude fixes code errors and bugs |
@@ -16,6 +16,42 @@
 Everything GAI already does, visible and navigable in the portal: the FCR queue, each FCR with
 its flows, verdicts, plans, proof and evidence, live runs, history, firewalls with their DMZs and
 the time machine. Engineers stop reading folders and journal logs.
+
+## Revision 2026-11-30 (Claude, against the code WP-10 delivered)
+
+The plan of 2026-11-15 was written before WP-10 was built. These changes bring it in line with the code:
+
+1. **Run IDs.** The worker and Valkey already use a string `run_id` (`gai:run:<run_id>`,
+   `gai/worker/valkey_pub.py`). `gai.runs.id` is a UUID used as that `run_id`, so the live stream, the
+   database and Temporal (`workflow_id` column) share one key.
+2. **Lines in their own table.** Step lines go in `gai.run_step_lines` with a per-run sequence number, not
+   in one growing column. The sequence number is the SSE event ID, so a browser that reconnects gets the
+   missed lines from the database and then the live ones. This also closes WP-10 T11 audit note N2
+   (Pub/Sub has no replay).
+3. **Database accounts.** WP-10 made least-privilege roles (`gai_api` in 0005, `gai_worker` in 0006). Each
+   new table gets explicit grants in the T1 migration, and a test proves what each role can and cannot do.
+4. **No requester sign-in in Release 1.** The seven roles in `gai/api/rbac.py` have no requester role
+   (requesters stay on email, decision of 2026-11-15). "Requesters see only their own FCRs" is removed
+   from T3, and T9 is written for engineers and approvers.
+5. **NetBox sync history.** `gai.collector_runs` (released in 0002) stays as it is. A NetBox sync also opens
+   a `gai.runs` row (`kind = 'netbox_sync'`) that points to its `collector_runs` row.
+6. **Worker allowlist.** It lists only three scripts today. T7 adds each script it runs by name, through
+   that script's own `make_parser()`, and nothing else.
+7. **Uploads must be backed up.** WP-10 T8 backs up `/var/lib/gai-jobs/output` only. T7 adds the uploads
+   folder to `gaictl backup` and `gaictl restore`, and to the G18 restore round trip.
+8. **Licences.** `.msg` emails are read without `extract-msg` (GPL-3.0); use `olefile` (BSD) or the
+   standard library. The load test uses Locust (MIT) instead of k6 (AGPL). AG Grid Community only (MIT),
+   never Enterprise. React Flow is `@xyflow/react` (MIT).
+9. **Content Security Policy.** Monaco is bundled with the web shell and lazy-loaded; never the CDN
+   loader. It must run under the current Caddy CSP (no `unsafe-eval`). A change to the CSP needs its own
+   test and a line in the PR.
+10. **Two ways in, one path (Hafiz, 2026-11-30).** An FCR can arrive as a Word file (portal upload or the
+    inbox folder) or as a Jira ticket. Both go through one intake contract (`gai/fcr/intake.py`, T1/T7):
+    the same checks, the same duplicate rule, the same FCR page. WP-11 builds the Word path and proves a
+    Jira-shaped ticket goes through the same contract; the live Jira reader is WP-13 T4 and only has to
+    call it. Neither source is hard-wired into the database, API or screens.
+11. **Recording never breaks a job.** If the database or Valkey is down, the script still finishes and
+    writes its files; the run is marked unrecorded and `gai-run-history-import.py` fills it in later.
 
 ## Order and dependencies
 
@@ -34,13 +70,25 @@ T1 (runs in the DB) ─ T2 (recording + import) ─ T3 (read API) ─┬─ T4 (
 
 **Files:** `db/migrations/versions/<next>_runs_and_intake.py` (next free revision number; 0005 is taken by WP-10 T12), `docs/database.md`, `tests/db/test_runs.py`.
 
-- `gai.runs`: id, kind (`fcr_inbox`, `fcr_device`, `netbox_sync`, `script`), parent run, FCR,
-  device, started/finished, status, trigger (`timer`, `portal`, `cli`), actor, summary JSON.
+- `gai.runs`: id (UUID, also the worker and Valkey `run_id`), Temporal `workflow_id` (nullable), kind (`fcr_inbox`, `fcr_device`, `netbox_sync`, `script`), parent run, FCR,
+  device, started/finished, status, trigger (`timer`, `portal`, `cli`), actor, summary JSON, `collector_run` (nullable link to
+  `gai.collector_runs` for NetBox syncs), `recorded` (false when the run was filled in by the import).
 - `gai.run_steps`: run, number, title, script, command line as shown, started/finished,
-  status, the lines it printed, the JSON result.
+  status, the JSON result.
+- `gai.run_step_lines`: run, step, `seq` (per-run, increasing, no gaps; the SSE event ID), time, text
+  (already redacted with `gai.logging.redact_text`).
 - `gai.artifacts`: run, kind (`config`, `rollback`, `review`, `evidence`, `summary`, `trace`,
   `check`, `discovery`, `log`), path, sha256, size, created.
 - Rows of a finished run cannot change (trigger), like plans and approvals.
+- **Grants**, in the same migration: `gai_worker` may INSERT runs, steps, lines and artifacts and UPDATE
+  only unfinished runs and steps; `gai_api` may SELECT them, and INSERT `gai.fcrs` (Word uploads) and
+  `gai.fcr_attachments`. Nobody but the migration owner may DELETE.
+- **Intake contract** (`gai/fcr/intake.py`): one pydantic model, `FcrIntake`, for every source: the
+  source, the source reference (Jira key or uploaded file), the references below, the rule metadata, the
+  flows (the neutral fields of `gai/ticketing/fcr_fields.py`) and the attachments. One function,
+  `accept_intake()`, validates it, refuses duplicates and writes `gai.fcrs`, `gai.fcr_intents` and the
+  attachments in one transaction. The Word importer and (in WP-13 T4) the Jira reader both produce an
+  `FcrIntake` and call it; nothing else writes an FCR.
 - **Intake references** (decided 2026-11-15: business approval happens on email before GAI;
   GAI receives the approved FCR). New columns on `gai.fcrs`:
   `source text NOT NULL DEFAULT 'jira' CHECK (source IN ('word_upload','inbox','jira'))`,
@@ -54,7 +102,13 @@ T1 (runs in the DB) ─ T2 (recording + import) ─ T3 (read API) ─┬─ T4 (
   the access may be removed; NULL = permanent). A CHECK requires `business_reason` and `rule_owner`
   for `source='word_upload'`, and `access_until` > the upload date when set.
   `jira_key` becomes nullable (a Word upload has no GNOC Jira key); a CHECK requires `jira_key`
-  for `source='jira'` and `sd_ticket`, `gcr_number`, `gnoc_cr_number` for `source='word_upload'`.
+  for `source='jira'`, and `gcr_number` and `gnoc_cr_number` for every source; `sd_ticket` and
+  `email_subject` are required for `source='word_upload'` and optional for Jira (the ticket is the
+  record). The business-reason and rule-owner CHECK applies to every source, not only Word uploads.
+  A Jira ticket whose field mapping has no rule owner yet is accepted as `needs_clarification`, and an
+  engineer fills it in on the FCR page; it is never silently left empty.
+- `rule_owner` joins the neutral fields in `gai/ticketing/fcr_fields.py` (optional in the Jira field
+  mapping, so existing mappings stay valid).
   `UNIQUE (gnoc_cr_number)` (partial index, where not null). Indexes on `sd_ticket` and
   `gcr_number` for search. Upgrade: existing rows get `source='jira'`.
 - `gai.fcr_attachments`: id, fcr, kind (`fcr_word`, `approval_email`, `other`), original name
@@ -64,8 +118,10 @@ T1 (runs in the DB) ─ T2 (recording + import) ─ T3 (read API) ─┬─ T4 (
   (shown as "In review"), `no_change_needed`. WP-12 adds the review, approval and implementation
   states.
 
-**Acceptance criteria:** migration up/down/up; a finished run's rows reject UPDATE and DELETE;
-a Word-upload FCR without a GNOC CR number is rejected by the database; a second FCR with the same
+**Acceptance criteria:** migration up/down/up; a Word-shaped and a Jira-shaped intake (sanitized
+fixtures) both pass through `accept_intake()` and produce the same rows apart from the source fields; a
+Jira ticket and a Word upload with the same GNOC CR number are refused as duplicates of each other; a finished run's rows reject UPDATE and DELETE;
+each role's grants are tested (allowed and refused); a Word-upload FCR without a GNOC CR number is rejected by the database; a second FCR with the same
 GNOC CR number is rejected; existing rows survive the upgrade with `source='jira'`; a Word-upload
 FCR without a business reason or rule owner is rejected, and so is an `access_until` in the past.
 
@@ -75,7 +131,11 @@ FCR without a business reason or rule owner is rejected, and so is an `access_un
 is configured, so scripts still run by hand with no database), `scripts/gai-run-history-import.py`.
 
 - `Steps` reports each step's start, every line and its result to a recorder that writes
-  `run_steps` and publishes the lines on Valkey (`gai:run:<id>`).
+  `run_steps` and `run_step_lines` and publishes the lines on Valkey (`gai:run:<id>`), reusing
+  `channel_for_run` and `ValkeyStepEvent` from `gai/worker/` so the API reads one event format.
+- The recorder's database credential comes only through `gai.secrets`, for a least-privilege account.
+- If the database or Valkey fails, the recorder logs one warning and the script carries on; the job's
+  exit code and files never depend on the recorder.
 - The inbox, the NetBox sync and `run-all-asa-fcr-steps.py` open a run (and child runs per
   device); artifacts are registered with their sha256 when written.
 - The import script reads existing `output/fcr/<FCR>/` folders (summary.json, steps logs, files)
@@ -85,22 +145,28 @@ is configured, so scripts still run by hand with no database), `scripts/gai-run-
 1. With no database configured, every existing test passes unchanged (scripts stay standalone).
 2. A recorded inbox run of the demo fixture produces the expected runs, steps and artifacts.
 3. Import of the same folder twice creates no duplicates; artifact hashes match the files.
+4. With the database stopped mid-run, the script still exits 0 and writes the same files.
 
 ## T3 — Read API (Antigravity)
 
 **Files:** `gai/api/routes/` (`fcrs.py`, `runs.py`, `artifacts.py`, `devices.py`, `search.py`),
 `tests/api/`.
 
-- `GET /fcrs` (filters: status, device, site, requester, date; sort; paging; saved-view ready),
+- `GET /fcrs` (filters: status, source, device, site, requester, date; sort; paging; saved-view ready),
   `GET /fcrs/{id}` (intent, flows with verdicts, per-device plan, runs), `GET /runs/{id}`,
-  `GET /runs/{id}/events` (SSE: the step lines live, then the result), `GET /artifacts/{id}`
+  `GET /runs/{id}/events` (SSE: lines after `Last-Event-ID` from `run_step_lines`, then live from
+  Valkey with no gap or duplicate, then the result), `GET /artifacts/{id}`
   (download; audited as `file.downloaded`), `GET /devices`, `GET /devices/{id}` (with NetBox
   interfaces and prefixes), `GET /devices/{id}/snapshots`, `GET /devices/{id}/diff?from&to`,
   `GET /search?q=` (FCR number, IP, rule name, device).
-- Permission: `fcr.read` for all; requesters see only their own FCRs.
+- Routes live in `gai/api/routes/` and use `gai.api.rbac.require`. Permission: `fcr.read`; downloads
+  and device pages also check `device.read`. The OpenAPI TypeScript client is regenerated (CI gate).
+- The same replay helper is used for the WP-10 integration-check stream
+  (`gai/api/admin/integrations.py`), closing T11 audit note N2.
 
 **Acceptance criteria:** contract tests against the OpenAPI schema; per-role access tests;
-p95 < 300 ms on a database seeded with 100,000 FCRs (k6 in CI on the seed).
+p95 < 300 ms on a database seeded with 100,000 FCRs (Locust in CI on the seed, 50 users); an SSE
+client that drops and reconnects with `Last-Event-ID` receives every line exactly once.
 
 ## T4 — FCR queue and FCR page (Antigravity)
 
@@ -108,6 +174,9 @@ p95 < 300 ms on a database seeded with 100,000 FCRs (k6 in CI on the seed).
 
 - **Queue:** AG Grid with status chips, firewalls, age, owner; column filters, quick search,
   saved views (per user), CSV export.
+- **Source shown everywhere, built once:** the queue has a Source column (Word upload, Inbox, Jira) and
+  the FCR page header links to the Jira ticket or the uploaded Word file. No screen has a Word-only or
+  Jira-only layout.
 - **FCR page:** header (number, requester, status, firewalls); **timeline** of every event;
   **flows table** (source, destination, service, verdict: "already allowed by <ACL> line n",
   "denied by <ACL> line n: <rule>", "needs a rule"), with the packet-tracer result per flow
@@ -115,8 +184,12 @@ p95 < 300 ms on a database seeded with 100,000 FCRs (k6 in CI on the seed).
   syntax-coloured, copy button), review and evidence downloads; **path diagram** (React Flow):
   source DMZ → firewall(s) → destination, coloured by verdict.
 
-**Acceptance criteria:** Playwright: the FCR_2 and FCR_3 lab runs render with every verdict and
-file matching what is on disk; axe clean; works at 1280 px and tablet width.
+- Monaco is bundled and lazy-loaded (see revision item 9). AG Grid Community only.
+
+**Acceptance criteria:** Playwright: sanitized fixtures of the FCR_2 and FCR_3 lab runs (no real
+IPs or names; `tools/qa/sanitize_fixture.py`) render with every verdict and
+file matching what is on disk; axe clean; no CSP errors in the browser console; the Lighthouse budget still passes; works at
+1280 px and tablet width.
 
 ## T5 — Live run console (Antigravity)
 
@@ -158,10 +231,19 @@ change shows exactly the changed lines.
   console opens. Re-run the
   analysis of an FCR, run the NetBox sync now, check one flow (source, destination, service,
   firewall). All through the worker (WP-10 T6) using the existing scripts.
+- Each script an action runs is added to `ALLOWED_SCRIPTS` in `gai/worker/allowlist.py` by name,
+  with its own `make_parser()`; arguments come from the form fields, never as a raw command line.
+- `.msg` is read with `olefile` or the standard library, never `extract-msg` (GPL-3.0); `.eml` with
+  the standard `email` package; `.pdf` metadata with a permissively licensed library.
+- Uploads live in `/var/lib/gai-jobs/uploads/` (the API writes, the worker reads). Add that folder to
+  `gaictl backup` and `gaictl restore`, to the G18 restore round trip, and to how-to 08 Part F. Caddy
+  and the API both enforce the size limits.
 - One job at a time per device (the existing job lock); a busy device shows who holds it.
 - Permissions: `fcr.submit` (engineer+), `fcr.analyse`, `netbox.sync`, `flow.check` (engineer+).
   Every action audited.
 
+- **Re-run** works the same for every source (it re-reads the stored intake, not the original file or
+  ticket).
 - **Download:** each file individually, or **Download all** as a ZIP (`GET /fcrs/{id}/evidence.zip`):
   every artifact of the latest run, the uploaded Word FCR and approval emails, `manifest.json`
   (path, kind, sha256, size, run, created) and `references.txt` (SD ticket, email subject, GCR, GNOC
@@ -174,7 +256,7 @@ the ZIP's manifest hashes match the stored artifacts; a .docx with a macro, a re
 file over the limit are refused with a plain message; a duplicate GNOC CR number is refused with a
 link to the existing FCR;
 no action can reach a script outside the allowlist; a second sync while one runs is refused
-with the holder's name.
+with the holder's name; an uploaded file survives `gaictl backup` and `gaictl restore` (G18).
 
 ## T8 — Home dashboard (Antigravity)
 
@@ -185,7 +267,9 @@ with the holder's name.
 
 ## T9 — Documentation (Antigravity)
 
-- New `docs/how-to/09-use-the-portal.md` (engineers and requesters), screenshots from the lab.
+- New `docs/how-to/09-use-the-portal.md` (engineers, approvers and auditors; requesters do not sign
+  in during Release 1), screenshots from the CI compose stack with sanitized fixtures.
+- How-to 08: uploads in the backup, and the run history import.
 - Plain-words guide: the portal section.
 
 ## T10 — Lab gate (Hafiz with two engineers; Claude prepares and audits)
@@ -216,8 +300,8 @@ Run in PNETLab (PORTAL-PLAN 8.1) until a production server exists.
 
 > Read `AGENTS.md`, `CLAUDE.md`, `docs/workpackages/PORTAL-PLAN.md`,
 > `docs/workpackages/WP-11-portal-visibility.md` and `docs/qa/QA_AUDIT.md`. Work on **WP-11
-> task T2 only**, on branch `wp-11/t02-run-recording`. First write your implementation plan to
-> `docs/workpackages/plans/WP-11-T02.md`, commit it, then **proceed**: tests first, implement,
+> task T1 only**, on branch `wp-11/t01-runs-and-intake`. First write your implementation plan to
+> `docs/workpackages/plans/WP-11-T01.md`, commit it, then **proceed**: tests first, implement,
 > `tools/qa/check.sh --quick` until `RESULT: PASS`, open a pull request with
 > `.github/pull_request_template.md` filled in. Record anything the work package can't resolve
 > under **Blocked** and stop. Do not start another task.

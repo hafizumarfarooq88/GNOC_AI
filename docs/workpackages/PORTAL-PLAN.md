@@ -180,7 +180,7 @@ other products are from their public material; confirm in vendor demos before qu
 | Approval policy | Open Policy Agent (OPA) with rules generated from the portal's rule builder; advanced rules in Rego | Apache 2.0 | Policy-as-code standard; admins change rules without a release |
 | Reverse proxy / TLS | Caddy | Apache 2.0 | Automatic TLS (internal CA or ACME), simple config |
 | Observability | OpenTelemetry → Prometheus + Grafana (+ Loki for logs) | Apache 2.0 / AGPL-3.0 | Grafana and Loki are AGPL: run unmodified as separate services. **Approved by Hafiz** (§11 items 2 and 12; AGENTS.md copyleft rule); VictoriaMetrics/VictoriaLogs (Apache 2.0) remain the fallback. |
-| E2E tests | Playwright; axe-core for accessibility; k6 for load | Apache 2.0 / MPL / AGPL (k6, test-only) | |
+| E2E tests | Playwright; axe-core for accessibility; Locust for load (k6 dropped 2026-11-30: AGPL) | Apache 2.0 / MPL / MIT | |
 
 Every image and package is pinned (`deploy/versions.env`, `pyproject.toml`, `package-lock.json`).
 
@@ -272,7 +272,7 @@ Managed in the portal's calendar by change managers, stored in the database, eve
 | Access | SSO + MFA; least privilege; firewall credentials only in the worker, never in the API or browser |
 | Accessibility | WCAG 2.2 AA (axe-core in CI, keyboard-only walkthrough at each lab gate) |
 | UX | The shared design system ([docs/design/design-system.md](../design/design-system.md)): charcoal top bar, deep-blue primary actions, one status-colour table; every action within 2 clicks of the FCR page; keyboard shortcuts and command palette; light default with optional dark mode; responsive down to tablet; plain-language messages with a next step |
-| Performance | Page loads < 1.5 s (p95) and API < 300 ms (p95) at 50 concurrent users and 100,000 FCRs (k6) |
+| Performance | Page loads < 1.5 s (p95) and API < 300 ms (p95) at 50 concurrent users and 100,000 FCRs (Locust) |
 | Reliability | Portal availability 99.9 %; a worker or server restart never loses an approval, schedule or run (Temporal durability tested by killing processes mid-run) |
 | Safety | Zero changes without an approval of the exact plan; zero routine changes outside a window; kill switch stops all new executions within 5 s |
 | Data | Backups: Postgres (base + WAL), OpenBao snapshot, Keycloak realm, evidence files. RPO 15 min, RTO 2 h. A restore drill at every phase gate |

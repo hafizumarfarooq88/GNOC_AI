@@ -591,6 +591,22 @@ scripts/jira-fields-collect.py --input /tmp/jira-nonsecret.json --credential-ref
 ## Part I: Supply-Chain Security & Portal CI Gates (WP-10 T7)
 
 - **Hashed container dependency locks (`deploy/{api,worker,tools}/requirements.txt`):** Container dependencies are compiled from `.in` manifests with `uv pip compile --generate-hashes` and installed with `pip install --require-hashes`. Run `python3 tools/qa/check_locks.py --verify-compile` locally after editing Python dependencies.
+  - **If CI says `LOCK CHECK FAIL: ... out of date` and nobody changed a `.in` file:** a package has
+    usually published extra download files (wheels) for the same version, so the fresh compile lists
+    more `--hash=` lines than the committed file. Check that the diff only *adds* hash lines and changes
+    no `==` version, then re-run the compile with uv's cache off and commit the result:
+
+    ```bash
+    uv pip compile --no-cache --generate-hashes --python-version 3.12 \
+      --python-platform x86_64-manylinux_2_28 \
+      -o deploy/worker/requirements.txt deploy/worker/requirements.in
+    python3 tools/qa/check_locks.py --verify-compile
+    ```
+
+    Expected output: `Lock check OK (3 services, compile_verified=True)`. Without `--no-cache`, uv may
+    reuse its old copy of the package list and change nothing. If a version number changes, treat it as
+    a dependency upgrade: Trivy and the licence check must pass before merging. (Replace `worker` with
+    `api` or `tools` for those locks.)
 - **Trivy image and dependency scans:**
   - **Blocking:** GAI-built images (`gai-api`, `gai-worker`, `gai-tools`, `gai-caddy`) plus `web/package-lock.json` and Python lockfiles fail CI on fixed `HIGH`/`CRITICAL` CVEs (`--ignore-unfixed`). Any temporary exception must be placed in `deploy/qa/trivy-ignore.yml` with a mitigation reason and an `expires` date (`YYYY-MM-DD`); expired allowlist entries fail CI immediately.
   - **Report-only third-party images:** Pinned upstream images (`POSTGRES_IMAGE`, `KEYCLOAK_IMAGE`, `GRAFANA_IMAGE`, etc.) are scanned non-blocking in CI and uploaded as the `trivy-third-party-reports` build artifact so upstream CVEs are tracked cleanly during scheduled image pin bumps in `deploy/versions.env`.

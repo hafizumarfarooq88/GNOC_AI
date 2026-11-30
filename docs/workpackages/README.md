@@ -18,7 +18,7 @@ tested in the lab, validated in production and signed off before the next one st
 | WP | Portal phase | Status |
 | --- | --- | --- |
 | [WP-10 Platform foundation](WP-10-portal-platform.md) | 0 | All build tasks merged (T1–T9, T11, T12; last: T9 on 2026-11-30, PR #23); QA audits in `docs/qa/audits/WP-10-*.md`. **Next: T10 lab gate (Hafiz)** |
-| [WP-11 Intake and visibility](WP-11-portal-visibility.md) | 1 | Plan for review (revised 2026-11-15) |
+| [WP-11 Intake and visibility](WP-11-portal-visibility.md) | 1 | Building (plan revised 2026-11-30 against the WP-10 code). **Next: T1** |
 | [WP-12 Review, approval, scheduling, implementation status](WP-12-review-approval-scheduling.md) | 2 | Plan for review |
 | [WP-20 Device configuration management](WP-20-device-config-management.md) | 3 | Plan for review |
 | [WP-21 IPAM planner and public IP tracker](WP-21-ipam-planner-and-public-ip.md) | 3b | Plan for review |
