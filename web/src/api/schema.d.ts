@@ -148,6 +148,146 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/artifacts/{artifact_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download Artifact
+         * @description Download a recorded run artifact after root-containment and SHA-256 integrity checks.
+         */
+        get: operations["download_artifact_api_v1_artifacts__artifact_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/devices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Devices
+         * @description List managed firewalls with site, manager, license summary, and last collection timestamp.
+         */
+        get: operations["list_devices_api_v1_devices_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/devices/{device_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Device Detail
+         * @description Return one firewall, recent snapshots, and read-only NetBox interfaces/prefixes.
+         */
+        get: operations["get_device_detail_api_v1_devices__device_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/devices/{device_id}/diff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Device Snapshot Diff
+         * @description Compute a unified configuration diff between two snapshots belonging to one device.
+         */
+        get: operations["get_device_snapshot_diff_api_v1_devices__device_id__diff_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/devices/{device_id}/snapshots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Device Snapshots
+         * @description List recorded configuration snapshots for one firewall.
+         */
+        get: operations["list_device_snapshots_api_v1_devices__device_id__snapshots_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/fcrs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Fcrs
+         * @description List FCRs with multi-source filters, safe sorting, and bounded pagination (max 200).
+         */
+        get: operations["list_fcrs_api_v1_fcrs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/fcrs/{fcr_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Fcr Detail
+         * @description Return one FCR with intent, flows with verdicts, plans, runs, and attachment metadata.
+         */
+        get: operations["get_fcr_detail_api_v1_fcrs__fcr_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/health": {
         parameters: {
             query?: never;
@@ -208,10 +348,90 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/runs/{run_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Run Detail
+         * @description Return run summary, ordered steps, and registered artifacts.
+         */
+        get: operations["get_run_detail_api_v1_runs__run_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/runs/{run_id}/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Stream Run Step Events
+         * @description Stream run steps after ``Last-Event-ID`` from DB then Valkey without gaps or duplicates.
+         */
+        get: operations["stream_run_step_events_api_v1_runs__run_id__events_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/search": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search Portal
+         * @description Search FCRs, devices, flow IPs, and rule names with parameterized SQL and strict caps.
+         */
+        get: operations["search_portal_api_v1_search_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** ArtifactRecord */
+        ArtifactRecord: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Id */
+            id: number;
+            /** Kind */
+            kind: string;
+            /** Path */
+            path: string;
+            /** Run Id */
+            run_id: string;
+            /** Sha256 */
+            sha256: string;
+            /** Size */
+            size: number;
+        };
         /**
          * CheckSummaryResponse
          * @description Latest persisted connection check outcome (sanitized).
@@ -235,6 +455,47 @@ export interface components {
                 [key: string]: unknown;
             }[];
         };
+        /** DeviceDetailData */
+        DeviceDetailData: {
+            device: components["schemas"]["DeviceSummary"];
+            netbox?: components["schemas"]["NetBoxDeviceIpam"];
+            /** Snapshots */
+            snapshots?: components["schemas"]["SnapshotItem"][];
+        };
+        /** DeviceSummary */
+        DeviceSummary: {
+            /** Capabilities */
+            capabilities?: string[];
+            /**
+             * Enabled
+             * @default true
+             */
+            enabled: boolean;
+            /** Ha Mode */
+            ha_mode?: string | null;
+            /** Id */
+            id: number;
+            /** Last Collected At */
+            last_collected_at?: string | null;
+            /** Manager Id */
+            manager_id?: number | null;
+            /** Manager Name */
+            manager_name?: string | null;
+            /** Mgmt Host */
+            mgmt_host?: string | null;
+            /** Name */
+            name: string;
+            /** Netbox Id */
+            netbox_id?: number | null;
+            /** Platform */
+            platform: string;
+            /** Role */
+            role?: string | null;
+            /** Site */
+            site?: string | null;
+            /** Smart Status */
+            smart_status?: string | null;
+        };
         /**
          * DiscoverFieldsResponse
          * @description Jira/ticketing fields, issue types, and workflow statuses returned by discovery script.
@@ -252,6 +513,59 @@ export interface components {
             provider: string;
             /** Statuses */
             statuses: {
+                [key: string]: unknown;
+            }[];
+        };
+        /**
+         * FcrAttachmentMeta
+         * @description Non-filesystem attachment metadata exposed by FCR detail.
+         */
+        FcrAttachmentMeta: {
+            /** Id */
+            id: number;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "fcr_word" | "approval_email" | "other";
+            /** Media Type */
+            media_type: string;
+            /** Original Name */
+            original_name: string;
+            /** Sha256 */
+            sha256: string;
+            /** Size */
+            size: number;
+            /**
+             * Uploaded At
+             * Format: date-time
+             */
+            uploaded_at: string;
+            /** Uploaded By */
+            uploaded_by: string;
+        };
+        /**
+         * FcrDetailData
+         * @description Full FCR page payload: source references, intents, flows with verdicts, plans, runs, attachments.
+         */
+        FcrDetailData: {
+            /** Attachments */
+            attachments: components["schemas"]["FcrAttachmentMeta"][];
+            fcr: components["schemas"]["FcrSummary"];
+            /** Flows With Verdicts */
+            flows_with_verdicts: {
+                [key: string]: unknown;
+            }[];
+            /** Intents */
+            intents: {
+                [key: string]: unknown;
+            }[];
+            /** Plans */
+            plans: {
+                [key: string]: unknown;
+            }[];
+            /** Runs */
+            runs: {
                 [key: string]: unknown;
             }[];
         };
@@ -276,6 +590,84 @@ export interface components {
              * @enum {string}
              */
             value_kind: "text" | "ip_list" | "port_list" | "protocol" | "direction" | "enum";
+        };
+        /**
+         * FcrListPage
+         * @description Bounded paginated list of FCRs.
+         */
+        FcrListPage: {
+            /** Items */
+            items: components["schemas"]["FcrSummary"][];
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /** Total */
+            total: number;
+            /**
+             * Total Exact
+             * @default true
+             */
+            total_exact: boolean;
+        };
+        /**
+         * FcrSummary
+         * @description Unified FCR queue row independent of intake source.
+         */
+        FcrSummary: {
+            /** Access Until */
+            access_until?: string | null;
+            /** Business Reason */
+            business_reason?: string | null;
+            /** Closed At */
+            closed_at?: string | null;
+            /** Devices */
+            devices?: string[];
+            /** Email Subject */
+            email_subject?: string | null;
+            /** Fcr Number */
+            fcr_number?: string | null;
+            /**
+             * Flow Count
+             * @default 0
+             */
+            flow_count: number;
+            /** Gcr Number */
+            gcr_number?: string | null;
+            /** Gnoc Cr Number */
+            gnoc_cr_number?: string | null;
+            /** Id */
+            id: number;
+            /** Jira Key */
+            jira_key?: string | null;
+            /** Jira Url */
+            jira_url?: string | null;
+            /** Priority */
+            priority?: string | null;
+            /**
+             * Received At
+             * Format: date-time
+             */
+            received_at: string;
+            /** Requester */
+            requester?: string | null;
+            /** Rule Owner */
+            rule_owner?: string | null;
+            /** Sd Ticket */
+            sd_ticket?: string | null;
+            /** Sites */
+            sites?: string[];
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "word_upload" | "inbox" | "jira";
+            /** Status */
+            status: string;
+            /** Summary */
+            summary?: string | null;
+            /** Uploaded By */
+            uploaded_by?: string | null;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -382,6 +774,24 @@ export interface components {
             /** Username */
             username: string;
         };
+        /** NetBoxDeviceIpam */
+        NetBoxDeviceIpam: {
+            /**
+             * Available
+             * @default false
+             */
+            available: boolean;
+            /** Error */
+            error?: string | null;
+            /** Interfaces */
+            interfaces?: {
+                [key: string]: unknown;
+            }[];
+            /** Prefixes */
+            prefixes?: {
+                [key: string]: unknown;
+            }[];
+        };
         /**
          * ReadyChecks
          * @description Minimal per-dependency readiness states (no hosts, URLs, or error text).
@@ -426,6 +836,77 @@ export interface components {
             api_token: string;
             /** Token Expires On */
             token_expires_on?: string | null;
+        };
+        /** RunDetailData */
+        RunDetailData: {
+            /** Actor */
+            actor: string;
+            /** Artifacts */
+            artifacts?: components["schemas"]["ArtifactRecord"][];
+            /** Collector Run Id */
+            collector_run_id?: number | null;
+            /** Device Id */
+            device_id?: number | null;
+            /** Device Name */
+            device_name?: string | null;
+            /** Fcr Id */
+            fcr_id?: number | null;
+            /** Finished At */
+            finished_at?: string | null;
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Parent Run Id */
+            parent_run_id?: string | null;
+            /**
+             * Recorded
+             * @default true
+             */
+            recorded: boolean;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Status */
+            status: string;
+            /** Steps */
+            steps?: components["schemas"]["RunStepItem"][];
+            /** Summary */
+            summary?: {
+                [key: string]: unknown;
+            };
+            /** Trigger */
+            trigger: string;
+            /** Workflow Id */
+            workflow_id?: string | null;
+        };
+        /** RunStepItem */
+        RunStepItem: {
+            /** Command Line */
+            command_line: string;
+            /** Finished At */
+            finished_at?: string | null;
+            /** Id */
+            id: number;
+            /** Result */
+            result?: {
+                [key: string]: unknown;
+            } | null;
+            /** Script */
+            script: string;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Status */
+            status: string;
+            /** Step No */
+            step_no: number;
+            /** Title */
+            title: string;
         };
         /**
          * SaveTicketingSettingsRequest
@@ -474,6 +955,32 @@ export interface components {
              */
             token_type: "classic" | "scoped";
         };
+        /** SearchHit */
+        SearchHit: {
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "fcr" | "device" | "rule";
+            /** Source */
+            source?: string | null;
+            /**
+             * Subtitle
+             * @default
+             */
+            subtitle: string;
+            /** Title */
+            title: string;
+        };
+        /** SearchResponse */
+        SearchResponse: {
+            /** Hits */
+            hits: components["schemas"]["SearchHit"][];
+            /** Query */
+            query: string;
+        };
         /**
          * SetEnabledRequest
          * @description Toggle ticketing integration enabled state.
@@ -481,6 +988,48 @@ export interface components {
         SetEnabledRequest: {
             /** Enabled */
             enabled: boolean;
+        };
+        /** SnapshotDiffData */
+        SnapshotDiffData: {
+            /** Added Lines */
+            added_lines: number;
+            /** Device Id */
+            device_id: number;
+            /** Diff */
+            diff: string;
+            from_snapshot: components["schemas"]["SnapshotItem"];
+            /** Removed Lines */
+            removed_lines: number;
+            to_snapshot: components["schemas"]["SnapshotItem"];
+        };
+        /** SnapshotItem */
+        SnapshotItem: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Device Id */
+            device_id: number;
+            /** Id */
+            id: number;
+            /** Sha256 */
+            sha256: string;
+            /** Size Bytes */
+            size_bytes?: number | null;
+            /** Source */
+            source: string;
+            /** Storage Path */
+            storage_path: string;
+            /**
+             * Taken At
+             * Format: date-time
+             */
+            taken_at: string;
+            /** Versions */
+            versions?: {
+                [key: string]: unknown;
+            };
         };
         /**
          * StartCheckRequest
@@ -835,6 +1384,240 @@ export interface operations {
             };
         };
     };
+    download_artifact_api_v1_artifacts__artifact_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                artifact_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_devices_api_v1_devices_get: {
+        parameters: {
+            query?: {
+                site?: string | null;
+                platform?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceSummary"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_device_detail_api_v1_devices__device_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                device_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeviceDetailData"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_device_snapshot_diff_api_v1_devices__device_id__diff_get: {
+        parameters: {
+            query: {
+                from: number;
+                to: number;
+            };
+            header?: never;
+            path: {
+                device_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SnapshotDiffData"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_device_snapshots_api_v1_devices__device_id__snapshots_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                device_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SnapshotItem"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_fcrs_api_v1_fcrs_get: {
+        parameters: {
+            query?: {
+                status?: string | null;
+                source?: ("word_upload" | "inbox" | "jira") | null;
+                device?: string | null;
+                site?: string | null;
+                requester?: string | null;
+                date_from?: string | null;
+                date_to?: string | null;
+                sort?: "received_at_desc" | "received_at_asc" | "status_asc" | "status_desc" | "id_desc" | "id_asc";
+                limit?: number;
+                offset?: number;
+                cursor?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FcrListPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_fcr_detail_api_v1_fcrs__fcr_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                fcr_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FcrDetailData"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     health_api_v1_health_get: {
         parameters: {
             query?: never;
@@ -900,6 +1683,100 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReadyResponse"];
+                };
+            };
+        };
+    };
+    get_run_detail_api_v1_runs__run_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunDetailData"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    stream_run_step_events_api_v1_runs__run_id__events_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                run_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    search_portal_api_v1_search_get: {
+        parameters: {
+            query: {
+                q: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SearchResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

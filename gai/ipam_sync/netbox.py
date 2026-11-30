@@ -49,7 +49,8 @@ from pydantic import BaseModel, Field
 from gai.asa.discovery import Discovery
 from gai.asa.parse import AsaInterface
 from gai.ipam_sync.classify import ROLE, SHARED_KINDS, Segment, classify
-from gai.logging import get_logger, register_secret
+from gai.logging import get_logger
+from gai.netbox_readonly import NetBoxError, ReadOnlyNetBoxClient
 
 logger = get_logger("gai.ipam_sync.netbox")
 
@@ -64,28 +65,17 @@ SHUTDOWN = "shutdown"  # "Shut down": added to NetBox by deploy/netbox/gai_choic
 SHUT = (SHUTDOWN, RESERVED)  # statuses meaning "shut down": GAI writes reserved when NetBox lacks the choice
 
 
-class NetBoxError(Exception):
-    pass
-
-
 def slugify(text: str) -> str:
     return re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")[:100] or "x"
 
 
-class NetBox:
+class NetBox(ReadOnlyNetBoxClient):
     """Minimal NetBox REST client (NetBox 4.2+; v1 `Token` and v2 `Bearer nbt_…` tokens)."""
 
     def __init__(self, url: str, token: str, verify: bool | str = True, timeout: int = 20,
                  dry_run: bool = False) -> None:
-        self.url = url.rstrip("/")
+        super().__init__(url, token, verify=verify, timeout=timeout)
         self.dry_run = dry_run
-        self.verify = verify
-        self.timeout = timeout
-        register_secret(token)
-        scheme = "Bearer" if token.startswith("nbt_") else "Token"
-        self.session = requests.Session()
-        self.session.headers.update({"Authorization": f"{scheme} {token}",
-                                     "Accept": "application/json", "Content-Type": "application/json"})
 
     def _req(self, method: str, path: str, **kw: Any) -> Any:
         url = path if path.startswith("http") else f"{self.url}/api/{path.lstrip('/')}"
@@ -110,10 +100,6 @@ class NetBox:
                 return out
             data = self._req("GET", data["next"])
 
-    def first(self, path: str, **params: Any) -> dict[str, Any] | None:
-        found = self.list(path, **params)
-        return found[0] if found else None
-
     def get(self, path: str) -> dict[str, Any]:
         result: dict[str, Any] = self._req("GET", path)
         return result
@@ -125,9 +111,6 @@ class NetBox:
     def update(self, path: str, obj_id: int, data: dict[str, Any]) -> dict[str, Any]:
         result: dict[str, Any] = self._req("PATCH", f"{path.rstrip('/')}/{obj_id}/", json=data)
         return result
-
-    def status(self) -> dict[str, Any]:
-        return self.get("status/")
 
     def status_choices(self, path: str) -> set[str]:
         """The status values NetBox accepts for this object type (custom FIELD_CHOICES included)."""

@@ -283,6 +283,7 @@ services:
       GAI_API_METRICS_PORT: "9101"
     volumes:
       - /run/gai/bao-api-secret-write.token:/run/gai/bao-api-secret-write.token:ro
+      - ${GAI_JOBS:-/var/lib/gai-jobs}/output:/var/lib/gai-jobs/output:ro
     networks: [core, events]
     mem_limit: 512m
     cpus: 1.0

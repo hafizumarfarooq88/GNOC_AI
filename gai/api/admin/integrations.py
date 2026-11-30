@@ -5,7 +5,7 @@ import asyncio
 import json
 import re
 import uuid
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from datetime import date, datetime
 from typing import Annotated, Any, Literal, Protocol
 
@@ -18,6 +18,13 @@ from gai.api.audit import AuditRecord
 from gai.api.config import ApiSettings
 from gai.api.models import Principal
 from gai.api.rbac import Permission, require, require_step_up_permission
+from gai.api.sse import (
+    ReplaySnapshot,
+    SseConnectionTracker,
+    ValkeyRunEventPubSub,
+    parse_last_event_id,
+    stream_run_events,
+)
 from gai.integrations import (
     ConnectionStatus,
     IntegrationConflictError,
@@ -311,40 +318,53 @@ class ValkeyRunEventStream:
         run_id: str,
         *,
         store: IntegrationStoreProtocol,
+        last_event_id: int = 0,
+        on_close: Callable[[], None] | None = None,
     ) -> AsyncIterator[str]:
-        import valkey.asyncio as valkey_async
+        del store  # transient integration check steps live in Valkey pubsub only
+        pubsub = ValkeyRunEventPubSub(self._settings)
+        async for frame in stream_run_events(
+            channel=f"gai:run:{run_id}",
+            last_event_id=last_event_id,
+            pubsub=pubsub,
+            replay_fetcher=lambda _cursor: ReplaySnapshot(finished=False, lines=[]),
+            message_parser=parse_integration_doc,
+            keepalive_seconds=min(2.0, float(self._settings.sse_keepalive_seconds)),
+            max_duration_seconds=min(120.0, float(self._settings.sse_max_duration_seconds)),
+            on_close=on_close,
+        ):
+            yield frame
 
-        channel = f"gai:run:{run_id}"
-        client = valkey_async.Valkey(
-            host=self._settings.valkey_host,
-            port=self._settings.valkey_port,
-            password=self._settings.valkey_password or None,
-            decode_responses=True,
-        )
-        pubsub = client.pubsub()
-        try:
-            await pubsub.subscribe(channel)
-            deadline = asyncio.get_running_loop().time() + 120.0
-            while asyncio.get_running_loop().time() < deadline:
-                message = await pubsub.get_message(ignore_subscribe_messages=True, timeout=2.0)
-                if message is None:
-                    # Check if DB already received final check outcome in case run ended before subscribe.
-                    yield ": keep-alive\n\n"
-                    continue
-                raw_data = message.get("data")
-                if not isinstance(raw_data, str):
-                    continue
-                event = _parse_valkey_message(raw_data)
-                if event is None:
-                    continue
-                kind = event.get("kind", "message")
-                yield f"event: {kind}\ndata: {json.dumps(event)}\n\n"
-                if kind == "result":
-                    break
-        finally:
-            await pubsub.unsubscribe(channel)
-            await pubsub.aclose()  # type: ignore[no-untyped-call]
-            await client.aclose()
+
+def parse_integration_doc(doc: dict[str, Any]) -> tuple[str, dict[str, Any]] | None:
+    """Convert one decoded Valkey JSON document into ``(event_kind, payload)`` for check streams."""
+    msg_type = doc.get("type")
+    if msg_type == "line":
+        text = str(doc.get("text") or "")
+        # gai.steps forwards a child script's stderr lines as "    | <line>" (transient PREVIEW
+        # lines are forwarded bare), so strip that prefix before matching STEP / PREVIEW.
+        text = text.removeprefix(_CHILD_LINE_PREFIX)
+        if text.startswith("STEP "):
+            try:
+                return "step", {"kind": "step", "step": json.loads(text[5:])}
+            except ValueError:
+                return None
+        if text.startswith("PREVIEW "):
+            try:
+                payload = json.loads(text[8:])
+                return "preview", {"kind": "preview", "rows": payload.get("rows", [])}
+            except ValueError:
+                return None
+        return "line", {"kind": "line", "text": text}
+    if msg_type == "result":
+        payload = {
+            "kind": "result",
+            "ok": bool(doc.get("ok")),
+            "outcome": "passed" if doc.get("ok") else "failed",
+            "text": doc.get("text"),
+        }
+        return "result", payload
+    return None
 
 
 def _parse_valkey_message(raw_data: str) -> dict[str, Any] | None:
@@ -354,32 +374,8 @@ def _parse_valkey_message(raw_data: str) -> dict[str, Any] | None:
         return None
     if not isinstance(doc, dict):
         return None
-    msg_type = doc.get("type")
-    if msg_type == "line":
-        text = str(doc.get("text") or "")
-        # gai.steps forwards a child script's stderr lines as "    | <line>" (transient PREVIEW
-        # lines are forwarded bare), so strip that prefix before matching STEP / PREVIEW.
-        text = text.removeprefix(_CHILD_LINE_PREFIX)
-        if text.startswith("STEP "):
-            try:
-                return {"kind": "step", "step": json.loads(text[5:])}
-            except ValueError:
-                return None
-        if text.startswith("PREVIEW "):
-            try:
-                payload = json.loads(text[8:])
-                return {"kind": "preview", "rows": payload.get("rows", [])}
-            except ValueError:
-                return None
-        return {"kind": "line", "text": text}
-    if msg_type == "result":
-        return {
-            "kind": "result",
-            "ok": bool(doc.get("ok")),
-            "outcome": "passed" if doc.get("ok") else "failed",
-            "text": doc.get("text"),
-        }
-    return None
+    parsed = parse_integration_doc(doc)
+    return parsed[1] if parsed is not None else None
 
 
 def _get_provider_or_404(provider_id: str) -> Any:
@@ -814,7 +810,7 @@ async def set_ticketing_provider_enabled(
 async def stream_integration_run_events(
     run_id: str,
     request: Request,
-    _principal: Annotated[Principal, Depends(_REQUIRE_READ)],
+    principal: Annotated[Principal, Depends(_REQUIRE_READ)],
 ) -> StreamingResponse:
     """Stream live check steps and transient sample-ticket previews via authenticated SSE (C5)."""
     if not _VALID_SSE_RUN_ID_RE.match(run_id):
@@ -822,10 +818,23 @@ async def stream_integration_run_events(
 
     event_stream: Any = request.app.state.event_stream
     store: IntegrationStoreProtocol = request.app.state.integration_store
+    tracker: SseConnectionTracker | None = getattr(request.app.state, "sse_tracker", None)
+    if tracker is not None and not tracker.try_acquire(principal.username):
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail="Too many concurrent SSE streams open for user",
+        )
+    on_close = (lambda: tracker.release(principal.username)) if tracker is not None else None
+    last_event_id = parse_last_event_id(request.headers.get("last-event-id"))
 
     if hasattr(event_stream, "stream_sse"):
         return StreamingResponse(
-            event_stream.stream_sse(run_id, store=store),
+            event_stream.stream_sse(
+                run_id,
+                store=store,
+                last_event_id=last_event_id,
+                on_close=on_close,
+            ),
             media_type="text/event-stream",
             headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
         )
@@ -833,9 +842,13 @@ async def stream_integration_run_events(
     events = event_stream.read_events(run_id)
 
     async def _memory_sse() -> AsyncIterator[str]:
-        for ev in events:
-            ev_kind = str(ev.get("kind") or "message")
-            yield f"event: {ev_kind}\ndata: {json.dumps(ev)}\n\n"
+        try:
+            for ev in events:
+                ev_kind = str(ev.get("kind") or "message")
+                yield f"event: {ev_kind}\ndata: {json.dumps(ev)}\n\n"
+        finally:
+            if on_close is not None:
+                on_close()
 
     return StreamingResponse(
         _memory_sse(),
