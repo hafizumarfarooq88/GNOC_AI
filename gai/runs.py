@@ -1,18 +1,20 @@
 """Run recording models and sinks (`SpoolRecorder` on host, `DbRecorder` in worker/recorder)."""
 from __future__ import annotations
 
+import contextlib
 import datetime
 import hashlib
 import os
 import threading
 import uuid
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Annotated, Any, Literal, Protocol
 
+import psycopg
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
 
-from gai.db import connect
 from gai.logging import get_logger, redact_text
 from gai.results import RunResult
 from gai.worker.models import ValkeyStepEvent
@@ -322,8 +324,11 @@ class SpoolRecorder:
                 target = self._spool_dir / f"{run_uuid}.jsonl"
                 with target.open("a", encoding="utf-8") as fh:
                     fh.write(line)
-                    fh.flush()
-                    os.fsync(fh.fileno())
+                    fh.flush()  # visible to gai-recorder at once (shared page cache)
+                    # fsync only at run/step boundaries: an fsync per output line would slow long
+                    # steps; a crash loses at most the last lines, never the run's structure.
+                    if not isinstance(event, StepLineEvent):
+                        os.fsync(fh.fileno())
         except OSError as exc:
             self._warn_once("Spool write failed; continuing without recording", exc)
 
@@ -493,6 +498,36 @@ class DbRecorder:
         self._lock = threading.Lock()
         self._warned_db = False
         self._warned_valkey = False
+        # One long-lived connection (not one per event): a step can print thousands of lines.
+        self._conn: psycopg.Connection[Any] | None = None
+        self._conn_lock = threading.Lock()
+
+    @contextlib.contextmanager
+    def _tx(self) -> Iterator[psycopg.Connection[Any]]:
+        """Run one transaction on the shared connection, reconnecting after a connection failure."""
+        with self._conn_lock:
+            if self._conn is None or self._conn.closed:
+                self._conn = psycopg.connect(
+                    self._database_url.replace("postgresql+psycopg://", "postgresql://"),
+                    autocommit=True,
+                )
+            conn = self._conn
+            try:
+                with conn.transaction():
+                    yield conn
+            except (psycopg.OperationalError, psycopg.InterfaceError):
+                with contextlib.suppress(Exception):
+                    conn.close()
+                self._conn = None
+                raise
+
+    def close(self) -> None:
+        """Close the shared database connection, if open."""
+        with self._conn_lock:
+            if self._conn is not None:
+                with contextlib.suppress(Exception):
+                    self._conn.close()
+                self._conn = None
 
     def _handle_db_error(self, msg: str, exc: Exception) -> None:
         if self._raise_on_db_error:
@@ -536,7 +571,7 @@ class DbRecorder:
         safe_actor = redact_text(actor)[:256] or "system"
         ts = started_at or _utc_now()
         try:
-            with connect(self._database_url) as conn, conn.transaction():
+            with self._tx() as conn:
                 conn.execute(
                     """
                     INSERT INTO gai.runs (
@@ -579,7 +614,7 @@ class DbRecorder:
         safe_title = redact_text(title)[:512] or script
         safe_cmd = redact_text(command_line)[:4096]
         try:
-            with connect(self._database_url) as conn, conn.transaction():
+            with self._tx() as conn:
                 row = conn.execute(
                     "SELECT status FROM gai.runs WHERE id = %s",
                     (run_uuid,),
@@ -614,7 +649,7 @@ class DbRecorder:
         safe_text = redact_text(text)[:16384]
         inserted = False
         try:
-            with connect(self._database_url) as conn, conn.transaction():
+            with self._tx() as conn:
                 row = conn.execute(
                     "SELECT status FROM gai.runs WHERE id = %s",
                     (run_uuid,),
@@ -683,7 +718,7 @@ class DbRecorder:
         ts = finished_at or _utc_now()
         safe_res = _redact_obj(result or {})
         try:
-            with connect(self._database_url) as conn, conn.transaction():
+            with self._tx() as conn:
                 row = conn.execute(
                     "SELECT status FROM gai.runs WHERE id = %s",
                     (run_uuid,),
@@ -727,7 +762,7 @@ class DbRecorder:
             logger.warning("Could not hash artifact %s: %s", p, redact_text(str(exc)))
             return
         try:
-            with connect(self._database_url) as conn, conn.transaction():
+            with self._tx() as conn:
                 row = conn.execute(
                     "SELECT status FROM gai.runs WHERE id = %s",
                     (run_uuid,),
@@ -762,7 +797,7 @@ class DbRecorder:
         finished_now = False
         next_seq = 1
         try:
-            with connect(self._database_url) as conn, conn.transaction():
+            with self._tx() as conn:
                 row = conn.execute(
                     "SELECT status FROM gai.runs WHERE id = %s FOR UPDATE",
                     (run_uuid,),

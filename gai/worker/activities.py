@@ -271,7 +271,15 @@ async def run_script_with_runtime(
             recorder=active_recorder,
             run_id=run_id if active_recorder is not None else None,
         )
-        ok_res, doc_res = steps.run(title, spec.filename, clean_args)
+        try:
+            ok_res, doc_res = steps.run(title, spec.filename, clean_args)
+        except BaseException:
+            # Never leave the run "running" in the portal when the step itself blew up.
+            if active_recorder is not None:
+                active_recorder.finish_run(
+                    run_id, status="failed", summary={"error": "The worker step raised an exception."}
+                )
+            raise
         if active_recorder is not None:
             active_recorder.finish_run(
                 run_id,

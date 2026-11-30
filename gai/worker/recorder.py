@@ -97,6 +97,11 @@ def _start_metrics_server(port: int, metrics: RecorderMetrics) -> tuple[WSGIServ
     return httpd, thread
 
 
+# A host job that is killed (OOM, reboot, systemd timeout) never writes run_finished. The longest
+# timer job is allowed 3 h (gai-fcr-inbox TimeoutStartSec), so 4 h with no new output means it is gone.
+STALE_RUN_HOURS = 4.0
+
+
 class RecorderSettings(BaseModel):
     """Runtime settings loaded from environment variables for ``gai-recorder``."""
 
@@ -112,6 +117,7 @@ class RecorderSettings(BaseModel):
         default_factory=lambda: Path(tempfile.gettempdir()) / "gai-recorder-heartbeat"
     )
     metrics_port: int = 9103
+    stale_hours: float = Field(default=STALE_RUN_HOURS, gt=0, le=168)
 
     @classmethod
     def from_env(cls) -> RecorderSettings:
@@ -133,6 +139,7 @@ class RecorderSettings(BaseModel):
                 Path(hb_raw) if hb_raw else Path(tempfile.gettempdir()) / "gai-recorder-heartbeat"
             ),
             metrics_port=int(os.environ.get("GAI_RECORDER_METRICS_PORT", "9103")),
+            stale_hours=float(os.environ.get("GAI_RECORDER_STALE_HOURS", str(STALE_RUN_HOURS))),
         )
 
 
@@ -175,7 +182,9 @@ class SpoolTailer:
         max_file_bytes: int = MAX_SPOOL_FILE_BYTES,
         done_retention_days: int = SPOOL_DONE_RETENTION_DAYS,
         metrics: RecorderMetrics | None = None,
+        stale_seconds: float = STALE_RUN_HOURS * 3600,
     ) -> None:
+        self._stale_seconds = stale_seconds
         self._spool_dir = Path(spool_dir)
         self._sink = sink
         self._poll_interval_seconds = min(0.25, max(0.02, poll_interval_seconds))
@@ -403,6 +412,33 @@ class SpoolTailer:
                     self._archive_done(path, cursor)
                     return
 
+        self._finish_if_stale(path, cursor, expected_run_id)
+
+    def _finish_if_stale(self, path: Path, cursor: _FileCursor, run_id: uuid.UUID) -> None:
+        """Mark a fully replayed run failed when its job stopped writing without finishing."""
+        try:
+            st = path.stat()
+        except OSError:
+            return
+        if cursor.offset < st.st_size or time.time() - st.st_mtime < self._stale_seconds:
+            return
+        hours = self._stale_seconds / 3600
+        try:
+            self._sink.finish_run(
+                run_id,
+                status="failed",
+                summary={
+                    "error": (
+                        f"The job stopped without finishing (no new output for {hours:g} hours); "
+                        "marked failed by gai-recorder."
+                    )
+                },
+            )
+        except (psycopg.OperationalError, psycopg.InterfaceError):
+            return  # database down: try again on the next poll
+        logger.warning("Run %s had no output for %g hours; marked failed", run_id, hours)
+        self._archive_done(path, cursor)
+
     def poll_once(self) -> int:
         """Scan open spool files once, replay ready events, prune old done files, and return backlog count."""
         self._spool_dir.mkdir(parents=True, exist_ok=True)
@@ -492,6 +528,7 @@ def run_recorder_daemon(
         poll_interval_seconds=cfg.poll_interval_seconds,
         done_retention_days=cfg.done_retention_days,
         metrics=metrics,
+        stale_seconds=cfg.stale_hours * 3600,
     )
 
     shutdown = stop_event or threading.Event()
@@ -503,6 +540,7 @@ def run_recorder_daemon(
     try:
         tailer.serve(stop_event=shutdown, heartbeat_file=cfg.heartbeat_file)
     finally:
+        sink.close()
         if httpd is not None:
             httpd.shutdown()
             httpd.server_close()

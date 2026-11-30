@@ -330,3 +330,26 @@ def test_compose_installer_systemd_and_gaictl_wire_gai_recorder() -> None:
     assert "GAI_RUNS_SPOOL_DIR" in gai_job
     assert "GAI_DATABASE_URL" not in gai_job
     assert "VALKEY_PASSWORD" not in gai_job
+
+
+def test_spool_recorder_fsyncs_boundaries_not_every_line(tmp_path, monkeypatch) -> None:
+    """fsync per output line would slow long steps; boundaries are still durable (QA F3)."""
+    import gai.runs as runs_mod
+
+    calls = {"n": 0}
+    real_fsync = os.fsync
+
+    def _count(fd: int) -> None:
+        calls["n"] += 1
+        real_fsync(fd)
+
+    monkeypatch.setattr(runs_mod.os, "fsync", _count)
+    rec = runs_mod.SpoolRecorder(tmp_path)
+    run_id = rec.open_run(kind="script", trigger="cli", actor="qa")
+    rec.start_step(run_id, step_no=1, title="t", script="s.py", command_line="s")
+    for seq in range(1, 101):
+        rec.record_line(run_id, step_no=1, seq=seq, text="x")
+    rec.finish_step(run_id, step_no=1, status="ok")
+    rec.finish_run(run_id, status="ok")
+    assert calls["n"] == 4  # open, step start, step finish, run finish
+    assert len((tmp_path / f"{run_id}.jsonl").read_text().splitlines()) == 104

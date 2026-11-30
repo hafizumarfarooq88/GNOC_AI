@@ -20,6 +20,7 @@
 #   gaictl backup [--rotate-wal-key]        create an age-encrypted backup + WAL checkpoint
 #   gaictl backup-wal-check                 refresh PostgreSQL WAL archiving Prometheus metrics
 #   gaictl restore <dir> --identity <key> [--until <ts>] [--repo <dir>] [--yes]  restore from backup
+#   gaictl run-history-import [--dry-run]  load past output/fcr/ runs into the portal (safe to repeat)
 set -Eeuo pipefail
 
 # shellcheck source=deploy/lib.sh
@@ -635,6 +636,12 @@ case "$cmd" in
   ldap-test)      require_root; cmd_ldap_test "$@" ;;
   support-bundle) require_root; cmd_support_bundle ;;
   audit-verify)   require_root; cmd_audit_verify "$@" ;;
+  run-history-import)
+    # Runs in the worker image: it has the gai package and the least-privilege gai_worker account,
+    # and nothing is exposed on the host. The job output is mounted read-only.
+    require_root; load_config
+    compose run --rm -T --no-deps -v "$GAI_JOBS/output:/var/lib/gai-jobs/output:ro" worker \
+      python /app/scripts/gai-run-history-import.py --fcr-dir /var/lib/gai-jobs/output/fcr --json "$@" ;;
   backup)         require_root; load_config; gai_backup_run "$@" ;;
   backup-wal-check) require_root; load_config; gai_wal_metrics_refresh ;;
   restore)        require_root; load_config; gai_restore_run "$@" ;;

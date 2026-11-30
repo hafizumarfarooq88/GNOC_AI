@@ -457,3 +457,62 @@ def test_db_stop_mid_run_exits_zero_and_recorder_catches_up(
         assert (spool / "done" / f"{run_id}.jsonl").exists()
         row = db.execute("SELECT status FROM gai.runs WHERE id = %s", (uuid.UUID(run_id),)).fetchone()
         assert row == ("ok",)
+
+
+def test_db_recorder_reuses_one_connection_for_many_lines(db: psycopg.Connection, monkeypatch) -> None:
+    """A long step must not open a database connection per printed line (QA F1)."""
+    import gai.runs as runs_mod
+
+    real_connect = psycopg.connect
+    calls = {"n": 0}
+
+    def _counting_connect(*args, **kwargs):
+        calls["n"] += 1
+        return real_connect(*args, **kwargs)
+
+    monkeypatch.setattr(runs_mod.psycopg, "connect", _counting_connect)
+    with _clean_run_tables(db):
+        sink = DbRecorder(_worker_url(), raise_on_db_error=True)
+        run_id = sink.open_run(kind="script", trigger="cli", actor="qa")
+        sink.start_step(run_id, step_no=1, title="Many lines", script="x.py", command_line="scripts/x.py")
+        for seq in range(1, 201):
+            sink.record_line(run_id, step_no=1, seq=seq, text=f"line {seq}")
+        sink.finish_step(run_id, step_no=1, status="ok")
+        sink.finish_run(run_id, status="ok")
+        sink.close()
+        assert calls["n"] == 1
+        assert db.execute(
+            "SELECT count(*) FROM gai.run_step_lines WHERE run_id = %s", (run_id,)
+        ).fetchone()[0] == 200
+
+
+def test_spool_run_without_finish_is_marked_failed_when_stale(db: psycopg.Connection, tmp_path) -> None:
+    """A host job killed mid-run must not stay 'running' in the portal forever (QA F2)."""
+    from gai.runs import SpoolRecorder
+
+    with _clean_run_tables(db):
+        spool = tmp_path / "runs-spool"
+        writer = SpoolRecorder(spool)
+        run_id = writer.open_run(kind="fcr_inbox", trigger="timer", actor="gai-jobs")
+        writer.start_step(run_id, step_no=1, title="Poll", script="fcr-inbox-poll.py", command_line="x")
+        writer.record_line(run_id, step_no=1, seq=1, text="started")
+        # ...and then the job is killed: no step_finished, no run_finished.
+        path = spool / f"{run_id}.jsonl"
+
+        sink = DbRecorder(_worker_url(), raise_on_db_error=True)
+        tailer = SpoolTailer(spool, sink, stale_seconds=3600)
+        tailer.poll_once()
+        assert db.execute("SELECT status FROM gai.runs WHERE id = %s", (run_id,)).fetchone()[0] == "running"
+        assert path.exists()  # fresh: still open
+
+        old = time.time() - 7200
+        os.utime(path, (old, old))
+        tailer.poll_once()
+        status, summary = db.execute(
+            "SELECT status, summary FROM gai.runs WHERE id = %s", (run_id,)
+        ).fetchone()
+        sink.close()
+        assert status == "failed"
+        assert "stopped without finishing" in summary["error"]
+        assert not path.exists()
+        assert (spool / "done" / path.name).exists()
