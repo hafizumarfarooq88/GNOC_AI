@@ -116,3 +116,14 @@ def test_restore_compose_override_is_completely_isolated_from_host_stack(tmp_pat
                 assert not src.startswith(forbidden_prefix), (
                     f"Restore test service {svc_name} mounts forbidden host path {src}"
                 )
+
+
+def test_pgbackrest_pin_resolves_from_the_permanent_pgdg_archive() -> None:
+    """The exact pgBackRest pin must keep building after PGDG drops it from its main suite (QA PR #22)."""
+    dockerfile = (ROOT / "deploy" / "postgres" / "Dockerfile").read_text(encoding="utf-8")
+    assert re.search(r"pgbackrest=\d+\.\d+(\.\d+)?-\S+", dockerfile), "pgbackrest must be pinned to an exact version"
+    assert "https://apt-archive.postgresql.org/pub/repos/apt bookworm-pgdg-archive main" in dockerfile
+    assert "signed-by=/usr/local/share/keyrings/postgres.gpg.asc" in dockerfile
+    # The archive is HTTPS-only: ca-certificates must be installed before the archive list is added,
+    # or apt silently ignores the source.
+    assert dockerfile.index("ca-certificates") < dockerfile.index("apt-archive.postgresql.org")

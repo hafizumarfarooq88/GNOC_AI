@@ -953,7 +953,8 @@ PY
   # Retention pruning (C5): pgBackRest uses repo1-retention-full-type=time + repo1-retention-full=<days>.
   log "Pruning expired snapshots and pgBackRest backups (retention=${GAI_BACKUP_RETENTION_DAYS}d)"
   docker exec -u postgres "${GAI_PROJECT_NAME}-postgres-1" \
-    pgbackrest --config=/run/gai-pgbackrest/pgbackrest.conf --stanza=gai expire >/dev/null || true
+    pgbackrest --config=/run/gai-pgbackrest/pgbackrest.conf --stanza=gai expire >/dev/null \
+    || warn "pgBackRest expire failed: old backups and WAL were not pruned; check free space under $GAI_BACKUP_DIR"
 
   local snap_names=() old_snap
   while IFS= read -r old_snap; do
