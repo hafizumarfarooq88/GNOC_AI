@@ -13,6 +13,7 @@ import {
   formatAgeLabel,
   formatFcrTotalLabel,
   formatFlowVerdict,
+  summariseFlowVerdicts,
   formatSourceLabel,
   safeExternalHttpUrl,
 } from "./verdicts";
@@ -132,6 +133,50 @@ describe("verdict, source, total, and URL helpers", () => {
     expect(needsRule.label).toBe("needs a rule");
     expect(needsRule.kind).toBe("needs_rule");
     expect(needsRule.tone).toBe("info");
+  });
+
+  it("never shows an engine error or partial coverage as 'needs a rule' (QA F2)", () => {
+    const cases: Array<[string, string]> = [
+      ["error", "not checked: the coverage check failed"],
+      ["partially_covered", "partly allowed: needs a rule for the rest"],
+      ["conditional", "allowed only under conditions: see the review"],
+      ["not_enforceable", "cannot be enforced on this firewall"],
+    ];
+    for (const [dbVerdict, label] of cases) {
+      const v = formatFlowVerdict({
+        device_name: "host-190.example.com",
+        engine: "asa_engine",
+        verdict: dbVerdict,
+        result: { verdict: "denied_implicit", matched_rule: null },
+      });
+      expect(v.label).toBe(label);
+      expect(v.kind).toBe("check_needed");
+      expect(v.tone).toBe("warning");
+    }
+  });
+
+  it("lets the worst firewall decide the row and names each firewall (QA F3)", () => {
+    const summary = summariseFlowVerdicts([
+      {
+        device_name: "fw-a.example.com",
+        verdict: "covered",
+        result: { verdict: "permitted", matched_rule: { acl: "ACL_A", line: 3 } },
+      },
+      {
+        device_name: "fw-b.example.com",
+        verdict: "blocked",
+        result: { verdict: "denied_explicit", matched_rule: { acl: "ACL_B", line: 7, text: "deny ip any any" } },
+      },
+    ]);
+    expect(summary.primary.kind).toBe("denied");
+    expect(summary.lines).toEqual([
+      "fw-a.example.com: already allowed by ACL_A line 3",
+      "fw-b.example.com: denied by ACL_B line 7: deny ip any any",
+    ]);
+
+    const none = summariseFlowVerdicts([]);
+    expect(none.lines).toEqual(["not checked yet"]);
+    expect(none.primary.kind).toBe("check_needed");
   });
 
   it("maps source codes, age, external URLs, and F4 approximate totals", () => {

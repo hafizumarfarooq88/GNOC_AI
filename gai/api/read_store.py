@@ -321,7 +321,11 @@ def _verdicts_for_flow(fl: dict[str, Any], verdicts: list[dict[str, Any]]) -> li
         and str(v["result"]["flow"].get("protocol") or "").lower() == proto
         and str(v["result"]["flow"].get("port") or "") == port
     ]
-    return matched if matched else verdicts
+    if matched:
+        return matched
+    # No per-flow result for this flow: never borrow another flow's verdicts (QA F3). Keep only
+    # summary-level results, which apply to every flow; with none, the flow shows as not checked.
+    return [v for v in verdicts if v not in per_flow]
 
 _SORT_CLAUSES: dict[str, sql.Composable] = {
     "received_at_desc": sql.SQL("f.received_at DESC, f.id DESC"),

@@ -24,6 +24,7 @@ export interface PathDiagramProps {
 
 function worstKind(kinds: FormattedVerdictKind[]): FormattedVerdictKind {
   if (kinds.includes("denied")) return "denied";
+  if (kinds.includes("check_needed")) return "check_needed";
   if (kinds.includes("needs_rule")) return "needs_rule";
   return "allowed";
 }
@@ -36,6 +37,8 @@ function edgeColorVar(kind: FormattedVerdictKind): string {
       return "hsl(var(--destructive))";
     case "needs_rule":
       return "hsl(var(--ring))";
+    case "check_needed":
+      return "hsl(var(--muted-foreground))";
   }
 }
 
@@ -94,7 +97,13 @@ export function PathDiagram({ devices, flows }: PathDiagramProps) {
   fwList.forEach((fw, idx) => {
     const kind = worstKind(deviceKinds.get(fw) ?? ["needs_rule"]);
     const statusText =
-      kind === "allowed" ? "Allowed" : kind === "denied" ? "Denied" : "Needs a rule";
+      kind === "allowed"
+        ? "Allowed"
+        : kind === "denied"
+          ? "Denied"
+          : kind === "check_needed"
+            ? "Check needed"
+            : "Needs a rule";
     const stroke = edgeColorVar(kind);
     const fwId = `fw-${idx}`;
     const yPos = fwYStart + idx * 95;
@@ -120,7 +129,7 @@ export function PathDiagram({ devices, flows }: PathDiagramProps) {
       target: fwId,
       label: statusText,
       animated: kind === "needs_rule",
-      style: { stroke, strokeWidth: 2 },
+      style: { stroke, strokeWidth: 2, ...(kind === "check_needed" ? { strokeDasharray: "2 4" } : {}) },
       markerEnd: { type: MarkerType.ArrowClosed, color: stroke },
     });
     edges.push({
@@ -194,6 +203,10 @@ export function PathDiagram({ devices, flows }: PathDiagramProps) {
         <span className="inline-flex items-center gap-1.5">
           <AlertTriangle className="h-3.5 w-3.5 text-foreground" aria-hidden="true" />
           <span>Dashed animated line — Needs a rule</span>
+        </span>
+        <span className="inline-flex items-center gap-1.5">
+          <AlertTriangle className="h-3.5 w-3.5 text-muted-foreground" aria-hidden="true" />
+          <span>Dotted grey line — Check needed (not checked, partly allowed or conditional)</span>
         </span>
       </div>
     </div>

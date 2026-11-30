@@ -32,7 +32,7 @@ import { PathDiagram } from "./PathDiagram";
 import {
   asText,
   formatFcrStatusLabel,
-  formatFlowVerdict,
+  summariseFlowVerdicts,
   formatSourceLabel,
   safeExternalHttpUrl,
   type VerdictRecordLike,
@@ -432,9 +432,8 @@ export function FcrDetailPage({ fcrId, onBack }: FcrDetailPageProps) {
                   const verdicts = Array.isArray(fl.verdicts)
                     ? (fl.verdicts as VerdictRecordLike[])
                     : [];
-                  const primaryVerdict = verdicts[0]
-                    ? formatFlowVerdict(verdicts[0])
-                    : formatFlowVerdict({ verdict: "uncovered" });
+                  const { primary: primaryVerdict, lines: verdictLines } =
+                    summariseFlowVerdicts(verdicts);
                   const isOpen = expandedFlowKey === rowKey;
                   const traceObj = primaryVerdict.trace;
                   const traceText =
@@ -458,9 +457,11 @@ export function FcrDetailPage({ fcrId, onBack }: FcrDetailPageProps) {
                       </td>
                       <td className="py-2.5 pr-3">
                         <div className="space-y-1">
-                          <span className="block font-medium text-foreground">
-                            {primaryVerdict.label}
-                          </span>
+                          {verdictLines.map((line) => (
+                            <span key={line} className="block font-medium text-foreground">
+                              {line}
+                            </span>
+                          ))}
                           {isOpen ? (
                             <div className="mt-2 rounded-md border bg-muted/40 p-3 text-xs space-y-2">
                               {primaryVerdict.reason ? (

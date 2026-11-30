@@ -1,6 +1,17 @@
 import type { StatusTone } from "@/lib/status";
 
-export type FormattedVerdictKind = "allowed" | "denied" | "needs_rule";
+export type FormattedVerdictKind = "allowed" | "denied" | "needs_rule" | "check_needed";
+
+/**
+ * Database verdicts that are none of allowed, denied or needs-a-rule. Showing them as "needs a rule"
+ * would be wrong: an engine error means the flow was never checked (QA F2, WP-11 T4 audit).
+ */
+const CHECK_NEEDED_LABELS: ReadonlyMap<string, string> = new Map([
+  ["error", "not checked: the coverage check failed"],
+  ["partially_covered", "partly allowed: needs a rule for the rest"],
+  ["conditional", "allowed only under conditions: see the review"],
+  ["not_enforceable", "cannot be enforced on this firewall"],
+]);
 
 export interface FormattedVerdict {
   label: string;
@@ -58,6 +69,23 @@ export function formatFlowVerdict(v: VerdictRecordLike): FormattedVerdict {
   const egressZone = typeof res.egress_interface === "string" ? res.egress_interface : undefined;
   const reason = typeof res.reason === "string" ? res.reason : undefined;
   const trace = res.trace && typeof res.trace === "object" ? (res.trace as Record<string, unknown>) : null;
+
+  const checkNeeded = CHECK_NEEDED_LABELS.get(dbVerdict);
+  if (checkNeeded) {
+    return {
+      label: checkNeeded,
+      kind: "check_needed",
+      tone: "warning",
+      deviceName,
+      acl: matched.acl,
+      line: matched.line,
+      ruleText: matched.text,
+      ingressZone,
+      egressZone,
+      reason,
+      trace,
+    };
+  }
 
   if (innerVerdict === "permitted" || innerVerdict === "already_allowed" || dbVerdict === "covered") {
     const label =
@@ -196,4 +224,47 @@ export function safeExternalHttpUrl(rawUrl: string | null | undefined): string |
   } catch {
     return null;
   }
+}
+
+function kindSeverity(kind: FormattedVerdictKind): number {
+  switch (kind) {
+    case "denied":
+      return 3;
+    case "check_needed":
+      return 2;
+    case "needs_rule":
+      return 1;
+    case "allowed":
+      return 0;
+  }
+}
+
+export interface FlowVerdictSummary {
+  /** The verdict that decides the row: the most severe across every firewall in the path. */
+  primary: FormattedVerdict;
+  /** One line per firewall, prefixed with the firewall name when the path has more than one. */
+  lines: string[];
+}
+
+/** Summarise a flow's verdicts across every firewall; a flow with none is "not checked yet". */
+export function summariseFlowVerdicts(verdicts: readonly VerdictRecordLike[]): FlowVerdictSummary {
+  if (verdicts.length === 0) {
+    const primary: FormattedVerdict = {
+      label: "not checked yet",
+      kind: "check_needed",
+      tone: "warning",
+      deviceName: "",
+      trace: null,
+    };
+    return { primary, lines: [primary.label] };
+  }
+  const formatted = verdicts.map((v) => formatFlowVerdict(v));
+  const primary = formatted.reduce((worst, cur) =>
+    kindSeverity(cur.kind) > kindSeverity(worst.kind) ? cur : worst,
+  );
+  const lines =
+    formatted.length === 1
+      ? [primary.label]
+      : formatted.map((f) => `${f.deviceName}: ${f.label}`);
+  return { primary, lines };
 }
