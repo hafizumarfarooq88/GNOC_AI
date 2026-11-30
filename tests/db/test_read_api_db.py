@@ -141,3 +141,32 @@ def test_postgres_read_store_works_as_least_privilege_gai_api(db: psycopg.Connec
         assert store.search("'; DROP TABLE gai.fcrs; --") == []
         assert len(store.list_devices(site="DC1", site_devices=["fw-dc1-edge01"])) == 1
         assert len(store.list_devices(platform="asa")) == 1
+
+
+def test_fcr_list_count_is_capped_and_never_scans_the_whole_table(
+    db: psycopg.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """QA F4: small tables count exactly; large ones use the estimate or a capped count."""
+    import gai.api.read_store as rs
+
+    with _clean_rows(db):
+        for n in range(3):
+            db.execute(
+                "INSERT INTO gai.fcrs (source, sd_ticket, email_subject, gcr_number, gnoc_cr_number, "
+                "fcr_number, summary, requester, status, business_reason, rule_owner) "
+                "VALUES ('word_upload', %s, 'Approved', %s, %s, %s, 'Load', 'App Team', 'received', "
+                "'Reason', 'App Owner')",
+                (f"SD-90{n}", f"GCR-90{n}", f"GNOC-CR-90{n}", f"FCR-90{n}"),
+            )
+        db.execute("ANALYZE gai.fcrs")
+        store = PostgresReadStore(_api_url())
+
+        page = store.list_fcrs()
+        assert (page.total, page.total_exact) == (3, True)
+
+        monkeypatch.setattr(rs, "_COUNT_CAP", 2)
+        filtered = store.list_fcrs(status="received")
+        assert (filtered.total, filtered.total_exact) == (2, False)
+        assert len(filtered.items) == 3
+        unfiltered = store.list_fcrs()
+        assert (unfiltered.total, unfiltered.total_exact) == (3, False)

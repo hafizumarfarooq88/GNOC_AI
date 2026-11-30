@@ -604,6 +604,11 @@ export interface components {
             offset: number;
             /** Total */
             total: number;
+            /**
+             * Total Exact
+             * @default true
+             */
+            total_exact: boolean;
         };
         /**
          * FcrSummary

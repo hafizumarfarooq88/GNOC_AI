@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import datetime
 import difflib
+import json
 import os
 import pathlib
 import queue
@@ -62,6 +63,7 @@ class FcrListPage(BaseModel):
 
     items: list[FcrSummary]
     total: int
+    total_exact: bool = True
     limit: int
     offset: int
 
@@ -289,6 +291,8 @@ class ReadStoreProtocol(Protocol):
     def search(self, query: str, *, limit: int = 25) -> list[SearchHit]: ...
 
 
+_COUNT_CAP = 10_000
+
 _SORT_CLAUSES: dict[str, sql.Composable] = {
     "received_at_desc": sql.SQL("f.received_at DESC, f.id DESC"),
     "received_at_asc": sql.SQL("f.received_at ASC, f.id ASC"),
@@ -442,17 +446,28 @@ class PostgresReadStore:
 
         where_sql = sql.SQL(" AND ").join(where)
         order_sql = _SORT_CLAUSES.get(sort, _SORT_CLAUSES["received_at_desc"])
-        use_fast_estimate = (
-            len(where) == 1
-        )  # exact count is quick with filters; full-table count avoids slow seqscan at 100k if huge
 
         with self._conn() as conn:
-            if use_fast_estimate:
-                cnt_row = conn.execute("SELECT COUNT(*) FROM gai.fcrs").fetchone()
-            else:
-                cnt_query = sql.SQL("SELECT COUNT(*) FROM gai.fcrs f WHERE {where}").format(where=where_sql)
-                cnt_row = conn.execute(cnt_query, params).fetchone()
-            total = int(cnt_row[0]) if cnt_row else 0
+            # Never COUNT(*) the whole table per page load (34 ms at 100k rows, every request).
+            # Unfiltered: the planner's row estimate once the table is large. Filtered: an exact
+            # count capped at _COUNT_CAP; beyond that the total is reported as not exact.
+            total_exact = True
+            total = -1
+            if len(where) == 1:
+                est_row = conn.execute(
+                    "SELECT reltuples::bigint FROM pg_class WHERE oid = 'gai.fcrs'::regclass"
+                ).fetchone()
+                estimate = int(est_row[0]) if est_row and est_row[0] is not None else -1
+                if estimate > _COUNT_CAP:
+                    total, total_exact = estimate, False
+            if total < 0:
+                cnt_query = sql.SQL(
+                    "SELECT COUNT(*) FROM (SELECT 1 FROM gai.fcrs f WHERE {where} LIMIT %s) capped"
+                ).format(where=where_sql)
+                cnt_row = conn.execute(cnt_query, [*params, _COUNT_CAP + 1]).fetchone()
+                total = int(cnt_row[0]) if cnt_row else 0
+                if total > _COUNT_CAP:
+                    total, total_exact = _COUNT_CAP, False
 
             list_query = sql.SQL(
                 """
@@ -529,7 +544,7 @@ class PostgresReadStore:
             )
             for r in rows
         ]
-        return FcrListPage(items=items, total=total, limit=limit, offset=offset)
+        return FcrListPage(items=items, total=total, total_exact=total_exact, limit=limit, offset=offset)
 
     def get_fcr_detail(self, fcr_id: int) -> FcrDetailData | None:
         with self._conn() as conn:
@@ -1106,16 +1121,15 @@ class PostgresReadStore:
                            f.summary, f.source
                       FROM gai.fcr_intents fi
                       JOIN gai.fcrs f ON f.id = fi.fcr_id
-                    WHERE fi.intent @> jsonb_build_object(
-                              'flows', jsonb_build_array(jsonb_build_object('source', %s::text))
-                          )
-                       OR fi.intent @> jsonb_build_object(
-                              'flows', jsonb_build_array(jsonb_build_object('destination', %s::text))
-                          )
+                    WHERE fi.intent @> %s::jsonb OR fi.intent @> %s::jsonb
                      ORDER BY f.id DESC
                      LIMIT %s
                     """,
-                    (clean, clean, limit - len(hits)),
+                    (
+                        json.dumps({"flows": [{"source": clean}]}),
+                        json.dumps({"flows": [{"destination": clean}]}),
+                        limit - len(hits),
+                    ),
                 ).fetchall()
                 for r in ip_rows:
                     key = ("fcr", str(r[0]))
