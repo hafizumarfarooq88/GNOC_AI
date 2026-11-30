@@ -1,0 +1,179 @@
+{
+  "fcr": "01234",
+  "status": "ready",
+  "reason": "4 of 8 flow(s) need nothing on host-443.example.com; 4 need 2 new rule(s) in ACL_4cc7ce, ACL_b5e743; flow 6, 8 previously denied by ACL_b5e743 line 51: the new permit goes just above it.",
+  "flows": [
+    {
+      "flow": 1,
+      "label": "10.64.222.99 -> 10.64.216.241 tcp/3100",
+      "status": "no_change",
+      "reason": "Nothing to configure. Already allowed by ACL_b5e743 line 9 (inbound ACL on ZONE_622531), and outbound by ACL_4cc7ce line 6 on ZONE_01659e.",
+      "warnings": [],
+      "rules": [],
+      "trace": "packet-tracer input ZONE_622531 tcp 10.64.222.99 40000 10.64.216.241 3100"
+    },
+    {
+      "flow": 2,
+      "label": "10.64.222.99 -> 10.64.216.241 udp/3100",
+      "status": "ready",
+      "reason": "Add one permit to ACL_b5e743 (interface ACL) at the end and one to ACL_4cc7ce (outbound ACL on ZONE_01659e) at the end.",
+      "warnings": [],
+      "rules": [
+        0,
+        1
+      ],
+      "trace": "packet-tracer input ZONE_622531 udp 10.64.222.99 40000 10.64.216.241 3100"
+    },
+    {
+      "flow": 3,
+      "label": "10.64.222.99 -> 10.64.216.241 tcp/9019",
+      "status": "no_change",
+      "reason": "Nothing to configure. Already allowed by ACL_b5e743 line 9 (inbound ACL on ZONE_622531), and outbound by ACL_4cc7ce line 6 on ZONE_01659e.",
+      "warnings": [],
+      "rules": [],
+      "trace": "packet-tracer input ZONE_622531 tcp 10.64.222.99 40000 10.64.216.241 9019"
+    },
+    {
+      "flow": 4,
+      "label": "10.64.222.99 -> 10.64.216.241 udp/9019",
+      "status": "ready",
+      "reason": "Add one permit to ACL_b5e743 (interface ACL) at the end and one to ACL_4cc7ce (outbound ACL on ZONE_01659e) at the end.",
+      "warnings": [],
+      "rules": [
+        0,
+        1
+      ],
+      "trace": "packet-tracer input ZONE_622531 udp 10.64.222.99 40000 10.64.216.241 9019"
+    },
+    {
+      "flow": 5,
+      "label": "10.64.222.99 -> 10.64.216.241 tcp/4317",
+      "status": "no_change",
+      "reason": "Nothing to configure. Already allowed by ACL_b5e743 line 9 (inbound ACL on ZONE_622531), and outbound by ACL_4cc7ce line 6 on ZONE_01659e.",
+      "warnings": [],
+      "rules": [],
+      "trace": "packet-tracer input ZONE_622531 tcp 10.64.222.99 40000 10.64.216.241 4317"
+    },
+    {
+      "flow": 6,
+      "label": "10.64.222.99 -> 10.64.216.241 udp/4317",
+      "status": "ready",
+      "reason": "Add one permit to ACL_b5e743 (interface ACL) above line 51 and one to ACL_4cc7ce (outbound ACL on ZONE_01659e) at the end.",
+      "warnings": [
+        "PREVIOUSLY DENIED by ACL_b5e743 line 51: deny object-group OBJ_6b65cc object-group ZONE_622531 10.21.0.0 255.0.0.0 (hit count 1; packet-tracer tests count too). Approved in FCR 01234; the new permit goes just above that line, for the on-shift engineer's approval."
+      ],
+      "rules": [
+        0,
+        1
+      ],
+      "trace": "packet-tracer input ZONE_622531 udp 10.64.222.99 40000 10.64.216.241 4317"
+    },
+    {
+      "flow": 7,
+      "label": "10.64.222.99 -> 10.64.216.241 tcp/4318",
+      "status": "no_change",
+      "reason": "Nothing to configure. Already allowed by ACL_b5e743 line 9 (inbound ACL on ZONE_622531), and outbound by ACL_4cc7ce line 6 on ZONE_01659e.",
+      "warnings": [],
+      "rules": [],
+      "trace": "packet-tracer input ZONE_622531 tcp 10.64.222.99 40000 10.64.216.241 4318"
+    },
+    {
+      "flow": 8,
+      "label": "10.64.222.99 -> 10.64.216.241 udp/4318",
+      "status": "ready",
+      "reason": "Add one permit to ACL_b5e743 (interface ACL) above line 51 and one to ACL_4cc7ce (outbound ACL on ZONE_01659e) at the end.",
+      "warnings": [
+        "PREVIOUSLY DENIED by ACL_b5e743 line 51: deny object-group OBJ_6b65cc object-group ZONE_622531 10.21.0.0 255.0.0.0 (hit count 1; packet-tracer tests count too). Approved in FCR 01234; the new permit goes just above that line, for the on-shift engineer's approval."
+      ],
+      "rules": [
+        0,
+        1
+      ],
+      "trace": "packet-tracer input ZONE_622531 udp 10.64.222.99 40000 10.64.216.241 4318"
+    }
+  ],
+  "rules": [
+    {
+      "acl": "ACL_4cc7ce",
+      "where": "outbound ACL on ZONE_01659e",
+      "insert_before_line": null,
+      "ace": "extended permit object-group OBJ_8a87de host 10.64.222.99 host 10.64.216.241",
+      "flows": [
+        2,
+        4,
+        6,
+        8
+      ]
+    },
+    {
+      "acl": "ACL_b5e743",
+      "where": "interface ACL",
+      "insert_before_line": 51,
+      "ace": "extended permit object-group OBJ_8a87de host 10.64.222.99 host 10.64.216.241",
+      "flows": [
+        2,
+        4,
+        6,
+        8
+      ]
+    }
+  ],
+  "objects": [
+    "host 10.64.222.99 written in the rule for 10.64.222.99/32: no existing object holds exactly that, and one address needs no new object",
+    "host 10.64.216.241 written in the rule for 10.64.216.241/32: no existing object holds exactly that, and one address needs no new object",
+    "new object-group service OBJ_8a87de for udp eq 3100, udp range 4317 4318, udp eq 9019: no existing group holds exactly these services"
+  ],
+  "commands": [
+    "object-group service OBJ_8a87de",
+    " service-object udp destination eq 3100",
+    " service-object udp destination range 4317 4318",
+    " service-object udp destination eq 9019",
+    "access-list ACL_4cc7ce remark 01234",
+    "access-list ACL_4cc7ce extended permit object-group OBJ_8a87de host 10.64.222.99 host 10.64.216.241",
+    "! PREVIOUSLY DENIED by ACL_b5e743 line 51: deny object-group OBJ_6b65cc object-group ZONE_622531 10.21.0.0 255.0.0.0 (hit count 1; packet-tracer tests count too). Approved in FCR 01234; the new permit goes just above that line, for the on-shift engineer's approval.",
+    "access-list ACL_b5e743 line 51 remark 01234",
+    "access-list ACL_b5e743 line 52 extended permit object-group OBJ_8a87de host 10.64.222.99 host 10.64.216.241",
+    "write memory"
+  ],
+  "rollback": [
+    "no access-list ACL_4cc7ce extended permit object-group OBJ_8a87de host 10.64.222.99 host 10.64.216.241",
+    "no access-list ACL_b5e743 extended permit object-group OBJ_8a87de host 10.64.222.99 host 10.64.216.241",
+    "no access-list ACL_4cc7ce remark 01234",
+    "no access-list ACL_b5e743 remark 01234",
+    "no object-group service OBJ_8a87de",
+    "write memory"
+  ],
+  "pre_checks": [
+    "packet-tracer input ZONE_622531 udp 10.64.222.99 40000 10.64.216.241 3100",
+    "packet-tracer input ZONE_622531 udp 10.64.222.99 40000 10.64.216.241 9019",
+    "packet-tracer input ZONE_622531 udp 10.64.222.99 40000 10.64.216.241 4317",
+    "packet-tracer input ZONE_622531 udp 10.64.222.99 40000 10.64.216.241 4318",
+    "show access-list ACL_4cc7ce | include 01234",
+    "show access-list ACL_b5e743 | include 01234"
+  ],
+  "post_checks": [
+    "packet-tracer input ZONE_622531 udp 10.64.222.99 40000 10.64.216.241 3100",
+    "packet-tracer input ZONE_622531 udp 10.64.222.99 40000 10.64.216.241 9019",
+    "packet-tracer input ZONE_622531 udp 10.64.222.99 40000 10.64.216.241 4317",
+    "packet-tracer input ZONE_622531 udp 10.64.222.99 40000 10.64.216.241 4318",
+    "show access-list ACL_4cc7ce | include 01234",
+    "show access-list ACL_b5e743 | include 01234"
+  ],
+  "previously_denied": [
+    {
+      "rule": {
+        "acl": "ACL_b5e743",
+        "line": 51,
+        "action": "deny",
+        "text": "deny object-group OBJ_6b65cc object-group ZONE_622531 10.21.0.0 255.0.0.0",
+        "expanded": "deny udp 10.64.222.64 255.255.255.192 10.21.0.0 255.0.0.0 eq 4317",
+        "hitcnt": 1
+      },
+      "flows": [
+        6,
+        8
+      ],
+      "note": "PREVIOUSLY DENIED by ACL_b5e743 line 51: deny object-group OBJ_6b65cc object-group ZONE_622531 10.21.0.0 255.0.0.0 (hit count 1; packet-tracer tests count too). Approved in FCR 01234; the new permit goes just above that line, for the on-shift engineer's approval."
+    }
+  ]
+}

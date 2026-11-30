@@ -114,3 +114,21 @@ def test_live_gap_is_filled_from_the_database() -> None:
     events = [json.loads(f.split("data: ", 1)[1]) for f in frames if "data: " in f]
     assert [e["seq"] for e in events if e["kind"] == "line"] == [1, 2, 3]
     assert events[-1]["kind"] == "result"
+
+
+def test_a_flow_never_borrows_another_flows_verdict() -> None:
+    """WP-11 T4 QA F3: a flow with no per-flow result keeps only summary-level results."""
+    from gai.api.read_store import _verdicts_for_flow
+
+    per_flow = {
+        "device_id": 1,
+        "verdict": "covered",
+        "result": {"flow": {"source": "192.0.2.10", "destination": "198.51.100.20",
+                            "protocol": "tcp", "port": "443"}, "verdict": "permitted"},
+    }
+    summary = {"device_id": 1, "verdict": "uncovered", "result": {"note": "whole request"}}
+    other_flow = {"source": "192.0.2.99", "destination": "198.51.100.20", "protocol": "tcp", "port": "22"}
+    assert _verdicts_for_flow(other_flow, [per_flow, summary]) == [summary]
+    assert _verdicts_for_flow(other_flow, [per_flow]) == []
+    match = {"source": "192.0.2.10", "destination": "198.51.100.20", "protocol": "TCP", "port": "443"}
+    assert _verdicts_for_flow(match, [per_flow, summary]) == [per_flow]

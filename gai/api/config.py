@@ -59,6 +59,7 @@ class ApiSettings(BaseModel):
     metrics_enabled: bool = True
     metrics_port: int = 0
     jobs_output_dir: str = "/var/lib/gai-jobs/output"
+    jobs_uploads_dir: str = "/var/lib/gai-jobs/uploads"
     snapshots_dir: str = "/var/lib/gai/snapshots"
     netbox_url: str = ""
     netbox_read_token: str = ""
@@ -114,6 +115,10 @@ class ApiSettings(BaseModel):
             jobs_output_dir=(
                 os.environ.get("GAI_API_JOBS_OUTPUT_DIR", "/var/lib/gai-jobs/output").strip()
                 or "/var/lib/gai-jobs/output"
+            ),
+            jobs_uploads_dir=(
+                os.environ.get("GAI_API_JOBS_UPLOADS_DIR", "/var/lib/gai-jobs/uploads").strip()
+                or "/var/lib/gai-jobs/uploads"
             ),
             snapshots_dir=(
                 os.environ.get("GAI_API_SNAPSHOTS_DIR", "/var/lib/gai/snapshots").strip()

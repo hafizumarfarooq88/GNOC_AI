@@ -1,0 +1,134 @@
+{
+  "fcr_id": "01235",
+  "title": "",
+  "purpose": "",
+  "requester": "Alex Morgan",
+  "fields": {
+    "Unique ID": "01235",
+    "Requester's Name": "Alex Morgan",
+    "Requester's Phone#": "Alex Morgan",
+    "Requester's Email": "Alex Morgan",
+    "Department": "GNOC",
+    "Request Type": "New",
+    "Change Category": "Normal",
+    "Date of Request / Proposed Change Date / Expiration Date": "21-10-2026"
+  },
+  "flows": [
+    {
+      "row": 1,
+      "source": "10.224.222.99",
+      "destination": "10.224.0.253",
+      "protocol": "tcp",
+      "port": "22",
+      "description": "REDACTED",
+      "as_written": "10.224.222.99 | 10.224.0.253 | 22 443 3389"
+    },
+    {
+      "row": 1,
+      "source": "10.224.222.99",
+      "destination": "10.224.0.253",
+      "protocol": "udp",
+      "port": "22",
+      "description": "REDACTED",
+      "as_written": "10.224.222.99 | 10.224.0.253 | 22 443 3389"
+    },
+    {
+      "row": 1,
+      "source": "10.224.222.99",
+      "destination": "10.224.0.253",
+      "protocol": "tcp",
+      "port": "443",
+      "description": "REDACTED",
+      "as_written": "10.224.222.99 | 10.224.0.253 | 22 443 3389"
+    },
+    {
+      "row": 1,
+      "source": "10.224.222.99",
+      "destination": "10.224.0.253",
+      "protocol": "udp",
+      "port": "443",
+      "description": "REDACTED",
+      "as_written": "10.224.222.99 | 10.224.0.253 | 22 443 3389"
+    },
+    {
+      "row": 1,
+      "source": "10.224.222.99",
+      "destination": "10.224.0.253",
+      "protocol": "tcp",
+      "port": "3389",
+      "description": "REDACTED",
+      "as_written": "10.224.222.99 | 10.224.0.253 | 22 443 3389"
+    },
+    {
+      "row": 1,
+      "source": "10.224.222.99",
+      "destination": "10.224.0.253",
+      "protocol": "udp",
+      "port": "3389",
+      "description": "REDACTED",
+      "as_written": "10.224.222.99 | 10.224.0.253 | 22 443 3389"
+    },
+    {
+      "row": 2,
+      "source": "10.224.222.99",
+      "destination": "10.224.0.254",
+      "protocol": "tcp",
+      "port": "22",
+      "description": "REDACTED",
+      "as_written": "10.224.222.99 | 10.224.0.254 | 22 443 3389"
+    },
+    {
+      "row": 2,
+      "source": "10.224.222.99",
+      "destination": "10.224.0.254",
+      "protocol": "udp",
+      "port": "22",
+      "description": "REDACTED",
+      "as_written": "10.224.222.99 | 10.224.0.254 | 22 443 3389"
+    },
+    {
+      "row": 2,
+      "source": "10.224.222.99",
+      "destination": "10.224.0.254",
+      "protocol": "tcp",
+      "port": "443",
+      "description": "REDACTED",
+      "as_written": "10.224.222.99 | 10.224.0.254 | 22 443 3389"
+    },
+    {
+      "row": 2,
+      "source": "10.224.222.99",
+      "destination": "10.224.0.254",
+      "protocol": "udp",
+      "port": "443",
+      "description": "REDACTED",
+      "as_written": "10.224.222.99 | 10.224.0.254 | 22 443 3389"
+    },
+    {
+      "row": 2,
+      "source": "10.224.222.99",
+      "destination": "10.224.0.254",
+      "protocol": "tcp",
+      "port": "3389",
+      "description": "REDACTED",
+      "as_written": "10.224.222.99 | 10.224.0.254 | 22 443 3389"
+    },
+    {
+      "row": 2,
+      "source": "10.224.222.99",
+      "destination": "10.224.0.254",
+      "protocol": "udp",
+      "port": "3389",
+      "description": "REDACTED",
+      "as_written": "10.224.222.99 | 10.224.0.254 | 22 443 3389"
+    }
+  ],
+  "assets": [],
+  "issues": [],
+  "notes": [
+    "FIREWALL CHANGE REQUEST FORM",
+    "* I hereby acknowledge and fully understand the Firewall Change Request (FCR) SOP (Found in the link) and controls for requesting the implementation of change on Firewall(s) within Alex Morgan\u2019s Network and confirm that I have ensured that any/all applicable controls mentioned in the SOP required for an FCR is implemented. I fully accept the risks associated by requesting this change take responsibility of any impact that occurs as a result of this change"
+  ],
+  "source_file": "FCR_3.docx",
+  "read_by": "fcr-word-intent-import.py"
+}

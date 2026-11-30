@@ -1,0 +1,45 @@
+{
+  "command": "packet-tracer input ZONE_b874de tcp 10.224.222.99 40000 10.224.0.254 3389",
+  "expected": "drop",
+  "agrees": true,
+  "matches": [
+    "action drop",
+    "egress interface INSIDE",
+    "inbound ACL ACL_8575f8 implicit deny"
+  ],
+  "disagreements": [],
+  "notes": [],
+  "action": "drop",
+  "drop_reason": "(acl-drop) Flow is denied by configured rule",
+  "input_interface": "ZONE_b874de",
+  "output_interface": "INSIDE",
+  "acl_result": "DROP",
+  "acl_config": [
+    "Implicit Rule"
+  ],
+  "acls": [],
+  "policy_route": [],
+  "phases": [
+    {
+      "phase": 1,
+      "type": "ROUTE-LOOKUP",
+      "subtype": "Resolve Egress Interface",
+      "result": "ALLOW",
+      "config": [],
+      "info": [
+        "found next-hop 10.213.0.1 using egress ifc  INSIDE"
+      ]
+    },
+    {
+      "phase": 2,
+      "type": "ACCESS-LIST",
+      "subtype": "",
+      "result": "DROP",
+      "config": [
+        "Implicit Rule"
+      ],
+      "info": []
+    }
+  ],
+  "output": "\nPhase: 1\nType: ROUTE-LOOKUP\nSubtype: Resolve Egress Interface\nResult: ALLOW\nConfig:\nAdditional Information:\nfound next-hop 10.213.0.1 using egress ifc  INSIDE\n\nPhase: 2\nType: ACCESS-LIST\nSubtype: \nResult: DROP\nConfig:\nImplicit Rule\nAdditional Information:\n\nResult:\ninput-interface: ZONE_b874de\ninput-status: up\ninput-line-status: up\noutput-interface: INSIDE\noutput-status: up\noutput-line-status: up\nAction: drop\nDrop-reason: (acl-drop) Flow is denied by configured rule\n"
+}

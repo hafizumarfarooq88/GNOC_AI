@@ -1,0 +1,6 @@
+no access-list ACL_4cc7ce extended permit object-group OBJ_8a87de host 10.64.222.99 host 10.64.216.241
+no access-list ACL_b5e743 extended permit object-group OBJ_8a87de host 10.64.222.99 host 10.64.216.241
+no access-list ACL_4cc7ce remark REDACTED
+no access-list ACL_b5e743 remark REDACTED
+no object-group service OBJ_8a87de
+write memory

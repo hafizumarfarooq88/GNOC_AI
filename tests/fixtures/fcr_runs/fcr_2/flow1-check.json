@@ -1,0 +1,57 @@
+{
+  "firewall": "host-443.example.com",
+  "host": "10.21.0.104",
+  "flow": {
+    "source": "10.64.222.99",
+    "destination": "10.64.216.241",
+    "protocol": "tcp",
+    "port": "3100"
+  },
+  "verdict": "permitted",
+  "reason": "Already allowed by ACL_b5e743 line 9 (inbound ACL on ZONE_622531), and outbound by ACL_4cc7ce line 6 on ZONE_01659e.",
+  "ingress_interface": "ZONE_622531",
+  "egress_interface": "ZONE_01659e",
+  "ingress_route": {
+    "prefix": "10.64.222.64/26",
+    "code": "C",
+    "interface": "ZONE_622531",
+    "next_hop": null
+  },
+  "egress_route": {
+    "prefix": "10.64.216.0/24",
+    "code": "C",
+    "interface": "ZONE_01659e",
+    "next_hop": null
+  },
+  "policy_route": null,
+  "inbound_verdict": "permitted",
+  "acl": "ACL_b5e743",
+  "acl_kind": "interface",
+  "matched_rule": {
+    "acl": "ACL_b5e743",
+    "line": 9,
+    "action": "permit",
+    "text": "permit object-group OBJ_68739b host 10.64.222.99 host 10.64.216.241",
+    "expanded": "permit tcp host 10.64.222.99 host 10.64.216.241 eq 3100",
+    "hitcnt": 3
+  },
+  "insert_before_line": null,
+  "partial_rules": [],
+  "outbound": {
+    "acl": "ACL_4cc7ce",
+    "interface": "ZONE_01659e",
+    "verdict": "permitted",
+    "reason": "Already allowed by ACL_4cc7ce line 6 (outbound ACL on ZONE_01659e).",
+    "matched_rule": {
+      "acl": "ACL_4cc7ce",
+      "line": 6,
+      "action": "permit",
+      "text": "permit object-group OBJ_68739b host 10.64.222.99 host 10.64.216.241",
+      "expanded": "permit tcp host 10.64.222.99 host 10.64.216.241 eq 3100",
+      "hitcnt": 3
+    },
+    "insert_before_line": null,
+    "partial_rules": []
+  },
+  "warnings": []
+}

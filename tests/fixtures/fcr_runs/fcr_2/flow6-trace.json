@@ -1,0 +1,69 @@
+{
+  "command": "packet-tracer input ZONE_622531 udp 10.64.222.99 40000 10.64.216.241 4317",
+  "expected": "drop",
+  "agrees": true,
+  "matches": [
+    "action drop",
+    "egress interface ZONE_01659e",
+    "inbound ACL ACL_b5e743 drop at line 51"
+  ],
+  "disagreements": [],
+  "notes": [],
+  "action": "drop",
+  "drop_reason": "(acl-drop) Flow is denied by configured rule",
+  "input_interface": "ZONE_622531",
+  "output_interface": "ZONE_01659e",
+  "acl_result": "DROP",
+  "acl_config": [
+    "access-group ACL_b5e743 in interface ZONE_622531",
+    "access-list ACL_b5e743 extended deny object-group OBJ_6b65cc object-group ZONE_622531 10.21.0.0 255.0.0.0",
+    "object-group service OBJ_6b65cc",
+    "service-object tcp-udp destination eq 443",
+    "service-object tcp-udp destination eq 4317",
+    "service-object tcp-udp destination eq 4318",
+    "object-group network ZONE_622531",
+    "network-object 10.64.222.64 255.255.255.192"
+  ],
+  "acls": [
+    {
+      "acl": "ACL_b5e743",
+      "direction": "in",
+      "interface": "ZONE_622531",
+      "result": "DROP",
+      "lines": [
+        "access-list ACL_b5e743 extended deny object-group OBJ_6b65cc object-group ZONE_622531 10.21.0.0 255.0.0.0"
+      ]
+    }
+  ],
+  "policy_route": [],
+  "phases": [
+    {
+      "phase": 1,
+      "type": "ROUTE-LOOKUP",
+      "subtype": "Resolve Egress Interface",
+      "result": "ALLOW",
+      "config": [],
+      "info": [
+        "found next-hop 10.64.216.241 using egress ifc  ZONE_01659e"
+      ]
+    },
+    {
+      "phase": 2,
+      "type": "ACCESS-LIST",
+      "subtype": "log",
+      "result": "DROP",
+      "config": [
+        "access-group ACL_b5e743 in interface ZONE_622531",
+        "access-list ACL_b5e743 extended deny object-group OBJ_6b65cc object-group ZONE_622531 10.21.0.0 255.0.0.0",
+        "object-group service OBJ_6b65cc",
+        "service-object tcp-udp destination eq 443",
+        "service-object tcp-udp destination eq 4317",
+        "service-object tcp-udp destination eq 4318",
+        "object-group network ZONE_622531",
+        "network-object 10.64.222.64 255.255.255.192"
+      ],
+      "info": []
+    }
+  ],
+  "output": "\nPhase: 1\nType: ROUTE-LOOKUP\nSubtype: Resolve Egress Interface\nResult: ALLOW\nConfig:\nAdditional Information:\nfound next-hop 10.64.216.241 using egress ifc  ZONE_01659e\n\nPhase: 2\nType: ACCESS-LIST\nSubtype: log\nResult: DROP\nConfig:\naccess-group ACL_b5e743 in interface ZONE_622531\naccess-list ACL_b5e743 extended deny object-group OBJ_6b65cc object-group ZONE_622531 10.21.0.0 255.0.0.0 \nobject-group service OBJ_6b65cc\n service-object tcp-udp destination eq 443 \n service-object tcp-udp destination eq 4317 \n service-object tcp-udp destination eq 4318 \nobject-group network ZONE_622531\n network-object 10.64.222.64 255.255.255.192\nAdditional Information:\n\nResult:\ninput-interface: ZONE_622531\ninput-status: up\ninput-line-status: up\noutput-interface: ZONE_01659e\noutput-status: up\noutput-line-status: up\nAction: drop\nDrop-reason: (acl-drop) Flow is denied by configured rule\n"
+}

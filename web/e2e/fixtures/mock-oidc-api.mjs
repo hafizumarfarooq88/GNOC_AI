@@ -3,6 +3,7 @@ import fs from "node:fs";
 import http from "node:http";
 import path from "node:path";
 import zlib from "node:zlib";
+import { buildFcrMockFixtures } from "./fcr-fixtures.mjs";
 
 // The portal CSP exactly as Caddy serves it (deploy/caddy/Caddyfile, first CSP = portal site), so the
 // E2E suite runs the bundle under the production policy. Auth and API are same-origin in the mock.
@@ -167,6 +168,8 @@ export function startMockOidcApiServer({ distDir, port = 0, portalOrigin } = {})
   const refreshTokens = new Map();
   const accessTokens = new Map();
   const integrationRuns = new Map();
+  const fcrData = buildFcrMockFixtures();
+  let fcrListOverride = null;
   let jiraState = {
     configured: false,
     version: 0,
@@ -181,6 +184,7 @@ export function startMockOidcApiServer({ distDir, port = 0, portalOrigin } = {})
   };
   const resetJiraState = () => {
     integrationRuns.clear();
+    fcrListOverride = null;
     jiraState = {
       configured: false,
       version: 0,
@@ -453,6 +457,142 @@ export function startMockOidcApiServer({ distDir, port = 0, portalOrigin } = {})
         }),
       );
       return;
+    }
+
+    // ---- WP-11 T3/T4 Read API mock endpoints ----
+    if (
+      pathname.startsWith("/api/v1/fcrs") ||
+      pathname.startsWith("/api/v1/runs") ||
+      pathname.startsWith("/api/v1/artifacts") ||
+      pathname === "/api/v1/search"
+    ) {
+      const auth = req.headers.authorization || "";
+      if (!auth.startsWith("Bearer ")) {
+        res.writeHead(401, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ detail: "Not authenticated" }));
+        return;
+      }
+      const u = accessTokens.get(auth.slice(7));
+      if (!u) {
+        res.writeHead(401, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ detail: "Invalid token" }));
+        return;
+      }
+      const perms = new Set(u.roles.flatMap((r) => ROLE_PERMISSIONS[r] || []));
+      if (!perms.has("fcr.read")) {
+        res.writeHead(403, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ detail: "Missing fcr.read" }));
+        return;
+      }
+      const sendFcrJson = (code, data) => {
+        res.writeHead(code, { "Content-Type": "application/json" });
+        res.end(JSON.stringify(data));
+      };
+
+      if (pathname === "/api/v1/fcrs" && req.method === "GET") {
+        let rows = [...fcrData.fcrSummaries];
+        const statusQ = reqUrl.searchParams.get("status");
+        const sourceQ = reqUrl.searchParams.get("source");
+        const deviceQ = reqUrl.searchParams.get("device");
+        const requesterQ = reqUrl.searchParams.get("requester");
+        const limit = Math.min(200, Math.max(1, Number(reqUrl.searchParams.get("limit") || "50")));
+        const offset = Math.max(0, Number(reqUrl.searchParams.get("offset") || "0"));
+        if (statusQ) rows = rows.filter((r) => r.status === statusQ);
+        if (sourceQ) rows = rows.filter((r) => r.source === sourceQ);
+        if (deviceQ) rows = rows.filter((r) => r.devices.includes(deviceQ));
+        if (requesterQ) rows = rows.filter((r) => (r.requester || "").toLowerCase().includes(requesterQ.toLowerCase()));
+        if (fcrListOverride && fcrListOverride.total_exact === false) {
+          return sendFcrJson(200, {
+            items: rows.slice(offset, offset + limit),
+            total: fcrListOverride.total,
+            total_exact: false,
+            limit,
+            offset,
+          });
+        }
+        return sendFcrJson(200, {
+          items: rows.slice(offset, offset + limit),
+          total: rows.length,
+          total_exact: true,
+          limit,
+          offset,
+        });
+      }
+
+      const attMatch = pathname.match(/^\/api\/v1\/fcrs\/(\d+)\/attachments\/(\d+)$/);
+      if (attMatch && req.method === "GET") {
+        const fcrId = Number(attMatch[1]);
+        const attId = Number(attMatch[2]);
+        const att = fcrData.attachments.get(attId);
+        if (!att || att.fcr_id !== fcrId) {
+          return sendFcrJson(404, { detail: `Attachment ${attId} not found` });
+        }
+        if (att.tampered) {
+          return sendFcrJson(409, { detail: "Artifact file changed since it was recorded (SHA-256 mismatch)" });
+        }
+        res.writeHead(200, {
+          "Content-Type": "application/octet-stream",
+          "Content-Disposition": `attachment; filename="${att.meta.original_name}"`,
+          "Content-Length": String(att.bytes.length),
+          "X-Content-Type-Options": "nosniff",
+        });
+        res.end(att.bytes);
+        return;
+      }
+
+      const fcrMatch = pathname.match(/^\/api\/v1\/fcrs\/(\d+)$/);
+      if (fcrMatch && req.method === "GET") {
+        const detail = fcrData.fcrDetails.get(Number(fcrMatch[1]));
+        if (!detail) return sendFcrJson(404, { detail: "FCR not found" });
+        return sendFcrJson(200, detail);
+      }
+
+      const runMatch = pathname.match(/^\/api\/v1\/runs\/([0-9a-f-]+)$/);
+      if (runMatch && req.method === "GET") {
+        const run = fcrData.runs.get(runMatch[1]);
+        if (!run) return sendFcrJson(404, { detail: "Run not found" });
+        return sendFcrJson(200, run);
+      }
+
+      const artMatch = pathname.match(/^\/api\/v1\/artifacts\/(\d+)$/);
+      if (artMatch && req.method === "GET") {
+        const art = fcrData.artifacts.get(Number(artMatch[1]));
+        if (!art) return sendFcrJson(404, { detail: "Artifact not found" });
+        if (art.tampered) {
+          return sendFcrJson(409, { detail: "Artifact file changed since it was recorded (SHA-256 mismatch)" });
+        }
+        res.writeHead(200, {
+          "Content-Type": "application/octet-stream",
+          "Content-Disposition": `attachment; filename="${art.filename}"`,
+          "Content-Length": String(art.bytes.length),
+          "X-Content-Type-Options": "nosniff",
+        });
+        res.end(art.bytes);
+        return;
+      }
+
+      if (pathname === "/api/v1/search" && req.method === "GET") {
+        const q = (reqUrl.searchParams.get("q") || "").trim().toLowerCase();
+        const limit = Math.min(50, Math.max(1, Number(reqUrl.searchParams.get("limit") || "25")));
+        const hits = [];
+        for (const f of fcrData.fcrSummaries) {
+          const hay = [f.fcr_number, f.jira_key, f.sd_ticket, f.gcr_number, f.gnoc_cr_number, f.summary, f.requester]
+            .filter(Boolean)
+            .join(" ")
+            .toLowerCase();
+          if (hay.includes(q)) {
+            hits.push({
+              kind: "fcr",
+              id: String(f.id),
+              title: f.fcr_number || f.jira_key || `FCR-${f.id}`,
+              subtitle: f.summary || "",
+              source: f.source,
+            });
+          }
+        }
+        return sendFcrJson(200, { query: q, hits: hits.slice(0, limit) });
+      }
+      return sendFcrJson(404, { detail: "Not found" });
     }
 
     // ---- External Integrations mock endpoints (WP-10 T11) ----
@@ -823,6 +963,9 @@ export function startMockOidcApiServer({ distDir, port = 0, portalOrigin } = {})
         url: baseUrl,
         setUser(u) {
           activeUser = { ttlSeconds: 300, ...u };
+        },
+        setFcrListOverride(ovr) {
+          fcrListOverride = ovr;
         },
         getMetrics() {
           return { refreshCount, logoutCount };

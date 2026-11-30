@@ -25,7 +25,7 @@ export const GAI_MONACO_DARK_THEME: editor.IStandaloneThemeData = {
   inherit: true,
   rules: [
     { token: "comment", foreground: "C8C4C0" },
-    { token: "keyword", foreground: "4D81BD", fontStyle: "bold" },
+    { token: "keyword", foreground: "93C5FD", fontStyle: "bold" },
     { token: "number", foreground: "5EEAD4" },
     { token: "string", foreground: "7DD3FC" },
   ],

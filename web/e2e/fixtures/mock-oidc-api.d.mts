@@ -9,6 +9,7 @@ export interface MockOidcUser {
 export interface MockOidcServerHandle {
   url: string;
   setUser: (user: MockOidcUser) => void;
+  setFcrListOverride: (override: { total: number; total_exact: boolean } | null) => void;
   getMetrics: () => { refreshCount: number; logoutCount: number };
   resetMetrics: () => void;
   close: () => Promise<void>;

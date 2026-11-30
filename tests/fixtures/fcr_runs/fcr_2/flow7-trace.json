@@ -1,0 +1,163 @@
+{
+  "command": "packet-tracer input ZONE_622531 tcp 10.64.222.99 40000 10.64.216.241 4318",
+  "expected": "allow",
+  "agrees": true,
+  "matches": [
+    "action allow (by policy)",
+    "egress interface ZONE_01659e",
+    "inbound ACL ACL_b5e743 allow at line 9",
+    "outbound ACL ACL_4cc7ce allow at line 6"
+  ],
+  "disagreements": [],
+  "notes": [
+    "Every policy phase allowed the packet; the ASA stopped only at delivery ((no-adjacency) No valid adjacency): the destination or next hop does not answer ARP, so the host is down or does not exist yet. The firewall policy result is allow."
+  ],
+  "action": "drop",
+  "drop_reason": "(no-adjacency) No valid adjacency",
+  "input_interface": "ZONE_622531",
+  "output_interface": "ZONE_01659e",
+  "acl_result": "ALLOW",
+  "acl_config": [
+    "access-group ACL_b5e743 in interface ZONE_622531",
+    "access-list ACL_b5e743 extended permit object-group OBJ_68739b host 10.64.222.99 host 10.64.216.241",
+    "object-group service OBJ_68739b",
+    "service-object tcp destination eq 3100",
+    "service-object tcp destination eq 9019",
+    "service-object tcp destination eq 4317",
+    "service-object tcp destination eq 4318"
+  ],
+  "acls": [
+    {
+      "acl": "ACL_b5e743",
+      "direction": "in",
+      "interface": "ZONE_622531",
+      "result": "ALLOW",
+      "lines": [
+        "access-list ACL_b5e743 extended permit object-group OBJ_68739b host 10.64.222.99 host 10.64.216.241"
+      ]
+    },
+    {
+      "acl": "ACL_4cc7ce",
+      "direction": "out",
+      "interface": "ZONE_01659e",
+      "result": "ALLOW",
+      "lines": [
+        "access-list ACL_4cc7ce extended permit object-group OBJ_68739b host 10.64.222.99 host 10.64.216.241"
+      ]
+    }
+  ],
+  "policy_route": [],
+  "phases": [
+    {
+      "phase": 1,
+      "type": "ROUTE-LOOKUP",
+      "subtype": "Resolve Egress Interface",
+      "result": "ALLOW",
+      "config": [],
+      "info": [
+        "found next-hop 10.64.216.241 using egress ifc  ZONE_01659e"
+      ]
+    },
+    {
+      "phase": 2,
+      "type": "ACCESS-LIST",
+      "subtype": "log",
+      "result": "ALLOW",
+      "config": [
+        "access-group ACL_b5e743 in interface ZONE_622531",
+        "access-list ACL_b5e743 extended permit object-group OBJ_68739b host 10.64.222.99 host 10.64.216.241",
+        "object-group service OBJ_68739b",
+        "service-object tcp destination eq 3100",
+        "service-object tcp destination eq 9019",
+        "service-object tcp destination eq 4317",
+        "service-object tcp destination eq 4318"
+      ],
+      "info": []
+    },
+    {
+      "phase": 3,
+      "type": "NAT",
+      "subtype": "per-session",
+      "result": "ALLOW",
+      "config": [],
+      "info": []
+    },
+    {
+      "phase": 4,
+      "type": "IP-OPTIONS",
+      "subtype": "",
+      "result": "ALLOW",
+      "config": [],
+      "info": []
+    },
+    {
+      "phase": 5,
+      "type": "QOS",
+      "subtype": "",
+      "result": "ALLOW",
+      "config": [],
+      "info": []
+    },
+    {
+      "phase": 6,
+      "type": "ACCESS-LIST",
+      "subtype": "log",
+      "result": "ALLOW",
+      "config": [
+        "access-group ACL_4cc7ce out interface ZONE_01659e",
+        "access-list ACL_4cc7ce extended permit object-group OBJ_68739b host 10.64.222.99 host 10.64.216.241",
+        "object-group service OBJ_68739b",
+        "service-object tcp destination eq 3100",
+        "service-object tcp destination eq 9019",
+        "service-object tcp destination eq 4317",
+        "service-object tcp destination eq 4318"
+      ],
+      "info": []
+    },
+    {
+      "phase": 7,
+      "type": "QOS",
+      "subtype": "",
+      "result": "ALLOW",
+      "config": [],
+      "info": []
+    },
+    {
+      "phase": 8,
+      "type": "NAT",
+      "subtype": "per-session",
+      "result": "ALLOW",
+      "config": [],
+      "info": []
+    },
+    {
+      "phase": 9,
+      "type": "IP-OPTIONS",
+      "subtype": "",
+      "result": "ALLOW",
+      "config": [],
+      "info": []
+    },
+    {
+      "phase": 10,
+      "type": "FLOW-CREATION",
+      "subtype": "",
+      "result": "ALLOW",
+      "config": [],
+      "info": [
+        "New flow created with id 205, packet dispatched to next module"
+      ]
+    },
+    {
+      "phase": 11,
+      "type": "ROUTE-LOOKUP",
+      "subtype": "Resolve Egress Interface",
+      "result": "ALLOW",
+      "config": [],
+      "info": [
+        "found next-hop 10.64.216.241 using egress ifc  ZONE_01659e"
+      ]
+    }
+  ],
+  "output": "\nPhase: 1\nType: ROUTE-LOOKUP\nSubtype: Resolve Egress Interface\nResult: ALLOW\nConfig:\nAdditional Information:\nfound next-hop 10.64.216.241 using egress ifc  ZONE_01659e\n\nPhase: 2\nType: ACCESS-LIST\nSubtype: log\nResult: ALLOW\nConfig:\naccess-group ACL_b5e743 in interface ZONE_622531\naccess-list ACL_b5e743 extended permit object-group OBJ_68739b host 10.64.222.99 host 10.64.216.241 \nobject-group service OBJ_68739b\n service-object tcp destination eq 3100 \n service-object tcp destination eq 9019 \n service-object tcp destination eq 4317 \n service-object tcp destination eq 4318 \nAdditional Information:\n\nPhase: 3\nType: NAT\nSubtype: per-session\nResult: ALLOW\nConfig:\nAdditional Information:\n\nPhase: 4\nType: IP-OPTIONS\nSubtype: \nResult: ALLOW\nConfig:\nAdditional Information:\n\nPhase: 5\nType: QOS\nSubtype: \nResult: ALLOW\nConfig:\nAdditional Information:\n\nPhase: 6\nType: ACCESS-LIST\nSubtype: log\nResult: ALLOW\nConfig:\naccess-group ACL_4cc7ce out interface ZONE_01659e\naccess-list ACL_4cc7ce extended permit object-group OBJ_68739b host 10.64.222.99 host 10.64.216.241 \nobject-group service OBJ_68739b\n service-object tcp destination eq 3100 \n service-object tcp destination eq 9019 \n service-object tcp destination eq 4317 \n service-object tcp destination eq 4318 \nAdditional Information:\n\nPhase: 7\nType: QOS\nSubtype: \nResult: ALLOW\nConfig:\nAdditional Information:\n\nPhase: 8\nType: NAT\nSubtype: per-session\nResult: ALLOW\nConfig:\nAdditional Information:\n\nPhase: 9\nType: IP-OPTIONS\nSubtype: \nResult: ALLOW\nConfig:\nAdditional Information:\n\nPhase: 10\nType: FLOW-CREATION\nSubtype: \nResult: ALLOW\nConfig:\nAdditional Information:\nNew flow created with id 205, packet dispatched to next module\n\nPhase: 11\nType: ROUTE-LOOKUP\nSubtype: Resolve Egress Interface\nResult: ALLOW\nConfig:\nAdditional Information:\nfound next-hop 10.64.216.241 using egress ifc  ZONE_01659e\n\nResult:\ninput-interface: ZONE_622531\ninput-status: up\ninput-line-status: up\noutput-interface: ZONE_01659e\noutput-status: up\noutput-line-status: up\nAction: drop\nDrop-reason: (no-adjacency) No valid adjacency\n"
+}

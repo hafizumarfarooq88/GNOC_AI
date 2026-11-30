@@ -2,14 +2,18 @@
 from __future__ import annotations
 
 import datetime
+import pathlib
 from typing import Annotated, Literal
 
 import anyio.to_thread
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
+from fastapi.responses import StreamingResponse
 
+from gai.api.config import ApiSettings
 from gai.api.models import Principal
 from gai.api.rbac import Permission, require
 from gai.api.read_store import FcrDetailData, FcrListPage, FcrSortOrder, ReadStoreProtocol
+from gai.api.routes._download import serve_verified_file
 
 router = APIRouter(prefix="/fcrs", tags=["fcrs"])
 _REQUIRE_FCR_READ = require(Permission.FCR_READ)
@@ -88,3 +92,37 @@ async def get_fcr_detail(
         if sites:
             return detail.model_copy(update={"fcr": detail.fcr.model_copy(update={"sites": sites})})
     return detail
+
+
+@router.get("/{fcr_id}/attachments/{attachment_id}")
+async def download_fcr_attachment(
+    fcr_id: int,
+    attachment_id: int,
+    request: Request,
+    principal: Annotated[Principal, Depends(_REQUIRE_FCR_READ)],
+) -> StreamingResponse:
+    """Download a verified FCR intake attachment (.docx, approval email) by ID."""
+    store: ReadStoreProtocol = request.app.state.read_store
+    settings: ApiSettings = request.app.state.settings
+
+    att = await anyio.to_thread.run_sync(store.get_fcr_attachment, fcr_id, attachment_id)
+    if att is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Attachment {attachment_id} not found for FCR {fcr_id}",
+        )
+
+    return await serve_verified_file(
+        request,
+        principal=principal,
+        root=pathlib.Path(settings.jobs_uploads_dir),
+        stored_path=att.stored_name,
+        strip_output_prefix=False,
+        expected_sha256=att.sha256,
+        object_type="fcr_attachment",
+        object_id=str(attachment_id),
+        audit_extra={"fcr_id": fcr_id, "kind": att.kind},
+        failure_action="attachment.integrity_failed",
+        denied_action="attachment.path_denied",
+        download_filename=att.original_name,
+    )

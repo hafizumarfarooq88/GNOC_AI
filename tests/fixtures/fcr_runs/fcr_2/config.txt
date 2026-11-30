@@ -1,0 +1,10 @@
+object-group service OBJ_8a87de
+ service-object udp destination eq 3100
+ service-object udp destination range 4317 4318
+ service-object udp destination eq 9019
+access-list ACL_4cc7ce remark REDACTED
+access-list ACL_4cc7ce extended permit object-group OBJ_8a87de host 10.64.222.99 host 10.64.216.241
+! PREVIOUSLY DENIED by ACL_b5e743 line 51: deny object-group OBJ_6b65cc object-group ZONE_622531 10.21.0.0 255.0.0.0 (hit count 1; packet-tracer tests count too). Approved in FCR 01234; the new permit goes just above that line, for the on-shift engineer's approval.
+access-list ACL_b5e743 line 51 remark REDACTED
+access-list ACL_b5e743 line 52 extended permit object-group OBJ_8a87de host 10.64.222.99 host 10.64.216.241
+write memory

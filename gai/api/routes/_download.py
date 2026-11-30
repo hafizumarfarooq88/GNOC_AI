@@ -1,0 +1,185 @@
+"""Shared single-descriptor SHA-256 verification and safe file streaming for read endpoints."""
+from __future__ import annotations
+
+import hashlib
+import os
+import pathlib
+from collections.abc import Iterator
+from typing import Any
+
+import anyio.to_thread
+from fastapi import HTTPException, Request, status
+from fastapi.responses import StreamingResponse
+
+from gai.api.audit import AuditRecord
+from gai.api.models import Principal
+from gai.api.read_store import resolve_safe_path
+from gai.logging import get_logger, redact_text
+
+_CHUNK_SIZE = 65536
+logger = get_logger("gai.api.download")
+
+
+class ArtifactChangedWhileStreamingError(RuntimeError):
+    """The file was rewritten between the integrity check and the end of the download."""
+
+
+def write_download_audit(
+    request: Request,
+    *,
+    principal: Principal,
+    action: str,
+    object_type: str,
+    object_id: str,
+    detail: dict[str, Any],
+) -> None:
+    """Persist an audit row on download attempt and suppress middleware duplicate."""
+    writer = getattr(request.app.state, "audit_writer", None)
+    if writer is not None:
+        writer.write(
+            AuditRecord(
+                actor_type="user",
+                actor=principal.username,
+                action=action,
+                object_type=object_type,
+                object_id=object_id,
+                detail=detail,
+            )
+        )
+        request.state.audit_written = True
+
+
+def stream_verified_chunks(
+    file_path: pathlib.Path, expected_sha256: str
+) -> tuple[bool, str, Iterator[bytes] | None, int]:
+    """Hash one ``O_NOFOLLOW`` file descriptor, then stream the same descriptor while re-hashing."""
+    fd = os.open(file_path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    fh = os.fdopen(fd, "rb")
+    try:
+        size = os.fstat(fh.fileno()).st_size
+        digest = hashlib.sha256()
+        while chunk := fh.read(_CHUNK_SIZE):
+            digest.update(chunk)
+        actual = digest.hexdigest().lower()
+        if actual != expected_sha256.lower():
+            fh.close()
+            return False, actual, None, size
+    except BaseException:
+        fh.close()
+        raise
+
+    def _iter() -> Iterator[bytes]:
+        try:
+            fh.seek(0)
+            second = hashlib.sha256()
+            sent = 0
+            while blk := fh.read(_CHUNK_SIZE):
+                second.update(blk)
+                sent += len(blk)
+                if sent > size:
+                    break
+                yield blk
+            if sent != size or second.hexdigest().lower() != actual:
+                logger.error(
+                    "file %s changed while it was being downloaded; download aborted",
+                    redact_text(str(file_path)),
+                )
+                raise ArtifactChangedWhileStreamingError(
+                    "Artifact file changed since it was recorded (changed during download)"
+                )
+        finally:
+            fh.close()
+
+    return True, actual, _iter(), size
+
+
+async def serve_verified_file(
+    request: Request,
+    *,
+    principal: Principal,
+    root: pathlib.Path,
+    stored_path: str,
+    strip_output_prefix: bool,
+    expected_sha256: str,
+    object_type: str,
+    object_id: str,
+    audit_extra: dict[str, Any],
+    failure_action: str,
+    denied_action: str,
+    download_filename: str | None = None,
+) -> StreamingResponse:
+    """Verify containment inside ``root`` and streaming SHA-256 digest before serving bytes."""
+    try:
+        safe_path = resolve_safe_path(stored_path, root, strip_output_prefix=strip_output_prefix)
+    except PermissionError as exc:
+        err_msg = str(exc)
+        await anyio.to_thread.run_sync(
+            lambda: write_download_audit(
+                request,
+                principal=principal,
+                action=denied_action,
+                object_type=object_type,
+                object_id=object_id,
+                detail={"path": redact_text(stored_path), "reason": err_msg},
+            )
+        )
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=err_msg) from exc
+
+    if not safe_path.is_file():
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="File not found on disk")
+
+    try:
+        matched, actual_sha, chunk_iter, size = await anyio.to_thread.run_sync(
+            stream_verified_chunks,
+            safe_path,
+            expected_sha256,
+        )
+    except OSError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN, detail="File could not be opened safely"
+        ) from exc
+
+    if not matched or chunk_iter is None:
+        await anyio.to_thread.run_sync(
+            lambda: write_download_audit(
+                request,
+                principal=principal,
+                action=failure_action,
+                object_type=object_type,
+                object_id=object_id,
+                detail={
+                    **audit_extra,
+                    "expected_sha256": expected_sha256,
+                    "actual_sha256": actual_sha,
+                },
+            )
+        )
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Artifact file changed since it was recorded (SHA-256 mismatch)",
+        )
+
+    final_name = pathlib.Path(download_filename or safe_path.name).name.replace('"', "")
+    await anyio.to_thread.run_sync(
+        lambda: write_download_audit(
+            request,
+            principal=principal,
+            action="file.downloaded",
+            object_type=object_type,
+            object_id=object_id,
+            detail={
+                **audit_extra,
+                "sha256": expected_sha256,
+                "filename": final_name,
+            },
+        )
+    )
+    return StreamingResponse(
+        chunk_iter,
+        media_type="application/octet-stream",
+        headers={
+            "Content-Disposition": f'attachment; filename="{final_name}"',
+            "Content-Length": str(size),
+            "X-Content-Type-Options": "nosniff",
+        },
+    )

@@ -36,6 +36,7 @@ from gai.api.read_store import (
     SearchHit,
     SnapshotDiffData,
     SnapshotItem,
+    StoredAttachmentRecord,
 )
 from gai.api.routes.devices import NetBoxDeviceReaderProtocol
 from gai.api.sse import RunEventPubSubProtocol, SseConnectionTracker
@@ -385,6 +386,43 @@ class InMemoryReadStore(ReadStoreProtocol):
     def get_artifact(self, artifact_id: int) -> ArtifactRecord | None:
         return self.artifacts.get(artifact_id)
 
+    def get_fcr_attachment(self, fcr_id: int, attachment_id: int) -> StoredAttachmentRecord | None:
+        if fcr_id != 1 or attachment_id not in (1, 2):
+            return None
+        uploads_dir = self.tmp_root / "uploads"
+        uploads_dir.mkdir(parents=True, exist_ok=True)
+        good_uuid = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+        tampered_uuid = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+        good_bytes = b"PK\x03\x04synthetic-word-attachment"
+        (uploads_dir / good_uuid).write_bytes(good_bytes)
+        (uploads_dir / tampered_uuid).write_bytes(b"tampered-attachment")
+        now = datetime.datetime(2026, 11, 30, 12, 0, tzinfo=datetime.UTC)
+        if attachment_id == 1:
+            return StoredAttachmentRecord(
+                id=1,
+                fcr_id=1,
+                kind="fcr_word",
+                original_name="FCR-2001.docx",
+                stored_name=good_uuid,
+                media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                size=len(good_bytes),
+                sha256=hashlib.sha256(good_bytes).hexdigest(),
+                uploaded_by="alice@example.com",
+                uploaded_at=now,
+            )
+        return StoredAttachmentRecord(
+            id=2,
+            fcr_id=1,
+            kind="fcr_word",
+            original_name="FCR-2001-tampered.docx",
+            stored_name=tampered_uuid,
+            media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+            size=19,
+            sha256="0" * 64,
+            uploaded_by="alice@example.com",
+            uploaded_at=now,
+        )
+
     def list_devices(
         self,
         *,
@@ -565,6 +603,7 @@ def _build_harness(
     cfg = api_settings.model_copy(
         update={
             "jobs_output_dir": str(tmp_path),
+            "jobs_uploads_dir": str(tmp_path / "uploads"),
             "snapshots_dir": str(tmp_path / "snapshots"),
             "sse_max_duration_seconds": max_sse_duration,
             "sse_keepalive_seconds": 0.05,
@@ -589,6 +628,7 @@ def _build_harness(
     [
         ("/api/v1/fcrs", Permission.FCR_READ),
         ("/api/v1/fcrs/1", Permission.FCR_READ),
+        ("/api/v1/fcrs/1/attachments/1", Permission.FCR_READ),
         ("/api/v1/runs/22222222-2222-4222-8222-222222222222", Permission.FCR_READ),
         ("/api/v1/runs/22222222-2222-4222-8222-222222222222/events", Permission.FCR_READ),
         ("/api/v1/artifacts/1", Permission.FCR_READ),
@@ -765,6 +805,17 @@ def test_artifact_download_sha256_tamper_traversal_and_audit(
         # 3. Traversal ("..") and symlink escape are refused cleanly.
         assert client.get("/api/v1/artifacts/3", headers=headers).status_code in (400, 403)
         assert client.get("/api/v1/artifacts/4", headers=headers).status_code in (400, 403)
+
+        # 4. Attachment download verifies SHA-256 and sets attachment + nosniff headers.
+        att_ok = client.get("/api/v1/fcrs/1/attachments/1", headers=headers)
+        assert att_ok.status_code == 200
+        assert att_ok.content == b"PK\x03\x04synthetic-word-attachment"
+        assert 'filename="FCR-2001.docx"' in att_ok.headers["content-disposition"]
+        assert att_ok.headers["x-content-type-options"] == "nosniff"
+        att_bad = client.get("/api/v1/fcrs/1/attachments/2", headers=headers)
+        assert att_bad.status_code == 409
+        assert "changed since it was recorded" in att_bad.json()["detail"].lower()
+        assert any(r.action == "attachment.integrity_failed" for r in audit_spy.records)
 
 
 def test_devices_netbox_snapshots_diff_and_search_injection_safety(

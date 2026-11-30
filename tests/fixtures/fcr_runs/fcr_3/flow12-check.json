@@ -1,0 +1,35 @@
+{
+  "firewall": "host-190.example.com",
+  "host": "10.213.0.104",
+  "flow": {
+    "source": "10.224.222.99",
+    "destination": "10.224.0.254",
+    "protocol": "udp",
+    "port": "3389"
+  },
+  "verdict": "denied_implicit",
+  "reason": "No rule in ACL_8575f8 allows it, so the ACL's implicit deny drops it. A new permit is added to ACL_8575f8.",
+  "ingress_interface": "ZONE_b874de",
+  "egress_interface": "INSIDE",
+  "ingress_route": {
+    "prefix": "10.224.222.64/26",
+    "code": "C",
+    "interface": "ZONE_b874de",
+    "next_hop": null
+  },
+  "egress_route": {
+    "prefix": "0.0.0.0/0",
+    "code": "S*",
+    "interface": "INSIDE",
+    "next_hop": "10.213.0.1"
+  },
+  "policy_route": null,
+  "inbound_verdict": "denied_implicit",
+  "acl": "ACL_8575f8",
+  "acl_kind": "interface",
+  "matched_rule": null,
+  "insert_before_line": null,
+  "partial_rules": [],
+  "outbound": null,
+  "warnings": []
+}

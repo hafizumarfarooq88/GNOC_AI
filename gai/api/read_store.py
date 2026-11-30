@@ -83,6 +83,13 @@ class FcrAttachmentMeta(BaseModel):
     uploaded_at: datetime.datetime
 
 
+class StoredAttachmentRecord(FcrAttachmentMeta):
+    """Server-side attachment record including generated UUID filename under uploads root."""
+
+    fcr_id: int
+    stored_name: str
+
+
 class FcrDetailData(BaseModel):
     """Full FCR page payload: source references, intents, flows with verdicts, plans, runs, attachments."""
 
@@ -266,6 +273,7 @@ class ReadStoreProtocol(Protocol):
     def get_run_detail(self, run_id: str) -> RunDetailData | None: ...
     def get_run_replay(self, run_id: str, *, after_seq: int = 0) -> RunReplayData | None: ...
     def get_artifact(self, artifact_id: int) -> ArtifactRecord | None: ...
+    def get_fcr_attachment(self, fcr_id: int, attachment_id: int) -> StoredAttachmentRecord | None: ...
 
     def list_devices(
         self,
@@ -292,6 +300,32 @@ class ReadStoreProtocol(Protocol):
 
 
 _COUNT_CAP = 10_000
+
+
+def _verdicts_for_flow(fl: dict[str, Any], verdicts: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Bind per-flow coverage results to their matching flow while preserving summary fallbacks."""
+    per_flow = [v for v in verdicts if isinstance(v.get("result"), dict) and "flow" in v["result"]]
+    if not per_flow:
+        return verdicts
+    src = str(fl.get("source") or "")
+    dst = str(fl.get("destination") or "")
+    proto = str(fl.get("protocol") or "").lower()
+    port = str(fl.get("port") or "")
+    matched = [
+        v
+        for v in verdicts
+        if isinstance(v.get("result"), dict)
+        and isinstance(v["result"].get("flow"), dict)
+        and str(v["result"]["flow"].get("source") or "") == src
+        and str(v["result"]["flow"].get("destination") or "") == dst
+        and str(v["result"]["flow"].get("protocol") or "").lower() == proto
+        and str(v["result"]["flow"].get("port") or "") == port
+    ]
+    if matched:
+        return matched
+    # No per-flow result for this flow: never borrow another flow's verdicts (QA F3). Keep only
+    # summary-level results, which apply to every flow; with none, the flow shows as not checked.
+    return [v for v in verdicts if v not in per_flow]
 
 _SORT_CLAUSES: dict[str, sql.Composable] = {
     "received_at_desc": sql.SQL("f.received_at DESC, f.id DESC"),
@@ -642,7 +676,9 @@ class PostgresReadStore:
             }
             for r in cov_rows
         ]
-        flows_with_verdicts = [{**fl, "verdicts": verdicts} for fl in raw_flows]
+        flows_with_verdicts = [
+            {**fl, "verdicts": _verdicts_for_flow(fl, verdicts)} for fl in raw_flows
+        ]
         plans = [
             {
                 "id": int(r[0]),
@@ -860,6 +896,32 @@ class PostgresReadStore:
             sha256=str(row[4]),
             size=int(row[5]),
             created_at=row[6],
+        )
+
+    def get_fcr_attachment(self, fcr_id: int, attachment_id: int) -> StoredAttachmentRecord | None:
+        with self._conn() as conn:
+            row = conn.execute(
+                """
+                SELECT id, fcr_id, kind, original_name, stored_name::text,
+                       media_type, size, sha256, uploaded_by, uploaded_at
+                  FROM gai.fcr_attachments
+                 WHERE fcr_id = %s AND id = %s
+                """,
+                (fcr_id, attachment_id),
+            ).fetchone()
+        if row is None:
+            return None
+        return StoredAttachmentRecord(
+            id=int(row[0]),
+            fcr_id=int(row[1]),
+            kind=str(row[2]),  # type: ignore[arg-type]
+            original_name=str(row[3]),
+            stored_name=str(row[4]),
+            media_type=str(row[5]),
+            size=int(row[6]),
+            sha256=str(row[7]),
+            uploaded_by=str(row[8]),
+            uploaded_at=row[9],
         )
 
     def list_devices(

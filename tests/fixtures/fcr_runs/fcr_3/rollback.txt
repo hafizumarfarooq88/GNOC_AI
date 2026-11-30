@@ -1,0 +1,5 @@
+no access-list ACL_8575f8 extended permit object-group OBJ_ad4e86 host 10.224.222.99 object-group OBJ_5acf59
+no access-list ACL_8575f8 remark REDACTED
+no object-group service OBJ_ad4e86
+no object-group network OBJ_5acf59
+write memory

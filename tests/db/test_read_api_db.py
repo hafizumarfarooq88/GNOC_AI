@@ -142,6 +142,14 @@ def test_postgres_read_store_works_as_least_privilege_gai_api(db: psycopg.Connec
         assert len(store.list_devices(site="DC1", site_devices=["fw-dc1-edge01"])) == 1
         assert len(store.list_devices(platform="asa")) == 1
 
+        att_id = db.execute(
+            "INSERT INTO gai.fcr_attachments (fcr_id, kind, original_name, stored_name, media_type, size, sha256, uploaded_by) "
+            "VALUES (%s, 'fcr_word', 'FCR-701.docx', %s, 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 42, %s, 'alice') RETURNING id",
+            (fcr_id, str(uuid.uuid4()), "b" * 64),
+        ).fetchone()[0]
+        att = store.get_fcr_attachment(fcr_id, att_id)
+        assert att is not None and att.original_name == "FCR-701.docx" and att.sha256 == "b" * 64
+
 
 def test_fcr_list_count_is_capped_and_never_scans_the_whole_table(
     db: psycopg.Connection, monkeypatch: pytest.MonkeyPatch
