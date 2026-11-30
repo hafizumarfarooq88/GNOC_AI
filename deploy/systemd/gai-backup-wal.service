@@ -1,0 +1,9 @@
+[Unit]
+Description=GAI: refresh PostgreSQL WAL archiving health metrics for Prometheus
+After=gai.service docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=@GAI_ROOT@/bin/gaictl backup-wal-check
+TimeoutStartSec=2m

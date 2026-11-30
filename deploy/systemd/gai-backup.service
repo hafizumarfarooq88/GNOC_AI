@@ -1,0 +1,10 @@
+[Unit]
+Description=GAI: encrypted nightly backup (PostgreSQL + pgBackRest, OpenBao snapshot, Keycloak realm, NetBox media, Caddy CA)
+After=gai.service docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+# Root: runs inside Docker/host backup lock and requires /etc/gai/gai.env + OpenBao auto-unseal / token.
+ExecStart=@GAI_ROOT@/bin/gaictl backup
+TimeoutStartSec=2h

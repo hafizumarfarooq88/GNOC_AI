@@ -62,7 +62,11 @@ wait_healthy() {
 
 echo "=== [E2E] Preparing isolated run dir $E2E_RUN_DIR ==="
 chmod 755 "$E2E_RUN_DIR"
-mkdir -p "$E2E_RUN_DIR/custom-tls" "$E2E_RUN_DIR/empty-logs" "$E2E_RUN_DIR/metrics"
+mkdir -p "$E2E_RUN_DIR/custom-tls" "$E2E_RUN_DIR/empty-logs" "$E2E_RUN_DIR/metrics" \
+  "$E2E_RUN_DIR/pgbackrest-conf" "$E2E_RUN_DIR/pgbackrest-repo"
+touch "$E2E_RUN_DIR/pgbackrest-conf/disabled"
+chmod 755 "$E2E_RUN_DIR/pgbackrest-conf" "$E2E_RUN_DIR/pgbackrest-repo"
+chmod 644 "$E2E_RUN_DIR/pgbackrest-conf/disabled"
 
 cat > "$E2E_RUN_DIR/tls-mode.caddy" <<'EOF'
 (gai_tls) {
@@ -151,9 +155,9 @@ EOF
 } > "$E2E_ENV_FILE"
 umask 022
 
-echo "=== [E2E] Building tools, api, worker, and caddy images ==="
+echo "=== [E2E] Building tools, postgres, api, worker, and caddy images ==="
 dc --profile tools build tools
-dc build api worker caddy
+dc build postgres api worker caddy
 
 echo "=== [E2E] Starting OpenBao and provisioning tokens ==="
 dc up -d openbao

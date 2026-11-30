@@ -252,25 +252,64 @@ ssh -L 8089:127.0.0.1:8089 <your-user>@<vm-ip>
 
 ---
 
-## Part F: Back up and restore the Caddy internal CA
+## Part F: Encrypted backups, WAL archiving, and restore
 
-`sudo ./install.sh --backup` saves `postgres.sql.gz`, `openbao-data.tgz`, and `caddy-data.tgz`
-into `/var/lib/gai/backups/<timestamp>/`. (`caddy-data.tgz` is only made once Caddy is installed;
-before that the backup prints `Caddy not installed yet, skipping caddy-data`.) Without restoring `caddy-data.tgz`, a restored VM creates
-a brand-new internal CA and every browser that previously trusted `caddy-root.crt` shows TLS warnings.
+Every GAI backup artefact (including PostgreSQL WAL archives) is encrypted at rest. Only the public
+`age` recipient (`GAI_BACKUP_AGE_RECIPIENT=age1...`) lives in `/etc/gai/gai.env`; keep the private
+identity key (`gai-backup.key`) offline off the VM.
 
-### F1. Take a full backup
+- **Dedicated storage & what to copy off the VM:** Mount separate backup storage at `GAI_BACKUP_DIR`
+  (default `/var/lib/gai/backups`). Both `${GAI_BACKUP_DIR}/snapshots/<timestamp>/` **and**
+  `${GAI_BACKUP_DIR}/pgbackrest/` (base backups + encrypted WAL archive for 15-min RPO) are needed
+  for restore — copy or replicate the **entire `GAI_BACKUP_DIR`** off the VM.
+- **Included artefacts:** PostgreSQL cluster via `pgBackRest` (`gai`, `keycloak`, `netbox`,
+  `temporal`, `temporal_visibility`), OpenBao Raft snapshot (`openbao-snapshot.snap.age`),
+  `/etc/gai/openbao-init.json` (`openbao-init.json.age` in automatic-unseal mode only),
+  pgBackRest WAL cipher passphrase (`pgbackrest-cipher.pass.age`), standalone Keycloak `gai` realm
+  export with users/credentials (`keycloak-gai-realm.json.age`), `/var/lib/gai-jobs/output`,
+  `caddy-data` (internal Root CA and certs), `netbox-media`, `netbox-reports`, `netbox-scripts`,
+  and `/etc/gai/gai.env`.
+- **Intentional exclusions (not backed up):**
+  - `prometheus-data`, `loki-data`, `grafana-data`: telemetry storage; dashboards, datasources, and
+    alert rules are provisioned automatically from the repository.
+  - `valkey-data`: transient job/SSE event stream cache.
+  - `alertmanager-data`: ephemeral alert notification/silence state regenerated at runtime.
+- **Upgrade restart note:** Upgrading to T8 moves PostgreSQL to `gai-postgres:local` (same
+  `postgres-data` volume and PG16 major version, no `initdb`) to enable `wal_level=replica` and
+  `archive_mode=on` (`archive_timeout=900`), causing about 1 minute of database restart downtime.
+
+### F1. Set up keys and take an encrypted backup
+
+1. On an **offline** operator workstation (never saved on the VM), generate the `age` keypair and
+   copy only the `age1...` public recipient string into `/etc/gai/gai.env`:
 
 ```bash
-sudo ./install.sh --backup
+age-keygen -o gai-backup.key
+# Add to /etc/gai/gai.env on the VM:
+#   GAI_BACKUP_DIR=/var/lib/gai/backups
+#   GAI_BACKUP_RETENTION_DAYS=14
+#   GAI_BACKUP_AGE_RECIPIENT=age1<your-public-recipient>
 ```
 
-- **Purpose:** backs up all Postgres databases, OpenBao vault storage, and Caddy's internal CA/TLS
-  storage (`caddy-data.tgz`).
-- **Expected:** `[ OK ] Backup complete: /var/lib/gai/backups/<timestamp>`.
-- **If it fails:** check free disk space under `/var/lib/gai/backups/` (`df -h /var/lib/gai`).
+- **Purpose:** generates an asymmetric `age` keypair so a compromised VM cannot decrypt historical
+  backups, while `gai-backup.timer` runs nightly at `02:15` and retains `GAI_BACKUP_RETENTION_DAYS`
+  days (default `14`, always keeping at least the newest valid snapshot).
+- **Expected:** `gai-backup.key` saved securely offline; only the `age1...` public key placed in `gai.env`.
+- **If unset:** `gaictl doctor` prints a `WARN` (`gai_backup_enabled` stays `0`) and `install.sh --upgrade` warns without failing; `sudo gaictl backup` refuses unencrypted runs.
 
-### F2. Restore Caddy's internal CA before restarting services
+2. Run a manual encrypted backup cleanly (`sudo gaictl backup` and `sudo ./install.sh --backup` use the exact same implementation):
+
+```bash
+sudo gaictl backup
+```
+
+- **Purpose:** takes an encrypted `pgBackRest` full base backup, OpenBao Raft snapshot, Keycloak realm
+  export, NetBox persistent volumes, `/var/lib/gai-jobs/output`, and `caddy-data` into
+  `/var/lib/gai/backups/snapshots/<timestamp>/`, prunes expired backups, and updates `/var/lib/gai-jobs/metrics/backup.prom`.
+- **Expected:** `[ OK ] Encrypted backup complete: /var/lib/gai/backups/snapshots/<timestamp> (pgBackRest label: ...)`.
+- **If it fails:** confirm `GAI_BACKUP_AGE_RECIPIENT` is set in `/etc/gai/gai.env`, OpenBao is unsealed, and disk space is free under `/var/lib/gai/backups/` (`df -h /var/lib/gai/backups`). To rotate the symmetric WAL passphrase, run `sudo gaictl backup --rotate-wal-key` (to rotate the `age` recipient, update `GAI_BACKUP_AGE_RECIPIENT` in `gai.env` and run `sudo gaictl backup`).
+
+### F2. Restore Caddy's internal CA only (before restarting services)
 
 1. Stop `caddy` (or stop the whole stack with `sudo gaictl stop`):
 
@@ -283,23 +322,22 @@ sudo docker compose --project-directory deploy/compose -f deploy/compose/docker-
 - **Expected:** `Container gai-caddy-1 Stopped`.
 - **If it fails:** run `sudo gaictl stop` to stop all services cleanly first.
 
-2. Restore the `gai_caddy-data` volume from the backup:
+2. Decrypt `caddy-data.tgz.age` into a temporary file, verify readability (`tar tzf`), and unpack into `gai_caddy-data`:
 
 ```bash
-sudo docker run --rm -v gai_caddy-data:/data -v /var/lib/gai/backups/<timestamp>:/b alpine:3.22 \
-  sh -c 'tar tzf /b/caddy-data.tgz >/dev/null && find /data -mindepth 1 -delete && tar xzf /b/caddy-data.tgz -C /data'
+sudo docker compose -p gai --project-directory deploy/compose -f deploy/compose/docker-compose.yml \
+  --env-file /run/gai/stack.env --profile tools run --rm -T --no-deps --entrypoint sh \
+  -v /path/to/gai-backup.key:/run/id:ro \
+  -v /var/lib/gai/backups/snapshots/<timestamp>:/b:ro \
+  -v gai_caddy-data:/data tools \
+  -c 'age -d -i /run/id -o /tmp/caddy-data.tgz /b/caddy-data.tgz.age && tar tzf /tmp/caddy-data.tgz >/dev/null && find /data -mindepth 1 -delete && tar xzf /tmp/caddy-data.tgz -C /data'
 ```
 
-- **Purpose:** first checks that `caddy-data.tgz` exists and can be read (`tar tzf`), and only then
-  empties the volume (`find /data -mindepth 1 -delete` also removes hidden files) and unpacks the
-  backed-up CA private key and certificates into it. If the archive is missing or damaged,
-  nothing is deleted.
-- **Expected:** exits `0` with no output.
-- **If it fails:** `tar: can't open` means the backup has no `caddy-data.tgz` (it was taken
-  before Caddy was installed): there is no CA to restore, go on to step 3. Otherwise check the
-  exact backup folder timestamp under `sudo ls -la /var/lib/gai/backups/`.
-- This section restores only Caddy. To restore OpenBao or the databases, follow the full
-  procedure in `docs/operations.md` ("Restore onto a fresh VM"), which stops every service first.
+- **Purpose:** decrypts `caddy-data.tgz.age`, verifies the archive is readable before deleting hidden
+  or existing files (`find /data -mindepth 1 -delete`), and restores the backed-up CA key and TLS state.
+- **Expected:** exits `0` with no errors.
+- **If it fails:** verify `gai-backup.key` matches the snapshot's recipient and check `sudo ls -la /var/lib/gai/backups/snapshots/`.
+- This section restores only Caddy. For a full disaster recovery (including OpenBao and PostgreSQL PITR), follow step F3 or `docs/operations.md`.
 
 3. Start `caddy`, re-export `/etc/gai/caddy-root.crt`, and refresh the VM trust store:
 
@@ -311,19 +349,31 @@ sudo install -m 644 /etc/gai/caddy-root.crt /usr/local/share/ca-certificates/gai
 sudo update-ca-certificates
 ```
 
-- **Purpose:** starts Caddy with the restored CA, updates `/etc/gai/caddy-root.crt`, and updates Ubuntu's certificate trust store (`GAI_TLS_MODE=internal`).
+- **Purpose:** starts Caddy with the restored CA, updates `/etc/gai/caddy-root.crt`, and refreshes Ubuntu's trust store.
 - **Expected:** `GAI started: caddy` followed by `update-ca-certificates` completing cleanly.
 - **If it fails:** inspect `sudo gaictl logs caddy` and confirm `GAI_TLS_MODE=internal` in `/etc/gai/gai.env`.
 
-4. Start any remaining services and verify all checks pass:
+### F3. Full restore onto a fresh VM (with optional PITR `--until`)
+
+1. Install the platform on the fresh VM with `sudo ./install.sh --config gai.env`, then copy the whole
+   `GAI_BACKUP_DIR` (`snapshots/` and `pgbackrest/`) and temporarily place your offline `gai-backup.key`
+   file cleanly accessible only to root (remove the key file again once restore finishes):
 
 ```bash
-sudo gaictl start && sudo gaictl doctor
+sudo gaictl restore /var/lib/gai/backups/snapshots/<timestamp> --identity /root/gai-backup.key
+# Optional Point-in-Time Recovery to recover changes up to a specific UTC timestamp (RPO <= 15m):
+# sudo gaictl restore /var/lib/gai/backups/snapshots/<timestamp> --identity /root/gai-backup.key --until "2026-11-29T14:30:00Z"
 ```
 
-- **Purpose:** brings up the full stack after Caddy CA restore and verifies TLS, Keycloak, Temporal, OPA, and NetBox.
-- **Expected:** `All checks passed`.
-- **If it fails:** read the line marked `FAILED` and run `sudo gaictl logs <service>`.
+- **Purpose:** verifies `SHA256SUMS`, `manifest.json.age`, every encrypted artefact, and pgBackRest
+  backup/WAL coverage *before* stopping any service; prompts for interactive confirmation (`--yes`
+  for non-interactive drills); restores PostgreSQL (`pgBackRest`), OpenBao Raft snapshot (re-installing
+  `openbao-init.json` in automatic-unseal mode or prompting interactively for source unseal key + root
+  token in manual-unseal mode), NetBox volumes (`netbox-media`, `netbox-reports`, `netbox-scripts`),
+  Caddy TLS CA, and `/var/lib/gai-jobs/output`; restarts the stack; and runs `gaictl audit-verify`
+  and `gaictl doctor`.
+- **Expected:** `[ OK ] Restore complete` followed by `All checks passed` and a printed list of every restored artefact. Delete `/root/gai-backup.key` from the VM immediately afterwards.
+- **If it fails:** wrong identity keys and tampered archives abort safely during pre-flight without touching running data. If `OpenBao` is in manual-unseal mode, make sure you enter the **source** VM's unseal key and root token when prompted.
 
 ---
 
@@ -397,7 +447,8 @@ sudo docker compose -f deploy/compose/docker-compose.yml exec grafana grafana cl
 | `GaiApiHighErrorRate` | `warning` | API `5xx` error ratio > 5% over 5m | Inspect `GAI Logs Explorer` (`compose_service="api"`) and `sudo gaictl logs api` |
 | `GaiWorkerJobFailed` | `warning` | Worker activity completed with `failed`, `interrupted`, or `refused` | Check worker logs and `gai.script_executions` ledger rows for the failing `script` |
 | `GaiAuditChainBroken` | `critical` | Audit chain verification failed (`0`), last verification > 26h old, or the metric is missing (job never ran or `audit_chain.prom` was deleted) | Run `sudo gaictl audit-verify --json` and inspect `journalctl -u gai-audit-chain-verify.service` |
-| `GaiBackupStale` | `warning` | Backup enabled (`gai_backup_enabled == 1`) and the last success is > 26h old, the last run failed, or no success was ever recorded | Check host backup timer logs and disk space under `/var/lib/gai/backups` |
+| `GaiBackupStale` | `warning` | Backup enabled (`gai_backup_enabled == 1`) and the last success is > 26h old, the last run failed, or no success was ever recorded | Check `journalctl -u gai-backup.service` and disk space under `/var/lib/gai/backups` |
+| `GaiWalArchivingBroken` | `warning` | Backups enabled (`gai_backup_enabled == 1`) and PostgreSQL WAL archiving stopped for > 45 minutes or `pg_stat_archiver` recorded an error (15-min RPO at risk) | Run `sudo gaictl backup-wal-check`, check `journalctl -u gai-backup-wal.service`, inspect `sudo gaictl logs postgres`, and verify disk space under `${GAI_BACKUP_DIR}/pgbackrest` |
 | `GaiCertificateExpiringSoon` | `warning` | The HTTPS certificate Caddy serves expires within 14 days | With ACME, check `sudo gaictl logs caddy` for renewal errors (DNS, port 80/443 reachability). With a custom certificate, install the renewed one and run `sudo ./install.sh --upgrade` |
 
 ### H5. What this does not catch

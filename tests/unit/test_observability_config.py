@@ -255,7 +255,7 @@ def test_gaictl_includes_observability_services_and_four_doctor_checks() -> None
         assert fn in gaictl
 
 
-def test_prometheus_alerts_and_test_rules_cover_all_six_alerts_and_t8_absence() -> None:
+def test_prometheus_alerts_and_test_rules_cover_all_seven_alerts_and_t8_absence() -> None:
     alerts = yaml.safe_load((ROOT / "deploy" / "prometheus" / "alerts.yml").read_text(encoding="utf-8"))
     rule_names = {
         rule["alert"]
@@ -270,6 +270,7 @@ def test_prometheus_alerts_and_test_rules_cover_all_six_alerts_and_t8_absence() 
         "GaiAuditChainBroken",
         "GaiBackupStale",
         "GaiCertificateExpiringSoon",
+        "GaiWalArchivingBroken",
     }
 
     tests_doc = yaml.safe_load((ROOT / "deploy" / "prometheus" / "alerts_test.yml").read_text(encoding="utf-8"))
@@ -284,6 +285,7 @@ def test_prometheus_alerts_and_test_rules_cover_all_six_alerts_and_t8_absence() 
     ops_doc = (ROOT / "docs" / "how-to" / "08-operate-the-portal.md").read_text(encoding="utf-8")
     assert "What this does not catch" in ops_doc
     assert "reset-admin-password" in ops_doc
+    assert "GaiWalArchivingBroken" in ops_doc
 
 
 def test_prometheus_accepts_no_pushed_samples_and_scrapes_textfiles() -> None:

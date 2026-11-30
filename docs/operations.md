@@ -46,79 +46,25 @@ Install and upgrade logs are in `/var/log/gai/`.
 
 ## Backups
 
-`sudo ./install.sh --backup` writes the following to `/var/lib/gai/backups/<timestamp>/`:
-- every database (`postgres.sql.gz`);
-- OpenBao's encrypted storage (`openbao-data.tgz`);
-- Caddy's TLS storage and internal Root CA key (`caddy-data.tgz`);
-- `gai.env`;
-- the installed version.
+`sudo gaictl backup` (also invoked by `sudo ./install.sh --backup`, `--upgrade` when configured, and the nightly `02:15` `gai-backup.timer`) writes encrypted backups under `GAI_BACKUP_DIR` (default `/var/lib/gai/backups`, mount separate dedicated storage here):
+- `pgbackrest/`: continuous AES-256-CBC encrypted PostgreSQL WAL archive (`archive_timeout=900` for <= 15 min RPO) plus `pgBackRest` full base backups covering `gai`, `keycloak`, `netbox`, `temporal`, and `temporal_visibility`;
+- `snapshots/<timestamp>/`: `age`-encrypted artefacts (`openbao-snapshot.snap.age`, `openbao-init.json.age` in automatic-unseal mode, `pgbackrest-cipher.pass.age`, `keycloak-gai-realm.json.age` with users and credentials, `gai-jobs-output.tgz.age`, `caddy-data.tgz.age`, `netbox-media.tgz.age`, `netbox-reports.tgz.age`, `netbox-scripts.tgz.age`, `gai.env.age`, `manifest.json.age`) plus `SHA256SUMS`.
 
-`--upgrade` takes a backup automatically before it changes anything.
+Only the public `GAI_BACKUP_AGE_RECIPIENT=age1...` key is stored in `/etc/gai/gai.env`; keep the private `age` identity offline. `--upgrade` skips the backup step with a warning when `GAI_BACKUP_AGE_RECIPIENT` is unset (`gaictl doctor` warns cleanly).
 
 ### Restore onto a fresh VM
 
-1. Install the same version: `git checkout <version from gai-version.txt>`, then run
-   `sudo ./install.sh --config gai.env`.
-2. Stop the stack (including `caddy` so the old volume can be replaced cleanly):
+1. Install the same GAI version on the fresh VM: `git checkout <version>`, copy `gai.env`, and run `sudo ./install.sh --config gai.env`.
+2. Copy the **entire** `GAI_BACKUP_DIR` (`snapshots/` and `pgbackrest/`) to the fresh VM and place the offline `age` identity file temporarily at `/root/gai-backup.key` (`0600`).
+3. Run the unified restore command (pre-flight verifies `SHA256SUMS`, decryption of every artefact into tmpfs, and `pgBackRest` repo/WAL coverage before stopping any container):
    ```bash
-   sudo gaictl stop
+   sudo gaictl restore /var/lib/gai/backups/snapshots/<timestamp> --identity /root/gai-backup.key
+   # Or Point-in-Time Recovery up to a UTC timestamp (within 15-min WAL RPO):
+   # sudo gaictl restore /var/lib/gai/backups/snapshots/<timestamp> --identity /root/gai-backup.key --until "2026-11-29T14:30:00Z"
    ```
-   - **Purpose:** stops all containers while keeping volumes intact so database and volume restores cannot race with running services.
-   - **Expected:** `GAI stopped (data kept)`.
-   - **If it fails:** check running containers with `sudo docker ps -a` and stop them with `sudo docker compose --project-directory deploy/compose -f deploy/compose/docker-compose.yml down`.
-3. Restore OpenBao's storage, then put the original `openbao-init.json` back in `/etc/gai/`:
-   ```bash
-   sudo docker run --rm -v gai_openbao-data:/data -v <backup>:/b alpine:3.22 \
-     sh -c 'tar tzf /b/openbao-data.tgz >/dev/null && find /data -mindepth 1 -delete && tar xzf /b/openbao-data.tgz -C /data'
-   ```
-   - **Purpose:** checks the archive can be read, then empties the volume and puts OpenBao's
-     encrypted vault data back before starting services. If the archive is missing or damaged,
-     nothing is deleted.
-   - **Expected:** exits `0` with no errors.
-   - **If it fails:** verify `<backup>/openbao-data.tgz` exists and is readable by root.
-4. Restore Caddy's internal Root CA and TLS state before restarting services:
-   ```bash
-   sudo docker run --rm -v gai_caddy-data:/data -v <backup>:/b alpine:3.22 \
-     sh -c 'tar tzf /b/caddy-data.tgz >/dev/null && find /data -mindepth 1 -delete && tar xzf /b/caddy-data.tgz -C /data'
-   ```
-   - **Purpose:** restores Caddy's original internal CA private key and certificate store (`caddy-data`) so laptops/browsers that trusted `caddy-root.crt` do not get certificate errors. The archive is checked first; if it is missing or damaged, nothing is deleted.
-   - **Expected:** exits `0` cleanly.
-   - **If it fails:** `tar: can't open` means the backup has no `caddy-data.tgz` (taken before Caddy was installed): skip this step, Caddy creates a new CA. Otherwise check `caddy` is stopped (`sudo docker ps | grep gai-caddy-1` is empty) and verify `<backup>/caddy-data.tgz`.
-5. Start only OpenBao and PostgreSQL:
-   ```bash
-   sudo gaictl start postgres
-   ```
-   - **Purpose:** unseals OpenBao and brings up PostgreSQL alone for database restore.
-   - **Expected:** `GAI started: postgres`.
-   - **If it fails:** run `sudo gaictl logs openbao` or `sudo gaictl logs postgres`.
-6. Restore the databases (the dump drops and recreates `gai`, `netbox`, `keycloak`, `temporal`, `temporal_visibility`):
-   ```bash
-   gunzip -c <backup>/postgres.sql.gz | sudo docker exec -i gai-postgres-1 psql -U postgres
-   ```
-   - **Purpose:** reloads every database and role cleanly.
-   - **Expected:** SQL statements finish without fatal errors.
-   - **If it fails:** confirm `gai-postgres-1` is healthy (`sudo docker ps`) and OpenBao/NetBox/Keycloak/Temporal are still stopped.
-7. Start `caddy` and re-export/trust the restored internal Root CA (when `GAI_TLS_MODE=internal`):
-   ```bash
-   sudo gaictl start caddy
-   sudo docker cp gai-caddy-1:/data/caddy/pki/authorities/local/root.crt /etc/gai/caddy-root.crt
-   sudo chmod 644 /etc/gai/caddy-root.crt
-   sudo install -m 644 /etc/gai/caddy-root.crt /usr/local/share/ca-certificates/gai-caddy-root.crt
-   sudo update-ca-certificates
-   ```
-   - **Purpose:** exports the restored Root CA from `caddy-data` and updates the VM's OS trust store before starting the rest of the stack.
-   - **Expected:** `update-ca-certificates` completes cleanly (`0 added` or `1 added`).
-   - **If it fails:** check `sudo gaictl logs caddy` and confirm `GAI_TLS_MODE=internal` in `/etc/gai/gai.env`.
-8. Start the rest of the stack and verify all checks pass:
-   ```bash
-   sudo gaictl start && sudo gaictl doctor
-   ```
-   - **Purpose:** starts all remaining services and runs every platform health check.
-   - **Expected:** `All checks passed`.
-   - **If it fails:** run `sudo gaictl logs <service>` on any failing check.
-
-A single `--restore` command will replace these steps in a later release. Test the
-procedure on the lab VM before relying on it (also see [how-to 08 Part F](how-to/08-operate-the-portal.md)).
+   - **Purpose:** stops services safely, restores PostgreSQL + WAL replay, restores `caddy-data` (`tar tzf ... >/dev/null && find /data -mindepth 1 -delete` inside `gai-tools`), NetBox persistent volumes, `/var/lib/gai-jobs/output`, and the OpenBao Raft snapshot (using `openbao-init.json` in automatic-unseal mode or prompting for the source unseal key and root token in manual-unseal mode), starts the stack, and runs `gaictl audit-verify` and `gaictl doctor`.
+   - **Expected:** `Restore complete` and `All checks passed`. Delete `/root/gai-backup.key` from the VM immediately afterwards.
+   - **If it fails:** fix the missing identity/repo issue reported by pre-flight and re-run (`--yes` skips the interactive prompt). See [how-to 08 Part F](how-to/08-operate-the-portal.md) for single-volume Caddy CA recovery (`gai_caddy-data`) and key rotation.
 
 ## Reaching NetBox, Portal, and Admin UIs
 

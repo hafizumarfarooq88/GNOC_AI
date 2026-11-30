@@ -1,0 +1,76 @@
+# Isolated Backup & Restore Round-Trip Compose Override (WP-10 T8 Gate G18).
+# Never run directly without tools/qa/ci-restore-test.sh (-p gai-restore).
+# Mirrors WP-10 T7 isolation:
+# - Renames every explicitly named network (gai_restore_*).
+# - Strips every host port mapping (!reset []).
+# - Replaces every /run/gai, /opt/gai, /etc/gai, or /var/lib/gai* mount with ${RESTORE_RUN_DIR}.
+# - Uses dedicated gai-restore-* image tags (never gai-*:local).
+
+networks:
+  core:
+    name: gai_restore_core
+  netbox:
+    name: gai_restore_netbox
+  events:
+    name: gai_restore_events
+  observability:
+    name: gai_restore_observability
+
+services:
+  openbao:
+    ports: !reset []
+
+  postgres:
+    image: gai-restore-postgres:test
+    volumes: !override
+      - postgres-data:/var/lib/postgresql/data
+      - ${RESTORE_RUN_DIR:?set via ci-restore-test.sh}/run/pgbackrest:/run/gai-pgbackrest:ro
+      - ${RESTORE_RUN_DIR:?set via ci-restore-test.sh}/backups/pgbackrest:/var/lib/pgbackrest
+
+  netbox:
+    ports: !reset []
+
+  keycloak:
+    ports: !reset []
+
+  temporal-ui:
+    ports: !reset []
+
+  api:
+    image: gai-restore-api:test
+    volumes: !override
+      - ${RESTORE_RUN_DIR:?set via ci-restore-test.sh}/run/bao-api-secret-write.token:/run/gai/bao-api-secret-write.token:ro
+
+  worker:
+    image: gai-restore-worker:test
+    volumes: !override
+      - ${RESTORE_RUN_DIR:?set via ci-restore-test.sh}/run/bao-worker.token:/run/gai/bao-worker.token:ro
+
+  caddy:
+    image: gai-restore-caddy:test
+    depends_on: !override
+      keycloak: {condition: service_healthy}
+      postgres: {condition: service_healthy}
+    ports: !reset []
+    volumes: !override
+      - ../caddy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - ${RESTORE_RUN_DIR:?set via ci-restore-test.sh}/run/portal-config.json:/etc/caddy/portal-config.json:ro
+      - ${RESTORE_RUN_DIR:?set via ci-restore-test.sh}/run/tls-mode.caddy:/etc/caddy/tls-mode.caddy:ro
+      - ${RESTORE_RUN_DIR:?set via ci-restore-test.sh}/run/custom-tls:/etc/caddy/custom-tls:ro
+      - caddy-data:/data
+      - caddy-config:/config
+
+  tools:
+    image: gai-restore-tools:test
+
+  alertmanager:
+    volumes: !override
+      - ${RESTORE_RUN_DIR:?set via ci-restore-test.sh}/run/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
+      - alertmanager-data:/alertmanager
+
+  alloy:
+    volumes: !override
+      - ../alloy/config.alloy:/etc/alloy/config.alloy:ro
+      - ${RESTORE_RUN_DIR:?set via ci-restore-test.sh}/empty-logs:/var/lib/docker/containers:ro
+      - ${RESTORE_RUN_DIR:?set via ci-restore-test.sh}/jobs/metrics:/var/lib/gai/metrics:ro
+      - alloy-data:/var/lib/alloy/data

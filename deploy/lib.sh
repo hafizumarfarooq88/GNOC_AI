@@ -15,7 +15,8 @@ GAI_JOBS_ETC=/etc/gai-jobs              # jobs.env (root only), devices.toml, ba
 GAI_JOBS=/var/lib/gai-jobs              # input/fcr (the inbox) and output/
 GAI_VENV="$GAI_JOBS/venv"
 GAI_JOBS_GROUP=gai                      # the job user and the engineers who drop FCRs
-GAI_JOB_TIMERS=(gai-fcr-inbox gai-netbox-sync gai-audit-chain-verify)
+GAI_JOB_TIMERS=(gai-fcr-inbox gai-netbox-sync gai-audit-chain-verify gai-backup gai-backup-wal)
+GAI_PROJECT_NAME="${GAI_PROJECT_NAME:-gai}"
 
 # Secrets GAI generates and keeps in OpenBao (kv path secret/gai/<name>, field "value").
 GAI_SECRETS=(
@@ -79,6 +80,9 @@ portal_env_defaults() {
   GAI_ACME_CA="${GAI_ACME_CA:-}"
   TEMPORAL_UI_PORT="${TEMPORAL_UI_PORT:-8088}"
   KEYCLOAK_ADMIN_PORT="${KEYCLOAK_ADMIN_PORT:-8089}"
+  GAI_BACKUP_DIR="${GAI_BACKUP_DIR:-/var/lib/gai/backups}"
+  GAI_BACKUP_RETENTION_DAYS="${GAI_BACKUP_RETENTION_DAYS:-14}"
+  GAI_BACKUP_AGE_RECIPIENT="${GAI_BACKUP_AGE_RECIPIENT:-}"
 }
 
 c_red=$'\e[31m'; c_grn=$'\e[32m'; c_ylw=$'\e[33m'; c_off=$'\e[0m'
@@ -227,7 +231,10 @@ EOF
 
 compose() {
   portal_env_defaults
-  local args=(--project-directory "$GAI_ROOT/deploy/compose" -f "$COMPOSE_FILE")
+  local args=(-p "$GAI_PROJECT_NAME" --project-directory "$GAI_ROOT/deploy/compose" -f "$COMPOSE_FILE")
+  if [[ -n "${GAI_COMPOSE_EXTRA_FILE:-}" ]]; then
+    args+=(-f "$GAI_COMPOSE_EXTRA_FILE")
+  fi
   if [[ "${GAI_BOOTSTRAP_OPENBAO:-0}" != "1" && -f "$GAI_STACK_ENV" ]]; then
     args+=(--env-file "$GAI_STACK_ENV")
   else
@@ -240,6 +247,12 @@ compose() {
     [[ -f "$boot_dir/bao-worker.token" ]] || touch "$boot_dir/bao-worker.token"
     [[ -f "$boot_dir/bao-api-secret-write.token" ]] || touch "$boot_dir/bao-api-secret-write.token"
     [[ -f "$boot_dir/alertmanager.yml" ]] || render_alertmanager_config "$boot_dir"
+    if [[ ! -d "$boot_dir/pgbackrest" ]]; then
+      render_pgbackrest_conf "$boot_dir/pgbackrest" "$GAI_ETC/pgbackrest-cipher.pass" 2>/dev/null || {
+        install -d -m 755 "$boot_dir/pgbackrest" 2>/dev/null || true
+        : > "$boot_dir/pgbackrest/disabled"
+      }
+    fi
     local boot_env="$boot_dir/.bootstrap.env"
     local tmp; tmp="$(mktemp "$boot_dir/.boot.XXXXXX" 2>/dev/null || mktemp)"
     chmod 600 "$tmp"
@@ -259,6 +272,7 @@ compose() {
       echo "GAI_PORTAL_MFA=${GAI_PORTAL_MFA}"
       echo "GAI_ACME_EMAIL=${GAI_ACME_EMAIL}"
       echo "GAI_ACME_CA=${GAI_ACME_CA}"
+      echo "GAI_BACKUP_DIR=${GAI_BACKUP_DIR}"
       echo "BATFISH_HEAP=${BATFISH_HEAP:-6g}"
       local s
       for s in "${GAI_SECRETS[@]}"; do
@@ -280,9 +294,9 @@ bao_exec() {
   if [[ "${1:-}" == "--stdin" ]]; then io=(-i); shift; fi
   [[ -n "${BAO_TOKEN:-}" ]] && env+=(-e BAO_TOKEN)
   if (( ${#io[@]} )); then
-    docker exec "${env[@]}" "${io[@]}" gai-openbao-1 bao "$@"
+    docker exec "${env[@]}" "${io[@]}" "${GAI_PROJECT_NAME}-openbao-1" bao "$@"
   else
-    docker exec "${env[@]}" gai-openbao-1 bao "$@" </dev/null
+    docker exec "${env[@]}" "${GAI_PROJECT_NAME}-openbao-1" bao "$@" </dev/null
   fi
 }
 
@@ -300,13 +314,13 @@ bao_sealed() {
 wait_for_bao() {
   local state
   for _ in $(seq 1 60); do
-    state="$(docker inspect -f '{{.State.Status}}' gai-openbao-1 2>/dev/null || true)"
+    state="$(docker inspect -f '{{.State.Status}}' "${GAI_PROJECT_NAME}-openbao-1" 2>/dev/null || true)"
     if [[ "$state" == "running" && -n "$(bao_status_json)" ]]; then
       return 0
     fi
     sleep 1
   done
-  die "OpenBao did not start. Check: docker logs gai-openbao-1"
+  die "OpenBao did not start. Check: docker logs ${GAI_PROJECT_NAME}-openbao-1"
 }
 
 bao_unseal() {
@@ -320,10 +334,10 @@ bao_unseal() {
       || die "OpenBao is sealed and $GAI_BAO_INIT is not on this VM: run 'sudo gaictl unseal' and enter the unseal key."
     echo >&2
   fi
-  # Through OpenBao's HTTP API (published on 127.0.0.1 only) with the key on curl's stdin, so it
-  # never appears in a process list. printf is a shell builtin.
-  printf '{"key":"%s"}' "$key" \
-    | curl -sf -X PUT --data-binary @- http://127.0.0.1:8200/v1/sys/unseal >/dev/null \
+  # Unseal inside the openbao container via `bao write sys/unseal -` with JSON on stdin, so
+  # the unseal key never appears in process args and requires no host port.
+  printf '{"key":"%s"}\n' "$key" \
+    | bao_exec --stdin write sys/unseal - >/dev/null \
     || die "Unseal failed."
   for _ in $(seq 1 15); do
     bao_sealed || { ok "OpenBao unsealed"; return 0; }
@@ -368,13 +382,12 @@ bao_jobs_token() {
   local file="$1" owner="$2"
   printf 'path "secret/data/gai/creds/*" {\n  capabilities = ["read"]\n}\n' \
     | bao_exec --stdin policy write gai-jobs-read - >/dev/null
-  if [[ -s "$file" ]] && printf 'X-Vault-Token: %s\n' "$(<"$file")" \
-       | curl -sf -H @- http://127.0.0.1:8200/v1/auth/token/lookup-self >/dev/null; then
+  if [[ -s "$file" ]] && BAO_TOKEN="$(<"$file")" bao_exec token lookup >/dev/null 2>&1; then
     return 0
   fi
   ( umask 077; bao_exec token create -orphan -period=720h -policy=gai-jobs-read \
       -display-name=gai-jobs -field=token > "$file" )
-  chown "$owner" "$file"
+  chown "$owner" "$file" 2>/dev/null || true
   chmod 600 "$file"
 }
 
@@ -382,13 +395,12 @@ bao_jobs_token() {
 bao_api_secret_write_token() {
   local file="$1" owner="$2"
   bao_exec --stdin policy write gai-api-secret-write - < "$GAI_ROOT/deploy/openbao/gai-api-secret-write.hcl" >/dev/null
-  if [[ -s "$file" ]] && printf 'X-Vault-Token: %s\n' "$(<"$file")" \
-       | curl -sf -H @- http://127.0.0.1:8200/v1/auth/token/lookup-self >/dev/null; then
+  if [[ -s "$file" ]] && BAO_TOKEN="$(<"$file")" bao_exec token lookup >/dev/null 2>&1; then
     return 0
   fi
   ( umask 077; bao_exec token create -orphan -period=720h -policy=gai-api-secret-write \
       -display-name=gai-api-secret-write -field=token > "$file" )
-  chown "$owner" "$file"
+  chown "$owner" "$file" 2>/dev/null || true
   chmod 600 "$file"
 }
 
@@ -439,7 +451,12 @@ render_stack_env() {
   render_caddy_tls "$GAI_RUN"
   render_portal_config "$GAI_RUN"
   render_alertmanager_config "$GAI_RUN"
+  ensure_backup_dirs
+  render_pgbackrest_conf
   install -d -m 755 "$GAI_JOBS/metrics" 2>/dev/null || true
+  if [[ ! -f "$GAI_JOBS/metrics/backup.prom" || -z "${GAI_BACKUP_AGE_RECIPIENT:-}" ]]; then
+    gai_backup_metrics_init
+  fi
   bao_jobs_token "$GAI_RUN/bao-worker.token" "1000:1000"
   bao_api_secret_write_token "$GAI_RUN/bao-api-secret-write.token" "1000:1000"
   local tmp; tmp="$(mktemp "$GAI_RUN/.stack.XXXXXX")"
@@ -462,6 +479,7 @@ render_stack_env() {
     echo "GAI_ACME_CA=${GAI_ACME_CA}"
     echo "GAI_JIRA_ALLOWED_HOSTS=${GAI_JIRA_ALLOWED_HOSTS:-}"
     echo "GAI_JIRA_CA_BUNDLE=${GAI_JIRA_CA_BUNDLE:-}"
+    echo "GAI_BACKUP_DIR=${GAI_BACKUP_DIR}"
     echo "BATFISH_HEAP=${BATFISH_HEAP:-6g}"
     local name val
     for name in "${GAI_SECRETS[@]}"; do
@@ -476,6 +494,8 @@ render_stack_env() {
 start_core() {
   # OpenBao up and unsealed, and /run/gai/stack.env rendered. Leaves BAO_TOKEN set in this shell.
   install -d -m 700 "$GAI_RUN"
+  ensure_backup_dirs
+  render_pgbackrest_conf
   GAI_BOOTSTRAP_OPENBAO=1 compose up -d openbao
   wait_for_bao
   bao_unseal
@@ -485,7 +505,7 @@ start_core() {
 wait_healthy() {
   local svc="$1" timeout="${2:-300}" state
   for _ in $(seq 1 "$timeout"); do
-    state="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "gai-$svc-1" 2>/dev/null || true)"
+    state="$(docker inspect -f '{{if .State.Health}}{{.State.Health.Status}}{{else}}{{.State.Status}}{{end}}' "${GAI_PROJECT_NAME}-$svc-1" 2>/dev/null || true)"
     [[ "$state" == "healthy" || ( "$state" == "running" && "$svc" == "batfish" ) ]] && return 0
     sleep 1
   done
@@ -559,3 +579,663 @@ kc_ensure_configure_totp() {
   req_actions="$(jq -c '{requiredActions: ((.requiredActions // []) + ["CONFIGURE_TOTP"] | unique)}' <<<"$user_json")"
   kc_api "$token" PUT "/admin/realms/gai/users/${uid}" "$req_actions" >/dev/null
 }
+
+# ---------------------------------------------------------------- Backup, WAL & Restore (WP-10 T8)
+_gai_host_python() {
+  if [[ -x /usr/bin/python3 ]]; then
+    printf '/usr/bin/python3'
+  else
+    command -v python3
+  fi
+}
+
+_gai_age_recipient_valid() {
+  [[ "${1:-}" =~ ^age1[0-9a-z]{20,}$ ]]
+}
+
+ensure_backup_dirs() {
+  portal_env_defaults
+  install -d -m 750 "$GAI_BACKUP_DIR" 2>/dev/null || mkdir -p "$GAI_BACKUP_DIR"
+  install -d -m 750 "$GAI_BACKUP_DIR/pgbackrest" 2>/dev/null || mkdir -p "$GAI_BACKUP_DIR/pgbackrest"
+  install -d -m 700 "$GAI_BACKUP_DIR/snapshots" 2>/dev/null || mkdir -p "$GAI_BACKUP_DIR/snapshots"
+  if [[ $EUID -eq 0 ]]; then
+    chown 999:999 "$GAI_BACKUP_DIR/pgbackrest" 2>/dev/null || true
+  fi
+}
+
+ensure_wal_passphrase() {
+  local pass_file="${1:-$GAI_ETC/pgbackrest-cipher.pass}"
+  install -d -m 700 "$(dirname "$pass_file")" 2>/dev/null || mkdir -p "$(dirname "$pass_file")"
+  if [[ ! -s "$pass_file" ]]; then
+    ( umask 077; openssl rand -hex 32 > "$pass_file" )
+    chmod 600 "$pass_file"
+  fi
+}
+
+render_pgbackrest_conf() {
+  portal_env_defaults
+  local out_dir="${1:-$GAI_RUN/pgbackrest}"
+  local pass_file="${2:-$GAI_ETC/pgbackrest-cipher.pass}"
+  local repo_in_container="${3:-/var/lib/pgbackrest}"
+  install -d -m 755 "$out_dir"
+  if [[ $EUID -eq 0 ]]; then
+    chown 0:999 "$out_dir" 2>/dev/null || true
+    chmod 750 "$out_dir"
+  fi
+
+  if [[ -z "${GAI_BACKUP_AGE_RECIPIENT:-}" ]]; then
+    rm -f "$out_dir/pgbackrest.conf"
+    : > "$out_dir/disabled"
+    chmod 644 "$out_dir/disabled"
+    return 0
+  fi
+
+  ensure_wal_passphrase "$pass_file"
+  local cipher_pass
+  cipher_pass="$(tr -d '[:space:]' < "$pass_file")"
+  [[ -n "$cipher_pass" ]] || die "Empty pgBackRest cipher passphrase in $pass_file"
+  [[ "${GAI_BACKUP_RETENTION_DAYS:-14}" =~ ^[1-9][0-9]*$ ]] \
+    || die "GAI_BACKUP_RETENTION_DAYS must be a positive integer (got: ${GAI_BACKUP_RETENTION_DAYS:-})"
+
+  rm -f "$out_dir/disabled"
+  local tmp; tmp="$(mktemp "$out_dir/.pgbr.XXXXXX")"
+  {
+    printf '[global]\n'
+    printf 'repo1-path=%s\n' "$repo_in_container"
+    printf 'repo1-cipher-type=aes-256-cbc\n'
+    printf 'repo1-cipher-pass=%s\n' "$cipher_pass"
+    printf 'repo1-retention-full-type=time\n'
+    printf 'repo1-retention-full=%s\n' "$GAI_BACKUP_RETENTION_DAYS"
+    printf 'process-max=2\n'
+    printf 'start-fast=y\n'
+    printf 'log-level-console=warn\n\n'
+    printf '[gai]\n'
+    printf 'pg1-path=/var/lib/postgresql/data\n'
+    printf 'pg1-port=5432\n'
+    printf 'pg1-user=postgres\n'
+  } > "$tmp"
+  if [[ $EUID -eq 0 ]]; then
+    chown 0:999 "$tmp" 2>/dev/null || true
+    chmod 440 "$tmp"
+  elif [[ "${GAI_PGBACKREST_ALLOW_WORLD_READ:-0}" == "1" ]]; then
+    chmod 644 "$tmp"
+  else
+    chmod 640 "$tmp"
+  fi
+  mv "$tmp" "$out_dir/pgbackrest.conf"
+}
+
+gai_backup_metrics_update() {
+  local enabled="$1" last_success_ts="$2" last_run_ok="$3"
+  local py_bin metrics_dir backup_prom
+  py_bin="$(_gai_host_python)"
+  metrics_dir="$GAI_JOBS/metrics"
+  backup_prom="$metrics_dir/backup.prom"
+  install -d -m 755 "$metrics_dir" 2>/dev/null || mkdir -p "$metrics_dir"
+  PYTHONPATH="$GAI_ROOT" "$py_bin" -m gai.metrics_textfile backup \
+    --metrics-file "$backup_prom" \
+    --enabled "$enabled" \
+    --last-success-ts "$last_success_ts" \
+    --last-run-ok "$last_run_ok"
+}
+
+_gai_read_existing_backup_success_ts() {
+  local backup_prom="$GAI_JOBS/metrics/backup.prom"
+  if [[ -f "$backup_prom" ]]; then
+    awk '/^gai_backup_last_success_timestamp_seconds[[:space:]]+/ { print $2; exit }' "$backup_prom" 2>/dev/null || echo 0
+  else
+    echo 0
+  fi
+}
+
+gai_backup_metrics_init() {
+  portal_env_defaults
+  local enabled=0 prev_ts
+  [[ -n "${GAI_BACKUP_AGE_RECIPIENT:-}" ]] && enabled=1
+  prev_ts="$(_gai_read_existing_backup_success_ts)"
+  gai_backup_metrics_update "$enabled" "${prev_ts:-0}" 1
+}
+
+gai_wal_metrics_refresh() {
+  portal_env_defaults
+  local py_bin metrics_dir wal_prom arch_row archived_ep=0 fail_cnt=0 failed_ep=0 ok_flag=1
+  py_bin="$(_gai_host_python)"
+  metrics_dir="$GAI_JOBS/metrics"
+  wal_prom="$metrics_dir/backup_wal.prom"
+  install -d -m 755 "$metrics_dir" 2>/dev/null || mkdir -p "$metrics_dir"
+
+  if [[ -z "${GAI_BACKUP_AGE_RECIPIENT:-}" ]]; then
+    return 0
+  fi
+
+  arch_row="$(docker exec "${GAI_PROJECT_NAME}-postgres-1" psql -U postgres -d postgres -tAc \
+    "SELECT COALESCE(EXTRACT(EPOCH FROM last_archived_time)::bigint, 0), COALESCE(failed_count, 0), COALESCE(EXTRACT(EPOCH FROM last_failed_time)::bigint, 0) FROM pg_stat_archiver;" \
+    2>/dev/null | tr -d '[:space:]' || true)"
+  if [[ -n "$arch_row" && "$arch_row" == *"|"* ]]; then
+    IFS='|' read -r archived_ep fail_cnt failed_ep <<<"$arch_row"
+  else
+    ok_flag=0
+  fi
+
+  if (( failed_ep > archived_ep )) && (( fail_cnt > 0 )); then
+    ok_flag=0
+  fi
+
+  PYTHONPATH="$GAI_ROOT" "$py_bin" -m gai.metrics_textfile wal \
+    --metrics-file "$wal_prom" \
+    --last-archived-ts "${archived_ep:-0}" \
+    --ok "$ok_flag"
+}
+
+_gai_age_encrypt_stream() {
+  local recipient="$1" out_file="$2"
+  local out_dir out_name
+  out_dir="$(dirname "$out_file")"
+  out_name="$(basename "$out_file")"
+  # shellcheck disable=SC2016
+  compose --profile tools run --rm -T --no-deps --entrypoint bash \
+    -e "GAI_AGE_REC=$recipient" -e "GAI_AGE_OUT=/work-out/$out_name" \
+    -e "GAI_OUT_UID=$(id -u)" -e "GAI_OUT_GID=$(id -g)" \
+    -v "$out_dir:/work-out" tools \
+    -c 'set -euo pipefail; age -r "$GAI_AGE_REC" -o "$GAI_AGE_OUT"; chmod 600 "$GAI_AGE_OUT"; chown "$GAI_OUT_UID:$GAI_OUT_GID" "$GAI_AGE_OUT"'
+}
+
+_gai_age_encrypt_dir_tar() {
+  local recipient="$1" src_dir="$2" out_file="$3"
+  local out_dir out_name
+  out_dir="$(dirname "$out_file")"
+  out_name="$(basename "$out_file")"
+  # shellcheck disable=SC2016
+  compose --profile tools run --rm -T --no-deps --entrypoint bash \
+    -e "GAI_AGE_REC=$recipient" -e "GAI_AGE_OUT=/work-out/$out_name" \
+    -e "GAI_OUT_UID=$(id -u)" -e "GAI_OUT_GID=$(id -g)" \
+    -v "$src_dir:/work-src:ro" -v "$out_dir:/work-out" \
+    tools -c 'set -euo pipefail; tar czf - -C /work-src . | age -r "$GAI_AGE_REC" -o "$GAI_AGE_OUT"; chmod 600 "$GAI_AGE_OUT"; chown "$GAI_OUT_UID:$GAI_OUT_GID" "$GAI_AGE_OUT"'
+}
+
+_gai_age_encrypt_volume_tar() {
+  local recipient="$1" vol_name="$2" out_file="$3"
+  local out_dir out_name
+  out_dir="$(dirname "$out_file")"
+  out_name="$(basename "$out_file")"
+  # shellcheck disable=SC2016
+  compose --profile tools run --rm -T --no-deps --entrypoint bash \
+    -e "GAI_AGE_REC=$recipient" -e "GAI_AGE_OUT=/work-out/$out_name" \
+    -e "GAI_OUT_UID=$(id -u)" -e "GAI_OUT_GID=$(id -g)" \
+    -v "${vol_name}:/work-src:ro" -v "$out_dir:/work-out" \
+    tools -c 'set -euo pipefail; tar czf - -C /work-src . | age -r "$GAI_AGE_REC" -o "$GAI_AGE_OUT"; chmod 600 "$GAI_AGE_OUT"; chown "$GAI_OUT_UID:$GAI_OUT_GID" "$GAI_AGE_OUT"'
+}
+
+_gai_age_decrypt_file() {
+  local identity_file="$1" src_age="$2" dst_file="$3"
+  local id_abs src_dir src_name dst_dir dst_name
+  id_abs="$(readlink -f "$identity_file")"
+  src_dir="$(dirname "$src_age")"
+  src_name="$(basename "$src_age")"
+  dst_dir="$(dirname "$dst_file")"
+  dst_name="$(basename "$dst_file")"
+  # shellcheck disable=SC2016
+  compose --profile tools run --rm -T --no-deps --entrypoint bash \
+    -e "GAI_AGE_IN=/work-in/$src_name" -e "GAI_AGE_OUT=/work-out/$dst_name" \
+    -e "GAI_OUT_UID=$(id -u)" -e "GAI_OUT_GID=$(id -g)" \
+    -v "$id_abs:/run/age-id:ro" \
+    -v "$src_dir:/work-in:ro" \
+    -v "$dst_dir:/work-out" \
+    tools -c 'set -euo pipefail; age -d -i /run/age-id -o "$GAI_AGE_OUT" "$GAI_AGE_IN"; chmod 600 "$GAI_AGE_OUT"; chown "$GAI_OUT_UID:$GAI_OUT_GID" "$GAI_AGE_OUT"'
+}
+
+# shellcheck disable=SC2120
+gai_backup_run() (
+  portal_env_defaults
+  local rotate_wal_key=0
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --rotate-wal-key) rotate_wal_key=1; shift ;;
+      *) die "Unknown option for gaictl backup: $1" ;;
+    esac
+  done
+
+  if [[ -z "${GAI_BACKUP_AGE_RECIPIENT:-}" ]]; then
+    gai_backup_metrics_update 0 "$(_gai_read_existing_backup_success_ts)" 0 2>/dev/null || true
+    die "GAI_BACKUP_AGE_RECIPIENT is not set in $GAI_ETC/gai.env. Generate a keypair offline (age-keygen), set GAI_BACKUP_AGE_RECIPIENT=age1... in $GAI_ETC/gai.env, and retry."
+  fi
+  _gai_age_recipient_valid "$GAI_BACKUP_AGE_RECIPIENT" \
+    || die "Invalid GAI_BACKUP_AGE_RECIPIENT (expected age1... public key)."
+
+  install -d -m 700 "$GAI_RUN" 2>/dev/null || mkdir -p "$GAI_RUN"
+  local lock_file="${GAI_LOCK_FILE:-$GAI_RUN/backup.lock}"
+  exec 9>"$lock_file"
+  flock -n 9 || die "Another GAI backup or restore is already running ($lock_file)."
+
+  ensure_backup_dirs
+  if (( rotate_wal_key )) && [[ -d "$GAI_BACKUP_DIR/pgbackrest" ]]; then
+    local archived_repo
+    archived_repo="$GAI_BACKUP_DIR/pgbackrest.pre-rotate.$(date -u +%Y%m%dT%H%M%SZ)"
+    mv "$GAI_BACKUP_DIR/pgbackrest" "$archived_repo"
+    install -d -m 750 "$GAI_BACKUP_DIR/pgbackrest"
+    if [[ $EUID -eq 0 ]]; then chown 999:999 "$GAI_BACKUP_DIR/pgbackrest" 2>/dev/null || true; fi
+    rm -f "$GAI_ETC/pgbackrest-cipher.pass"
+  fi
+  render_pgbackrest_conf
+
+  local ts staging="" tmp_work="" prev_success_ts
+  prev_success_ts="$(_gai_read_existing_backup_success_ts)"
+  ts="$(date -u +%Y%m%dT%H%M%SZ)"
+  staging="$GAI_BACKUP_DIR/snapshots/.staging-${ts}-$$"
+  tmp_work="$(mktemp -d "$GAI_RUN/backup-work.XXXXXX")"
+  install -d -m 700 "$staging"
+  chmod 700 "$tmp_work"
+
+  _gai_bkp_staging="$staging"
+  _gai_bkp_tmp="$tmp_work"
+  _gai_bkp_prev_ts="${prev_success_ts:-0}"
+  trap '
+    _rc=$?
+    set +e
+    [[ -n "${_gai_bkp_tmp:-}" ]] && rm -rf "$_gai_bkp_tmp"
+    [[ -n "${_gai_bkp_staging:-}" && -d "$_gai_bkp_staging" ]] && rm -rf "$_gai_bkp_staging"
+    if (( _rc != 0 )); then
+      gai_backup_metrics_update 1 "${_gai_bkp_prev_ts:-0}" 0 2>/dev/null || true
+    fi
+  ' EXIT
+
+  # Test age encryption cleanly with empty payload before modifying anything.
+  printf '' | _gai_age_encrypt_stream "$GAI_BACKUP_AGE_RECIPIENT" "$tmp_work/probe.age" \
+    || die "Failed testing age recipient '$GAI_BACKUP_AGE_RECIPIENT'."
+  rm -f "$tmp_work/probe.age"
+
+  ! bao_sealed || die "OpenBao is sealed (unseal first with: sudo gaictl unseal)."
+  bao_login_token
+
+  log "Initializing / checking pgBackRest stanza 'gai'"
+  docker exec -u postgres "${GAI_PROJECT_NAME}-postgres-1" \
+    pgbackrest --config=/run/gai-pgbackrest/pgbackrest.conf --stanza=gai stanza-create >/dev/null
+  docker exec -u postgres "${GAI_PROJECT_NAME}-postgres-1" \
+    pgbackrest --config=/run/gai-pgbackrest/pgbackrest.conf --stanza=gai check >/dev/null
+
+  log "Taking consistent PostgreSQL full backup via pgBackRest (AES-256-CBC encrypted)"
+  docker exec -u postgres "${GAI_PROJECT_NAME}-postgres-1" \
+    pgbackrest --config=/run/gai-pgbackrest/pgbackrest.conf --stanza=gai backup --type=full >/dev/null
+
+  local info_json="$tmp_work/pgbackrest-info.json" backup_label py_bin
+  docker exec -u postgres "${GAI_PROJECT_NAME}-postgres-1" \
+    pgbackrest --config=/run/gai-pgbackrest/pgbackrest.conf --stanza=gai info --output=json > "$info_json"
+  py_bin="$(_gai_host_python)"
+  backup_label="$(compose --profile tools run --rm -T --no-deps -e PYTHONPATH=/gai \
+    -v "$tmp_work:/work-tmp:ro" tools python -m gai.backup.manifest latest-label --info-file /work-tmp/pgbackrest-info.json)"
+  _gai_age_encrypt_stream "$GAI_BACKUP_AGE_RECIPIENT" "$staging/pgbackrest-info.json.age" < "$info_json"
+  rm -f "$info_json"
+
+  log "Backing up pgBackRest cipher passphrase (age-encrypted)"
+  _gai_age_encrypt_stream "$GAI_BACKUP_AGE_RECIPIENT" "$staging/pgbackrest-cipher.pass.age" < "$GAI_ETC/pgbackrest-cipher.pass"
+
+  log "Taking consistent OpenBao Raft snapshot (age-encrypted)"
+  compose --profile tools run --rm -T --no-deps -e BAO_TOKEN tools python - <<'PY' \
+    | _gai_age_encrypt_stream "$GAI_BACKUP_AGE_RECIPIENT" "$staging/openbao-snapshot.snap.age"
+import os, shutil, sys, urllib.request
+req = urllib.request.Request(
+    "http://openbao:8200/v1/sys/storage/raft/snapshot",
+    headers={"X-Vault-Token": os.environ["BAO_TOKEN"]},
+    method="GET",
+)
+with urllib.request.urlopen(req, timeout=120) as resp:
+    shutil.copyfileobj(resp, sys.stdout.buffer)
+PY
+
+  local openbao_init_included=false
+  if [[ -s "$GAI_BAO_INIT" ]]; then
+    _gai_age_encrypt_stream "$GAI_BACKUP_AGE_RECIPIENT" "$staging/openbao-init.json.age" < "$GAI_BAO_INIT"
+    openbao_init_included=true
+  fi
+
+  log "Exporting Keycloak realm 'gai' with users and credentials (age-encrypted)"
+  local kc_dir="$tmp_work/kc"
+  install -d -m 777 "$kc_dir"
+  if [[ $EUID -eq 0 ]]; then chown 1000:1000 "$kc_dir" 2>/dev/null || true; fi
+  compose run --rm -T --no-deps --entrypoint /opt/keycloak/bin/kc.sh \
+    -e KC_CACHE=local -e KC_HTTP_ENABLED=false \
+    -v "$kc_dir:/export" \
+    keycloak export --realm gai --users same_file --file /export/gai-realm.json >/dev/null
+  [[ -s "$kc_dir/gai-realm.json" ]] || die "Keycloak realm export failed to produce gai-realm.json"
+  _gai_age_encrypt_stream "$GAI_BACKUP_AGE_RECIPIENT" "$staging/keycloak-gai-realm.json.age" < "$kc_dir/gai-realm.json"
+  rm -rf "$kc_dir"
+
+  log "Backing up GAI jobs output, NetBox persistent volumes, Caddy TLS data, and gai.env"
+  install -d -m 755 "$GAI_JOBS/output" 2>/dev/null || mkdir -p "$GAI_JOBS/output"
+  _gai_age_encrypt_dir_tar "$GAI_BACKUP_AGE_RECIPIENT" "$GAI_JOBS/output" "$staging/gai-jobs-output.tgz.age"
+
+  local vol
+  for vol in caddy-data netbox-media netbox-reports netbox-scripts; do
+    if docker volume inspect "${GAI_PROJECT_NAME}_${vol}" >/dev/null 2>&1; then
+      _gai_age_encrypt_volume_tar "$GAI_BACKUP_AGE_RECIPIENT" "${GAI_PROJECT_NAME}_${vol}" "$staging/${vol}.tgz.age"
+    fi
+  done
+
+  if [[ -s "$GAI_ETC/gai.env" ]]; then
+    _gai_age_encrypt_stream "$GAI_BACKUP_AGE_RECIPIENT" "$staging/gai.env.age" < "$GAI_ETC/gai.env"
+  fi
+
+  local gai_ver manifest_json
+  gai_ver="$(git -C "$GAI_ROOT" describe --tags --always 2>/dev/null || echo unknown)"
+  manifest_json="$tmp_work/manifest.json"
+  (
+    cd "$staging" || exit 1
+    sha256sum -- *.age > SHA256SUMS
+    chmod 600 SHA256SUMS
+  )
+  PYTHONPATH="$GAI_ROOT" "$py_bin" - "$staging" "$manifest_json" "$ts" "$gai_ver" "$backup_label" "$openbao_init_included" <<'PY'
+import hashlib, json, pathlib, sys
+staging, out_path, ts, gai_ver, label, bao_inc = sys.argv[1:7]
+root = pathlib.Path(staging)
+artefacts = []
+for p in sorted(root.glob("*.age")):
+    data = p.read_bytes()
+    artefacts.append({"filename": p.name, "sha256": hashlib.sha256(data).hexdigest(), "size_bytes": len(data)})
+doc = {
+    "schema_version": 1,
+    "created_at_utc": ts,
+    "gai_version": gai_ver,
+    "pgbackrest_stanza": "gai",
+    "pgbackrest_backup_label": label,
+    "openbao_init_included": bao_inc == "true",
+    "artefacts": artefacts,
+}
+pathlib.Path(out_path).write_text(json.dumps(doc, indent=2), encoding="utf-8")
+PY
+  _gai_age_encrypt_stream "$GAI_BACKUP_AGE_RECIPIENT" "$staging/manifest.json.age" < "$manifest_json"
+  rm -f "$manifest_json"
+  chmod -R go-rwx "$staging"
+
+  local final_dir="$GAI_BACKUP_DIR/snapshots/$ts"
+  mv "$staging" "$final_dir"
+  staging=""
+
+  # Retention pruning (C5): pgBackRest uses repo1-retention-full-type=time + repo1-retention-full=<days>.
+  log "Pruning expired snapshots and pgBackRest backups (retention=${GAI_BACKUP_RETENTION_DAYS}d)"
+  docker exec -u postgres "${GAI_PROJECT_NAME}-postgres-1" \
+    pgbackrest --config=/run/gai-pgbackrest/pgbackrest.conf --stanza=gai expire >/dev/null || true
+
+  local snap_names=() old_snap
+  while IFS= read -r old_snap; do
+    [[ -n "$old_snap" ]] && snap_names+=("$old_snap")
+  done < <(find "$GAI_BACKUP_DIR/snapshots" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' | grep -E '^[0-9]{8}T[0-9]{6}Z$' || true)
+  if (( ${#snap_names[@]} > 1 )); then
+    while IFS= read -r prune_name; do
+      [[ -n "$prune_name" ]] && rm -rf "$GAI_BACKUP_DIR/snapshots/$prune_name"
+    done < <(compose --profile tools run --rm -T --no-deps -e PYTHONPATH=/gai \
+      tools python -m gai.backup.manifest prune-list --retention-days "$GAI_BACKUP_RETENTION_DAYS" "${snap_names[@]}")
+  fi
+
+  local now_ts
+  now_ts="$(date +%s)"
+  gai_backup_metrics_update 1 "$now_ts" 1
+  gai_wal_metrics_refresh || true
+  trap - EXIT
+  rm -rf "$tmp_work"
+  ok "Encrypted backup complete: $final_dir (pgBackRest label: $backup_label)"
+)
+
+pre_upgrade_backup() {
+  portal_env_defaults
+  if [[ -z "${GAI_BACKUP_AGE_RECIPIENT:-}" ]]; then
+    warn "Skipping pre-upgrade backup: GAI_BACKUP_AGE_RECIPIENT is not set in $GAI_ETC/gai.env."
+    warn "To enable encrypted backups, generate an offline age keypair and set GAI_BACKUP_AGE_RECIPIENT=age1... in $GAI_ETC/gai.env."
+    gai_backup_metrics_update 0 "$(_gai_read_existing_backup_success_ts)" 1 2>/dev/null || true
+    return 0
+  fi
+  if ! docker exec "${GAI_PROJECT_NAME}-postgres-1" sh -c 'command -v pgbackrest >/dev/null 2>&1' 2>/dev/null; then
+    warn "Upgrading PostgreSQL service container to gai-postgres:local (~1 min restart for WAL archiving) before taking pre-upgrade backup..."
+    compose --profile tools build tools
+    compose build postgres
+    render_pgbackrest_conf
+    ensure_backup_dirs
+    compose up -d postgres
+    wait_healthy postgres 180
+  fi
+  # shellcheck disable=SC2119
+  gai_backup_run
+}
+
+gai_restore_run() (
+  portal_env_defaults
+  local snap_dir="" identity_file="" until_ts="" repo_dir="" assume_yes=0
+  while [[ $# -gt 0 ]]; do
+    case "$1" in
+      --identity) identity_file="${2:-}"; shift 2 ;;
+      --until)    until_ts="${2:-}"; shift 2 ;;
+      --repo)     repo_dir="${2:-}"; shift 2 ;;
+      --yes|-y)   assume_yes=1; shift ;;
+      -*)         die "Unknown option for gaictl restore: $1" ;;
+      *)
+        [[ -z "$snap_dir" ]] || die "Unexpected argument: $1"
+        snap_dir="$1"; shift ;;
+    esac
+  done
+
+  [[ -n "$snap_dir" && -d "$snap_dir" ]] || die "Usage: gaictl restore <backup-snapshot-dir> --identity <age-key-file> [--until <UTC-timestamp>] [--repo <pgbackrest-repo>] [--yes]"
+  [[ -n "$identity_file" && -s "$identity_file" ]] || die "Missing --identity <age-key-file>."
+
+  snap_dir="$(readlink -f "$snap_dir")"
+  if [[ -z "$repo_dir" ]]; then
+    repo_dir="$(readlink -f "$snap_dir/../../pgbackrest")"
+  else
+    repo_dir="$(readlink -f "$repo_dir")"
+  fi
+  [[ -d "$repo_dir" ]] || die "pgBackRest repository not found beside snapshot ($repo_dir). Pass --repo <dir> or copy all of GAI_BACKUP_DIR."
+
+  install -d -m 700 "$GAI_RUN" 2>/dev/null || mkdir -p "$GAI_RUN"
+  local lock_file="${GAI_LOCK_FILE:-$GAI_RUN/backup.lock}"
+  exec 9>"$lock_file"
+  flock -n 9 || die "Another GAI backup or restore is already running ($lock_file)."
+
+  # Tmpfs-only decrypted workspace (C8: always deleted on exit, never on persistent storage).
+  local tmp_base="$GAI_RUN"
+  [[ -d "$tmp_base" && -w "$tmp_base" ]] || tmp_base="/dev/shm"
+  local tmp_restore
+  tmp_restore="$(mktemp -d "$tmp_base/gai-restore.XXXXXX")"
+  chmod 700 "$tmp_restore"
+  trap 'set +e; [[ -n "${tmp_restore:-}" ]] && rm -rf "$tmp_restore"' EXIT
+
+  log "Pre-flight: verifying SHA256SUMS and decrypting manifest into tmpfs"
+  [[ -f "$snap_dir/SHA256SUMS" ]] || die "SHA256SUMS missing in $snap_dir"
+  ( cd "$snap_dir" && sha256sum -c SHA256SUMS >/dev/null ) || die "Checksum verification failed in $snap_dir (tampered or corrupt artefact)."
+  [[ -s "$snap_dir/manifest.json.age" ]] || die "manifest.json.age missing in $snap_dir"
+
+  _gai_age_decrypt_file "$identity_file" "$snap_dir/manifest.json.age" "$tmp_restore/manifest.json" \
+    || die "Failed to decrypt manifest.json.age (wrong identity key or tampered file)."
+
+  local backup_label openbao_init_inc
+  compose --profile tools run --rm -T --no-deps -e PYTHONPATH=/gai \
+    -v "$snap_dir:/work-snap:ro" -v "$tmp_restore:/work-tmp:ro" tools python - <<'PY'
+import sys
+from pathlib import Path
+from gai.backup.manifest import BackupManifest, verify_manifest_and_checksums
+manifest = BackupManifest.model_validate_json(Path("/work-tmp/manifest.json").read_text(encoding="utf-8"))
+verify_manifest_and_checksums(Path("/work-snap"), manifest)
+PY
+  backup_label="$(jq -er '.pgbackrest_backup_label' "$tmp_restore/manifest.json")"
+  openbao_init_inc="$(jq -er '.openbao_init_included' "$tmp_restore/manifest.json")"
+
+  # Decrypt all artefacts inside tmpfs BEFORE stopping any service cleanly catching wrong key / corruption early.
+  local age_file base_out
+  for age_file in "$snap_dir"/*.age; do
+    base_out="$(basename "$age_file" .age)"
+    [[ "$base_out" == "manifest.json" ]] && continue
+    _gai_age_decrypt_file "$identity_file" "$age_file" "$tmp_restore/$base_out" \
+      || die "Failed to decrypt $(basename "$age_file")."
+  done
+  [[ -s "$tmp_restore/pgbackrest-cipher.pass" ]] || die "pgbackrest-cipher.pass missing from backup"
+  [[ -s "$tmp_restore/openbao-snapshot.snap" ]] || die "openbao-snapshot.snap missing from backup"
+
+  # Render temporary pgBackRest restore config in tmpfs and verify backup label + PITR range against repo (C2).
+  local pgbr_tmp="$tmp_restore/pgbr"
+  install -d -m 755 "$pgbr_tmp"
+  if [[ $EUID -eq 0 ]]; then chown 0:999 "$pgbr_tmp" 2>/dev/null || true; fi
+  local cipher_pass
+  cipher_pass="$(tr -d '[:space:]' < "$tmp_restore/pgbackrest-cipher.pass")"
+  {
+    printf '[global]\n'
+    printf 'repo1-path=/repo\n'
+    printf 'repo1-cipher-type=aes-256-cbc\n'
+    printf 'repo1-cipher-pass=%s\n' "$cipher_pass"
+    printf 'log-level-console=warn\n\n'
+    printf '[gai]\n'
+    printf 'pg1-path=/var/lib/postgresql/data\n'
+  } > "$pgbr_tmp/pgbackrest.conf"
+  if [[ $EUID -eq 0 ]]; then
+    chown 0:999 "$pgbr_tmp" "$pgbr_tmp/pgbackrest.conf" 2>/dev/null || true
+    chmod 750 "$pgbr_tmp"
+    chmod 440 "$pgbr_tmp/pgbackrest.conf"
+  else
+    chmod 755 "$pgbr_tmp"
+    chmod 644 "$pgbr_tmp/pgbackrest.conf"
+  fi
+
+  local repo_info="$tmp_restore/repo-info.json"
+  compose run --rm -T --no-deps --entrypoint pgbackrest \
+    -u postgres \
+    -v "$pgbr_tmp:/run/pgbr:ro" \
+    -v "$repo_dir:/repo:ro" \
+    postgres --config=/run/pgbr/pgbackrest.conf --stanza=gai info --output=json > "$repo_info" \
+    || die "Failed to read pgBackRest repository $repo_dir with backup's cipher passphrase."
+
+  compose --profile tools run --rm -T --no-deps -e PYTHONPATH=/gai \
+    -v "$tmp_restore:/work-tmp:ro" tools python -m gai.backup.manifest verify-preflight \
+    --info-file /work-tmp/repo-info.json \
+    --expected-label "$backup_label" \
+    --until "${until_ts:-}" \
+    || die "Restore pre-flight failed for label=$backup_label in $repo_dir."
+
+  # Verify tarballs before confirmation / stopping anything cleanly.
+  local tgz
+  for tgz in "$tmp_restore"/*.tgz; do
+    [[ -f "$tgz" ]] || continue
+    tar tzf "$tgz" >/dev/null || die "Corrupt tar archive inside backup: $(basename "$tgz")"
+  done
+
+  if (( ! assume_yes )); then
+    [[ -t 0 ]] || die "Refusing non-interactive restore without --yes."
+    local confirm=""
+    read -r -p "This will OVERWRITE all GAI databases, OpenBao secrets, NetBox media, and TLS certs on this host. Type 'restore' to continue: " confirm
+    [[ "$confirm" == "restore" ]] || die "Restore aborted by operator."
+  fi
+
+  log "Stopping GAI services cleanly (keeping Docker volumes)"
+  compose --profile tools down >/dev/null
+
+  ensure_backup_dirs
+  if [[ "$repo_dir" != "$(readlink -f "$GAI_BACKUP_DIR/pgbackrest")" ]]; then
+    log "Copying pgBackRest repository into $GAI_BACKUP_DIR/pgbackrest"
+    find "$GAI_BACKUP_DIR/pgbackrest" -mindepth 1 -delete
+    cp -a "$repo_dir"/. "$GAI_BACKUP_DIR/pgbackrest/"
+    if [[ $EUID -eq 0 ]]; then chown -R 999:999 "$GAI_BACKUP_DIR/pgbackrest" 2>/dev/null || true; fi
+  fi
+  install -d -m 700 "$GAI_ETC" 2>/dev/null || mkdir -p "$GAI_ETC"
+  install -m 600 "$tmp_restore/pgbackrest-cipher.pass" "$GAI_ETC/pgbackrest-cipher.pass"
+  ( GAI_BACKUP_AGE_RECIPIENT="${GAI_BACKUP_AGE_RECIPIENT:-restore-only}" render_pgbackrest_conf )
+
+  log "Restoring PostgreSQL cluster via pgBackRest (set=$backup_label${until_ts:+, until=$until_ts})"
+  local pgbr_restore_args=(--config=/run/gai-pgbackrest/pgbackrest.conf --stanza=gai restore --archive-mode=preserve)
+  if [[ -n "$until_ts" ]]; then
+    pgbr_restore_args+=(--type=time "--target=$until_ts" --target-action=promote)
+  else
+    pgbr_restore_args+=(--set="$backup_label")
+  fi
+  compose run --rm -T --no-deps --entrypoint bash \
+    -u postgres \
+    postgres -c 'set -euo pipefail; find /var/lib/postgresql/data -mindepth 1 -delete; exec pgbackrest "$@"' \
+    _ "${pgbr_restore_args[@]}"
+
+  local restored_items=("postgresql(pgbackrest:$backup_label${until_ts:+,until=$until_ts})")
+
+  # Restore tarballs safely (C4).
+  local vol
+  for vol in caddy-data netbox-media netbox-reports netbox-scripts; do
+    if [[ -f "$tmp_restore/${vol}.tgz" ]]; then
+      log "Restoring Docker volume ${GAI_PROJECT_NAME}_${vol}"
+      compose --profile tools run --rm -T --no-deps --entrypoint bash \
+        -v "${GAI_PROJECT_NAME}_${vol}:/data" \
+        -v "$tmp_restore:/restore-in:ro" \
+        tools -c "set -euo pipefail; tar tzf /restore-in/${vol}.tgz >/dev/null && find /data -mindepth 1 -delete && tar xzf /restore-in/${vol}.tgz -C /data"
+      restored_items+=("$vol")
+    fi
+  done
+
+  if [[ -f "$tmp_restore/gai-jobs-output.tgz" ]]; then
+    log "Restoring $GAI_JOBS/output"
+    install -d -m 755 "$GAI_JOBS/output" 2>/dev/null || mkdir -p "$GAI_JOBS/output"
+    tar tzf "$tmp_restore/gai-jobs-output.tgz" >/dev/null
+    find "$GAI_JOBS/output" -mindepth 1 -delete
+    tar xzf "$tmp_restore/gai-jobs-output.tgz" -C "$GAI_JOBS/output"
+    restored_items+=("gai-jobs-output")
+  fi
+
+  log "Restoring OpenBao Raft snapshot"
+  GAI_BOOTSTRAP_OPENBAO=1 compose up -d openbao
+  wait_for_bao
+  BAO_TOKEN=""
+  bao_unseal
+  bao_login_token
+  compose --profile tools run --rm -T --no-deps -e BAO_TOKEN \
+    -v "$tmp_restore:/work-in:ro" tools python - <<'PY'
+import os, pathlib, urllib.request
+payload = pathlib.Path("/work-in/openbao-snapshot.snap").read_bytes()
+req = urllib.request.Request(
+    "http://openbao:8200/v1/sys/storage/raft/snapshot-force",
+    data=payload,
+    headers={"X-Vault-Token": os.environ["BAO_TOKEN"]},
+    method="POST",
+)
+with urllib.request.urlopen(req, timeout=120) as resp:
+    if resp.status not in (200, 204):
+        raise SystemExit(f"Unexpected OpenBao snapshot restore HTTP {resp.status}")
+PY
+  restored_items+=("openbao-raft")
+
+  compose restart openbao
+  wait_for_bao
+  BAO_TOKEN=""
+  if [[ "$openbao_init_inc" == "true" && -s "$tmp_restore/openbao-init.json" ]]; then
+    install -m 600 "$tmp_restore/openbao-init.json" "$GAI_BAO_INIT"
+    bao_unseal
+    bao_login_token
+    restored_items+=("openbao-init(auto-unseal)")
+  else
+    rm -f "$GAI_BAO_INIT" 2>/dev/null || true
+    log "Manual-unseal backup detected: enter SOURCE VM OpenBao unseal key and root token."
+    bao_unseal
+    bao_login_token
+    restored_items+=("openbao-unseal(manual)")
+  fi
+
+  render_stack_env
+
+  log "Starting PostgreSQL cleanly to complete WAL recovery"
+  compose up -d postgres
+  wait_healthy postgres 180
+  render_pgbackrest_conf
+
+  if [[ -n "${GAI_RESTORE_SERVICES:-}" ]]; then
+    # Allow isolated test harness to start the targeted subset cleanly.
+    # shellcheck disable=SC2086
+    compose up -d $GAI_RESTORE_SERVICES
+  else
+    compose up -d
+    local svc
+    for svc in valkey netbox opa temporal keycloak api worker caddy prometheus alertmanager loki alloy grafana; do
+      wait_healthy "$svc" 300
+    done
+    if [[ "$GAI_TLS_MODE" == "internal" ]] && docker exec "${GAI_PROJECT_NAME}-caddy-1" test -s /data/caddy/pki/authorities/local/root.crt 2>/dev/null; then
+      docker cp "${GAI_PROJECT_NAME}-caddy-1:/data/caddy/pki/authorities/local/root.crt" "$GAI_ETC/caddy-root.crt"
+      chmod 644 "$GAI_ETC/caddy-root.crt"
+      if [[ $EUID -eq 0 && -d /usr/local/share/ca-certificates ]]; then
+        install -m 644 "$GAI_ETC/caddy-root.crt" /usr/local/share/ca-certificates/gai-caddy-root.crt
+        update-ca-certificates >/dev/null 2>&1 || true
+      fi
+    fi
+    "$GAI_ROOT/bin/gaictl" audit-verify
+    "$GAI_ROOT/bin/gaictl" doctor
+  fi
+
+  ok "Restore complete. Restored artefacts: ${restored_items[*]}"
+)

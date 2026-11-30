@@ -155,7 +155,9 @@ setup_temporal_schema() {
 }
 
 setup_databases() {
-  log "Starting PostgreSQL and Valkey"
+  log "Building gai-postgres and gai-tools images and starting PostgreSQL and Valkey"
+  compose build postgres
+  compose --profile tools build tools
   compose up -d postgres valkey
   wait_healthy postgres 180
   wait_healthy valkey 120
@@ -593,7 +595,8 @@ setup_automation() {
   done
   systemctl daemon-reload
   for t in "${GAI_JOB_TIMERS[@]}"; do systemctl enable --now "$t.timer" >/dev/null; done
-  ok "Timers on: gai-fcr-inbox (every minute), gai-netbox-sync (every 30 minutes), running as $user"
+  gai_backup_metrics_init
+  ok "Timers on: gai-fcr-inbox (1m), gai-netbox-sync (30m), gai-backup (02:15 nightly), gai-backup-wal (5m)"
   # The audit-log check runs as root through gaictl; run it now so doctor sees a fresh result.
   if systemctl start gai-audit-chain-verify.service; then
     ok "Audit-log hash chain verified (daily at 03:15: gai-audit-chain-verify.timer)"
@@ -648,23 +651,8 @@ install_gaictl() {
 }
 
 do_backup() {
-  local dir
-  dir="$GAI_LIB/backups/$(date +%Y%m%d-%H%M%S)"
-  install -d -m 700 "$dir"
-  log "Backing up to $dir"
-  docker exec gai-postgres-1 pg_dumpall -U postgres --clean --if-exists | gzip > "$dir/postgres.sql.gz"
-  docker run --rm -v gai_openbao-data:/data:ro -v "$dir":/backup alpine:3.22 \
-    tar czf /backup/openbao-data.tgz -C /data .
-  if docker volume inspect gai_caddy-data >/dev/null 2>&1; then
-    docker run --rm -v gai_caddy-data:/data:ro -v "$dir":/backup alpine:3.22 \
-      tar czf /backup/caddy-data.tgz -C /data .
-  else
-    log "Caddy not installed yet, skipping caddy-data"
-  fi
-  cp "$GAI_ETC/gai.env" "$dir/" 2>/dev/null || true
-  git -C "$GAI_ROOT" rev-parse HEAD > "$dir/gai-version.txt" 2>/dev/null || true
-  chmod -R go-rwx "$dir"
-  ok "Backup complete: $dir (restore procedure: docs/operations.md)"
+  # shellcheck disable=SC2119
+  gai_backup_run
 }
 
 # ---------------------------------------------------------------- main
@@ -691,9 +679,9 @@ case "$MODE" in
     ensure_firewall_ports
     # In this process, so OpenBao generates any newly added secrets and renders stack.env before DB setup.
     setup_openbao
-    do_backup
+    pre_upgrade_backup
     setup_databases
-    compose pull --quiet
+    compose pull --quiet --ignore-buildable
     setup_services
     install_gaictl
     setup_automation

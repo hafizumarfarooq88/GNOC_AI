@@ -400,3 +400,15 @@ jobs:
         with:
           name: zap-baseline-reports
           path: /tmp/zap-reports
+
+  restore-roundtrip:
+    name: Backup and restore round-trip (WAL + age + OpenBao + Keycloak + NetBox)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pydantic==2.14.1
+      - name: Run isolated gai-restore backup/WAL/restore round-trip gate
+        run: bash tools/qa/ci-restore-test.sh
