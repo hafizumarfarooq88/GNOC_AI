@@ -243,45 +243,48 @@ def accept_intake(conn: psycopg.Connection[Any], intake: FcrIntake) -> FcrIntake
             raise _duplicate_error_from_row(existing)
 
         try:
-            row = conn.execute(
-                """
-                INSERT INTO gai.fcrs (
-                  source, jira_key, jira_url, sd_ticket, email_subject,
-                  gcr_number, gnoc_cr_number, uploaded_by, fcr_number,
-                  summary, requester, status, priority,
-                  business_reason, rule_owner, access_until,
-                  received_at, jira_payload
-                )
-                VALUES (
-                  %s, %s, %s, %s, %s,
-                  %s, %s, %s, %s,
-                  %s, %s, %s, %s,
-                  %s, %s, %s,
-                  COALESCE(%s, now()), %s
-                )
-                RETURNING id
-                """,
-                (
-                    intake.source,
-                    intake.jira_key,
-                    intake.jira_url,
-                    intake.sd_ticket,
-                    intake.email_subject,
-                    intake.gcr_number,
-                    intake.gnoc_cr_number,
-                    intake.uploaded_by,
-                    intake.fcr_number,
-                    intake.summary,
-                    intake.requester or None,
-                    fcr_status,
-                    intake.priority,
-                    intake.business_reason,
-                    intake.rule_owner,
-                    intake.access_until,
-                    intake.received_at,
-                    Jsonb(intake.raw_payload) if intake.raw_payload is not None else None,
-                ),
-            ).fetchone()
+            # Savepoint: if a concurrent intake wins the race, the unique index raises here and only
+            # the savepoint rolls back, so the lookup below can still run and name the winner.
+            with conn.transaction():
+                row = conn.execute(
+                    """
+                    INSERT INTO gai.fcrs (
+                      source, jira_key, jira_url, sd_ticket, email_subject,
+                      gcr_number, gnoc_cr_number, uploaded_by, fcr_number,
+                      summary, requester, status, priority,
+                      business_reason, rule_owner, access_until,
+                      received_at, jira_payload
+                    )
+                    VALUES (
+                      %s, %s, %s, %s, %s,
+                      %s, %s, %s, %s,
+                      %s, %s, %s, %s,
+                      %s, %s, %s,
+                      COALESCE(%s, now()), %s
+                    )
+                    RETURNING id
+                    """,
+                    (
+                        intake.source,
+                        intake.jira_key,
+                        intake.jira_url,
+                        intake.sd_ticket,
+                        intake.email_subject,
+                        intake.gcr_number,
+                        intake.gnoc_cr_number,
+                        intake.uploaded_by,
+                        intake.fcr_number,
+                        intake.summary,
+                        intake.requester or None,
+                        fcr_status,
+                        intake.priority,
+                        intake.business_reason,
+                        intake.rule_owner,
+                        intake.access_until,
+                        intake.received_at,
+                        Jsonb(intake.raw_payload) if intake.raw_payload is not None else None,
+                    ),
+                ).fetchone()
         except psycopg.errors.UniqueViolation as exc:
             conflict = conn.execute(
                 """

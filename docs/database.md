@@ -13,7 +13,7 @@ database. NetBox has its own database, and LangGraph's checkpoint tables go in a
 | `collector_runs` | Execution history of each collector run (`collector`, `started_at`, `finished_at`, `status`, `dry_run`, `summary`, `results`) |
 | `device_licenses` | Every license check (daily, per FCR, manual) with capabilities such as THREAT and URLFilter; the view `device_license_current` shows the latest check |
 | `snapshots` | Versioned config snapshots per device (FMC API export, ASA/FTD CLI) with hash and FMC/VDB/Talos versions |
-| `fcrs` | One row per FCR (from `word_upload`, `inbox`, or `jira`), its intake references (`sd_ticket`, `email_subject`, `gcr_number`, `gnoc_cr_number`, `fcr_number`, `uploaded_by`), rule metadata (`business_reason`, `rule_owner`, `access_until`), and lifecycle status |
+| `fcrs` | One row per FCR (from `word_upload`, `inbox`, or `jira`), its intake references (`sd_ticket`, `email_subject`, `gcr_number`, `gnoc_cr_number`, `fcr_number`, `uploaded_by`), rule metadata (`business_reason`, `rule_owner`, `access_until`), `legacy` (true only for rows that existed before 0008), and lifecycle status |
 | `fcr_intents` | The structured request parsed from the ticket, versioned on each clarification |
 | `fcr_attachments` | Immutable attachment metadata (`fcr_word`, `approval_email`, `other`) with UUID storage name, media type, size, and SHA-256 |
 | `coverage_results` | Covered / partially covered / uncovered / blocked / conditional verdict per firewall, with the deciding rules |
@@ -102,8 +102,10 @@ These hold no matter which code writes to the database. Each has a test in `test
   `run_step_lines` and `artifacts` (plus sequence `USAGE`); `gai_api` receives `SELECT` on all four
   run tables. Neither role receives `DELETE`.
 - **Unified multi-source FCR intake (`gai.fcrs`, `gai.fcr_attachments`, `gai/fcr/intake.py`).**
-  Pre-`0008` rows keep `source = 'jira'` and survive upgrade (`CHECK ... NOT VALID`). New or updated
-  rows enforce `gcr_number` and `gnoc_cr_number` for all sources, a partial `UNIQUE` index on
+  Pre-`0008` rows keep `source = 'jira'` and are marked `legacy = true` by the migration, so they
+  survive the upgrade and can still change status. Only the migration sets `legacy` (a trigger refuses
+  it on INSERT and refuses any change to it). Every non-legacy row must satisfy the validated CHECKs on
+  insert and on every update: they enforce `gcr_number` and `gnoc_cr_number` for all sources, a partial `UNIQUE` index on
   `gnoc_cr_number` where not null (blocking cross-source duplicates), `jira_key` when `source = 'jira'`,
   `sd_ticket` + `email_subject` when `source = 'word_upload'`, `business_reason` + `rule_owner` across
   sources (exempting only `source = 'jira'` while `status = 'needs_clarification'`), and
@@ -125,3 +127,6 @@ GAI_DATABASE_URL=postgresql+psycopg://... alembic revision -m "describe the chan
 # edit the new file in migrations/versions/, then:
 GAI_TEST_DATABASE_URL=postgresql+psycopg://... pytest -q ../tests/db
 ```
+
+- **Downgrading below 0008** is refused while any FCR has no Jira key (a Word or inbox intake), instead
+  of deleting those rows. Restore a pre-upgrade backup instead.

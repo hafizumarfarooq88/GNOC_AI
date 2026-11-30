@@ -230,39 +230,60 @@ ALTER TABLE gai.fcrs
   ADD COLUMN fcr_number text,
   ADD COLUMN business_reason text,
   ADD COLUMN rule_owner text,
-  ADD COLUMN access_until date;
+  ADD COLUMN access_until date,
+  -- Rows that existed before 0008 are marked legacy (DEFAULT true fills them), so the intake rules
+  -- below do not block their later status changes. New rows default to false and the guard
+  -- trigger refuses to create or flip a legacy row.
+  ADD COLUMN legacy boolean NOT NULL DEFAULT true;
+ALTER TABLE gai.fcrs ALTER COLUMN legacy SET DEFAULT false;
 
--- NOT VALID lets pre-0008 rows survive the upgrade with source='jira' while strictly enforcing
--- every rule on new inserts and subsequent updates.
+CREATE OR REPLACE FUNCTION gai.guard_fcrs_legacy() RETURNS trigger AS $$
+BEGIN
+  IF TG_OP = 'INSERT' AND NEW.legacy THEN
+    RAISE EXCEPTION 'gai.fcrs.legacy is set only by migration 0008 for pre-existing rows';
+  END IF;
+  IF TG_OP = 'UPDATE' AND NEW.legacy IS DISTINCT FROM OLD.legacy THEN
+    RAISE EXCEPTION 'gai.fcrs.legacy cannot change (fcr %)', OLD.id;
+  END IF;
+  RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER fcrs_guard_legacy
+  BEFORE INSERT OR UPDATE ON gai.fcrs
+  FOR EACH ROW EXECUTE FUNCTION gai.guard_fcrs_legacy();
+
+-- Validated constraints: every non-legacy row must satisfy them on insert and on every update.
 ALTER TABLE gai.fcrs
   ADD CONSTRAINT fcrs_jira_key_req_chk
-    CHECK (source <> 'jira' OR (jira_key IS NOT NULL AND btrim(jira_key) <> '')) NOT VALID,
+    CHECK (legacy OR source <> 'jira' OR (jira_key IS NOT NULL AND btrim(jira_key) <> '')),
   ADD CONSTRAINT fcrs_word_upload_refs_chk
     CHECK (
-      source <> 'word_upload'
+      legacy OR source <> 'word_upload'
       OR (
         sd_ticket IS NOT NULL AND btrim(sd_ticket) <> ''
         AND email_subject IS NOT NULL AND btrim(email_subject) <> ''
       )
-    ) NOT VALID,
+    ),
   ADD CONSTRAINT fcrs_cr_numbers_req_chk
     CHECK (
-      gcr_number IS NOT NULL AND btrim(gcr_number) <> ''
-      AND gnoc_cr_number IS NOT NULL AND btrim(gnoc_cr_number) <> ''
-    ) NOT VALID,
+      legacy OR (gcr_number IS NOT NULL AND btrim(gcr_number) <> ''
+      AND gnoc_cr_number IS NOT NULL AND btrim(gnoc_cr_number) <> '')
+    ),
   ADD CONSTRAINT fcrs_rule_metadata_req_chk
     CHECK (
-      (source = 'jira' AND status = 'needs_clarification')
+      legacy
+      OR (source = 'jira' AND status = 'needs_clarification')
       OR (
         business_reason IS NOT NULL AND btrim(business_reason) <> ''
         AND rule_owner IS NOT NULL AND btrim(rule_owner) <> ''
       )
-    ) NOT VALID,
+    ),
   ADD CONSTRAINT fcrs_access_until_future_chk
     CHECK (
-      access_until IS NULL
+      legacy OR access_until IS NULL
       OR access_until > (received_at AT TIME ZONE 'UTC')::date
-    ) NOT VALID;
+    );
 
 CREATE UNIQUE INDEX fcrs_gnoc_cr_number_uq ON gai.fcrs(gnoc_cr_number) WHERE gnoc_cr_number IS NOT NULL;
 CREATE INDEX fcrs_sd_ticket_idx ON gai.fcrs(sd_ticket) WHERE sd_ticket IS NOT NULL;
@@ -306,6 +327,15 @@ GRANT USAGE ON SEQUENCE gai.fcr_attachments_id_seq, gai.fcrs_id_seq, gai.fcr_int
 """
 
 DOWNGRADE_SQL = r"""
+-- Refuse rather than delete: FCRs without a Jira key (Word uploads, inbox) cannot exist in 0007.
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM gai.fcrs WHERE jira_key IS NULL) THEN
+    RAISE EXCEPTION 'downgrade below 0008 refused: gai.fcrs has FCRs without a Jira key '
+      '(Word or inbox intake). Restore a pre-upgrade backup instead.';
+  END IF;
+END $$;
+
 REVOKE INSERT ON gai.fcrs, gai.fcr_intents FROM gai_api;
 REVOKE USAGE ON SEQUENCE gai.fcrs_id_seq, gai.fcr_intents_id_seq FROM gai_api;
 
@@ -332,10 +362,11 @@ ALTER TABLE gai.fcrs
   DROP COLUMN IF EXISTS gcr_number,
   DROP COLUMN IF EXISTS email_subject,
   DROP COLUMN IF EXISTS sd_ticket,
-  DROP COLUMN IF EXISTS source;
+  DROP COLUMN IF EXISTS source,
+  DROP COLUMN IF EXISTS legacy;
+DROP TRIGGER IF EXISTS fcrs_guard_legacy ON gai.fcrs;
+DROP FUNCTION IF EXISTS gai.guard_fcrs_legacy();
 
--- Remove rows without jira_key only if any exist before restoring NOT NULL.
-DELETE FROM gai.fcrs WHERE jira_key IS NULL;
 ALTER TABLE gai.fcrs ALTER COLUMN jira_key SET NOT NULL;
 
 DROP TRIGGER IF EXISTS artifacts_guard ON gai.artifacts;

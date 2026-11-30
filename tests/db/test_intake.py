@@ -405,3 +405,90 @@ def test_gai_api_and_gai_worker_intake_grants(db: psycopg.Connection) -> None:
                 wconn.execute("SELECT COUNT(*) FROM gai.fcrs")
             with pytest.raises(psycopg.errors.InsufficientPrivilege):
                 wconn.execute("SELECT COUNT(*) FROM gai.fcr_attachments")
+
+
+def _word_intake(cr: str) -> FcrIntake:
+    return FcrIntake(
+        source="word_upload",
+        sd_ticket="SD-301",
+        email_subject=f"Approved {cr}",
+        gcr_number=f"GCR-{cr}",
+        gnoc_cr_number=cr,
+        uploaded_by="eng1@example.com",
+        summary="Race test rule",
+        business_reason="Partner onboarding",
+        rule_owner="App Owner",
+        flows=[FcrFlow(row=1, source="192.0.2.10", destination="198.51.100.20", protocol="tcp", port="443")],
+    )
+
+
+def test_legacy_rows_can_still_change_status_after_upgrade(db: psycopg.Connection) -> None:
+    """A pre-0008 FCR (no CR numbers, no rule metadata) must not be frozen by the new intake rules."""
+    with _clean_fcrs(db):
+        _alembic("downgrade", "0007")
+        try:
+            fcr_id = db.execute(
+                "INSERT INTO gai.fcrs (jira_key, summary) VALUES ('GNOC-LEGACY-2', 'pre-0008') RETURNING id"
+            ).fetchone()[0]
+        finally:
+            _alembic("upgrade", "head")
+        db.execute("UPDATE gai.fcrs SET status = 'analyzing' WHERE id = %s", (fcr_id,))
+        assert db.execute("SELECT status, legacy FROM gai.fcrs WHERE id = %s", (fcr_id,)).fetchone() == (
+            "analyzing",
+            True,
+        )
+        with pytest.raises(psycopg.errors.RaiseException):
+            db.execute("UPDATE gai.fcrs SET legacy = false WHERE id = %s", (fcr_id,))
+
+
+def test_new_rows_cannot_claim_legacy(db: psycopg.Connection) -> None:
+    """Only the migration marks rows legacy; an INSERT cannot use it to skip the intake rules."""
+    with _clean_fcrs(db):
+        with pytest.raises(psycopg.errors.RaiseException):
+            db.execute(
+                "INSERT INTO gai.fcrs (source, summary, legacy) VALUES ('word_upload', 'skip rules', true)"
+            )
+
+
+def test_downgrade_refuses_instead_of_deleting_word_uploads(db: psycopg.Connection) -> None:
+    """Downgrading below 0008 must never silently delete FCRs that have no Jira key."""
+    with _clean_fcrs(db):
+        result = accept_intake(db, _word_intake("GNOC-CR-7001"))
+        with pytest.raises(subprocess.CalledProcessError) as exc_info:
+            _alembic("downgrade", "0007")
+        assert "downgrade below 0008 refused" in exc_info.value.stderr
+        assert db.execute("SELECT count(*) FROM gai.fcrs WHERE id = %s", (result.fcr_id,)).fetchone()[0] == 1
+        assert db.execute("SELECT version_num FROM gai.alembic_version").fetchone() == ("0008",)
+
+
+def test_concurrent_duplicate_intake_names_the_winner(db: psycopg.Connection) -> None:
+    """Two intakes racing on one GNOC CR: the loser gets DuplicateIntakeError, not a DB error."""
+    import threading
+
+    assert URL is not None
+    with _clean_fcrs(db):
+        holder = psycopg.connect(_clean_url(URL))  # not autocommit: holds the first insert open
+        loser_conn = psycopg.connect(_clean_url(URL), autocommit=True)
+        outcome: dict[str, BaseException | None] = {}
+        try:
+            holder.execute("SELECT 1")  # opens the outer transaction, so accept_intake uses a savepoint
+            first = accept_intake(holder, _word_intake("GNOC-CR-7002"))  # not committed yet
+
+            def _second() -> None:
+                try:
+                    accept_intake(loser_conn, _word_intake("GNOC-CR-7002"))
+                    outcome["error"] = None
+                except BaseException as exc:  # noqa: BLE001 - recorded for the assertion below
+                    outcome["error"] = exc
+
+            t = threading.Thread(target=_second)
+            t.start()
+            t.join(timeout=2)  # it passes the pre-check, then blocks on the unique index
+            assert t.is_alive(), "second intake should wait for the first transaction"
+            holder.commit()
+            t.join(timeout=10)
+        finally:
+            holder.close()
+            loser_conn.close()
+        assert isinstance(outcome.get("error"), DuplicateIntakeError), outcome
+        assert outcome["error"].existing_fcr_id == first.fcr_id
