@@ -33,5 +33,9 @@ if [[ "${GAI_SECRETS_BACKEND:-env}" == "openbao" && -r "${BAO_TOKEN_FILE:-}" ]];
 fi
 
 cd "$work"
+if [[ -z "${GAI_RUNS_SPOOL_DIR:-}" && -d "$work/runs-spool" ]]; then
+  export GAI_RUNS_SPOOL_DIR="$work/runs-spool"
+fi
+export GAI_RUN_TRIGGER="${GAI_RUN_TRIGGER:-timer}"
 export PYTHONPATH="$repo${PYTHONPATH:+:$PYTHONPATH}"
 exec "$python" "$repo/scripts/$script" "$@"

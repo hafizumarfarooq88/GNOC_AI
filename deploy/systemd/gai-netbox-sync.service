@@ -9,5 +9,7 @@ User=@GAI_JOBS_USER@
 Group=gai
 UMask=0007
 EnvironmentFile=@GAI_JOBS_ETC@/jobs.env
+Environment=GAI_RUNS_SPOOL_DIR=@GAI_JOBS@/runs-spool
+Environment=GAI_RUN_TRIGGER=timer
 ExecStart=@GAI_ROOT@/deploy/systemd/gai-job @GAI_VENV@/bin/python @GAI_ROOT@ @GAI_JOBS@ - netbox-devices-sync.py
 TimeoutStartSec=2h

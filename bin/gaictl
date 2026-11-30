@@ -20,12 +20,13 @@
 #   gaictl backup [--rotate-wal-key]        create an age-encrypted backup + WAL checkpoint
 #   gaictl backup-wal-check                 refresh PostgreSQL WAL archiving Prometheus metrics
 #   gaictl restore <dir> --identity <key> [--until <ts>] [--repo <dir>] [--yes]  restore from backup
+#   gaictl run-history-import [--dry-run]  load past output/fcr/ runs into the portal (safe to repeat)
 set -Eeuo pipefail
 
 # shellcheck source=deploy/lib.sh
 . "$(cd "$(dirname "$(readlink -f "${BASH_SOURCE[0]}")")/.." && pwd)/deploy/lib.sh"
 
-SERVICES=(openbao postgres valkey netbox netbox-worker batfish opa temporal temporal-ui keycloak api worker caddy prometheus blackbox-exporter alertmanager loki alloy grafana)
+SERVICES=(openbao postgres valkey netbox netbox-worker batfish opa temporal temporal-ui keycloak api worker gai-recorder caddy prometheus blackbox-exporter alertmanager loki alloy grafana)
 
 usage() { sed -n '2,23p' "$(readlink -f "$0")"; exit "${1:-0}"; }
 
@@ -260,13 +261,23 @@ PY
     [[ "$code" == "404" ]]
   }
 
+  recorder_backlog_ok() {
+    is_running gai-recorder || return 1
+    local spool_dir="$GAI_JOBS/runs-spool" max_backlog="${GAI_RECORDER_MAX_BACKLOG:-100}" count=0
+    if [[ -d "$spool_dir" ]]; then
+      count="$(find "$spool_dir" -maxdepth 1 -type f -name '*.jsonl' 2>/dev/null | wc -l | tr -d '[:space:]')"
+    fi
+    (( ${count:-0} < max_backlog ))
+  }
+
   check "Docker daemon running"            docker info
   check "OpenBao reachable"                bao_up
   check "OpenBao unsealed"                 bao_open
   check "Stack secrets rendered"           test -s "$GAI_STACK_ENV"
-  for svc in postgres valkey netbox opa temporal temporal-ui keycloak api worker caddy prometheus blackbox-exporter alertmanager loki alloy grafana; do
+  for svc in postgres valkey netbox opa temporal temporal-ui keycloak api worker gai-recorder caddy prometheus blackbox-exporter alertmanager loki alloy grafana; do
     check "$svc healthy"                   is_healthy "$svc"
   done
+  check "Run recorder active & spool backlog below ${GAI_RECORDER_MAX_BACKLOG:-100}" recorder_backlog_ok
   check "netbox-worker running"            is_running netbox-worker
   check "batfish running"                  is_running batfish
   check "GAI database at latest migration" db_at_head
@@ -625,6 +636,12 @@ case "$cmd" in
   ldap-test)      require_root; cmd_ldap_test "$@" ;;
   support-bundle) require_root; cmd_support_bundle ;;
   audit-verify)   require_root; cmd_audit_verify "$@" ;;
+  run-history-import)
+    # Runs in the worker image: it has the gai package and the least-privilege gai_worker account,
+    # and nothing is exposed on the host. The job output is mounted read-only.
+    require_root; load_config
+    compose run --rm -T --no-deps -v "$GAI_JOBS/output:/var/lib/gai-jobs/output:ro" worker \
+      python /app/scripts/gai-run-history-import.py --fcr-dir /var/lib/gai-jobs/output/fcr --json "$@" ;;
   backup)         require_root; load_config; gai_backup_run "$@" ;;
   backup-wal-check) require_root; load_config; gai_wal_metrics_refresh ;;
   restore)        require_root; load_config; gai_restore_run "$@" ;;

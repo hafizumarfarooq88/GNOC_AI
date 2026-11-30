@@ -612,3 +612,40 @@ scripts/jira-fields-collect.py --input /tmp/jira-nonsecret.json --credential-ref
   - **Report-only third-party images:** Pinned upstream images (`POSTGRES_IMAGE`, `KEYCLOAK_IMAGE`, `GRAFANA_IMAGE`, etc.) are scanned non-blocking in CI and uploaded as the `trivy-third-party-reports` build artifact so upstream CVEs are tracked cleanly during scheduled image pin bumps in `deploy/versions.env`.
 - **Licence allowlist & secret isolation:** `tools/qa/check_licenses.py` inspects the resolved transitive packages across `web/package-lock.json` and the Python lockfiles against `deploy/qa/license-allowlist.yml` (where test-only `@axe-core/playwright` under `MPL-2.0` is documented). `zricethezav/gitleaks:v8.30.1` scans full git commit history against `.gitleaksignore` (exact fingerprints only).
 - **Live Compose Playwright & OWASP ZAP baseline (`tools/qa/ci-compose-e2e.sh`):** Boots an isolated `-p gai-e2e` Compose project (`deploy/compose/docker-compose.e2e.yml`) with throwaway per-run secrets, separate Docker networks (`gai_e2e_*`), zero published host ports, and an ephemeral E2E OTP credential via Keycloak partial import, then runs Playwright (`web/e2e/compose/portal-compose.spec.ts`) and OWASP ZAP (`deploy/qa/zap-rules.tsv`) through Caddy without touching `/opt/gai` or running `sudo`.
+
+---
+
+## Part J: Run Recording & Historical Run Import (WP-11 T2)
+
+### J1. How scheduled jobs and worker runs are recorded
+
+- **Timer jobs on the VM host (`gai-fcr-inbox`, `gai-netbox-sync`, `run-all-asa-fcr-steps.py`):** Host timer scripts run as user `gai` via `deploy/systemd/gai-job`, without PostgreSQL or Valkey passwords on the host. When `GAI_RUNS_SPOOL_DIR=/var/lib/gai-jobs/runs-spool` is set, each run appends secret-redacted JSON lines to `/var/lib/gai-jobs/runs-spool/<run_id>.jsonl` (forced to disk at each step boundary). If disk recording fails, the job logs one warning and continues normally.
+- **`gai-recorder` service (inside Docker):** Polls `/var/lib/gai-jobs/runs-spool` every 200 ms, validates each line against Pydantic models, re-applies `redact_text`, writes `gai.runs`, `gai.run_steps`, `gai.run_step_lines`, and `gai.artifacts` under `gai_worker`, and publishes live lines to Valkey (`gai:run:<run_id>`) so host runs appear in the portal within ~1 second. Finished spool files move to `/var/lib/gai-jobs/runs-spool/done/` (removed after 7 days); malformed or oversized spool files are quarantined in `/var/lib/gai-jobs/runs-spool/failed/` with a `.reason.txt` explanation and never crash the recorder.
+- **Temporal worker scripts:** `gai-worker` writes directly via `DbRecorder` while streaming live lines to Valkey.
+- **A job that was killed mid-run** (reboot, out of memory, systemd timeout) never writes its last event. When a spool file has had no new output for 4 hours (`GAI_RECORDER_STALE_HOURS`), `gai-recorder` marks that run **failed** with the message "The job stopped without finishing" and moves the file to `done/`. In the portal the run then shows as failed instead of running forever. Look at `sudo journalctl -u gai-fcr-inbox` (or `gai-netbox-sync`) for why the job stopped.
+- **Checking recorder health:**
+
+```bash
+sudo gaictl doctor
+sudo gaictl logs gai-recorder
+ls -la /var/lib/gai-jobs/runs-spool /var/lib/gai-jobs/runs-spool/failed
+```
+
+- **Purpose:** confirms the recorder container is healthy, checks pending backlog files, and surfaces any PostgreSQL backlog or malformed spool files.
+- **Expected:** `[ OK ] gai-recorder healthy` and `[ OK ] Run recorder active & spool backlog below 100`; `runs-spool/failed` is empty.
+- **If a check fails:** inspect `sudo gaictl logs gai-recorder`; if Postgres restarted during a timer run, `gai-recorder` automatically catches up pending `.jsonl` files once Postgres returns without creating duplicate lines.
+
+### J2. Import historical `output/fcr/` folders into the database
+
+When upgrading from an earlier version (or backfilling runs that occurred while recording was unconfigured), run the history importer. `gaictl` runs it inside the worker image, so it reaches PostgreSQL on the internal network with the worker's limited account and no database password is exposed on the host. The job output folder is mounted read-only:
+
+```bash
+sudo gaictl run-history-import --dry-run   # first: only shows what it would import
+sudo gaictl run-history-import
+```
+
+*(When running directly on a workstation or test database with `GAI_DATABASE_URL` exported, run `scripts/gai-run-history-import.py --fcr-dir output/fcr --json`.)*
+
+- **Purpose:** scans each `output/fcr/<FCR>/` folder (`summary.json`, `intent.json`, `*_steps.log`, and output files), opens each missing run as `running` with `recorded = false`, backfills steps, redacted lines, and artifact SHA-256 hashes, then marks the run finished. Safe to run repeatedly: already-imported runs are skipped without duplicates.
+- **Expected:** exit code `0` and one JSON `RunResult` document on stdout with `"status": "ok"` (showing `"imported"` on the first run and `"already_imported"` on subsequent runs).
+- **If it fails:** check `exit_code` (`1` = database connection or directory failure, `2` = one or more corrupted folders failed while others succeeded). Run `sudo gaictl doctor`: the line `GAI database at latest migration` must be OK. Then read the `"error"` message in the JSON output.

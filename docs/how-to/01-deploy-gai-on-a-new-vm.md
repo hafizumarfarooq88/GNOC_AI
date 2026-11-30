@@ -190,6 +190,7 @@ Besides the foundation services (`openbao` for secrets, `valkey` for caching/eve
 - **`opa` (Open Policy Agent):** enforces GAI's approval and admin authorization rules (separation of duties and step-up MFA checks).
 - **`api` (`gai-api`):** serves the portal's authenticated REST endpoints using the least-privilege `gai_api` database account and write-only Jira token storage.
 - **`worker` (`gai-worker`):** runs allowlisted deterministic GAI scripts (`scripts/*.py`) inside Temporal activities under the least-privilege `gai_worker` database account.
+- **`gai-recorder` (run spool collector, built on `gai-worker`):** watches `/var/lib/gai-jobs/runs-spool` (written by scheduled host timers without exposing DB/Valkey secrets on the host), streams redacted live lines to Valkey (`gai:run:<id>`), persists run/step/artifact history in PostgreSQL as `gai_worker`, and archives finished spool files for 7 days.
 - **Monitoring stack (`prometheus`, `blackbox-exporter`, `alertmanager`, `loki`, `alloy`, `grafana`):** collects platform metrics, TLS expiry/endpoint probes, and redacted container logs (`alloy` without Docker socket access), evaluates alert rules, emails or records alerts, and shows dashboards at `https://grafana.<domain>`.
 
 ### C1. Create your settings file
@@ -281,9 +282,9 @@ sudo ./install.sh --config gai.env
      adds the installer user to the `docker` group, and turns on `ufw` allowing SSH (and TCP `80`/`443` when `GAI_BIND_ADDR` is not `127.0.0.1`).
   3. **OpenBao (secrets):** starts OpenBao with Raft integrated storage, initializes and unseals it, generates all 17 platform secrets (`POSTGRES_SUPERUSER_PASSWORD` through `KEYCLOAK_GRAFANA_CLIENT_SECRET`, including `GAI_ADMIN_PASSWORD` and `GAI_API_DB_PASSWORD`/`GAI_WORKER_DB_PASSWORD`), renders `/run/gai/stack.env` and `/run/gai/pgbackrest/` (either `pgbackrest.conf` or `disabled`).
   4. **Databases & images:** builds `gai-postgres:local` (with `pgBackRest`) and starts PostgreSQL and Valkey; creates roles/databases (`gai`, `netbox`, `keycloak`, `temporal`, `temporal_visibility`) and least-privilege `gai_api` / `gai_worker` roles; builds `gai-tools`, `api`, `worker`, and `caddy` (with the compiled React portal web shell); runs GAI Alembic migrations, SQL seeds, and Temporal schema setup.
-  5. **Services:** starts `netbox`, `netbox-worker`, `batfish`, `opa`, `temporal` (registering namespace `gai`), `temporal-ui`, `keycloak` (syncing realm `gai`, roles, MFA defaults, and break-glass `gai-admin` user), `api`, `worker`, `caddy` (exporting `/etc/gai/caddy-root.crt` in `internal` mode), and the observability services (`prometheus`, `blackbox-exporter`, `alertmanager`, `loki`, `alloy`, `grafana`). NetBox's first start runs its migrations: about 5 minutes on 8 vCPU, up to 15 on 4 vCPU.
+  5. **Services:** starts `netbox`, `netbox-worker`, `batfish`, `opa`, `temporal` (registering namespace `gai`), `temporal-ui`, `keycloak` (syncing realm `gai`, roles, MFA defaults, and break-glass `gai-admin` user), `api`, `worker`, `gai-recorder`, `caddy` (exporting `/etc/gai/caddy-root.crt` in `internal` mode), and the observability services (`prometheus`, `blackbox-exporter`, `alertmanager`, `loki`, `alloy`, `grafana`). NetBox's first start runs its migrations: about 5 minutes on 8 vCPU, up to 15 on 4 vCPU.
   6. **`gaictl` and auto-start:** installs `/usr/local/bin/gaictl` and `gai.service` so GAI starts on boot.
-  7. **Scheduled jobs and verification timers:** creates the `gai` user/group, Python virtualenv in `/var/lib/gai-jobs/venv`, `/var/lib/gai-jobs/input/fcr` inbox, `/etc/gai-jobs/{devices.toml,jobs.env}`, and enables 5 systemd timers (`gai-fcr-inbox` every 1m, `gai-netbox-sync` every 30m, `gai-audit-chain-verify` daily at 03:15, `gai-backup` nightly at 02:15, and `gai-backup-wal` every 5m); runs `gai-audit-chain-verify.service` once so `audit_chain.prom` starts populated, and initializes `backup.prom`.
+  7. **Scheduled jobs and verification timers:** creates the `gai` user/group, Python virtualenv in `/var/lib/gai-jobs/venv`, `/var/lib/gai-jobs/input/fcr` inbox, `/var/lib/gai-jobs/runs-spool` spool directories, `/etc/gai-jobs/{devices.toml,jobs.env}`, and enables 5 systemd timers (`gai-fcr-inbox` every 1m, `gai-netbox-sync` every 30m, `gai-audit-chain-verify` daily at 03:15, `gai-backup` nightly at 02:15, and `gai-backup-wal` every 5m); runs `gai-audit-chain-verify.service` once so `audit_chain.prom` starts populated, and initializes `backup.prom`.
   8. **Health check:** runs `gaictl doctor`.
 - It prints the final connection summary starting with **"GAI platform stack is installed."** (followed by Portal, Grafana, Auth OIDC, NetBox, `gai-admin` secret hint, and log paths).
 - Total time is usually 15 to 30 minutes, mostly downloading and building images. Don't close the SSH window. If the connection drops, reconnect and run the same command again; it resumes safely.
@@ -337,9 +338,9 @@ sudo gaictl status
 
 - **Purpose:** shows the GAI version, whether OpenBao is unsealed, and every service with
   its state.
-- **Expected:** `OpenBao: unsealed`, and `running` / `healthy` for all 19 services:
+- **Expected:** `OpenBao: unsealed`, and `running` / `healthy` for all 20 services:
   `openbao`, `postgres`, `valkey`, `netbox`, `netbox-worker`, `batfish`, `opa`, `temporal`,
-  `temporal-ui`, `keycloak`, `api`, `worker`, `caddy`, `prometheus`, `blackbox-exporter`,
+  `temporal-ui`, `keycloak`, `api`, `worker`, `gai-recorder`, `caddy`, `prometheus`, `blackbox-exporter`,
   `alertmanager`, `loki`, `alloy`, and `grafana`.
 - **If a service is restarting or stopped:** inspect its logs with `sudo gaictl logs <service>`.
 
@@ -367,6 +368,8 @@ sudo gaictl doctor
 | `keycloak healthy` | Keycloak management `/health/ready` returns `200` | Run `sudo gaictl logs keycloak` |
 | `api healthy` | `gai-api` responds on `/api/v1/health` | Run `sudo gaictl logs api` |
 | `worker healthy` | `gai-worker` heartbeat file is younger than 30s | Inspect `sudo gaictl logs worker`, check `temporal`/`valkey` and `/run/gai/bao-worker.token` |
+| `gai-recorder healthy` | `gai-recorder` heartbeat file is younger than 30s | Inspect `sudo gaictl logs gai-recorder` and verify `postgres`, `valkey`, and `/var/lib/gai-jobs/runs-spool` permissions |
+| `Run recorder active & spool backlog below 100` | `gai-recorder` container is running and pending spool files under `/var/lib/gai-jobs/runs-spool` are below 100 | Check `sudo gaictl logs gai-recorder` (e.g. Postgres unavailable) and inspect `/var/lib/gai-jobs/runs-spool/failed` for quarantined malformed files |
 | `caddy healthy` | Caddy admin config endpoint answers | Run `sudo gaictl logs caddy` |
 | `prometheus healthy` | Prometheus `/-/healthy` responds | Run `sudo gaictl logs prometheus` |
 | `blackbox-exporter healthy` | Blackbox Exporter `/-/healthy` responds | Run `sudo gaictl logs blackbox-exporter` |

@@ -127,8 +127,16 @@ FCR without a business reason or rule owner is rejected, and so is an `access_un
 
 ## T2 — Recording every run, and importing past runs (Antigravity)
 
-**Files:** `gai/runs.py`, changes to `gai/steps.py` (an optional recorder, off when no database
-is configured, so scripts still run by hand with no database), `scripts/gai-run-history-import.py`.
+**Files:** `gai/runs.py`, `gai/worker/recorder.py`, `gai/worker/activities.py`, `gai/worker/main.py`,
+changes to `gai/steps.py` (an optional recorder, off when no spool or database is configured, so
+scripts still run by hand with no database), `scripts/fcr-inbox-poll.py`,
+`scripts/netbox-devices-sync.py`, `scripts/run-all-asa-fcr-steps.py`,
+`scripts/gai-run-history-import.py`, `deploy/compose/docker-compose.yml` (`gai-recorder`),
+`deploy/compose/docker-compose.e2e.yml`, `deploy/compose/docker-compose.restore-test.yml`,
+`deploy/prometheus/prometheus.yml`, `deploy/systemd/gai-job`, `deploy/systemd/*.service`,
+`install.sh`, `deploy/lib.sh`, `bin/gaictl`, `docs/how-to/01-deploy-gai-on-a-new-vm.md`,
+`docs/how-to/08-operate-the-portal.md`, `docs/scripts/README.md`, `tests/unit/test_runs.py`,
+`tests/db/test_run_recording.py`.
 
 - `Steps` reports each step's start, every line and its result to a recorder that writes
   `run_steps` and `run_step_lines` and publishes the lines on Valkey (`gai:run:<id>`), reusing

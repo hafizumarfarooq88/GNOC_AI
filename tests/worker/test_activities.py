@@ -242,3 +242,56 @@ def test_run_script_completes_when_valkey_publish_fails() -> None:
     assert out.ok is True
     assert out.exit_code == 0
     assert pub.calls >= 3, "every line and the result were attempted"
+
+
+class _RecordingSink:
+    """In-memory stand-in for DbRecorder that records open/finish calls."""
+
+    def __init__(self) -> None:
+        self.opened: list[str] = []
+        self.finished: list[tuple[str, str]] = []
+
+    def open_run(self, *, run_id: str, **_: object) -> str:
+        self.opened.append(run_id)
+        return run_id
+
+    def finish_run(self, run_id: str, *, status: str, **_: object) -> None:
+        self.finished.append((run_id, status))
+
+    def __getattr__(self, _name: str):  # start_step, record_line, finish_step: ignore
+        return lambda *a, **k: None
+
+
+def test_recorded_run_is_finished_failed_when_the_step_raises(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A step that raises must not leave its portal run 'running' forever (QA F2)."""
+    import uuid
+
+    import gai.worker.activities as act_mod
+
+    def _boom(self, *args, **kwargs):
+        raise RuntimeError("step exploded")
+
+    monkeypatch.setattr(act_mod.Steps, "run", _boom)
+    sink = _RecordingSink()
+    runtime = WorkerRuntime(
+        ledger=MemoryExecutionLedger(), publisher=MemoryStepPublisher(), run_recorder=sink  # type: ignore[arg-type]
+    )
+    run_id = str(uuid.uuid4())
+
+    async def _act(inp: ScriptRunInput) -> object:
+        return await run_script_with_runtime(inp, runtime)
+
+    with fake_netbox_server() as (url, _paths), _netbox_env(url), pytest.raises(Exception, match="step exploded"):
+        asyncio.run(
+            ActivityEnvironment().run(
+                _act,
+                ScriptRunInput(
+                    script="netbox-ip-address-check.py",
+                    args=["--ip", "192.0.2.10"],
+                    run_id=run_id,
+                    actor="alice",
+                ),
+            )
+        )
+    assert sink.opened == [run_id]
+    assert sink.finished == [(run_id, "failed")]

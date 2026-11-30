@@ -516,9 +516,15 @@ setup_services() {
   wait_healthy keycloak 240
   setup_keycloak
   bao_api_secret_write_token "$GAI_RUN/bao-api-secret-write.token" "1000:1000"
-  compose up -d api worker
+  getent group "$GAI_JOBS_GROUP" >/dev/null || groupadd --system "$GAI_JOBS_GROUP"
+  install -d -m 2770 -o "${GAI_JOBS_USER:-root}" -g "$GAI_JOBS_GROUP" "$GAI_JOBS" \
+    "$GAI_JOBS/runs-spool" "$GAI_JOBS/runs-spool/done" "$GAI_JOBS/runs-spool/failed" 2>/dev/null || \
+    install -d -m 2770 -g "$GAI_JOBS_GROUP" "$GAI_JOBS" \
+      "$GAI_JOBS/runs-spool" "$GAI_JOBS/runs-spool/done" "$GAI_JOBS/runs-spool/failed"
+  compose up -d api worker gai-recorder
   wait_healthy api 60
   wait_healthy worker 60
+  wait_healthy gai-recorder 60
   render_portal_config "$GAI_RUN"
   render_alertmanager_config "$GAI_RUN"
   install -d -m 755 -o root -g "$GAI_JOBS_GROUP" "$GAI_JOBS/metrics"
@@ -551,7 +557,9 @@ setup_automation() {
     || die "User $user cannot read $GAI_ROOT. Make $GAI_ROOT readable by gai, or set GAI_JOBS_USER=<your user> in /etc/gai/gai.env (see docs/how-to/01-deploy-gai-on-a-new-vm.md)."
 
   install -d -m 2770 -o "$user" -g "$GAI_JOBS_GROUP" "$GAI_JOBS" "$GAI_JOBS/input" "$GAI_JOBS/input/fcr" \
-    "$GAI_JOBS/output"
+    "$GAI_JOBS/output" "$GAI_JOBS/runs-spool" "$GAI_JOBS/runs-spool/done" "$GAI_JOBS/runs-spool/failed"
+  chown -R "$user:$GAI_JOBS_GROUP" "$GAI_JOBS/runs-spool"
+  chmod 2770 "$GAI_JOBS/runs-spool" "$GAI_JOBS/runs-spool/done" "$GAI_JOBS/runs-spool/failed"
   install -d -m 755 -o root -g "$GAI_JOBS_GROUP" "$GAI_JOBS/metrics"
   install -d -m 750 -o root -g "$GAI_JOBS_GROUP" "$GAI_JOBS_ETC"
 
