@@ -102,6 +102,13 @@ STANDARD_FCR_FIELDS: tuple[FcrFieldSpec, ...] = (
         value_kind="text",
         required=False,
     ),
+    FcrFieldSpec(
+        key="rule_owner",
+        label="Rule owner",
+        description="Application or business owner responsible at recertification.",
+        value_kind="text",
+        required=False,
+    ),
 )
 
 _FIELD_BY_KEY: dict[str, FcrFieldSpec] = {spec.key: spec for spec in STANDARD_FCR_FIELDS}

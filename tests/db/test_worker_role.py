@@ -37,6 +37,7 @@ EXPECTED_GAI_WORKER_TABLE_PRIVILEGES: dict[str, frozenset[str]] = {
     "snapshots": frozenset(),
     "fcrs": frozenset(),
     "fcr_intents": frozenset(),
+    "fcr_attachments": frozenset(),
     "coverage_results": frozenset(),
     "plans": frozenset(),
     "plan_changes": frozenset(),
@@ -50,6 +51,10 @@ EXPECTED_GAI_WORKER_TABLE_PRIVILEGES: dict[str, frozenset[str]] = {
     "worker_idempotency": frozenset({"SELECT", "INSERT", "UPDATE"}),
     "integration_settings": frozenset({"SELECT"}),
     "integration_checks": frozenset({"SELECT", "INSERT"}),
+    "runs": frozenset({"SELECT", "INSERT", "UPDATE"}),
+    "run_steps": frozenset({"SELECT", "INSERT", "UPDATE"}),
+    "run_step_lines": frozenset({"SELECT", "INSERT"}),
+    "artifacts": frozenset({"SELECT", "INSERT"}),
     "alembic_version": frozenset(),
 }
 
@@ -161,8 +166,11 @@ def test_gai_worker_exact_privileges_match_expected_table() -> None:
 
     assert {k: frozenset(v) for k, v in actual.items()} == EXPECTED_GAI_WORKER_TABLE_PRIVILEGES
     assert {(str(s), str(p)) for s, p in seq_rows} == {
+        ("artifacts_id_seq", "USAGE"),
         ("audit_log_id_seq", "USAGE"),
         ("integration_checks_id_seq", "USAGE"),
+        ("run_step_lines_id_seq", "USAGE"),
+        ("run_steps_id_seq", "USAGE"),
     }
 
 

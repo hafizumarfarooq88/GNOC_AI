@@ -52,7 +52,10 @@ def fcr_with_plan(db):
               "RETURNING id").fetchone()[0]
     dev = cur("INSERT INTO gai.devices (name, platform, role, manager_id, ha_mode) "
               "VALUES ('ftd-perim-01', 'ftd', 'perimeter', %s, 'ha_pair') RETURNING id", (mgr,)).fetchone()[0]
-    fcr = cur("INSERT INTO gai.fcrs (jira_key, summary) VALUES ('GNOC-1', 'test') RETURNING id").fetchone()[0]
+    fcr = cur(
+        "INSERT INTO gai.fcrs (jira_key, gcr_number, gnoc_cr_number, business_reason, rule_owner, summary) "
+        "VALUES ('GNOC-1', 'GCR-1', 'GNOC-CR-1', 'Schema verification', 'Platform Owner', 'test') RETURNING id"
+    ).fetchone()[0]
     intent = cur("INSERT INTO gai.fcr_intents (fcr_id, version, schema_version, intent, created_by) "
                  "VALUES (%s, 1, '1', '{}', 'test') RETURNING id", (fcr,)).fetchone()[0]
     plan = cur("INSERT INTO gai.plans (fcr_id, intent_id, version, status, schema_version, plan, plan_sha256) "
