@@ -30,9 +30,11 @@ from gai.api.read_store import (
     NetBoxDeviceIpam,
     ReadStoreProtocol,
     RunDetailData,
+    RunListPage,
     RunReplayData,
     RunStepItem,
     RunStepLineItem,
+    RunSummary,
     SearchHit,
     SnapshotDiffData,
     SnapshotItem,
@@ -265,13 +267,39 @@ class InMemoryReadStore(ReadStoreProtocol):
         else:
             items.sort(key=lambda x: (x.received_at, x.id), reverse=True)
         total = len(items)
-        sliced = items[offset : offset + limit]
+        sliced = [
+            f.model_copy(
+                update={
+                    "has_running_run": (
+                        f.id == 1 and not self.run_finished_flags.get(str(self.run_uuid), True)
+                    ),
+                    "active_run_id": (
+                        str(self.run_uuid)
+                        if f.id == 1 and not self.run_finished_flags.get(str(self.run_uuid), True)
+                        else None
+                    ),
+                }
+            )
+            for f in items[offset : offset + limit]
+        ]
         return FcrListPage(items=sliced, total=total, limit=limit, offset=offset)
 
     def get_fcr_detail(self, fcr_id: int) -> FcrDetailData | None:
         match = next((f for f in self.fcrs if f.id == fcr_id), None)
         if match is None:
             return None
+        match = match.model_copy(
+            update={
+                "has_running_run": (
+                    fcr_id == 1 and not self.run_finished_flags.get(str(self.run_uuid), True)
+                ),
+                "active_run_id": (
+                    str(self.run_uuid)
+                    if fcr_id == 1 and not self.run_finished_flags.get(str(self.run_uuid), True)
+                    else None
+                ),
+            }
+        )
         return FcrDetailData(
             fcr=match,
             intents=[
@@ -365,6 +393,64 @@ class InMemoryReadStore(ReadStoreProtocol):
                 )
             ],
             artifacts=[self.artifacts[1]],
+        )
+
+    def list_runs(
+        self,
+        *,
+        status: str | None = None,
+        kind: str | None = None,
+        fcr_id: int | None = None,
+        limit: int = 25,
+        offset: int = 0,
+    ) -> RunListPage:
+        now = datetime.datetime(2026, 11, 30, 12, 0, tzinfo=datetime.UTC)
+        rows = [
+            RunSummary(
+                id=str(self.run_uuid),
+                kind="fcr_device",
+                parent_run_id=None,
+                fcr_id=1,
+                fcr_number="FCR-2001",
+                device_id=1,
+                device_name="fw-dc1-edge01",
+                started_at=now,
+                finished_at=now if self.run_finished_flags[str(self.run_uuid)] else None,
+                status="ok" if self.run_finished_flags[str(self.run_uuid)] else "running",
+                trigger="timer",
+                actor="fcr-inbox-poll",
+                summary={"ok": True} if self.run_finished_flags[str(self.run_uuid)] else {},
+                recorded=True,
+            ),
+            RunSummary(
+                id=str(self.finished_run_uuid),
+                kind="fcr_inbox",
+                parent_run_id=None,
+                fcr_id=2,
+                fcr_number="GNOC-42",
+                device_id=None,
+                device_name=None,
+                started_at=now - datetime.timedelta(minutes=5),
+                finished_at=now - datetime.timedelta(minutes=4),
+                status="ok",
+                trigger="portal",
+                actor="alice.engineer",
+                summary={"ok": True},
+                recorded=True,
+            ),
+        ]
+        if status:
+            rows = [r for r in rows if r.status == status]
+        if kind:
+            rows = [r for r in rows if r.kind == kind]
+        if fcr_id is not None:
+            rows = [r for r in rows if r.fcr_id == fcr_id]
+        total = len(rows)
+        return RunListPage(
+            items=rows[offset : offset + limit],
+            total=total,
+            limit=limit,
+            offset=offset,
         )
 
     def get_run_replay(self, run_id: str, *, after_seq: int = 0) -> RunReplayData | None:
@@ -629,6 +715,7 @@ def _build_harness(
         ("/api/v1/fcrs", Permission.FCR_READ),
         ("/api/v1/fcrs/1", Permission.FCR_READ),
         ("/api/v1/fcrs/1/attachments/1", Permission.FCR_READ),
+        ("/api/v1/runs", Permission.FCR_READ),
         ("/api/v1/runs/22222222-2222-4222-8222-222222222222", Permission.FCR_READ),
         ("/api/v1/runs/22222222-2222-4222-8222-222222222222/events", Permission.FCR_READ),
         ("/api/v1/artifacts/1", Permission.FCR_READ),
@@ -859,3 +946,55 @@ def test_devices_netbox_snapshots_diff_and_search_injection_safety(
         assert s_inj.json()["hits"] == []
 
         assert client.get(f"/api/v1/search?q={'x' * 129}", headers=headers).status_code == 422
+
+
+def test_runs_list_running_fcr_flag_and_cors_last_event_id(
+    tmp_path: pathlib.Path,
+    api_settings: ApiSettings,
+    jwks_client: JwksClient,
+    audit_spy: RecordingAuditWriter,
+    readiness_checker: ConfigurableReadinessChecker,
+    primary_keypair: KeyPair,
+) -> None:
+    """Recent/running runs endpoint, FCR active run metadata, and CORS Last-Event-ID header."""
+    client, store, _, _ = _build_harness(tmp_path, api_settings, jwks_client, audit_spy, readiness_checker)
+    tok = primary_keypair.mint_token(roles=["gai-engineer"])
+    headers = {"Authorization": f"Bearer {tok}"}
+
+    with client:
+        # 1. GET /api/v1/runs supports status/kind/fcr_id filters & enforces limit <= 200.
+        all_runs = client.get("/api/v1/runs?limit=10", headers=headers)
+        assert all_runs.status_code == 200
+        body = all_runs.json()
+        assert body["total"] == 2
+        assert body["items"][0]["status"] == "running"
+        assert body["items"][0]["fcr_number"] == "FCR-2001"
+
+        running_only = client.get("/api/v1/runs?status=running&fcr_id=1", headers=headers)
+        assert running_only.status_code == 200
+        assert running_only.json()["total"] == 1
+        assert client.get("/api/v1/runs?limit=201", headers=headers).status_code == 422
+
+        # 2. FCR list & detail carry has_running_run and active_run_id while run is running.
+        fcrs_resp = client.get("/api/v1/fcrs", headers=headers)
+        assert fcrs_resp.status_code == 200
+        by_id = {item["id"]: item for item in fcrs_resp.json()["items"]}
+        assert by_id[1]["has_running_run"] is True
+        assert by_id[1]["active_run_id"] == str(store.run_uuid)
+        assert by_id[2]["has_running_run"] is False
+        assert by_id[2]["active_run_id"] is None
+
+        # 3. Cross-origin SSE reconnect preflight permits Last-Event-ID.
+        origin = api_settings.cors_origins[0]
+        preflight = client.options(
+            f"/api/v1/runs/{store.run_uuid}/events",
+            headers={
+                "Origin": origin,
+                "Access-Control-Request-Method": "GET",
+                "Access-Control-Request-Headers": "authorization, last-event-id",
+            },
+        )
+        assert preflight.status_code == 200
+        allow_headers = preflight.headers.get("access-control-allow-headers", "").lower()
+        assert "last-event-id" in allow_headers
+        assert "authorization" in allow_headers

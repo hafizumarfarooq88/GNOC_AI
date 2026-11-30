@@ -175,7 +175,7 @@ def create_app(
         allow_origins=list(cfg.cors_origins),
         allow_credentials=False,
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=["Authorization", "Content-Type"],
+        allow_headers=["Authorization", "Content-Type", "Last-Event-ID"],
     )
     application.add_middleware(MetricsMiddleware, metrics=api_metrics)
 

@@ -2,9 +2,11 @@ import {
   AlertTriangle,
   CalendarClock,
   CheckCircle2,
+  Clock,
   HelpCircle,
   Info,
   MinusCircle,
+  RefreshCw,
   Sparkles,
   User,
   XCircle,
@@ -60,8 +62,11 @@ function entry(label: string, tone: StatusTone, icon: LucideIcon): StatusEntry {
  * (docs/design/design-system.md §3). Keys are normalized to lowercase.
  */
 export const STATUS_BADGE_MAP: Readonly<Record<string, StatusEntry>> = {
-  // OpenAPI HealthResponse / ReadyResponse / ReadyChecks enums
+  // OpenAPI HealthResponse / ReadyResponse / ReadyChecks enums & Execution Runs
   ok: entry("OK", "healthy", CheckCircle2),
+  running: entry("Running", "info", RefreshCw),
+  waiting: entry("Waiting", "neutral", Clock),
+  partial: entry("Partial", "warning", AlertTriangle),
   fail: entry("Fail", "critical", XCircle),
   degraded: entry("Degraded", "warning", AlertTriangle),
 

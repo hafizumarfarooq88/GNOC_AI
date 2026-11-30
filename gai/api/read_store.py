@@ -54,6 +54,8 @@ class FcrSummary(BaseModel):
     devices: list[str] = Field(default_factory=list)
     sites: list[str] = Field(default_factory=list)
     flow_count: int = 0
+    has_running_run: bool = False
+    active_run_id: str | None = None
 
 
 class FcrListPage(BaseModel):
@@ -159,6 +161,38 @@ class RunDetailData(BaseModel):
     recorded: bool = True
     steps: list[RunStepItem] = Field(default_factory=list)
     artifacts: list[ArtifactRecord] = Field(default_factory=list)
+
+
+class RunSummary(BaseModel):
+    """Run summary row rendered on HomePage recent/running runs and /runs list."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: str
+    kind: str
+    parent_run_id: str | None = None
+    fcr_id: int | None = None
+    fcr_number: str | None = None
+    device_id: int | None = None
+    device_name: str | None = None
+    started_at: datetime.datetime
+    finished_at: datetime.datetime | None = None
+    status: str
+    trigger: str
+    actor: str
+    summary: dict[str, Any] = Field(default_factory=dict)
+    recorded: bool = True
+
+
+class RunListPage(BaseModel):
+    """Bounded paginated list of execution runs."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[RunSummary]
+    total: int
+    limit: int
+    offset: int
 
 
 class RunReplayData(BaseModel):
@@ -270,6 +304,16 @@ class ReadStoreProtocol(Protocol):
     ) -> FcrListPage: ...
 
     def get_fcr_detail(self, fcr_id: int) -> FcrDetailData | None: ...
+    def list_runs(
+        self,
+        *,
+        status: str | None = None,
+        kind: str | None = None,
+        fcr_id: int | None = None,
+        limit: int = 25,
+        offset: int = 0,
+    ) -> RunListPage: ...
+
     def get_run_detail(self, run_id: str) -> RunDetailData | None: ...
     def get_run_replay(self, run_id: str, *, after_seq: int = 0) -> RunReplayData | None: ...
     def get_artifact(self, artifact_id: int) -> ArtifactRecord | None: ...
@@ -521,6 +565,7 @@ class PostgresReadStore:
             devs_by_fcr: dict[int, list[str]] = {fid: [] for fid in fcr_ids}
             sites_by_fcr: dict[int, list[str]] = {fid: [] for fid in fcr_ids}
             flows_by_fcr: dict[int, int] = {fid: 0 for fid in fcr_ids}
+            active_run_by_fcr: dict[int, str] = {}
             if fcr_ids:
                 for (fid, dname) in conn.execute(
                     """
@@ -551,6 +596,19 @@ class PostgresReadStore:
                 ):
                     flows_by_fcr[int(fid)] = int(flow_len or 0)
 
+                for fid, rid in conn.execute(
+                    """
+                    SELECT r.fcr_id, r.id::text
+                      FROM gai.runs r
+                     WHERE r.fcr_id = ANY(%s) AND r.status = 'running'
+                     ORDER BY r.started_at DESC
+                    """,
+                    (fcr_ids,),
+                ):
+                    fid_int = int(fid)
+                    if fid_int not in active_run_by_fcr:
+                        active_run_by_fcr[fid_int] = str(rid)
+
         items = [
             FcrSummary(
                 id=int(r[0]),
@@ -575,6 +633,8 @@ class PostgresReadStore:
                 devices=sorted(devs_by_fcr[int(r[0])]),
                 sites=sorted(sites_by_fcr[int(r[0])]),
                 flow_count=flows_by_fcr[int(r[0])],
+                has_running_run=int(r[0]) in active_run_by_fcr,
+                active_run_id=active_run_by_fcr.get(int(r[0])),
             )
             for r in rows
         ]
@@ -728,6 +788,7 @@ class PostgresReadStore:
             )
             for r in att_rows
         ]
+        active_run_id = next((str(r[0]) for r in run_rows if r[5] == "running"), None)
         summary = FcrSummary(
             id=int(row[0]),
             source=str(row[1]),  # type: ignore[arg-type]
@@ -751,6 +812,8 @@ class PostgresReadStore:
             devices=dev_names,
             sites=dev_sites,
             flow_count=len(raw_flows),
+            has_running_run=active_run_id is not None,
+            active_run_id=active_run_id,
         )
         return FcrDetailData(
             fcr=summary,
@@ -759,6 +822,79 @@ class PostgresReadStore:
             plans=plans,
             runs=runs,
             attachments=attachments,
+        )
+
+    def list_runs(
+        self,
+        *,
+        status: str | None = None,
+        kind: str | None = None,
+        fcr_id: int | None = None,
+        limit: int = 25,
+        offset: int = 0,
+    ) -> RunListPage:
+        where: list[sql.Composable] = [sql.SQL("TRUE")]
+        params: list[Any] = []
+        if status:
+            where.append(sql.SQL("r.status = %s"))
+            params.append(status)
+        if kind:
+            where.append(sql.SQL("r.kind = %s"))
+            params.append(kind)
+        if fcr_id is not None:
+            where.append(sql.SQL("r.fcr_id = %s"))
+            params.append(fcr_id)
+        where_sql = sql.SQL(" AND ").join(where)
+
+        with self._conn() as conn:
+            cnt_row = conn.execute(
+                sql.SQL("SELECT COUNT(*) FROM gai.runs r WHERE {where}").format(where=where_sql),
+                params,
+            ).fetchone()
+            total = int(cnt_row[0]) if cnt_row else 0
+            rows = conn.execute(
+                sql.SQL(
+                    """
+                    SELECT r.id::text, r.kind, r.parent_run_id::text, r.fcr_id,
+                           coalesce(f.fcr_number, f.jira_key),
+                           r.device_id, d.name, r.started_at, r.finished_at,
+                           r.status, r.trigger, r.actor, r.summary, r.recorded
+                      FROM gai.runs r
+                      LEFT JOIN gai.fcrs f ON f.id = r.fcr_id
+                      LEFT JOIN gai.devices d ON d.id = r.device_id
+                     WHERE {where}
+                     ORDER BY CASE WHEN r.status = 'running' THEN 0 ELSE 1 END,
+                              r.started_at DESC,
+                              r.id DESC
+                     LIMIT %s OFFSET %s
+                    """
+                ).format(where=where_sql),
+                [*params, limit, offset],
+            ).fetchall()
+
+        return RunListPage(
+            items=[
+                RunSummary(
+                    id=str(r[0]),
+                    kind=str(r[1]),
+                    parent_run_id=r[2],
+                    fcr_id=r[3],
+                    fcr_number=r[4],
+                    device_id=r[5],
+                    device_name=r[6],
+                    started_at=r[7],
+                    finished_at=r[8],
+                    status=str(r[9]),
+                    trigger=str(r[10]),
+                    actor=str(r[11]),
+                    summary=dict(r[12] or {}),
+                    recorded=bool(r[13]),
+                )
+                for r in rows
+            ],
+            total=total,
+            limit=limit,
+            offset=offset,
         )
 
     def get_run_detail(self, run_id: str) -> RunDetailData | None:

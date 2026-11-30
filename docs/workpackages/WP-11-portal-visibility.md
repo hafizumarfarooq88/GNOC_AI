@@ -201,7 +201,7 @@ file matching what is on disk; axe clean; no CSP errors in the browser console; 
 
 ## T5 — Live run console (Antigravity)
 
-**Files:** `web/src/features/runs/`.
+**Files:** `web/src/features/runs/` (`api.ts`, `RunConsolePage.tsx`, `RunsListPage.tsx`, `VirtualizedLogView.tsx`, `runs.test.tsx`), `web/src/features/fcrs/` (`FcrQueuePage.tsx`, `FcrDetailPage.tsx`, `fcrs.test.tsx`), `web/src/pages/HomePage.tsx`, `web/src/routes/router.tsx`, `web/src/auth/rbac.ts`, `web/src/lib/status.ts`, `web/src/lib/status.test.ts`, `web/src/api/schema.d.ts`, `web/e2e/runs.spec.ts`, `web/e2e/fixtures/fcr-fixtures.mjs`, `web/e2e/fixtures/mock-oidc-api.mjs`, `web/e2e/fixtures/mock-oidc-api.d.mts`, `gai/api/app.py`, `gai/api/read_store.py`, `gai/api/routes/runs.py`, `tests/api/test_openapi_contract.py`, `tests/api/test_read_api.py`, `tests/db/test_read_api_db.py`, `docs/how-to/08-operate-the-portal.md`.
 
 - Step tracker (each step: waiting, running, done, failed, with elapsed time) and the log
   streaming beside it, auto-scroll with pause, search in the log, download the log.

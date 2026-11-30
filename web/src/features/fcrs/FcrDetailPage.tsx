@@ -45,6 +45,7 @@ const LazyMonacoCodeViewer = lazy(() =>
 export interface FcrDetailPageProps {
   fcrId: number;
   onBack: () => void;
+  onSelectRun?: (runId: string) => void;
 }
 
 interface TimelineEntry {
@@ -53,6 +54,7 @@ interface TimelineEntry {
   actor: string;
   status: string;
   detail: string;
+  runId?: string;
 }
 
 function artifactBaseName(p: string): string {
@@ -60,7 +62,7 @@ function artifactBaseName(p: string): string {
   return parts[parts.length - 1] || p;
 }
 
-export function FcrDetailPage({ fcrId, onBack }: FcrDetailPageProps) {
+export function FcrDetailPage({ fcrId, onBack, onSelectRun }: FcrDetailPageProps) {
   const { apiClient } = useAuth();
   const [expandedFlowKey, setExpandedFlowKey] = useState<string | null>(null);
   const [activeDeviceTab, setActiveDeviceTab] = useState<string>("");
@@ -148,6 +150,7 @@ export function FcrDetailPage({ fcrId, onBack }: FcrDetailPageProps) {
         actor: rd.actor || "gai",
         status: runStatus,
         detail: `Trigger: ${rd.trigger || "manual"}`,
+        runId: rd.id,
       });
       for (const st of rd.steps ?? []) {
         entries.push({
@@ -631,6 +634,20 @@ export function FcrDetailPage({ fcrId, onBack }: FcrDetailPageProps) {
                   <span className="font-mono text-xs text-muted-foreground">{ev.timestamp}</span>
                   <span className="font-semibold">{ev.title}</span>
                   <StatusBadge status={ev.status || "unknown"} />
+                  {ev.runId ? (
+                    <a
+                      href={`/runs/${ev.runId}`}
+                      onClick={(clickEv) => {
+                        if (onSelectRun && ev.runId) {
+                          clickEv.preventDefault();
+                          onSelectRun(ev.runId);
+                        }
+                      }}
+                      className="text-xs font-semibold text-primary underline underline-offset-2 dark:text-sky-300"
+                    >
+                      Open run console
+                    </a>
+                  ) : null}
                 </div>
                 <p className="text-xs text-muted-foreground">
                   {ev.actor} — {ev.detail}

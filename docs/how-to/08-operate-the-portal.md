@@ -684,3 +684,22 @@ sudo gaictl run-history-import
 - **Flows, verdicts & packet-tracer:** shows each requested flow alongside exact per-firewall rule verdicts (`already allowed by <ACL> line n`, `denied by <ACL> line n: <rule>`, or `needs a rule`) and an expandable **Packet-tracer** panel with policy phases and drop reasons.
 - **Network path diagram & accessible legend:** visualizes source segments, firewalls, and destination segments coloured by verdict alongside a keyboard-accessible plain-text legend.
 - **Per-firewall deliverables (lazy Monaco + downloads):** click **View configuration in Monaco** or **View rollback in Monaco** to lazy-load the read-only ASA viewer (loaded on demand so initial page loads stay fast) with a one-click Copy button. Review spreadsheets and evidence documents download via SHA-256 verification; if a download fails with `HTTP 409` (`changed since it was recorded`), the page displays an alert and refuses to serve the modified bytes—follow **K2** above to inspect `gai.audit_log` and restore or re-run the FCR.
+
+---
+
+## Part M: Live Run Console (WP-11 T5)
+
+### M1. What the live run console shows and where to open it
+
+- **Entry points:** open a console from the **Recent & Running Runs** list on the Home page (`/runs` and `/system/runs`), by clicking the pulsing **Running** indicator on an active FCR row in `/changes`, or from any run entry in an FCR page's **Timeline**.
+- **Step tracker & streaming log (`/runs/<run_id>`):** the **Step Tracker** displays each step (`waiting`, `running`, `OK`, `failed`, `partial`, `skipped`, `cancelled`) with its script command and live elapsed timer alongside a virtualized streaming log viewer that stays responsive across `50,000+` lines.
+- **Search, download & result summary:** use **Search in log** with **Previous** / **Next** match buttons to jump cleanly to highlighted lines, click **Download log** to save received lines as plain `.log` text, and inspect the **Run result** card (`ok`, `partial`, `failed`, or `cancelled`) and verbatim summary when the run finishes (including stale-run failure messages recorded by `gai-recorder`).
+
+### M2. What "Paused" means and what to do if lines stop arriving
+
+- **What "Paused" means:** scrolling upward inside the log (or clicking **Pause auto-scroll**) freezes the viewport so you can read or search older output while new lines continue buffering underneath. Click **Jump to latest** to snap back to the bottom and resume auto-scrolling.
+- **If the live stream disconnects mid-run:** the console automatically reconnects with `Last-Event-ID`, replays only unseen lines from PostgreSQL (`gai.run_step_lines`), drops duplicate sequences, and continues streaming live from Valkey until the terminal `result` event arrives.
+- **If lines stop arriving:**
+  1. Check the status badge at the top right of the console. If you see **Stream limit reached (429)**, you already have the maximum `5` concurrent live console streams open; close another tab and click **Reconnect**.
+  2. If the run finishes with an error such as `The job stopped without finishing ... marked failed by gai-recorder`, the host job exited unexpectedly (or hit its timeout) before finishing. Check `sudo gaictl status` and `sudo gaictl logs recorder` / `sudo gaictl logs worker` on the host.
+  3. Run `sudo gaictl doctor` to confirm PostgreSQL, Valkey, and `gai-recorder` are healthy; remember unrecorded host runs still finish and can be imported later with `sudo gaictl run-history-import`.

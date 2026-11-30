@@ -5,13 +5,13 @@ import uuid
 from typing import Annotated, Any
 
 import anyio.to_thread
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from fastapi.responses import StreamingResponse
 
 from gai.api.config import ApiSettings
 from gai.api.models import Principal
 from gai.api.rbac import Permission, require
-from gai.api.read_store import ReadStoreProtocol, RunDetailData
+from gai.api.read_store import ReadStoreProtocol, RunDetailData, RunListPage
 from gai.api.sse import (
     ReplaySnapshot,
     RunEventPubSubProtocol,
@@ -22,6 +22,29 @@ from gai.api.sse import (
 
 router = APIRouter(prefix="/runs", tags=["runs"])
 _REQUIRE_FCR_READ = require(Permission.FCR_READ)
+
+
+@router.get("", response_model=RunListPage)
+async def list_runs(
+    request: Request,
+    _principal: Annotated[Principal, Depends(_REQUIRE_FCR_READ)],
+    status_filter: Annotated[str | None, Query(alias="status", max_length=32)] = None,
+    kind: Annotated[str | None, Query(max_length=32)] = None,
+    fcr_id: Annotated[int | None, Query(ge=1)] = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 25,
+    offset: Annotated[int, Query(ge=0, le=100_000)] = 0,
+) -> RunListPage:
+    """List running and recent execution runs ordered with active runs first."""
+    store: ReadStoreProtocol = request.app.state.read_store
+    return await anyio.to_thread.run_sync(
+        lambda: store.list_runs(
+            status=status_filter,
+            kind=kind,
+            fcr_id=fcr_id,
+            limit=limit,
+            offset=offset,
+        )
+    )
 
 
 @router.get("/{run_id}", response_model=RunDetailData)
