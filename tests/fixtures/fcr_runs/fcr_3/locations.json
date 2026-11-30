@@ -1,0 +1,41 @@
+[
+  {
+    "ip": "10.224.0.253",
+    "found": false,
+    "prefix": null,
+    "site": null,
+    "firewall": null,
+    "interface": null,
+    "zone": null,
+    "security_level": null,
+    "vlan": null,
+    "other_firewalls": [],
+    "note": "10.224.0.253 is not on a network directly connected to any firewall GAI knows (no GAI-managed prefix contains it). It is reached through a router; the firewall route lookup decides the path."
+  },
+  {
+    "ip": "10.224.0.254",
+    "found": false,
+    "prefix": null,
+    "site": null,
+    "firewall": null,
+    "interface": null,
+    "zone": null,
+    "security_level": null,
+    "vlan": null,
+    "other_firewalls": [],
+    "note": "10.224.0.254 is not on a network directly connected to any firewall GAI knows (no GAI-managed prefix contains it). It is reached through a router; the firewall route lookup decides the path."
+  },
+  {
+    "ip": "10.224.222.99",
+    "found": true,
+    "prefix": "10.224.222.64/26",
+    "site": "DC1",
+    "firewall": "host-190.example.com",
+    "interface": "GigabitEthernet0/2.225",
+    "zone": "ZONE_b874de",
+    "security_level": 5,
+    "vlan": 225,
+    "other_firewalls": [],
+    "note": "10.224.222.99 is in 10.224.222.64/26, the ZONE_b874de segment of host-190.example.com at DC1 (VLAN 225)."
+  }
+]

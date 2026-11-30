@@ -46,6 +46,30 @@ const TicketingConnectionPage = lazy(() =>
     default: m.TicketingConnectionPage,
   })),
 );
+const FcrQueuePage = lazy(() =>
+  import("@/features/fcrs/FcrQueuePage").then((m) => ({ default: m.FcrQueuePage })),
+);
+const FcrDetailPage = lazy(() =>
+  import("@/features/fcrs/FcrDetailPage").then((m) => ({ default: m.FcrDetailPage })),
+);
+
+function FcrQueueRouteView() {
+  const navigate = useNavigate();
+  return <FcrQueuePage onSelectFcr={(id) => void navigate({ to: `/changes/${id}` })} />;
+}
+
+function FcrDetailRouteView() {
+  const navigate = useNavigate();
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const parts = pathname.split("/").filter(Boolean);
+  const fcrId = Number(parts[parts.length - 1] || "0");
+  return (
+    <FcrDetailPage
+      fcrId={Number.isFinite(fcrId) ? fcrId : 0}
+      onBack={() => void navigate({ to: "/changes" })}
+    />
+  );
+}
 
 function ExternalIntegrationsRouteView() {
   const navigate = useNavigate();
@@ -262,11 +286,22 @@ const routes = [
   createRoute({
     getParentRoute: () => rootRoute,
     path: "/changes",
-    component: makeComingSoonRoute(
-      "Firewall Change Requests",
-      "Coming in Phase 1 (WP-11)",
-      "Browse all FCRs, coverage verdicts, and packet-tracer proof in Phase 1.",
-    ),
+    component: FcrQueueRouteView,
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/changes/$fcrId",
+    component: FcrDetailRouteView,
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/fcrs",
+    component: FcrQueueRouteView,
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/fcrs/$fcrId",
+    component: FcrDetailRouteView,
   }),
   createRoute({
     getParentRoute: () => rootRoute,

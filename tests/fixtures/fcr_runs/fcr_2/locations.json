@@ -1,0 +1,28 @@
+[
+  {
+    "ip": "10.64.216.241",
+    "found": true,
+    "prefix": "10.64.216.0/24",
+    "site": "DC1",
+    "firewall": "host-443.example.com",
+    "interface": "GigabitEthernet0/2.430",
+    "zone": "ZONE_01659e",
+    "security_level": 16,
+    "vlan": 430,
+    "other_firewalls": [],
+    "note": "10.64.216.241 is in 10.64.216.0/24, the ZONE_01659e segment of host-443.example.com at DC1 (VLAN 430)."
+  },
+  {
+    "ip": "10.64.222.99",
+    "found": true,
+    "prefix": "10.64.222.64/26",
+    "site": "DC1",
+    "firewall": "host-443.example.com",
+    "interface": "GigabitEthernet0/2.225",
+    "zone": "ZONE_622531",
+    "security_level": 5,
+    "vlan": 225,
+    "other_firewalls": [],
+    "note": "10.64.222.99 is in 10.64.222.64/26, the ZONE_622531 segment of host-443.example.com at DC1 (VLAN 225)."
+  }
+]

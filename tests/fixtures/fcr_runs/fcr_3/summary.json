@@ -1,0 +1,26 @@
+{
+  "fcr": "01235",
+  "prepared": "2026-10-22_0636UTC",
+  "devices": [
+    {
+      "device": "host-190.example.com",
+      "flows": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12
+      ],
+      "result": "Configuration prepared for the on-shift engineer's approval. 0 of 12 flow(s) need nothing on host-190.example.com; 12 need 1 new rule(s) in ACL_8575f8; flow 3, 9 previously denied by ACL_8575f8 line 47: the new permit goes just above it; flow 4, 10 previously denied by ACL_8575f8 line 51: the new permit goes just above it.",
+      "report": "host-190.example.com/01235_2026-10-22_0641UTC_evidence.docx"
+    }
+  ],
+  "problems": []
+}

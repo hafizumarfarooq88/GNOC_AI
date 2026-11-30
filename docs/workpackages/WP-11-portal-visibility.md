@@ -178,7 +178,7 @@ client that drops and reconnects with `Last-Event-ID` receives every line exactl
 
 ## T4 — FCR queue and FCR page (Antigravity)
 
-**Files:** `web/src/features/fcrs/`.
+**Files:** `web/src/features/fcrs/` (`FcrQueuePage.tsx`, `FcrDetailPage.tsx`, `MonacoCodeViewer.tsx`, `PathDiagram.tsx`, `SavedViews.ts`, `verdicts.ts`, `api.ts`, `fcrs.test.tsx`), `web/src/routes/router.tsx`, `web/src/auth/rbac.ts`, `web/src/lib/monaco-theme.ts`, `web/src/api/schema.d.ts`, `web/package.json`, `web/package-lock.json`, `gai/api/routes/_download.py`, `gai/api/routes/artifacts.py`, `gai/api/routes/fcrs.py`, `gai/api/read_store.py`, `gai/api/config.py`, `tests/api/test_openapi_contract.py`, `tests/api/test_read_api.py`, `tests/db/test_read_api_db.py`, `tests/fixtures/fcr_runs/fcr_2/`, `tests/fixtures/fcr_runs/fcr_3/`, `web/e2e/fcrs.spec.ts`, `web/e2e/fixtures/fcr-fixtures.mjs`, `web/e2e/fixtures/mock-oidc-api.mjs`, `web/e2e/fixtures/mock-oidc-api.d.mts`, `docs/how-to/08-operate-the-portal.md`.
 
 - **Queue:** AG Grid with status chips, firewalls, age, owner; column filters, quick search,
   saved views (per user), CSV export.

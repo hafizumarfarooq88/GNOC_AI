@@ -1,0 +1,42 @@
+{
+  "firewall": "host-190.example.com",
+  "host": "10.213.0.104",
+  "flow": {
+    "source": "10.224.222.99",
+    "destination": "10.224.0.254",
+    "protocol": "tcp",
+    "port": "443"
+  },
+  "verdict": "denied_explicit",
+  "reason": "Explicitly denied by ACL_8575f8 line 47 (inbound ACL on ZONE_b874de). Someone blocked this on purpose; a permit approved by the FCR goes just above that line, and the configuration quotes the deny.",
+  "ingress_interface": "ZONE_b874de",
+  "egress_interface": "INSIDE",
+  "ingress_route": {
+    "prefix": "10.224.222.64/26",
+    "code": "C",
+    "interface": "ZONE_b874de",
+    "next_hop": null
+  },
+  "egress_route": {
+    "prefix": "0.0.0.0/0",
+    "code": "S*",
+    "interface": "INSIDE",
+    "next_hop": "10.213.0.1"
+  },
+  "policy_route": null,
+  "inbound_verdict": "denied_explicit",
+  "acl": "ACL_8575f8",
+  "acl_kind": "interface",
+  "matched_rule": {
+    "acl": "ACL_8575f8",
+    "line": 47,
+    "action": "deny",
+    "text": "deny tcp object-group ZONE_b874de 10.213.0.0 255.0.0.0 eq https",
+    "expanded": "deny tcp 10.224.222.64 255.255.255.192 10.213.0.0 255.0.0.0 eq https",
+    "hitcnt": 0
+  },
+  "insert_before_line": 47,
+  "partial_rules": [],
+  "outbound": null,
+  "warnings": []
+}

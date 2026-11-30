@@ -666,3 +666,21 @@ sudo gaictl run-history-import
   1. Check the portal audit trail (`gai.audit_log`) for `action = 'artifact.integrity_failed'` to see the recorded vs. on-disk digest and which user requested it.
   2. Inspect `/var/lib/gai-jobs/output` on the host (permissions, disk errors, or manual edits), and compare against your latest backup or Snapshot store. Do **not** edit `gai.artifacts` rows (triggers forbid `UPDATE`/`DELETE`).
   3. Restore the untouched file from backup via `sudo gaictl restore`, or re-run the FCR job so a new run records fresh artifacts and hashes.
+
+---
+
+## Part L: Using the FCR Queue and FCR Page (WP-11 T4)
+
+### L1. FCR queue (`/changes` and `/fcrs`)
+
+- **Purpose:** shows every Firewall Change Request in one searchable table, regardless of how it entered GAI (**Source** column: `Word upload`, `Inbox`, or `Jira`), rendered with AG Grid Community and server-backed paging (`25`–`200` rows per page).
+- **Columns & filtering:** filter by status, source, firewall, site, or requester, or run full-text quick search (`/api/v1/search`) across FCR IDs, CR numbers, summaries, and IP addresses.
+- **Total count wording:** exact filtered totals show a plain number (for example `42`); fast unfiltered table estimates show `about N` (for example `about 100,000`); filtered counts above the `10,000` scan cap show `10,000+` so the UI never hangs on large datasets.
+- **Per-user saved views & CSV export:** save and re-apply filter presets in your browser (`IndexedDB`, scoped to your signed-in username without touching `localStorage`), or click **Export CSV** to download the current view.
+
+### L2. FCR page (`/changes/<id>` and `/fcrs/<id>`)
+
+- **Unified source header:** Jira-sourced FCRs display an external link (`rel="noopener noreferrer"`) to the Jira issue; Word uploads and inbox FCRs with an uploaded `.docx` provide a SHA-256 verified attachment download button (`/api/v1/fcrs/<id>/attachments/<attachment_id>`).
+- **Flows, verdicts & packet-tracer:** shows each requested flow alongside exact per-firewall rule verdicts (`already allowed by <ACL> line n`, `denied by <ACL> line n: <rule>`, or `needs a rule`) and an expandable **Packet-tracer** panel with policy phases and drop reasons.
+- **Network path diagram & accessible legend:** visualizes source segments, firewalls, and destination segments coloured by verdict alongside a keyboard-accessible plain-text legend.
+- **Per-firewall deliverables (lazy Monaco + downloads):** click **View configuration in Monaco** or **View rollback in Monaco** to lazy-load the read-only ASA viewer (loaded on demand so initial page loads stay fast) with a one-click Copy button. Review spreadsheets and evidence documents download via SHA-256 verification; if a download fails with `HTTP 409` (`changed since it was recorded`), the page displays an alert and refuses to serve the modified bytes—follow **K2** above to inspect `gai.audit_log` and restore or re-run the FCR.

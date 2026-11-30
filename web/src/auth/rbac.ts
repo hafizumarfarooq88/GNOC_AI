@@ -47,7 +47,6 @@ const MENU_DEFINITIONS: readonly NavItem[] = [
         id: "fcrs",
         label: "FCRs",
         path: "/changes",
-        phaseNote: "coming in phase 1",
         requiredAnyPermissions: ["fcr.read"],
       },
       {

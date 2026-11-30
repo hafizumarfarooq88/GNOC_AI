@@ -1,0 +1,15 @@
+object-group network OBJ_5acf59
+ network-object host 10.224.0.253
+ network-object host 10.224.0.254
+object-group service OBJ_ad4e86
+ service-object tcp destination eq 22
+ service-object tcp destination eq 443
+ service-object tcp destination eq 3389
+ service-object udp destination eq 22
+ service-object udp destination eq 443
+ service-object udp destination eq 3389
+! PREVIOUSLY DENIED by ACL_8575f8 line 47: deny tcp object-group ZONE_b874de 10.213.0.0 255.0.0.0 eq https (hit count 0; packet-tracer tests count too). Approved in FCR 01235; the new permit goes just above that line, for the on-shift engineer's approval.
+! PREVIOUSLY DENIED by ACL_8575f8 line 51: deny object-group OBJ_8c35d4 object-group ZONE_b874de 10.213.0.0 255.0.0.0 (hit count 0; packet-tracer tests count too). Approved in FCR 01235; the new permit goes just above that line, for the on-shift engineer's approval.
+access-list ACL_8575f8 line 47 remark REDACTED
+access-list ACL_8575f8 line 48 extended permit object-group OBJ_ad4e86 host 10.224.222.99 object-group OBJ_5acf59
+write memory
