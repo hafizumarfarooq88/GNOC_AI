@@ -125,6 +125,10 @@ def check_repo_locks(root: pathlib.Path, *, verify_compile: bool = False) -> lis
         if verify_compile:
             with tempfile.TemporaryDirectory() as tmpdir:
                 compiled = pathlib.Path(tmpdir) / "requirements.txt"
+                # Start from the committed lock: uv keeps its pins as preferences (as a developer's
+                # re-lock does), so a new upstream release alone is not drift; a changed
+                # requirements.in or a hand-edited lock still is.
+                compiled.write_text(txt_content, encoding="utf-8")
                 _uv_compile(in_file, compiled, svc, root)
                 got = compiled.read_text(encoding="utf-8").splitlines()
                 want = txt_content.splitlines()
