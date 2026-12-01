@@ -355,6 +355,12 @@ def test_dashboard_matches_independent_sql_and_window_edges(db: psycopg.Connecti
             "VALUES (%s, 'netbox_sync', 'timer', 'netbox-devices-sync', 'ok', %s, %s)",
             (nb_run_id, nb_finished - datetime.timedelta(minutes=1), nb_finished),
         )
+        # A later one-device "Sync now" from the portal does not move the timer's schedule.
+        db.execute(
+            "INSERT INTO gai.runs (id, kind, trigger, actor, status, started_at, finished_at) "
+            "VALUES (%s, 'netbox_sync', 'portal', 'bob.engineer', 'ok', %s, %s)",
+            (uuid.uuid4(), now - datetime.timedelta(minutes=3), now - datetime.timedelta(minutes=2)),
+        )
 
         dash = store.get_dashboard(
             username="alice.engineer",

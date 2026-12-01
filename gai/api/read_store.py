@@ -671,10 +671,13 @@ _DASHBOARD_FAILED_RUNS_SQL = """
        AND started_at >= %s
 """
 
+# Only the systemd timer's syncs set the schedule: the timer fires 30 minutes after its own last run,
+# so a one-device "Sync now" from the portal (trigger 'portal') must not move the next-sync time.
 _DASHBOARD_NETBOX_SYNC_SQL = """
     SELECT id::text, status, started_at, finished_at
       FROM gai.runs
      WHERE kind = 'netbox_sync'
+       AND trigger = 'timer'
      ORDER BY started_at DESC
      LIMIT 5
 """
