@@ -35,6 +35,18 @@ and ask; do not pick one yourself.
 6. Fill in the PR template in `.github/pull_request_template.md` completely, including the pasted
    `check.sh` summary.
 
+## CI minutes
+
+This private repository has a 2,000-minute/month free GitHub Actions budget (`docs/qa/ci-minutes.md`).
+To avoid burning it on draft iterations:
+
+- **Open every PR as a DRAFT** (`gh pr create --draft`). Heavy CI jobs skip while a PR is a draft.
+- **Run `tools/qa/check.sh` locally before pushing** (or `--quick` when Docker is unavailable), so
+  CI is never used as a debug loop.
+- **Push once per logical step**, not per tiny fix.
+- **Leave the PR in draft** for the auditor. Claude marks the PR ready (`gh pr ready`) only after
+  the local audit passes, which triggers the heavy CI jobs once.
+
 ## Hard rules (a PR that breaks one is rejected without review)
 
 - **No LLM in the deterministic path.** Nothing under `fwexpert/`, `gai/fmc`, `gai/asa`,
