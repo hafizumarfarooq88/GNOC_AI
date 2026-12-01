@@ -7,7 +7,7 @@ words, with no prior Linux or Docker knowledge needed.
 | --- | --- |
 | **For** | Engineers (`gai-engineer`), approvers (`gai-senior`, `gai-principal`, `gai-hod`), change managers (`gai-change-manager`), auditors (`gai-auditor`), and portal admins (`gai-admin`) |
 | **Who does not sign in** | **Requesters do not sign in during Release 1.** Business approval happens by email first, and an engineer uploads the approved Word FCR and approval emails (or drops the Word FCR in the inbox folder). |
-| **Changes firewalls** | **No. No portal action changes a firewall in Release 1.** Every action in the portal is read-only on firewalls: it collects configurations, checks flows, runs `packet-tracer`, updates NetBox, and prepares CLI commands for an engineer to review and apply separately. |
+| **Changes firewalls** | **No. No portal action changes a firewall in Release 1.** Every action in the portal is read-only on firewalls: it reads configurations, checks flows against them, updates NetBox, and prepares CLI commands that an engineer reviews and applies outside the portal. |
 | **Before you start** | Your portal admin has created your account (`sudo gaictl user-add ...`) and sent you your username and one-time password, and your browser trusts GAI's HTTPS certificate (see [01 – Deploy GAI on a new VM](01-deploy-gai-on-a-new-vm.md)). |
 | **Last updated** | 2026-12-01 |
 
@@ -66,7 +66,7 @@ and Temporal.
 
 | Tile | What it shows | Clicking it opens |
 | --- | --- | --- |
-| **FCRs this week** (and **open now**) | Number of FCRs received since Monday `00:00` in the server's time zone (named on the tile), plus the count of FCRs currently open (everything except `Implemented`, `Rejected`, `Cancelled`, `Failed / Rolled back`, and `No change`). | **FCRs this week** opens the FCR queue filtered from Monday (`?date_from=...`); **open now** opens the queue filtered to open FCRs (`?open=true`). |
+| **FCRs this week** (and **open now**) | Number of FCRs received since Monday `00:00` in the server's time zone (named on the tile), plus the count of FCRs currently open (everything except `Implemented`, `Rejected`, `Cancelled`, rolled back, and `No change`). An FCR whose analysis **failed** still counts as open, because someone must act on it, although the queue shows it as `Failed / Rolled back`. | **FCRs this week** opens the FCR queue filtered from Monday (`?date_from=...`); **open now** opens the queue filtered to open FCRs (`?open=true`). |
 | **Already allowed** | Percentage of analysed FCRs over the last 30 days whose traffic was already allowed (`numerator of denominator` analysed FCRs). Shows `—` when `0 of 0`. | The FCR queue filtered to `No change` (`no_change_needed`) over the last 30 days. |
 | **Median time to plan** | Median elapsed time from FCR intake to the first generated firewall plan over the last 30 days. Shows `—` until at least one FCR has a plan. | The FCR queue filtered to the last 30 days. |
 | **Runs failed (24 h)** | Number of execution runs (`fcr_inbox`, `fcr_device`, `netbox_sync`, or `script`) that ended with status `failed` in the last 24 hours, with a status badge (`OK` when `0`, `Failed` when `> 0`). | The Runs list filtered to failed runs (`/runs?status=failed`). |
