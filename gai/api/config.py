@@ -67,6 +67,7 @@ class ApiSettings(BaseModel):
     sse_keepalive_seconds: float = 15.0
     sse_max_duration_seconds: float = 1800.0
     sse_max_connections_per_user: int = 5
+    netbox_sync_interval_minutes: int = 30
 
     @classmethod
     def from_env(cls) -> ApiSettings:
@@ -133,6 +134,9 @@ class ApiSettings(BaseModel):
             sse_keepalive_seconds=float(os.environ.get("GAI_SSE_KEEPALIVE_SECONDS", "15.0")),
             sse_max_duration_seconds=float(os.environ.get("GAI_SSE_MAX_DURATION_SECONDS", "1800.0")),
             sse_max_connections_per_user=int(os.environ.get("GAI_SSE_MAX_CONNECTIONS_PER_USER", "5")),
+            netbox_sync_interval_minutes=max(
+                1, int(os.environ.get("GAI_API_NETBOX_SYNC_INTERVAL_MIN", "30"))
+            ),
         )
 
 

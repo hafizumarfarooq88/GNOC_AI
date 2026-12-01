@@ -268,6 +268,8 @@ with the holder's name; an uploaded file survives `gaictl backup` and `gaictl re
 
 ## T8 — Home dashboard (Antigravity)
 
+**Files:** `db/migrations/versions/0012_dashboard_indexes.py`, `gai/api/config.py`, `gai/api/read_store.py`, `gai/api/routes/__init__.py`, `gai/api/routes/dashboard.py`, `gai/api/routes/fcrs.py`, `gai/api/app.py`, `web/src/features/dashboard/` (`api.ts`, `dashboard.test.tsx`), `web/src/pages/HomePage.tsx`, `web/src/pages/Pages.test.tsx`, `web/src/App.test.tsx`, `web/src/features/fcrs/` (`api.ts`, `FcrQueuePage.tsx`), `web/src/features/runs/RunsListPage.tsx`, `web/src/lib/status.ts`, `web/src/routes/router.tsx`, `web/src/api/schema.d.ts`, `web/e2e/dashboard.spec.ts`, `web/e2e/fixtures/mock-oidc-api.mjs`, `tests/db/test_dashboard_db.py`, `tests/api/test_dashboard_api.py`, `tests/api/test_openapi_contract.py`, `tests/api/test_read_api.py`, `tests/api/test_actions_api.py`, `tests/api/test_snapshot_diff.py`, `tests/load/seed.py`, `tests/load/locustfile.py`, `docs/database.md`, `docs/how-to/08-operate-the-portal.md`.
+
 - Tiles: FCRs this week and open now, share already allowed, median time from intake to plan,
   runs failed in 24 h, next NetBox sync; recent activity; my FCRs.
 

@@ -37,15 +37,57 @@ vi.mock("@/auth/AuthProvider", async () => {
       requestStepUp: vi.fn(),
       refreshProfile: vi.fn(),
       apiClient: {
-        GET: vi.fn(() =>
-          Promise.resolve({
+        GET: vi.fn((path: string) => {
+          if (path === "/api/v1/dashboard") {
+            return Promise.resolve({
+              data: {
+                fcrs: {
+                  received_this_week: 0,
+                  week_start: "2026-11-30T00:00:00Z",
+                  server_timezone: "UTC",
+                  open_now: 0,
+                  open_now_exact: true,
+                  this_week_link: "/changes?date_from=2026-11-30",
+                  open_now_link: "/changes?open=true",
+                },
+                already_allowed: {
+                  numerator: 0,
+                  denominator: 0,
+                  share: null,
+                  window_days: 30,
+                  link: "/changes?status=no_change_needed&date_from=2026-11-01",
+                },
+                median_intake_to_plan: {
+                  median_seconds: null,
+                  sample_count: 0,
+                  window_days: 30,
+                  link: "/changes?date_from=2026-11-01",
+                },
+                failed_runs: { count_24h: 0, window_hours: 24, link: "/runs?status=failed" },
+                netbox_sync: {
+                  status: "not_yet",
+                  interval_minutes: 30,
+                  last_run_id: null,
+                  last_status: null,
+                  last_finished_at: null,
+                  next_sync_at: null,
+                  running_run_id: null,
+                  link: "/firewalls",
+                },
+                recent_activity: [],
+                my_fcrs: [],
+              },
+              response: new Response(null, { status: 200 }),
+            });
+          }
+          return Promise.resolve({
             data: {
               status: "ok",
               checks: { database: "ok", keycloak: "ok", temporal: "ok" },
             },
             response: new Response(null, { status: 200 }),
-          }),
-        ),
+          });
+        }),
       },
     }),
   };
@@ -62,7 +104,12 @@ describe("Portal shell pages", () => {
 
   it("renders HomePage KPI strip and navigates to /about", () => {
     const onNavigate = vi.fn();
-    render(<HomePage onNavigate={onNavigate} />);
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <HomePage onNavigate={onNavigate} />
+      </QueryClientProvider>,
+    );
     expect(screen.getByText("GNOC Firewall Change Portal")).toBeInTheDocument();
     expect(screen.getByText("alice.engineer")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: /system status/i }));

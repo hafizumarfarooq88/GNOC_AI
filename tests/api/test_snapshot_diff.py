@@ -316,6 +316,9 @@ class _DiffTestStore(ReadStoreProtocol):
     def search(self, query: str, *, limit: int = 25) -> list[SearchHit]:
         return []
 
+    def get_dashboard(self, **kwargs: Any) -> Any:
+        return None
+
 
 class _NbReader(NetBoxDeviceReaderProtocol):
     def get_device_ipam(self, netbox_device_id: int | None) -> NetBoxDeviceIpam:

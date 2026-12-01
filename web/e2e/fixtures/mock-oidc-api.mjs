@@ -467,6 +467,7 @@ export function startMockOidcApiServer({ distDir, port = 0, portalOrigin } = {})
 
     // ---- WP-11 T3/T4/T6 Read API mock endpoints ----
     if (
+      pathname === "/api/v1/dashboard" ||
       pathname.startsWith("/api/v1/fcrs") ||
       pathname.startsWith("/api/v1/runs") ||
       pathname.startsWith("/api/v1/artifacts") ||
@@ -544,6 +545,107 @@ export function startMockOidcApiServer({ distDir, port = 0, portalOrigin } = {})
         ]);
         return { run_id: runId, workflow_id: `script-${runId}`, channel: `gai:run:${runId}` };
       };
+
+      if (pathname === "/api/v1/dashboard" && req.method === "GET") {
+        const closedStatuses = new Set(["completed", "rejected", "cancelled", "rolled_back", "no_change_needed"]);
+        const fcrNumById = new Map(
+          fcrData.fcrSummaries.map((f) => [f.id, f.fcr_number || f.jira_key || `FCR-${f.id}`]),
+        );
+        const allRuns = Array.from(fcrData.runs.values());
+        const nbFinished = allRuns
+          .filter((r) => r.kind === "netbox_sync" && r.finished_at)
+          .sort((a, b) => Date.parse(b.started_at) - Date.parse(a.started_at))[0];
+        const nbRunning = allRuns.find((r) => r.kind === "netbox_sync" && r.status === "running");
+        const nextSyncAt = nbFinished
+          ? new Date(Date.parse(nbFinished.finished_at) + 30 * 60_000).toISOString()
+          : null;
+        const recentActivity = [
+          ...allRuns.map((r) => ({
+            kind: "run",
+            id: r.id,
+            occurred_at: r.started_at,
+            status: r.status,
+            title: r.kind,
+            subtitle: [r.fcr_id ? fcrNumById.get(r.fcr_id) : null, r.device_name].filter(Boolean).join(" · "),
+            fcr_id: r.fcr_id ?? null,
+            fcr_number: r.fcr_id ? (fcrNumById.get(r.fcr_id) ?? null) : null,
+            run_id: r.id,
+            device_name: r.device_name ?? null,
+            actor: r.actor,
+            link: `/runs/${r.id}`,
+          })),
+          ...fcrData.fcrSummaries.map((f) => ({
+            kind: "fcr_status",
+            id: `fcr-${f.id}`,
+            occurred_at: f.received_at,
+            status: f.status,
+            title: f.fcr_number || f.jira_key || `FCR-${f.id}`,
+            subtitle: f.summary || "",
+            fcr_id: f.id,
+            fcr_number: f.fcr_number ?? null,
+            run_id: null,
+            device_name: null,
+            actor: f.uploaded_by || f.requester || null,
+            link: `/changes/${f.id}`,
+          })),
+        ]
+          .sort((a, b) => Date.parse(b.occurred_at) - Date.parse(a.occurred_at))
+          .slice(0, 20);
+        const userLower = u.username.toLowerCase();
+        const emailLower = (u.email || "").toLowerCase();
+        const myFcrs = fcrData.fcrSummaries
+          .filter(
+            (f) =>
+              (f.uploaded_by && [userLower, emailLower].includes(f.uploaded_by.toLowerCase())) ||
+              (f.requester && [userLower, emailLower].includes(f.requester.toLowerCase())) ||
+              allRuns.some((r) => r.fcr_id === f.id && r.actor.toLowerCase() === userLower),
+          )
+          .slice(0, 20);
+        const allowedNum = fcrData.fcrSummaries.filter((f) => f.status === "no_change_needed").length;
+        const allowedDen = fcrData.fcrSummaries.length;
+        const failed24h = allRuns.filter((r) => r.status === "failed").length;
+        return sendFcrJson(200, {
+          fcrs: {
+            received_this_week: fcrData.fcrSummaries.length,
+            week_start: "2026-11-30T00:00:00Z",
+            server_timezone: "UTC",
+            open_now: fcrData.fcrSummaries.filter((f) => !closedStatuses.has(f.status)).length,
+            open_now_exact: true,
+            this_week_link: "/changes?date_from=2026-11-30",
+            open_now_link: "/changes?open=true",
+          },
+          already_allowed: {
+            numerator: allowedNum,
+            denominator: allowedDen,
+            share: allowedDen > 0 ? allowedNum / allowedDen : null,
+            window_days: 30,
+            link: "/changes?status=no_change_needed&date_from=2026-11-01",
+          },
+          median_intake_to_plan: {
+            median_seconds: 900,
+            sample_count: 2,
+            window_days: 30,
+            link: "/changes?date_from=2026-11-01",
+          },
+          failed_runs: {
+            count_24h: failed24h,
+            window_hours: 24,
+            link: "/runs?status=failed",
+          },
+          netbox_sync: {
+            status: nbRunning ? "running" : nbFinished ? "scheduled" : "not_yet",
+            interval_minutes: 30,
+            last_run_id: nbFinished ? nbFinished.id : null,
+            last_status: nbFinished ? nbFinished.status : null,
+            last_finished_at: nbFinished ? nbFinished.finished_at : null,
+            next_sync_at: nextSyncAt,
+            running_run_id: nbRunning ? nbRunning.id : null,
+            link: "/firewalls",
+          },
+          recent_activity: recentActivity,
+          my_fcrs: myFcrs.length > 0 ? myFcrs : fcrData.fcrSummaries.slice(0, 2),
+        });
+      }
 
       if (pathname === "/api/v1/fcrs/check-duplicate" && req.method === "GET") {
         if (!perms.has("fcr.submit")) return sendFcrJson(403, { detail: "Missing fcr.submit" });
@@ -745,12 +847,17 @@ export function startMockOidcApiServer({ distDir, port = 0, portalOrigin } = {})
       if (pathname === "/api/v1/fcrs" && req.method === "GET") {
         let rows = [...fcrData.fcrSummaries];
         const statusQ = reqUrl.searchParams.get("status");
+        const openQ = reqUrl.searchParams.get("open");
         const sourceQ = reqUrl.searchParams.get("source");
         const deviceQ = reqUrl.searchParams.get("device");
         const requesterQ = reqUrl.searchParams.get("requester");
         const limit = Math.min(200, Math.max(1, Number(reqUrl.searchParams.get("limit") || "50")));
         const offset = Math.max(0, Number(reqUrl.searchParams.get("offset") || "0"));
         if (statusQ) rows = rows.filter((r) => r.status === statusQ);
+        if (openQ === "true" || openQ === "1") {
+          const closed = new Set(["completed", "rejected", "cancelled", "rolled_back", "no_change_needed"]);
+          rows = rows.filter((r) => !closed.has(r.status));
+        }
         if (sourceQ) rows = rows.filter((r) => r.source === sourceQ);
         if (deviceQ) rows = rows.filter((r) => r.devices.includes(deviceQ));
         if (requesterQ) rows = rows.filter((r) => (r.requester || "").toLowerCase().includes(requesterQ.toLowerCase()));

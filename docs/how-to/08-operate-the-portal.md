@@ -762,3 +762,21 @@ Every action triggered from the portal is **read-only with respect to firewall c
   - Ensure `Source IP`/`Destination IP` are valid IPv4/IPv6 addresses, CIDRs, or `any`, `Service` is e.g. `tcp/443`, `udp/53`, or `HTTPS`, and the `.docx` contains a table with Source and Destination columns.
 - **`Artifact/Attachment file changed since it was recorded` (`HTTP 409` on individual download or `evidence.zip`):**
   - Follow **Part K2** above: check `gai.audit_log`, verify `/var/lib/gai-jobs/output` and `/var/lib/gai-jobs/uploads`, and restore untouched files via `sudo gaictl restore` if modified on disk.
+
+---
+
+## Part P: Home Dashboard (WP-11 T8)
+
+When you sign in to the portal (`/`), the Home Dashboard summarises current FCR intake, analysis outcomes, job health, and your own recent tickets in plain words (`GET /api/v1/dashboard`, available to every signed-in role with `fcr.read`).
+
+### P1. What each tile shows and where its number comes from
+
+| Tile / Panel | What it shows | Where the number comes from | Clicking it opens |
+| --- | --- | --- | --- |
+| **FCRs this week** & **open now** | Count of FCRs received since Monday `00:00` in the server's time zone (named on the tile), plus total FCRs currently open. | `gai.fcrs.received_at >= <Monday 00:00>`; open FCRs exclude `completed`, `rejected`, `cancelled`, `rolled_back`, and `no_change_needed` (capped at `10,000+`). | FCR queue filtered by `date_from` (this week) or `open=true` (open FCRs). |
+| **Already allowed** | Percentage of FCRs analysed in the last 30 days whose traffic was already permitted (`numerator of denominator`). | `gai.fcrs` received in the last 30 days that finished analysis (`no_change_needed` divided by all analysed outcomes). Shows `—` when `0 of 0`. | FCR queue filtered to `status=no_change_needed` over the last 30 days. |
+| **Median time to plan** | Median elapsed time from FCR intake to the first change plan created over the last 30 days. | `percentile_cont(0.5)` of `(MIN(plans.created_at) - fcrs.received_at)` for FCRs received in the last 30 days. Shows `—` when none have a plan yet. | FCR queue filtered to the last 30 days. |
+| **Runs failed (24 h)** | Count of execution runs that failed in the last 24 hours. | `gai.runs` with `status = 'failed'` and `started_at >= now - 24 h`. | Runs list filtered to `status=failed`. |
+| **Next NetBox sync** | Expected time of the next scheduled NetBox sync (`Running now` while active, or `Not yet` if no sync has finished). | Last finished `gai.runs` row with `kind = 'netbox_sync'` plus `GAI_API_NETBOX_SYNC_INTERVAL_MIN` minutes (default `30`, matching `gai-netbox-sync.timer`). | Firewalls list (`/firewalls`). |
+| **Recent Activity** | Newest 20 execution runs and FCR status updates (live runs carry a pulsing `Live` badge). | Top 20 rows from `gai.runs` (`started_at DESC`) merged with the newest 20 rows from `gai.fcrs` (`updated_at DESC`), sorted newest first. | Run console (`/runs/<id>`) or FCR page (`/changes/<id>`). |
+| **My FCRs** | Up to 20 recent FCRs you uploaded, requested, approved, or ran a job on. | Distinct `gai.fcrs` matched by your Keycloak username/email across `fcrs.uploaded_by`, `fcrs.requester`, `fcr_attachments.uploaded_by`, `approvals.decided_by`, and `runs.actor`. | FCR page (`/changes/<id>`). |
