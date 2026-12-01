@@ -284,6 +284,9 @@ services:
     volumes:
       - /run/gai/bao-api-secret-write.token:/run/gai/bao-api-secret-write.token:ro
       - ${GAI_JOBS:-/var/lib/gai-jobs}/output:/var/lib/gai-jobs/output:ro
+      - ${GAI_JOBS:-/var/lib/gai-jobs}/uploads:/var/lib/gai-jobs/uploads
+    group_add:
+      - "${GAI_JOBS_GID:-1000}"
     networks: [core, events]
     mem_limit: 512m
     cpus: 1.0
@@ -322,9 +325,15 @@ services:
       NETBOX_TOKEN_REF: netbox
       GAI_JIRA_ALLOWED_HOSTS: ${GAI_JIRA_ALLOWED_HOSTS:-}
       GAI_JIRA_CA_BUNDLE: ${GAI_JIRA_CA_BUNDLE:-}
+      GAI_DEVICES: /etc/gai-jobs/devices.toml
       GAI_WORKER_METRICS_PORT: "9102"
     volumes:
       - /run/gai/bao-worker.token:/run/gai/bao-worker.token:ro
+      - ${GAI_JOBS:-/var/lib/gai-jobs}/uploads:/var/lib/gai-jobs/uploads:ro
+      - ${GAI_JOBS:-/var/lib/gai-jobs}/output:/var/lib/gai-jobs/output
+      - ${GAI_JOBS_ETC:-/etc/gai-jobs}/devices.toml:/etc/gai-jobs/devices.toml:ro
+    group_add:
+      - "${GAI_JOBS_GID:-1000}"
     networks: [core, netbox]
     mem_limit: 1g
     cpus: 1.0

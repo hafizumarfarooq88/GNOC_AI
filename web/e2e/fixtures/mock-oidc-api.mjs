@@ -173,6 +173,7 @@ export function startMockOidcApiServer({ distDir, port = 0, portalOrigin } = {})
   let runRateLimited = false;
   let netboxReachable = true;
   let diffTooLarge = false;
+  let busyDeviceLock = null;
   const activeRunStreams = new Map();
   const runSseRequests = new Map();
   let jiraState = {
@@ -470,6 +471,7 @@ export function startMockOidcApiServer({ distDir, port = 0, portalOrigin } = {})
       pathname.startsWith("/api/v1/runs") ||
       pathname.startsWith("/api/v1/artifacts") ||
       pathname.startsWith("/api/v1/devices") ||
+      pathname === "/api/v1/flow-check" ||
       pathname === "/api/v1/search"
     ) {
       const auth = req.headers.authorization || "";
@@ -494,6 +496,251 @@ export function startMockOidcApiServer({ distDir, port = 0, portalOrigin } = {})
         res.writeHead(code, { "Content-Type": "application/json" });
         res.end(JSON.stringify(data));
       };
+
+      const readBodyBuf = () =>
+        new Promise((resolve) => {
+          const chunks = [];
+          req.on("data", (c) => chunks.push(c));
+          req.on("end", () => resolve(Buffer.concat(chunks)));
+        });
+
+      const registerMockRun = ({ kind, actor, title, fcrId = null, deviceId = null, deviceName = null }) => {
+        const runId = crypto.randomUUID();
+        const startedAt = new Date().toISOString();
+        fcrData.runs.set(runId, {
+          id: runId,
+          workflow_id: `script-${runId}`,
+          kind,
+          parent_run_id: null,
+          fcr_id: fcrId,
+          device_id: deviceId,
+          device_name: deviceName,
+          started_at: startedAt,
+          finished_at: startedAt,
+          status: "ok",
+          trigger: "portal",
+          actor,
+          summary: { title, ok: true },
+          collector_run_id: null,
+          recorded: true,
+          steps: [
+            {
+              id: 901,
+              step_no: 1,
+              title,
+              script: kind === "netbox_sync" ? "netbox-devices-sync.py" : "fcr-intake-plan.py",
+              command_line: "mock-worker",
+              started_at: startedAt,
+              finished_at: startedAt,
+              status: "ok",
+              result: { ok: true },
+            },
+          ],
+          artifacts: [],
+        });
+        fcrData.runLines.set(runId, [
+          { seq: 1, step_id: 901, logged_at: startedAt, text: `Started ${title}` },
+          { seq: 2, step_id: 901, logged_at: startedAt, text: "-> OK" },
+        ]);
+        return { run_id: runId, workflow_id: `script-${runId}`, channel: `gai:run:${runId}` };
+      };
+
+      if (pathname === "/api/v1/fcrs/check-duplicate" && req.method === "GET") {
+        if (!perms.has("fcr.submit")) return sendFcrJson(403, { detail: "Missing fcr.submit" });
+        const q = (reqUrl.searchParams.get("gnoc_cr_number") || "").trim().toLowerCase();
+        const match = fcrData.fcrSummaries.find(
+          (f) => f.gnoc_cr_number && f.gnoc_cr_number.toLowerCase() === q,
+        );
+        if (!match) return sendFcrJson(200, { duplicate: false });
+        return sendFcrJson(200, {
+          duplicate: true,
+          existing_fcr_id: match.id,
+          existing_source: match.source,
+          existing_ref: match.fcr_number || match.jira_key || match.gnoc_cr_number,
+          existing_fcr_number: match.fcr_number ?? null,
+          existing_jira_key: match.jira_key ?? null,
+          existing_gnoc_cr_number: match.gnoc_cr_number ?? null,
+        });
+      }
+
+      if (pathname === "/api/v1/fcrs/preview-word" && req.method === "POST") {
+        if (!perms.has("fcr.submit")) return sendFcrJson(403, { detail: "Missing fcr.submit" });
+        void readBodyBuf().then((buf) => {
+          const text = buf.toString("latin1");
+          if (text.includes("vbaProject.bin")) {
+            return sendFcrJson(422, { detail: "Word .docx contains macros (vbaProject.bin) and is refused." });
+          }
+          if (buf.includes(Buffer.from([0x4d, 0x5a, 0x90, 0x00]))) {
+            return sendFcrJson(422, { detail: "Word .docx looks like an executable (PE/Windows executable) and is refused." });
+          }
+          return sendFcrJson(200, {
+            fcr_number: "FCR-9100",
+            summary: "Uploaded Partner API Access",
+            requester: "Platform Team",
+            business_reason: "Prefilled business justification",
+            rule_owner: "Prefilled App Owner",
+            access_until: "2027-09-30",
+            flow_count: 2,
+          });
+        });
+        return;
+      }
+
+      if (pathname === "/api/v1/fcrs/upload" && req.method === "POST") {
+        if (!perms.has("fcr.submit")) return sendFcrJson(403, { detail: "Missing fcr.submit" });
+        void readBodyBuf().then((buf) => {
+          const raw = buf.toString("utf8");
+          if (buf.toString("latin1").includes("vbaProject.bin")) {
+            return sendFcrJson(422, { detail: "Word .docx contains macros (vbaProject.bin) and is refused." });
+          }
+          if (buf.includes(Buffer.from([0x4d, 0x5a, 0x90, 0x00]))) {
+            return sendFcrJson(422, { detail: "File looks like an executable and is refused." });
+          }
+          const getField = (name) => {
+            const m = raw.match(new RegExp(`name="${name}"\\r\\n\\r\\n([\\s\\S]*?)\\r\\n--`));
+            return m ? m[1].trim() : "";
+          };
+          const gnocCr = getField("gnoc_cr_number") || "GNOC-CR-9100";
+          const dup = fcrData.fcrSummaries.find(
+            (f) => f.gnoc_cr_number && f.gnoc_cr_number.toLowerCase() === gnocCr.toLowerCase(),
+          );
+          if (dup) {
+            return sendFcrJson(409, {
+              detail: `GNOC CR '${gnocCr}' already exists as FCR #${dup.id}.`,
+              duplicate: true,
+              existing_fcr_id: dup.id,
+              existing_source: dup.source,
+              existing_gnoc_cr_number: dup.gnoc_cr_number,
+            });
+          }
+          const newId = Math.max(...fcrData.fcrSummaries.map((f) => f.id)) + 1;
+          const sdTicket = getField("sd_ticket") || "SD-9100";
+          const gcrNum = getField("gcr_number") || "GCR-9100";
+          const summary = {
+            id: newId,
+            source: "word_upload",
+            sd_ticket: sdTicket,
+            email_subject: getField("email_subject") || "Approved FCR",
+            gcr_number: gcrNum,
+            gnoc_cr_number: gnocCr,
+            uploaded_by: u.username,
+            fcr_number: `FCR-${9000 + newId}`,
+            summary: getField("business_reason") || "Uploaded partner rule",
+            requester: u.username,
+            status: "received",
+            business_reason: getField("business_reason") || "Uploaded partner rule",
+            rule_owner: getField("rule_owner") || "App Team",
+            access_until: getField("access_until") || null,
+            notes: getField("notes") || null,
+            received_at: new Date().toISOString(),
+            devices: [],
+            sites: [],
+            flow_count: 2,
+            has_running_run: false,
+            active_run_id: null,
+          };
+          fcrData.fcrSummaries.unshift(summary);
+          const started = registerMockRun({
+            kind: "fcr_inbox",
+            actor: u.username,
+            title: `Analyse uploaded FCR #${newId}`,
+            fcrId: newId,
+          });
+          fcrData.fcrDetails.set(newId, {
+            fcr: summary,
+            intents: [],
+            flows_with_verdicts: [],
+            plans: [],
+            runs: [fcrData.runs.get(started.run_id)],
+            attachments: [],
+          });
+          return sendFcrJson(202, { ...started, fcr_id: newId });
+        });
+        return;
+      }
+
+      const analyseMatch = pathname.match(/^\/api\/v1\/fcrs\/(\d+)\/analyse$/);
+      if (analyseMatch && req.method === "POST") {
+        if (!perms.has("fcr.analyse")) return sendFcrJson(403, { detail: "Missing fcr.analyse" });
+        const fcrId = Number(analyseMatch[1]);
+        const detail = fcrData.fcrDetails.get(fcrId);
+        if (!detail) return sendFcrJson(404, { detail: `FCR ${fcrId} not found` });
+        if (busyDeviceLock) {
+          return sendFcrJson(409, {
+            detail: `Cannot re-run analysis: ${busyDeviceLock.deviceName || "device"} is busy (held by ${busyDeviceLock.holder}, run ${busyDeviceLock.runId}).`,
+          });
+        }
+        const started = registerMockRun({
+          kind: "fcr_device",
+          actor: u.username,
+          title: `Re-run analysis FCR #${fcrId}`,
+          fcrId,
+        });
+        return sendFcrJson(202, { ...started, fcr_id: fcrId });
+      }
+
+      const zipMatch = pathname.match(/^\/api\/v1\/fcrs\/(\d+)\/evidence\.zip$/);
+      if (zipMatch && req.method === "GET") {
+        const fcrId = Number(zipMatch[1]);
+        const detail = fcrData.fcrDetails.get(fcrId);
+        if (!detail) return sendFcrJson(404, { detail: `FCR ${fcrId} not found` });
+        const emptyZip = Buffer.from(
+          "UEsFBgAAAAAAAAAAAAAAAAAAAAAAAA==",
+          "base64",
+        );
+        res.writeHead(200, {
+          "Content-Type": "application/zip",
+          "Content-Disposition": `attachment; filename="fcr-${fcrId}-evidence.zip"`,
+          "Content-Length": String(emptyZip.length),
+          "X-Content-Type-Options": "nosniff",
+        });
+        res.end(emptyZip);
+        return;
+      }
+
+      const devSyncMatch = pathname.match(/^\/api\/v1\/devices\/(\d+)\/sync$/);
+      if (devSyncMatch && req.method === "POST") {
+        if (!perms.has("netbox.sync")) return sendFcrJson(403, { detail: "Missing netbox.sync" });
+        const deviceId = Number(devSyncMatch[1]);
+        const dev = fcrData.devices.find((d) => d.id === deviceId);
+        if (!dev) return sendFcrJson(404, { detail: `Device ${deviceId} not found` });
+        if (busyDeviceLock && (!busyDeviceLock.deviceId || busyDeviceLock.deviceId === deviceId)) {
+          return sendFcrJson(409, {
+            detail: `Device '${dev.name}' is busy (held by ${busyDeviceLock.holder}, run ${busyDeviceLock.runId}).`,
+          });
+        }
+        const started = registerMockRun({
+          kind: "netbox_sync",
+          actor: u.username,
+          title: `Sync ${dev.name} with NetBox`,
+          deviceId,
+          deviceName: dev.name,
+        });
+        return sendFcrJson(202, { ...started, device_id: deviceId });
+      }
+
+      if (pathname === "/api/v1/flow-check" && req.method === "POST") {
+        if (!perms.has("flow.check")) return sendFcrJson(403, { detail: "Missing flow.check" });
+        void readBodyBuf().then((buf) => {
+          const payload = JSON.parse(buf.toString("utf8") || "{}");
+          const dev = fcrData.devices.find((d) => d.id === payload.device_id);
+          if (!dev) return sendFcrJson(404, { detail: `Device ${payload.device_id} not found` });
+          if (busyDeviceLock && (!busyDeviceLock.deviceId || busyDeviceLock.deviceId === dev.id)) {
+            return sendFcrJson(409, {
+              detail: `Device '${dev.name}' is busy (held by ${busyDeviceLock.holder}, run ${busyDeviceLock.runId}).`,
+            });
+          }
+          const started = registerMockRun({
+            kind: "fcr_device",
+            actor: u.username,
+            title: `Check flow ${payload.source} -> ${payload.destination} on ${dev.name}`,
+            deviceId: dev.id,
+            deviceName: dev.name,
+          });
+          return sendFcrJson(202, { ...started, device_id: dev.id });
+        });
+        return;
+      }
 
       if (pathname === "/api/v1/fcrs" && req.method === "GET") {
         let rows = [...fcrData.fcrSummaries];
@@ -1293,6 +1540,9 @@ export function startMockOidcApiServer({ distDir, port = 0, portalOrigin } = {})
         setDiffTooLarge(tooLarge) {
           diffTooLarge = Boolean(tooLarge);
         },
+        setBusyDeviceLock(lock) {
+          busyDeviceLock = lock;
+        },
         emitRunLine(runId, text, stepId = 41) {
           const list = fcrData.runLines.get(runId) || [];
           const nextSeq = (list.at(-1)?.seq || 0) + 1;
@@ -1379,6 +1629,7 @@ export function startMockOidcApiServer({ distDir, port = 0, portalOrigin } = {})
           runRateLimited = false;
           netboxReachable = true;
           diffTooLarge = false;
+          busyDeviceLock = null;
           for (const clients of activeRunStreams.values()) {
             for (const clientRes of clients) {
               if (!clientRes.writableEnded) clientRes.end();

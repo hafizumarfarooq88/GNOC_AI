@@ -93,6 +93,7 @@ class FcrIntake(BaseModel):
     business_reason: str | None = None
     rule_owner: str | None = None
     access_until: datetime.date | None = None
+    notes: str | None = None
     received_at: datetime.datetime | None = None
 
     flows: list[FcrFlow] = Field(default_factory=list)
@@ -122,6 +123,7 @@ class FcrIntake(BaseModel):
         "priority",
         "business_reason",
         "rule_owner",
+        "notes",
     )
     @classmethod
     def _strip_optional(cls, value: str | None) -> str | None:
@@ -252,14 +254,14 @@ def accept_intake(conn: psycopg.Connection[Any], intake: FcrIntake) -> FcrIntake
                       source, jira_key, jira_url, sd_ticket, email_subject,
                       gcr_number, gnoc_cr_number, uploaded_by, fcr_number,
                       summary, requester, status, priority,
-                      business_reason, rule_owner, access_until,
+                      business_reason, rule_owner, access_until, notes,
                       received_at, jira_payload
                     )
                     VALUES (
                       %s, %s, %s, %s, %s,
                       %s, %s, %s, %s,
                       %s, %s, %s, %s,
-                      %s, %s, %s,
+                      %s, %s, %s, %s,
                       COALESCE(%s, now()), %s
                     )
                     RETURNING id
@@ -281,6 +283,7 @@ def accept_intake(conn: psycopg.Connection[Any], intake: FcrIntake) -> FcrIntake
                         intake.business_reason,
                         intake.rule_owner,
                         intake.access_until,
+                        intake.notes,
                         intake.received_at,
                         Jsonb(intake.raw_payload) if intake.raw_payload is not None else None,
                     ),

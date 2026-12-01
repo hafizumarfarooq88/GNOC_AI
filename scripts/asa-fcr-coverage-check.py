@@ -22,7 +22,10 @@ Examples:
 from __future__ import annotations
 
 import argparse
+import json
+import os
 import sys
+from pathlib import Path
 
 from gai.asa.cli import now, result, write_json
 from gai.asa.discovery import load
@@ -41,6 +44,10 @@ def main(args: argparse.Namespace) -> RunResult:
     check = check_flow(flow, disc.config, disc.routes, disc.acls)
     if args.output:
         write_json(args.output, {"firewall": disc.name, "host": disc.host, **check.model_dump()})
+        art_file = os.environ.get("GAI_WORKER_ARTIFACTS_FILE", "").strip()
+        if art_file:
+            with Path(art_file).open("a", encoding="utf-8") as fh:
+                fh.write(json.dumps({"kind": "check", "path": str(Path(args.output).resolve())}) + "\n")
     changes = [f"{flow.label()}: {check.verdict}", check.reason]
     if check.ingress_interface:
         changes.append(f"path {check.ingress_interface} -> {check.egress_interface}")

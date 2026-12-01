@@ -254,8 +254,10 @@ docker exec -i gai-restore-netbox-1 /opt/netbox/venv/bin/python /opt/netbox/netb
   "from ipam.models import IPAddress; IPAddress.objects.get_or_create(address='198.51.100.77/32')" >/dev/null
 docker exec gai-restore-netbox-1 sh -c 'mkdir -p /opt/netbox/netbox/media/gai-test && echo "netbox-media-canary-77" > /opt/netbox/netbox/media/gai-test/canary.txt'
 
-# Seed output artefact & record Caddy root CA fingerprint.
+# Seed output artefact, upload attachment canary & record Caddy root CA fingerprint.
 printf 'jobs-output-canary-01\n' > "$GAI_JOBS/output/fcr/canary.txt"
+install -d -m 2770 "$GAI_JOBS/uploads"
+printf 'From: hod@example.com\nSubject: Restore Canary\n\nApproved.\n' > "$GAI_JOBS/uploads/upload-canary-01.eml"
 for _ in $(seq 1 15); do
   docker exec gai-restore-caddy-1 test -s /data/caddy/pki/authorities/local/root.crt 2>/dev/null && break
   docker exec gai-restore-caddy-1 sh -c 'wget -q --no-check-certificate -O /dev/null https://127.0.0.1/ || true'
@@ -326,7 +328,7 @@ rm -rf "$TAMPER_DIR"
 
 echo "=== [G18] Wiping all Docker volumes & host state (simulating fresh target VM) ==="
 compose --profile tools down -v >/dev/null
-rm -rf "$GAI_ETC/openbao-init.json" "$GAI_ETC/pgbackrest-cipher.pass" "$GAI_JOBS/output/fcr/canary.txt"
+rm -rf "$GAI_ETC/openbao-init.json" "$GAI_ETC/pgbackrest-cipher.pass" "$GAI_JOBS/output/fcr/canary.txt" "$GAI_JOBS/uploads/upload-canary-01.eml"
 
 # Initialize fresh OpenBao on the simulated new VM (different keys, simulating fresh install.sh).
 GAI_BOOTSTRAP_OPENBAO=1 compose up -d openbao
@@ -392,5 +394,6 @@ RESTORED_JIRA_TOKEN="$(cred_get_json ticketing-jira-cloud-main | jq -er '.data.d
 POST_CADDY_SHA="$(docker exec gai-restore-caddy-1 sha256sum /data/caddy/pki/authorities/local/root.crt | awk '{print $1}')"
 [[ "$POST_CADDY_SHA" == "$PRE_CADDY_SHA" ]] || die "Caddy root CA changed after restore!"
 grep -q 'jobs-output-canary-01' "$GAI_JOBS/output/fcr/canary.txt" || die "jobs/output canary missing!"
+grep -q 'Restore Canary' "$GAI_JOBS/uploads/upload-canary-01.eml" || die "jobs/uploads canary missing after restore!"
 
 echo "=== [G18] Encrypted backup & restore round-trip gate PASSED cleanly ==="

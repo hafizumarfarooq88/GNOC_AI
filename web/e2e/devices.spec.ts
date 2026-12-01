@@ -68,14 +68,13 @@ test("Firewall page, NetBox interfaces/DMZs, time machine diff with FCR links, N
 
   await expect(page.getByRole("heading", { name: "host-443.example.com" })).toBeVisible();
 
-  // Header fields + NetBox IPAM classes & evidence + unclassified fallback + last sync + disabled Sync now
+  // Header fields + NetBox IPAM classes & evidence + unclassified fallback + last sync + enabled Sync now
   await expect(page.getByText("Server segment (DMZ)").first()).toBeVisible();
   await expect(page.getByText("strong: 4 host(s) in ARP")).toBeVisible();
   await expect(page.getByText("not classified").first()).toBeVisible();
   await expect(page.getByText(/read host-443\.example\.com: 4 interface\(s\)/i)).toBeVisible();
   const syncBtn = page.getByRole("button", { name: /Sync now/i });
-  await expect(syncBtn).toBeDisabled();
-  await expect(page.getByText(/available in a later update/i)).toBeVisible();
+  await expect(syncBtn).toBeEnabled();
 
   // Time Machine diff between fixture before/after snapshots
   const beforeLines = fs.readFileSync(path.join(SNAPSHOTS_ROOT, "host-443-before.cfg"), "utf8").split("\n");

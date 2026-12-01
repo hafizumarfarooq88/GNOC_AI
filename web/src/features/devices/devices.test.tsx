@@ -9,6 +9,7 @@ const mockAuthState = vi.hoisted(() => ({
   username: "alice.engineer",
   permissions: ["portal.read", "fcr.read", "device.read"] as string[],
   apiGet: vi.fn(),
+  apiPost: vi.fn(),
 }));
 
 const mockNavigate = vi.hoisted(() => vi.fn());
@@ -42,6 +43,7 @@ vi.mock("@/auth/AuthProvider", async () => {
       refreshProfile: vi.fn(),
       apiClient: {
         GET: mockAuthState.apiGet,
+        POST: mockAuthState.apiPost,
       },
     }),
   };
@@ -385,7 +387,7 @@ describe("FirewallListPage and FirewallDetailPage", () => {
     expect(await screen.findByRole("heading", { name: "host-443.example.com" })).toBeInTheDocument();
     expect(screen.getByText(/NetBox not reachable/i)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: /Sync now/i })).toBeDisabled();
-    expect(screen.getByText(/available in a later update/i)).toBeInTheDocument();
+    expect(screen.getByText(/Requires netbox\.sync permission/i)).toBeInTheDocument();
 
     // Recent FCR links to /changes/2
     const recentFcrLink = await screen.findByRole("link", { name: /^01234$/i });

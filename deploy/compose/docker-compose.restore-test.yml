@@ -41,11 +41,14 @@ services:
     volumes: !override
       - ${RESTORE_RUN_DIR:?set via ci-restore-test.sh}/run/bao-api-secret-write.token:/run/gai/bao-api-secret-write.token:ro
       - ${RESTORE_RUN_DIR:?set via ci-restore-test.sh}/jobs/output:/var/lib/gai-jobs/output:ro
+      - ${RESTORE_RUN_DIR:?set via ci-restore-test.sh}/jobs/uploads:/var/lib/gai-jobs/uploads
 
   worker:
     image: gai-restore-worker:test
     volumes: !override
       - ${RESTORE_RUN_DIR:?set via ci-restore-test.sh}/run/bao-worker.token:/run/gai/bao-worker.token:ro
+      - ${RESTORE_RUN_DIR:?set via ci-restore-test.sh}/jobs/uploads:/var/lib/gai-jobs/uploads:ro
+      - ${RESTORE_RUN_DIR:?set via ci-restore-test.sh}/jobs/output:/var/lib/gai-jobs/output
 
   gai-recorder:
     image: gai-restore-worker:test

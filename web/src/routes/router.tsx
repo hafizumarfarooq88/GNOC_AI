@@ -52,6 +52,9 @@ const FcrQueuePage = lazy(() =>
 const FcrDetailPage = lazy(() =>
   import("@/features/fcrs/FcrDetailPage").then((m) => ({ default: m.FcrDetailPage })),
 );
+const FcrUploadPage = lazy(() =>
+  import("@/features/actions/FcrUploadPage").then((m) => ({ default: m.FcrUploadPage })),
+);
 const RunConsolePage = lazy(() =>
   import("@/features/runs/RunConsolePage").then((m) => ({ default: m.RunConsolePage })),
 );
@@ -72,6 +75,18 @@ function FcrQueueRouteView() {
       onSelectFcr={(id) => void navigate({ to: `/changes/${id}` })}
       onSelectRun={(runId) => void navigate({ to: `/runs/${runId}` })}
       onSelectDevice={(deviceId) => void navigate({ to: `/firewalls/${deviceId}` })}
+      onUploadFcr={() => void navigate({ to: "/changes/upload" })}
+    />
+  );
+}
+
+function FcrUploadRouteView() {
+  const navigate = useNavigate();
+  return (
+    <FcrUploadPage
+      onBack={() => void navigate({ to: "/changes" })}
+      onRunStarted={(_fcrId, runId) => void navigate({ to: `/runs/${runId}` })}
+      onSelectFcr={(id) => void navigate({ to: `/changes/${id}` })}
     />
   );
 }
@@ -80,10 +95,13 @@ function FcrDetailRouteView() {
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const parts = pathname.split("/").filter(Boolean);
-  const fcrId = Number(parts[parts.length - 1] || "0");
+  if ((parts[0] !== "changes" && parts[0] !== "fcrs") || !parts[1] || !/^\d+$/.test(parts[1])) {
+    return null;
+  }
+  const fcrId = Number(parts[1]);
   return (
     <FcrDetailPage
-      fcrId={Number.isFinite(fcrId) ? fcrId : 0}
+      fcrId={fcrId}
       onBack={() => void navigate({ to: "/changes" })}
       onSelectRun={(runId) => void navigate({ to: `/runs/${runId}` })}
       onSelectDevice={(deviceId) => void navigate({ to: `/firewalls/${deviceId}` })}
@@ -104,11 +122,14 @@ function FirewallDetailRouteView() {
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const parts = pathname.split("/").filter(Boolean);
-  const deviceId = Number(parts[parts.length - 1] || "0");
+  if (parts[0] !== "firewalls" || !parts[1] || !/^\d+$/.test(parts[1])) {
+    return null;
+  }
+  const deviceId = Number(parts[1]);
   return (
     <FirewallDetailPage
       key={deviceId}
-      deviceId={Number.isFinite(deviceId) ? deviceId : 0}
+      deviceId={deviceId}
       onBack={() => void navigate({ to: "/firewalls" })}
       onSelectFcr={(id) => void navigate({ to: `/changes/${id}` })}
       onSelectRun={(runId) => void navigate({ to: `/runs/${runId}` })}
@@ -130,7 +151,10 @@ function RunConsoleRouteView() {
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const parts = pathname.split("/").filter(Boolean);
-  const runId = decodeURIComponent(parts[parts.length - 1] || "");
+  if (parts[0] !== "runs" || !parts[1]) {
+    return null;
+  }
+  const runId = decodeURIComponent(parts[1]);
   return (
     <RunConsolePage
       key={runId}
@@ -396,11 +420,7 @@ const routes = [
   createRoute({
     getParentRoute: () => rootRoute,
     path: "/changes/upload",
-    component: makeComingSoonRoute(
-      "Upload FCR",
-      "Coming in Phase 1 (WP-11)",
-      "Upload Word FCR documents with SD ticket, GCR, and GNOC CR references in Phase 1.",
-    ),
+    component: FcrUploadRouteView,
   }),
   createRoute({
     getParentRoute: () => rootRoute,

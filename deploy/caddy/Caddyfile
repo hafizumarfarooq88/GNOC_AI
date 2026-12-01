@@ -47,6 +47,14 @@ http://{$GAI_PORTAL_HOST}, http://{$GAI_AUTH_HOST}, http://{$GAI_API_HOST}, http
 	}
 	@blocked_metrics path /metrics /metrics/*
 	respond @blocked_metrics 404
+	@fcr_upload path /api/v1/fcrs/upload /api/v1/fcrs/preview-word
+	request_body @fcr_upload {
+		max_size 150MB
+	}
+	@api_default not path /api/v1/fcrs/upload /api/v1/fcrs/preview-word
+	request_body @api_default {
+		max_size 2MB
+	}
 	reverse_proxy api:8000
 }
 

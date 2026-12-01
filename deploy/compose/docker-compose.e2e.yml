@@ -44,6 +44,7 @@ services:
     volumes: !override
       - ${E2E_RUN_DIR:?set via ci-compose-e2e.sh}:/run/gai:ro
       - ${E2E_RUN_DIR:?set via ci-compose-e2e.sh}/empty-logs:/var/lib/gai-jobs/output:ro
+      - ${E2E_RUN_DIR:?set via ci-compose-e2e.sh}/uploads:/var/lib/gai-jobs/uploads
 
   worker:
     image: gai-e2e-worker:local
@@ -52,6 +53,8 @@ services:
       GAI_JIRA_CA_BUNDLE: "/run/gai/jira-ca.crt"
     volumes: !override
       - ${E2E_RUN_DIR:?set via ci-compose-e2e.sh}:/run/gai:ro
+      - ${E2E_RUN_DIR:?set via ci-compose-e2e.sh}/uploads:/var/lib/gai-jobs/uploads:ro
+      - ${E2E_RUN_DIR:?set via ci-compose-e2e.sh}/empty-logs:/var/lib/gai-jobs/output
 
   gai-recorder:
     image: gai-e2e-worker:local

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import argparse
 import importlib.util
+import os
 import re
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
@@ -41,7 +42,8 @@ class AllowedScriptSpec:
     retry_safe: bool
     blocked_flags: frozenset[str] = frozenset({"-h", "--help", "--output"})
     url_flags: frozenset[str] = frozenset({"--netbox-url"})
-    ref_flags: frozenset[str] = frozenset({"--token-ref", "--credential-ref"})
+    ref_flags: frozenset[str] = frozenset({"--token-ref", "--credential-ref", "--enable-ref"})
+    path_flags: frozenset[str] = frozenset()
 
 
 @lru_cache(maxsize=16)
@@ -74,6 +76,41 @@ def _jira_fields_collect_parser() -> argparse.ArgumentParser:
     return _load_script_parser_factory("jira-fields-collect.py")()
 
 
+def _fcr_word_intent_import_parser() -> argparse.ArgumentParser:
+    return _load_script_parser_factory("fcr-word-intent-import.py")()
+
+
+def _fcr_intake_plan_parser() -> argparse.ArgumentParser:
+    return _load_script_parser_factory("fcr-intake-plan.py")()
+
+
+def _fcr_destinations_check_parser() -> argparse.ArgumentParser:
+    return _load_script_parser_factory("fcr-destinations-check.py")()
+
+
+def _fcr_intent_validate_parser() -> argparse.ArgumentParser:
+    return _load_script_parser_factory("fcr-intent-validate.py")()
+
+
+def _run_all_asa_fcr_steps_parser() -> argparse.ArgumentParser:
+    return _load_script_parser_factory("run-all-asa-fcr-steps.py")()
+
+
+def _netbox_devices_sync_parser() -> argparse.ArgumentParser:
+    return _load_script_parser_factory("netbox-devices-sync.py")()
+
+
+def _asa_fcr_coverage_check_parser() -> argparse.ArgumentParser:
+    return _load_script_parser_factory("asa-fcr-coverage-check.py")()
+
+
+def _asa_packet_tracer_validate_parser() -> argparse.ArgumentParser:
+    return _load_script_parser_factory("asa-packet-tracer-validate.py")()
+
+
+_NO_HELP_FLAGS = frozenset({"-h", "--help"})
+
+
 # Immutable code-only allowlist. Never constructed from user input, env vars, or database rows.
 ALLOWED_SCRIPTS: Mapping[str, AllowedScriptSpec] = MappingProxyType(
     {
@@ -92,6 +129,62 @@ ALLOWED_SCRIPTS: Mapping[str, AllowedScriptSpec] = MappingProxyType(
             parser_factory=_jira_fields_collect_parser,
             retry_safe=True,
         ),
+        "fcr-word-intent-import.py": AllowedScriptSpec(
+            filename="fcr-word-intent-import.py",
+            parser_factory=_fcr_word_intent_import_parser,
+            retry_safe=True,
+            blocked_flags=_NO_HELP_FLAGS,
+            path_flags=frozenset({"--input", "--output"}),
+        ),
+        "fcr-intake-plan.py": AllowedScriptSpec(
+            filename="fcr-intake-plan.py",
+            parser_factory=_fcr_intake_plan_parser,
+            retry_safe=True,
+            blocked_flags=_NO_HELP_FLAGS,
+            path_flags=frozenset({"--word-file", "--email-file", "--out-dir", "--inventory"}),
+        ),
+        "fcr-destinations-check.py": AllowedScriptSpec(
+            filename="fcr-destinations-check.py",
+            parser_factory=_fcr_destinations_check_parser,
+            retry_safe=True,
+            blocked_flags=_NO_HELP_FLAGS,
+            path_flags=frozenset({"--input", "--output"}),
+        ),
+        "fcr-intent-validate.py": AllowedScriptSpec(
+            filename="fcr-intent-validate.py",
+            parser_factory=_fcr_intent_validate_parser,
+            retry_safe=True,
+            blocked_flags=_NO_HELP_FLAGS,
+            path_flags=frozenset({"--input"}),
+        ),
+        "run-all-asa-fcr-steps.py": AllowedScriptSpec(
+            filename="run-all-asa-fcr-steps.py",
+            parser_factory=_run_all_asa_fcr_steps_parser,
+            retry_safe=True,
+            blocked_flags=_NO_HELP_FLAGS,
+            path_flags=frozenset({"--fcr-file", "--replay", "--out-dir"}),
+        ),
+        "netbox-devices-sync.py": AllowedScriptSpec(
+            filename="netbox-devices-sync.py",
+            parser_factory=_netbox_devices_sync_parser,
+            retry_safe=True,
+            blocked_flags=_NO_HELP_FLAGS,
+            path_flags=frozenset({"--inventory"}),
+        ),
+        "asa-fcr-coverage-check.py": AllowedScriptSpec(
+            filename="asa-fcr-coverage-check.py",
+            parser_factory=_asa_fcr_coverage_check_parser,
+            retry_safe=True,
+            blocked_flags=_NO_HELP_FLAGS,
+            path_flags=frozenset({"--input", "--output"}),
+        ),
+        "asa-packet-tracer-validate.py": AllowedScriptSpec(
+            filename="asa-packet-tracer-validate.py",
+            parser_factory=_asa_packet_tracer_validate_parser,
+            retry_safe=True,
+            blocked_flags=_NO_HELP_FLAGS,
+            path_flags=frozenset({"--input", "--discovery", "--replay", "--output"}),
+        ),
     }
 )
 
@@ -104,6 +197,50 @@ def validate_run_id(run_id: str) -> str:
             error_type="ScriptArgumentError",
         )
     return run_id
+
+
+def _allowed_path_roots() -> list[Path]:
+    raw = os.environ.get("GAI_WORKER_ALLOWED_ROOTS", "").strip()
+    roots: list[Path] = []
+    if raw:
+        for part in re.split(r"[:,]", raw):
+            part = part.strip()
+            if part:
+                roots.append(Path(part).resolve())
+    else:
+        roots.extend([Path("/var/lib/gai-jobs").resolve(), Path("/etc/gai-jobs").resolve()])
+    for env_var in ("GAI_JOBS", "GAI_RUN_SPOOL_DIR", "GAI_JOBS_ETC"):
+        val = os.environ.get(env_var, "").strip()
+        if val:
+            roots.append(Path(val).resolve())
+    devices_file = os.environ.get("GAI_DEVICES", "").strip()
+    if devices_file:
+        roots.append(Path(devices_file).resolve().parent)
+    return roots
+
+
+def _validate_path_arg(raw_val: str, flag_name: str) -> None:
+    candidate = raw_val
+    if flag_name == "--email-file" and ":" in raw_val and raw_val.split(":", 1)[0].isdigit():
+        candidate = raw_val.split(":", 1)[1]
+    if not candidate or "\x00" in candidate:
+        raise ScriptValidationError(
+            f"Empty or invalid path for {flag_name}",
+            error_type="ScriptArgumentError",
+        )
+    p = Path(candidate)
+    if ".." in p.parts or ".." in candidate:
+        raise ScriptValidationError(
+            f"Path traversal '..' is not allowed for {flag_name}",
+            error_type="ScriptArgumentError",
+        )
+    resolved = p.resolve() if p.is_absolute() else (Path.cwd() / p).resolve()
+    roots = _allowed_path_roots()
+    if not any(resolved == root or resolved.is_relative_to(root) for root in roots):
+        raise ScriptValidationError(
+            f"Path for {flag_name} must be inside allowed GAI directories",
+            error_type="ScriptArgumentError",
+        )
 
 
 def _reject_dangerous_args(raw_args: list[str], spec: AllowedScriptSpec) -> list[str]:
@@ -155,6 +292,9 @@ def _reject_dangerous_args(raw_args: list[str], spec: AllowedScriptSpec) -> list
                 validate_ref(val)
             except SecretError as exc:
                 raise ScriptValidationError(str(exc), error_type="ScriptArgumentError") from None
+        if flag_name in spec.path_flags:
+            val = arg.split("=", 1)[1] if "=" in arg else (raw_args[i + 1] if i + 1 < len(raw_args) else "")
+            _validate_path_arg(val, flag_name)
         cleaned.append(arg)
         i += 1
     return cleaned

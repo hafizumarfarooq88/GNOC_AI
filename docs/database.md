@@ -137,3 +137,4 @@ GAI_TEST_DATABASE_URL=postgresql+psycopg://... pytest -q ../tests/db
 
 - **Downgrading below 0008** is refused while any FCR has no Jira key (a Word or inbox intake), instead
   of deleting those rows. Restore a pre-upgrade backup instead.
+- **Migration 0011 (`0011_actions_and_email_meta.py`):** adds `gai.fcrs.notes`, creates `gai.fcr_attachment_metadata` (sender/sent_at/subject extracted by `gai-worker`), grants `SELECT` on `fcr_attachment_metadata` to `gai_api`, and grants `gai_worker` least-privilege access to read stored intakes and record analysis verdicts/metadata.

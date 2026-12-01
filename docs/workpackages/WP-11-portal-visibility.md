@@ -224,7 +224,7 @@ change shows exactly the changed lines.
 
 ## T7 — Read-only actions (Antigravity)
 
-**Files:** `gai/api/routes/actions.py`, `web/src/features/actions/`.
+**Files:** `db/migrations/versions/0011_actions_and_email_meta.py`, `gai/fcr/` (`intake.py`, `upload_check.py`, `email_meta.py`), `gai/worker/` (`models.py`, `allowlist.py`, `activities.py`), `gai/steps.py`, `scripts/` (`fcr-intake-plan.py`, `asa-fcr-coverage-check.py`, `netbox-devices-sync.py`), `gai/api/` (`app.py`, `read_store.py`, `routes/__init__.py`, `routes/fcrs.py`, `routes/actions.py`), `deploy/` (`caddy/Caddyfile`, `compose/docker-compose.yml`, `compose/docker-compose.e2e.yml`, `compose/docker-compose.restore-test.yml`, `lib.sh`), `install.sh`, `tools/qa/` (`ci-compose-e2e.sh`, `ci-restore-test.sh`), `web/src/features/actions/`, `web/src/features/fcrs/`, `web/src/features/devices/`, `web/src/routes/router.tsx`, `web/src/auth/rbac.ts`, `web/e2e/actions.spec.ts`, `tests/` (`unit/test_upload_and_email_meta.py`, `db/test_actions_db.py`, `db/test_api_role.py`, `db/test_worker_role.py`, `api/test_actions_api.py`, `worker/test_actions_scripts.py`), `docs/how-to/08-operate-the-portal.md`, `docs/scripts/README.md`.
 
 - **Upload an approved FCR** (form, decided 2026-11-15): the Word FCR (.docx, required); the **SD
   ticket** (Jira SM key), the **email subject** of the approval thread, the **GCR ticket number** and

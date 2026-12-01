@@ -610,6 +610,10 @@ ntc-templates==9.4.0 \
     --hash=sha256:4c2301c669889f128507418543ee7d401719c31490656902880e09c0b57fbc14 \
     --hash=sha256:8f620c25de1b4d07fc4ff555eada639d27855ef51833154f7a75aaeab89a7785
     # via netmiko
+olefile==0.47 \
+    --hash=sha256:543c7da2a7adadf21214938bb79c83ea12b473a4b6ee4ad4bf854e7715e13d1f \
+    --hash=sha256:599383381a0bf3dfbd932ca0ca6515acd174ed48870cbf7fee123d698c192c1c
+    # via -r deploy/worker/requirements.in
 packaging==26.4 \
     --hash=sha256:81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2 \
     --hash=sha256:c4b671c41ddb9bf26e543c37723610d28fb6bf7affc4da17cf048d419d2c062a
@@ -884,6 +888,10 @@ pynacl==1.6.2 \
 pynetbox==7.9.0 \
     --hash=sha256:a50e5caa07df1795a9706e5262a864cf371ae63592585191c1ad361d42695d8b \
     --hash=sha256:f0bc3c07f71ae9d564f14b37111fc749084601ed98d5c3c1ec8e94a08810892f
+    # via -r deploy/worker/requirements.in
+pypdf==7.2.0 \
+    --hash=sha256:5edb9b033dd55cecead9303370e6854c1a3b979669bde1c46024cde0228405b1 \
+    --hash=sha256:b2c637b6f0be3def1f762fd8be20118736bafdffc75badab80db003d7a9ed110
     # via -r deploy/worker/requirements.in
 pyserial==3.5 \
     --hash=sha256:3c77e014170dfffbd816e6ffc205e9842efb10be9f58ec16d3e8675b4925cddb \

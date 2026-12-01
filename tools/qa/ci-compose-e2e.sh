@@ -62,8 +62,9 @@ wait_healthy() {
 
 echo "=== [E2E] Preparing isolated run dir $E2E_RUN_DIR ==="
 chmod 755 "$E2E_RUN_DIR"
-mkdir -p "$E2E_RUN_DIR/custom-tls" "$E2E_RUN_DIR/empty-logs" "$E2E_RUN_DIR/metrics" \
+mkdir -p "$E2E_RUN_DIR/custom-tls" "$E2E_RUN_DIR/empty-logs" "$E2E_RUN_DIR/uploads" "$E2E_RUN_DIR/metrics" \
   "$E2E_RUN_DIR/pgbackrest-conf" "$E2E_RUN_DIR/pgbackrest-repo"
+chmod 777 "$E2E_RUN_DIR/uploads" "$E2E_RUN_DIR/empty-logs"
 touch "$E2E_RUN_DIR/pgbackrest-conf/disabled"
 chmod 755 "$E2E_RUN_DIR/pgbackrest-conf" "$E2E_RUN_DIR/pgbackrest-repo"
 chmod 644 "$E2E_RUN_DIR/pgbackrest-conf/disabled"
