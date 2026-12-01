@@ -23,6 +23,8 @@ from gai.api.snapshot_diff import (
     read_verified_snapshot_text,
 )
 from gai.config import get_settings
+from gai.fcr.intake import FcrIntake, FcrIntakeResult
+from gai.fcr.intake import accept_intake as db_accept_intake
 
 FcrSortOrder = Literal[
     "received_at_desc",
@@ -56,6 +58,7 @@ class FcrSummary(BaseModel):
     business_reason: str | None = None
     rule_owner: str | None = None
     access_until: datetime.date | None = None
+    notes: str | None = None
     received_at: datetime.datetime
     closed_at: datetime.datetime | None = None
     devices: list[str] = Field(default_factory=list)
@@ -77,6 +80,16 @@ class FcrListPage(BaseModel):
     offset: int
 
 
+class AttachmentEmailMetadata(BaseModel):
+    """Sender/date/subject extracted in the worker for an uploaded approval email."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    sender: str | None = None
+    sent_at: str | None = None
+    subject: str | None = None
+
+
 class FcrAttachmentMeta(BaseModel):
     """Non-filesystem attachment metadata exposed by FCR detail."""
 
@@ -90,6 +103,34 @@ class FcrAttachmentMeta(BaseModel):
     sha256: str
     uploaded_by: str
     uploaded_at: datetime.datetime
+    email_metadata: AttachmentEmailMetadata | None = None
+
+
+class DuplicateCheckResult(BaseModel):
+    """Result of a live GNOC CR duplicate check."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    duplicate: bool
+    existing_fcr_id: int | None = None
+    existing_source: str | None = None
+    existing_ref: str | None = None
+    existing_fcr_number: str | None = None
+    existing_jira_key: str | None = None
+    existing_gnoc_cr_number: str | None = None
+
+
+class ActiveLockInfo(BaseModel):
+    """Describes who holds an active job lock on a device or FCR."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    device_id: int | None = None
+    device_name: str | None = None
+    run_id: str
+    holder: str
+    kind: str
+    started_at: datetime.datetime | None = None
 
 
 class StoredAttachmentRecord(FcrAttachmentMeta):
@@ -368,6 +409,19 @@ class ReadStoreProtocol(Protocol):
     ) -> SnapshotDiffData | None: ...
 
     def search(self, query: str, *, limit: int = 25) -> list[SearchHit]: ...
+    def check_duplicate_gnoc_cr(self, gnoc_cr_number: str) -> DuplicateCheckResult: ...
+    def get_active_device_lock(
+        self,
+        device_id: int | None,
+        *,
+        device_name: str | None = None,
+        include_global_sync: bool = False,
+    ) -> ActiveLockInfo | None: ...
+    def get_active_fcr_lock(self, fcr_id: int) -> ActiveLockInfo | None: ...
+    def get_device_by_id(self, device_id: int) -> DeviceSummary | None: ...
+    def get_latest_fcr_artifacts(self, fcr_id: int) -> tuple[str | None, list[ArtifactRecord]]: ...
+    def get_fcr_attachments_for_zip(self, fcr_id: int) -> list[StoredAttachmentRecord]: ...
+    def accept_intake(self, intake: FcrIntake) -> FcrIntakeResult: ...
 
 
 _COUNT_CAP = 10_000
@@ -603,7 +657,7 @@ class PostgresReadStore:
                 SELECT f.id, f.source, f.jira_key, f.jira_url, f.sd_ticket, f.email_subject,
                        f.gcr_number, f.gnoc_cr_number, f.uploaded_by, f.fcr_number,
                        f.summary, f.requester, f.status, f.priority, f.business_reason,
-                       f.rule_owner, f.access_until, f.received_at, f.closed_at
+                       f.rule_owner, f.access_until, f.notes, f.received_at, f.closed_at
                   FROM gai.fcrs f
                  WHERE {where}
                  ORDER BY {order}
@@ -679,8 +733,9 @@ class PostgresReadStore:
                 business_reason=r[14],
                 rule_owner=r[15],
                 access_until=r[16],
-                received_at=r[17],
-                closed_at=r[18],
+                notes=r[17],
+                received_at=r[18],
+                closed_at=r[19],
                 devices=sorted(devs_by_fcr[int(r[0])]),
                 sites=sorted(sites_by_fcr[int(r[0])]),
                 flow_count=flows_by_fcr[int(r[0])],
@@ -698,7 +753,7 @@ class PostgresReadStore:
                 SELECT id, source, jira_key, jira_url, sd_ticket, email_subject,
                        gcr_number, gnoc_cr_number, uploaded_by, fcr_number,
                        summary, requester, status, priority, business_reason,
-                       rule_owner, access_until, received_at, closed_at
+                       rule_owner, access_until, notes, received_at, closed_at
                   FROM gai.fcrs
                  WHERE id = %s
                 """,
@@ -751,10 +806,12 @@ class PostgresReadStore:
             ).fetchall()
             att_rows = conn.execute(
                 """
-                SELECT id, kind, original_name, media_type, size, sha256, uploaded_by, uploaded_at
-                  FROM gai.fcr_attachments
-                 WHERE fcr_id = %s
-                 ORDER BY id ASC
+                SELECT a.id, a.kind, a.original_name, a.media_type, a.size, a.sha256,
+                       a.uploaded_by, a.uploaded_at, m.sender, m.sent_at, m.subject
+                  FROM gai.fcr_attachments a
+                  LEFT JOIN gai.fcr_attachment_metadata m ON m.attachment_id = a.id
+                 WHERE a.fcr_id = %s
+                 ORDER BY a.id ASC
                 """,
                 (fcr_id,),
             ).fetchall()
@@ -836,6 +893,11 @@ class PostgresReadStore:
                 sha256=str(r[5]),
                 uploaded_by=str(r[6]),
                 uploaded_at=r[7],
+                email_metadata=(
+                    AttachmentEmailMetadata(sender=r[8], sent_at=r[9], subject=r[10])
+                    if (r[8] is not None or r[9] is not None or r[10] is not None)
+                    else None
+                ),
             )
             for r in att_rows
         ]
@@ -858,8 +920,9 @@ class PostgresReadStore:
             business_reason=row[14],
             rule_owner=row[15],
             access_until=row[16],
-            received_at=row[17],
-            closed_at=row[18],
+            notes=row[17],
+            received_at=row[18],
+            closed_at=row[19],
             devices=dev_names,
             sites=dev_sites,
             flow_count=len(raw_flows),
@@ -1385,26 +1448,22 @@ class PostgresReadStore:
         seen: set[tuple[str, str]] = set()
 
         with self._conn() as conn:
-            # 1. Indexed FCR ticket / CR / summary / requester match (fcrs_search_trgm_idx).
-            fcr_rows = conn.execute(
+            # 0. Exact lookup across indexed columns (sd_ticket, gcr_number, gnoc_cr_number, jira_key).
+            variants = list(dict.fromkeys([clean, clean.upper(), clean.lower()]))
+            exact_rows = conn.execute(
                 """
                 SELECT id, fcr_number, jira_key, sd_ticket, gcr_number, gnoc_cr_number, summary, source
                   FROM gai.fcrs
-                 WHERE (
-                   coalesce(fcr_number, '') || ' ' ||
-                   coalesce(jira_key, '') || ' ' ||
-                   coalesce(sd_ticket, '') || ' ' ||
-                   coalesce(gcr_number, '') || ' ' ||
-                   coalesce(gnoc_cr_number, '') || ' ' ||
-                   coalesce(summary, '') || ' ' ||
-                   coalesce(requester, '')
-                 ) ILIKE %s
-                 ORDER BY received_at DESC, id DESC
+                 WHERE fcr_number = ANY(%s)
+                    OR jira_key = ANY(%s)
+                    OR sd_ticket = ANY(%s)
+                    OR gcr_number = ANY(%s)
+                    OR gnoc_cr_number = ANY(%s)
                  LIMIT %s
                 """,
-                (like_pat, limit),
+                (variants, variants, variants, variants, variants, limit),
             ).fetchall()
-            for r in fcr_rows:
+            for r in exact_rows:
                 key = ("fcr", str(r[0]))
                 if key in seen:
                     continue
@@ -1419,6 +1478,42 @@ class PostgresReadStore:
                         source=str(r[7]),
                     )
                 )
+
+            # 1. Indexed FCR ticket / CR / summary / requester match (fcrs_search_trgm_idx).
+            if len(hits) < limit:
+                fcr_rows = conn.execute(
+                    """
+                    SELECT id, fcr_number, jira_key, sd_ticket, gcr_number, gnoc_cr_number, summary, source
+                      FROM gai.fcrs
+                     WHERE (
+                       coalesce(fcr_number, '') || ' ' ||
+                       coalesce(jira_key, '') || ' ' ||
+                       coalesce(sd_ticket, '') || ' ' ||
+                       coalesce(gcr_number, '') || ' ' ||
+                       coalesce(gnoc_cr_number, '') || ' ' ||
+                       coalesce(summary, '') || ' ' ||
+                       coalesce(requester, '')
+                     ) ILIKE %s
+                     ORDER BY received_at DESC, id DESC
+                     LIMIT %s
+                    """,
+                    (like_pat, limit - len(hits)),
+                ).fetchall()
+                for r in fcr_rows:
+                    key = ("fcr", str(r[0]))
+                    if key in seen:
+                        continue
+                    seen.add(key)
+                    title = r[1] or r[2] or r[4] or r[5] or f"FCR-{r[0]}"
+                    hits.append(
+                        SearchHit(
+                            kind="fcr",
+                            id=str(r[0]),
+                            title=str(title),
+                            subtitle=str(r[6] or ""),
+                            source=str(r[7]),
+                        )
+                    )
 
             # 2. Devices match.
             if len(hits) < limit:
@@ -1506,3 +1601,195 @@ class PostgresReadStore:
                         )
 
         return hits[:limit]
+
+    def check_duplicate_gnoc_cr(self, gnoc_cr_number: str) -> DuplicateCheckResult:
+        clean = gnoc_cr_number.strip()
+        if not clean:
+            return DuplicateCheckResult(duplicate=False)
+        variants = list(dict.fromkeys([clean, clean.upper(), clean.lower()]))
+        with self._conn() as conn:
+            row = conn.execute(
+                """
+                SELECT id, source, jira_key, gnoc_cr_number, fcr_number
+                  FROM gai.fcrs
+                 WHERE gnoc_cr_number = ANY(%s)
+                 LIMIT 1
+                """,
+                (variants,),
+            ).fetchone()
+        if row is None:
+            return DuplicateCheckResult(duplicate=False)
+        return DuplicateCheckResult(
+            duplicate=True,
+            existing_fcr_id=int(row[0]),
+            existing_source=str(row[1]),
+            existing_ref=str(row[4] or row[2] or row[3] or f"FCR-{row[0]}"),
+            existing_jira_key=str(row[2]) if row[2] is not None else None,
+            existing_gnoc_cr_number=str(row[3]) if row[3] is not None else None,
+            existing_fcr_number=str(row[4]) if row[4] is not None else None,
+        )
+
+    def get_active_device_lock(
+        self,
+        device_id: int | None,
+        *,
+        device_name: str | None = None,
+        include_global_sync: bool = False,
+    ) -> ActiveLockInfo | None:
+        with self._conn() as conn:
+            row = conn.execute(
+                """
+                SELECT r.device_id, d.name, r.id::text, r.actor, r.kind, r.started_at
+                  FROM gai.runs r
+                  LEFT JOIN gai.devices d ON d.id = r.device_id
+                 WHERE r.status = 'running'
+                   AND (
+                     (%s::bigint IS NOT NULL AND r.device_id = %s::bigint)
+                     OR (%s::text IS NOT NULL AND d.name = %s::text)
+                     OR (%s::boolean AND r.kind = 'netbox_sync')
+                   )
+                 ORDER BY r.started_at DESC, r.id DESC
+                 LIMIT 1
+                """,
+                (device_id, device_id, device_name, device_name, include_global_sync),
+            ).fetchone()
+        if row is None:
+            return None
+        return ActiveLockInfo(
+            device_id=int(row[0]) if row[0] is not None else None,
+            device_name=str(row[1]) if row[1] is not None else None,
+            run_id=str(row[2]),
+            holder=str(row[3]),
+            kind=str(row[4]),
+            started_at=row[5],
+        )
+
+    def get_active_fcr_lock(self, fcr_id: int) -> ActiveLockInfo | None:
+        with self._conn() as conn:
+            row = conn.execute(
+                """
+                SELECT r.device_id, d.name, r.id::text, r.actor, r.kind, r.started_at
+                  FROM gai.runs r
+                  LEFT JOIN gai.devices d ON d.id = r.device_id
+                 WHERE r.status = 'running'
+                   AND (
+                     r.fcr_id = %s
+                     OR r.device_id IN (
+                       SELECT DISTINCT cr.device_id FROM gai.coverage_results cr WHERE cr.fcr_id = %s
+                     )
+                   )
+                 ORDER BY r.started_at DESC, r.id DESC
+                 LIMIT 1
+                """,
+                (fcr_id, fcr_id),
+            ).fetchone()
+        if row is None:
+            return None
+        return ActiveLockInfo(
+            device_id=int(row[0]) if row[0] is not None else None,
+            device_name=str(row[1]) if row[1] is not None else None,
+            run_id=str(row[2]),
+            holder=str(row[3]),
+            kind=str(row[4]),
+            started_at=row[5],
+        )
+
+    def get_device_by_id(self, device_id: int) -> DeviceSummary | None:
+        with self._conn() as conn:
+            row = conn.execute(
+                """
+                SELECT d.id, d.name, d.platform, d.role, d.mgmt_host, d.manager_id, m.name,
+                       d.ha_mode, d.netbox_id, d.enabled, dl.status, dl.capabilities, d.last_collected_at
+                  FROM gai.devices d
+                  LEFT JOIN gai.managers m ON m.id = d.manager_id
+                  LEFT JOIN gai.device_license_current dl ON dl.device_id = d.id
+                 WHERE d.id = %s
+                """,
+                (device_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        return DeviceSummary(
+            id=int(row[0]),
+            name=str(row[1]),
+            platform=str(row[2]),
+            role=row[3],
+            mgmt_host=row[4],
+            manager_id=row[5],
+            manager_name=row[6],
+            ha_mode=row[7],
+            netbox_id=row[8],
+            enabled=bool(row[9]),
+            smart_status=row[10],
+            capabilities=list(row[11] or []),
+            last_collected_at=row[12],
+        )
+
+    def get_latest_fcr_artifacts(self, fcr_id: int) -> tuple[str | None, list[ArtifactRecord]]:
+        with self._conn() as conn:
+            run_row = conn.execute(
+                """
+                SELECT id::text
+                  FROM gai.runs
+                 WHERE fcr_id = %s
+                 ORDER BY started_at DESC, id DESC
+                 LIMIT 1
+                """,
+                (fcr_id,),
+            ).fetchone()
+            if run_row is None:
+                return None, []
+            latest_run_id = str(run_row[0])
+            art_rows = conn.execute(
+                """
+                SELECT id, run_id::text, kind, path, sha256, size, created_at
+                  FROM gai.artifacts
+                 WHERE run_id = %s::uuid
+                 ORDER BY id ASC
+                """,
+                (latest_run_id,),
+            ).fetchall()
+        return latest_run_id, [
+            ArtifactRecord(
+                id=int(a[0]),
+                run_id=str(a[1]),
+                kind=str(a[2]),
+                path=str(a[3]),
+                sha256=str(a[4]),
+                size=int(a[5]),
+                created_at=a[6],
+            )
+            for a in art_rows
+        ]
+
+    def get_fcr_attachments_for_zip(self, fcr_id: int) -> list[StoredAttachmentRecord]:
+        with self._conn() as conn:
+            rows = conn.execute(
+                """
+                SELECT id, fcr_id, kind, original_name, stored_name::text,
+                       media_type, size, sha256, uploaded_by, uploaded_at
+                  FROM gai.fcr_attachments
+                 WHERE fcr_id = %s
+                 ORDER BY id ASC
+                """,
+                (fcr_id,),
+            ).fetchall()
+        return [
+            StoredAttachmentRecord(
+                id=int(r[0]),
+                fcr_id=int(r[1]),
+                kind=str(r[2]),  # type: ignore[arg-type]
+                original_name=str(r[3]),
+                stored_name=str(r[4]),
+                media_type=str(r[5]),
+                size=int(r[6]),
+                sha256=str(r[7]),
+                uploaded_by=str(r[8]),
+                uploaded_at=r[9],
+            )
+            for r in rows
+        ]
+
+    def accept_intake(self, intake: FcrIntake) -> FcrIntakeResult:
+        with self._conn() as conn:
+            return db_accept_intake(conn, intake)

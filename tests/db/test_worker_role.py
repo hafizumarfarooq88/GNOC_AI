@@ -38,6 +38,7 @@ EXPECTED_GAI_WORKER_TABLE_PRIVILEGES: dict[str, frozenset[str]] = {
     "fcrs": frozenset(),
     "fcr_intents": frozenset(),
     "fcr_attachments": frozenset(),
+    "fcr_attachment_metadata": frozenset({"SELECT", "INSERT", "UPDATE"}),
     "coverage_results": frozenset(),
     "plans": frozenset(),
     "plan_changes": frozenset(),

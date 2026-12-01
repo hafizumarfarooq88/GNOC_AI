@@ -165,6 +165,21 @@ export async function downloadFcrAttachmentBlob(
   return data;
 }
 
+export async function downloadFcrEvidenceZipBlob(
+  client: GaiApiClient,
+  fcrId: number,
+): Promise<Blob> {
+  const { data, error, response } = await client.GET("/api/v1/fcrs/{fcr_id}/evidence.zip", {
+    params: { path: { fcr_id: fcrId } },
+    parseAs: "blob",
+  });
+  if (!response.ok || !(data instanceof Blob)) {
+    const msg = await parseDownloadError(response, error);
+    throw new IntegrityDownloadError(msg, response.status);
+  }
+  return data;
+}
+
 export function triggerBrowserDownload(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");

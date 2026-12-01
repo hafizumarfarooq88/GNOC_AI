@@ -27,6 +27,10 @@ class ScriptRunInput(BaseModel):
     title: str | None = None
     dry_run: bool = False
     actor: str = "system"
+    kind: Literal["fcr_inbox", "fcr_device", "netbox_sync", "script"] = "script"
+    fcr_id: int | None = None
+    device_id: int | None = None
+    lock_device: str | None = None
     heartbeat_timeout_seconds: int = Field(default=20, ge=2, le=600)
 
 

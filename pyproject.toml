@@ -31,6 +31,10 @@ dependencies = [
     "valkey==6.2.0",
     # Prometheus metrics exposition (WP-10 T5): Apache-2.0
     "prometheus-client==0.26.0",
+    # Multipart uploads & email metadata extraction (WP-11 T7): Apache-2.0, BSD, BSD-3-Clause
+    "python-multipart==0.0.34",
+    "olefile==0.47",
+    "pypdf==7.2.0",
 ]
 
 [project.optional-dependencies]

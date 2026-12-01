@@ -319,9 +319,10 @@ identity key (`gai-backup.key`) offline off the VM.
   `temporal`, `temporal_visibility`), OpenBao Raft snapshot (`openbao-snapshot.snap.age`),
   `/etc/gai/openbao-init.json` (`openbao-init.json.age` in automatic-unseal mode only),
   pgBackRest WAL cipher passphrase (`pgbackrest-cipher.pass.age`), standalone Keycloak `gai` realm
-  export with users/credentials (`keycloak-gai-realm.json.age`), `/var/lib/gai-jobs/output`,
-  `caddy-data` (internal Root CA and certs), `netbox-media`, `netbox-reports`, `netbox-scripts`,
-  and `/etc/gai/gai.env`.
+  export with users/credentials (`keycloak-gai-realm.json.age`), `/var/lib/gai-jobs/output`
+  (`gai-jobs-output.tgz.age`), `/var/lib/gai-jobs/uploads` (`gai-jobs-uploads.tgz.age` — uploaded
+  Word FCRs and approval emails), `caddy-data` (internal Root CA and certs), `netbox-media`,
+  `netbox-reports`, `netbox-scripts`, and `/etc/gai/gai.env`.
 - **Intentional exclusions (not backed up):**
   - `prometheus-data`, `loki-data`, `grafana-data`: telemetry storage; dashboards, datasources, and
     alert rules are provisioned automatically from the repository.
@@ -357,8 +358,9 @@ sudo gaictl backup
 ```
 
 - **Purpose:** takes an encrypted `pgBackRest` full base backup, OpenBao Raft snapshot, Keycloak realm
-  export, NetBox persistent volumes, `/var/lib/gai-jobs/output`, and `caddy-data` into
-  `/var/lib/gai/backups/snapshots/<timestamp>/`, prunes expired backups, and updates `/var/lib/gai-jobs/metrics/backup.prom`.
+  export, NetBox persistent volumes, `/var/lib/gai-jobs/output`, `/var/lib/gai-jobs/uploads`, and
+  `caddy-data` into `/var/lib/gai/backups/snapshots/<timestamp>/`, prunes expired backups, and updates
+  `/var/lib/gai-jobs/metrics/backup.prom`.
 - **Expected:** `[ OK ] Encrypted backup complete: /var/lib/gai/backups/snapshots/<timestamp> (pgBackRest label: ...)`.
 - **If it fails:** confirm `GAI_BACKUP_AGE_RECIPIENT` is set in `/etc/gai/gai.env`, OpenBao is unsealed, and disk space is free under `/var/lib/gai/backups/` (`df -h /var/lib/gai/backups`). To rotate the symmetric WAL passphrase, run `sudo gaictl backup --rotate-wal-key` (to rotate the `age` recipient, update `GAI_BACKUP_AGE_RECIPIENT` in `gai.env` and run `sudo gaictl backup`).
 
@@ -713,7 +715,7 @@ sudo gaictl run-history-import
 - **Entry points:** open **Devices -> Firewalls** (`/firewalls`) or click any firewall name on the FCR queue (`/changes`) or FCR page (`/changes/<id>`) to open `/firewalls/<device_id>`.
 - **Firewall header:** displays the device name, platform (`asa` or `ftd`), NetBox site, manager (or `Standalone / Direct`), HA mode, enabled state, and last collection timestamp.
 - **Interfaces & DMZs (NetBox):** lists each interface, its connected prefix, VLAN, and the IPAM class with evidence written by `netbox-ipam-sync.py` (for example `Server segment (DMZ)` with `strong: 4 host(s) in ARP`). Prefixes without an IPAM classification comment show `not classified` (GAI never guesses). If NetBox is unreachable, a plain banner explains why while the rest of the page stays usable.
-- **Last NetBox sync & Recent FCRs:** shows the timestamp, `ok`/`failed`/`partial` status, and summary of the latest `netbox_sync` run (linking to its run console), a disabled **Sync now** button (`available in a later update` until WP-11 T7), and the firewall's recent FCRs linking to `/changes/<fcr_id>`.
+- **Last NetBox sync & Recent FCRs:** shows the timestamp, `ok`/`failed`/`partial` status, and summary of the latest `netbox_sync` run (linking to its run console), interactive **Sync now** (`netbox.sync`) and **Check one flow** (`flow.check`) actions that run read-only through the worker, and the firewall's recent FCRs linking to `/changes/<fcr_id>`.
 
 ### N2. Using the Configuration Time Machine and reading FCR links
 
@@ -727,3 +729,36 @@ sudo gaictl run-history-import
 - **What to do if you see HTTP 413:**
   1. Confirm the snapshot file under `/var/lib/gai/snapshots` is a valid firewall configuration and not an unexpected log or capture (`ls -lh /var/lib/gai/snapshots`).
   2. If your legitimate ASA/FTD running-config exceeds 5 MB, set `GAI_API_SNAPSHOT_DIFF_MAX_BYTES` in `/etc/gai/gai.env` (for example `10485760` for 10 MB) and restart the API (`sudo gaictl restart api`), or compare the raw files directly on the host with `diff -u`.
+
+---
+
+## Part O: Read-Only Portal Actions, Uploads & Evidence Bundles (WP-11 T7)
+
+Every action triggered from the portal is **read-only with respect to firewall configuration** (never deploys or enters config mode on any firewall) and runs only allowlisted scripts in `scripts/` inside the Temporal worker (`gai-worker`) with per-device locking and PostgreSQL `audit_log` recording.
+
+### O1. Action reference and required permissions
+
+| Action | Portal location | Script run by worker | Required permission (roles) | What it does |
+| --- | --- | --- | --- | --- |
+| **Upload Approved FCR** | **Changes -> FCRs -> Upload FCR** (`/changes/upload`) | `fcr-intake-plan.py --fcr-id <id> --word-file ... --email-file ...` (calls `fcr-word-intent-import.py`, `fcr-destinations-check.py`, `fcr-intent-validate.py`, `netbox-ip-address-check.py`, `run-all-asa-fcr-steps.py`) | `fcr.submit` (`gai-engineer`+) | Validates Word `.docx` (<= 10 MB, no macros or external links) and 1+ approval emails (`.msg`/`.eml`/`.pdf`, each <= 25 MB), records intake via `gai.fcr.intake`, extracts email sender/date/subject in worker, starts analysis, and opens `/runs/<run_id>` |
+| **Re-run analysis** | FCR page (`/changes/<id>`) **Re-run analysis** button | `fcr-intake-plan.py --fcr-id <id>` | `fcr.analyse` (`gai-engineer`+) | Re-reads stored intake from `gai.fcr_intents` (identical path for Word upload, inbox, and Jira sources), re-runs read-only analysis, and opens `/runs/<run_id>` |
+| **NetBox Sync Now** | Firewall page (`/firewalls/<id>`) **Sync now** button | `netbox-devices-sync.py --device <name>` | `netbox.sync` (`gai-engineer`+) | Collects read-only firewall interfaces/routes and updates NetBox IPAM under per-device advisory lock; opens `/runs/<run_id>` |
+| **Check one flow** | Firewall page (`/firewalls/<id>`) **Check one flow** button | `asa-fcr-coverage-check.py --input <disc> --src ... --dst ... --proto ... --port ...` | `flow.check` (`gai-engineer`+) | Checks one `(source, destination, service)` flow against the firewall's latest collected discovery JSON (no SSH or firewall change); opens `/runs/<run_id>` |
+| **Download all (.zip)** | FCR page (`/changes/<id>`) **Download all (.zip)** button | *(API streamed response)* | `fcr.read` (all authenticated roles with portal read) | Streams verified latest-run artifacts + uploaded Word/email attachments + `manifest.json` (SHA-256, size, run, created) + `references.txt` without temp files larger than one file at a time; audited as `fcr_evidence_zip` |
+
+### O2. What refusal messages mean and what to do
+
+- **`Word .docx '...' contains macros (vbaProject.bin) and is refused` / `contains external relationship reference` / `looks like an executable` (`HTTP 422`):**
+  - Save the FCR cleanly in Microsoft Word as standard macro-free `.docx` without linked external templates, and upload the new file. Never rename non-`.docx` executables or legacy `.doc` files.
+- **`exceeds the 10 MB maximum upload size` / `exceeds the 25 MB maximum upload size` (`HTTP 413` or Caddy `413`):**
+  - Both Caddy (`150 MB` request limit on `/api/v1/fcrs/upload` & `preview-word`; `2 MB` on regular API calls) and the API enforce file limits (`Word <= 10 MB`, `each email <= 25 MB`). Trim embedded uncompressed screenshots from the Word document or split oversized email threads before re-uploading.
+- **`Duplicate GNOC CR ... already exists as FCR #<id>` (`HTTP 409`):**
+  - Click **Open existing FCR #<id>** in the banner. Use **Re-run analysis** on that existing FCR if you want updated verdicts instead of creating a duplicate ticket.
+- **`Device '<name>' is busy (held by <user>, run <id>)` (`HTTP 409`):**
+  - Another sync, analysis, or flow check is currently holding the per-device lock on `<name>`. Open `/runs/<id>` to monitor progress and retry once that run finishes.
+- **`No collected discovery file exists yet for '<name>'. Run Sync now first` (`HTTP 409`):**
+  - Click **Sync now** on `/firewalls/<id>` (or wait for the scheduled `gai-netbox-sync` timer) so a current discovery JSON exists under `/var/lib/gai-jobs/output/inventory/` before running single-flow checks.
+- **`Service ... is invalid` or unreadable Word flows (`HTTP 422`):**
+  - Ensure `Source IP`/`Destination IP` are valid IPv4/IPv6 addresses, CIDRs, or `any`, `Service` is e.g. `tcp/443`, `udp/53`, or `HTTPS`, and the `.docx` contains a table with Source and Destination columns.
+- **`Artifact/Attachment file changed since it was recorded` (`HTTP 409` on individual download or `evidence.zip`):**
+  - Follow **Part K2** above: check `gai.audit_log`, verify `/var/lib/gai-jobs/output` and `/var/lib/gai-jobs/uploads`, and restore untouched files via `sudo gaictl restore` if modified on disk.

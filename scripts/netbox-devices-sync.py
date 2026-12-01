@@ -27,6 +27,7 @@ Examples:
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import sys
 from pathlib import Path
@@ -101,6 +102,10 @@ def main(args: argparse.Namespace) -> RunResult:
                     continue
                 if recorder is not None and run_id is not None and disc_path.exists():
                     recorder.register_artifact(run_id, kind="discovery", path=disc_path)
+                art_file = os.environ.get("GAI_WORKER_ARTIFACTS_FILE", "").strip()
+                if art_file and disc_path.exists():
+                    with Path(art_file).open("a", encoding="utf-8") as fh:
+                        fh.write(json.dumps({"kind": "discovery", "path": str(disc_path.resolve())}) + "\n")
                 disc = load_discovery(disc_path)
                 state[d.host] = {"name": disc.name, "model": disc.version.model or "", "site": d.site,
                                  "platform": d.platform, "status": "read", "synced_at": now().isoformat()}

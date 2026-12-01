@@ -9,6 +9,8 @@ import {
   Download,
   ExternalLink,
   FileCode2,
+  Mail,
+  RefreshCw,
   Shield,
 } from "lucide-react";
 import { useAuth } from "@/auth/AuthProvider";
@@ -18,12 +20,14 @@ import { ErrorState, LoadingState } from "@/components/StateViews";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { rerunFcrAnalysis } from "@/features/actions/api";
 import { fetchDevicesList } from "@/features/devices/api";
 import {
   IntegrityDownloadError,
   downloadArtifactBlob,
   downloadArtifactText,
   downloadFcrAttachmentBlob,
+  downloadFcrEvidenceZipBlob,
   fetchFcrDetail,
   fetchRunDetail,
   triggerBrowserDownload,
@@ -67,6 +71,7 @@ function artifactBaseName(p: string): string {
 
 export function FcrDetailPage({ fcrId, onBack, onSelectRun, onSelectDevice }: FcrDetailPageProps) {
   const { apiClient, me } = useAuth();
+  const canAnalyse = hasPermission(me?.permissions ?? [], "fcr.analyse");
   const canReadDevices =
     hasPermission(me?.permissions ?? [], "device.read") &&
     hasPermission(me?.permissions ?? [], "fcr.read");
@@ -79,6 +84,9 @@ export function FcrDetailPage({ fcrId, onBack, onSelectRun, onSelectDevice }: Fc
   const [monacoCode, setMonacoCode] = useState<string>("");
   const [monacoLoading, setMonacoLoading] = useState(false);
   const [downloadError, setDownloadError] = useState<string | null>(null);
+  const [zipLoading, setZipLoading] = useState(false);
+  const [analysing, setAnalysing] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
 
   const detailQuery = useQuery({
     queryKey: ["fcrs", "detail", fcrId],
@@ -302,6 +310,44 @@ export function FcrDetailPage({ fcrId, onBack, onSelectRun, onSelectDevice }: Fc
     }
   };
 
+  const handleDownloadEvidenceZip = async (label: string) => {
+    if (!apiClient) return;
+    setDownloadError(null);
+    setZipLoading(true);
+    try {
+      const blob = await downloadFcrEvidenceZipBlob(apiClient, fcrId);
+      triggerBrowserDownload(blob, `${label}-evidence.zip`);
+    } catch (err) {
+      setDownloadError(
+        err instanceof IntegrityDownloadError || err instanceof Error
+          ? err.message
+          : "Evidence archive download failed integrity check.",
+      );
+    } finally {
+      setZipLoading(false);
+    }
+  };
+
+  const handleRerunAnalysis = async () => {
+    if (!apiClient) return;
+    setActionError(null);
+    setAnalysing(true);
+    try {
+      const started = await rerunFcrAnalysis(apiClient, fcrId);
+      if (onSelectRun) {
+        onSelectRun(started.run_id);
+      } else {
+        void detailQuery.refetch();
+      }
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : "Could not start FCR analysis re-run.",
+      );
+    } finally {
+      setAnalysing(false);
+    }
+  };
+
   if (detailQuery.isLoading) {
     return (
       <PageContainer>
@@ -357,6 +403,19 @@ export function FcrDetailPage({ fcrId, onBack, onSelectRun, onSelectDevice }: Fc
         </div>
       ) : null}
 
+      {actionError ? (
+        <div
+          role="alert"
+          className="flex items-start gap-2.5 rounded-md border border-destructive bg-card p-3 text-sm text-foreground"
+        >
+          <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-destructive" aria-hidden="true" />
+          <div>
+            <p className="font-semibold">Action refused</p>
+            <p>{actionError}</p>
+          </div>
+        </div>
+      ) : null}
+
       {/* Unified source-agnostic FCR header */}
       <Card>
         <CardHeader>
@@ -375,6 +434,31 @@ export function FcrDetailPage({ fcrId, onBack, onSelectRun, onSelectDevice }: Fc
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              {canAnalyse ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  disabled={analysing}
+                  onClick={() => void handleRerunAnalysis()}
+                >
+                  <RefreshCw className="mr-1.5 h-4 w-4" aria-hidden="true" />
+                  {analysing ? "Starting analysis..." : "Re-run analysis"}
+                </Button>
+              ) : null}
+
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={zipLoading}
+                onClick={() =>
+                  void handleDownloadEvidenceZip(fcr.fcr_number || fcr.jira_key || `fcr-${fcr.id}`)
+                }
+              >
+                <Download className="mr-1.5 h-4 w-4" aria-hidden="true" />
+                {zipLoading ? "Building ZIP..." : "Download all (.zip)"}
+              </Button>
+
               {fcr.source === "jira" && jiraHref ? (
                 <a
                   href={jiraHref}
@@ -406,20 +490,28 @@ export function FcrDetailPage({ fcrId, onBack, onSelectRun, onSelectDevice }: Fc
         <CardContent>
           <dl className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2 lg:grid-cols-4">
             <div>
+              <dt className="text-xs font-medium text-muted-foreground">SD Ticket</dt>
+              <dd className="font-mono font-medium">{fcr.sd_ticket || "—"}</dd>
+            </div>
+            <div>
+              <dt className="text-xs font-medium text-muted-foreground">GCR</dt>
+              <dd className="font-mono font-medium">{fcr.gcr_number || "—"}</dd>
+            </div>
+            <div>
+              <dt className="text-xs font-medium text-muted-foreground">GNOC CR</dt>
+              <dd className="font-mono font-medium">{fcr.gnoc_cr_number || "—"}</dd>
+            </div>
+            <div>
+              <dt className="text-xs font-medium text-muted-foreground">Jira Key</dt>
+              <dd className="font-mono font-medium">{fcr.jira_key || "—"}</dd>
+            </div>
+            <div>
               <dt className="text-xs font-medium text-muted-foreground">Requester</dt>
               <dd className="font-medium">{fcr.requester || "—"}</dd>
             </div>
             <div>
               <dt className="text-xs font-medium text-muted-foreground">Rule owner</dt>
               <dd className="font-medium">{fcr.rule_owner || "—"}</dd>
-            </div>
-            <div>
-              <dt className="text-xs font-medium text-muted-foreground">Tickets &amp; CRs</dt>
-              <dd className="font-medium">
-                {[fcr.gnoc_cr_number, fcr.gcr_number, fcr.sd_ticket, fcr.jira_key]
-                  .filter(Boolean)
-                  .join(" · ") || "—"}
-              </dd>
             </div>
             <div>
               <dt className="text-xs font-medium text-muted-foreground">Firewalls</dt>
@@ -466,6 +558,12 @@ export function FcrDetailPage({ fcrId, onBack, onSelectRun, onSelectDevice }: Fc
               <dt className="text-xs font-medium text-muted-foreground">Received (UTC)</dt>
               <dd>{fcr.received_at}</dd>
             </div>
+            {fcr.notes ? (
+              <div className="sm:col-span-2 lg:col-span-4">
+                <dt className="text-xs font-medium text-muted-foreground">Notes</dt>
+                <dd>{fcr.notes}</dd>
+              </div>
+            ) : null}
           </dl>
         </CardContent>
       </Card>
@@ -595,6 +693,57 @@ export function FcrDetailPage({ fcrId, onBack, onSelectRun, onSelectDevice }: Fc
           </div>
         </CardContent>
       </Card>
+
+      {attachments.length > 0 ? (
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-lg">
+              <Mail className="h-5 w-5 text-primary" aria-hidden="true" />
+              Submitted Files &amp; Approval Emails ({attachments.length})
+            </CardTitle>
+            <CardDescription>
+              SHA-256 verified intake attachments and extracted approval email headers.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-2">
+            {attachments.map((att) => (
+              <div
+                key={att.id}
+                className="flex flex-wrap items-center justify-between gap-3 rounded-md border p-3 text-sm"
+              >
+                <div className="space-y-0.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="font-semibold">{att.original_name}</span>
+                    <span className="rounded-full border border-border bg-secondary px-2 py-0.5 text-xs font-medium text-secondary-foreground">
+                      {att.kind === "fcr_word"
+                        ? "Word FCR"
+                        : att.kind === "approval_email"
+                          ? "Approval email"
+                          : att.kind}
+                    </span>
+                  </div>
+                  {att.email_metadata ? (
+                    <p className="text-xs text-muted-foreground">
+                      From: {att.email_metadata.sender || "—"} · Subject:{" "}
+                      {att.email_metadata.subject || "—"} · Date:{" "}
+                      {att.email_metadata.sent_at || "—"}
+                    </p>
+                  ) : null}
+                </div>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  onClick={() => void handleDownloadAttachment(att.id, att.original_name)}
+                >
+                  <Download className="mr-1.5 h-4 w-4" aria-hidden="true" />
+                  Download
+                </Button>
+              </div>
+            ))}
+          </CardContent>
+        </Card>
+      ) : null}
 
       {/* Per-firewall tabs: Monaco configuration & rollback + Review/Evidence artifact downloads */}
       <Card>

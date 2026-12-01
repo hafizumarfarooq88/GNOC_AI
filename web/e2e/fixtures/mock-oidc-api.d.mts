@@ -13,6 +13,7 @@ export interface MockOidcServerHandle {
   setRunRateLimited: (limited: boolean) => void;
   setNetboxReachable: (reachable: boolean) => void;
   setDiffTooLarge: (tooLarge: boolean) => void;
+  setBusyDeviceLock: (lock: { deviceId?: number; deviceName?: string; holder: string; runId: string } | null) => void;
   emitRunLine: (runId: string, text: string, stepId?: number) => number;
   dropRunSseConnections: (runId: string) => void;
   finishRun: (runId: string, status?: string, summary?: Record<string, unknown>) => void;

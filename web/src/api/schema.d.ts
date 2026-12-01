@@ -248,6 +248,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/devices/{device_id}/sync": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sync Device Now
+         * @description Trigger a read-only firewall config collection + NetBox sync via the Temporal worker.
+         */
+        post: operations["sync_device_now_api_v1_devices__device_id__sync_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/fcrs": {
         parameters: {
             query?: never;
@@ -262,6 +282,66 @@ export interface paths {
         get: operations["list_fcrs_api_v1_fcrs_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/fcrs/check-duplicate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Check Duplicate Gnoc Cr
+         * @description Live duplicate check on GNOC CR number before uploading an approved FCR.
+         */
+        get: operations["check_duplicate_gnoc_cr_api_v1_fcrs_check_duplicate_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/fcrs/preview-word": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview Word Upload
+         * @description Validate an FCR Word (.docx) file and return prefilled metadata for the upload form.
+         */
+        post: operations["preview_word_upload_api_v1_fcrs_preview_word_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/fcrs/upload": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Upload Approved Fcr
+         * @description Validate uploaded .docx and approval emails, persist intake, and start worker analysis.
+         */
+        post: operations["upload_approved_fcr_api_v1_fcrs_upload_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -288,6 +368,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/fcrs/{fcr_id}/analyse": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Rerun Fcr Analysis
+         * @description Re-run deterministic read-only analysis for any stored FCR regardless of intake source.
+         */
+        post: operations["rerun_fcr_analysis_api_v1_fcrs__fcr_id__analyse_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/fcrs/{fcr_id}/attachments/{attachment_id}": {
         parameters: {
             query?: never;
@@ -302,6 +402,46 @@ export interface paths {
         get: operations["download_fcr_attachment_api_v1_fcrs__fcr_id__attachments__attachment_id__get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/fcrs/{fcr_id}/evidence.zip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download Fcr Evidence Zip
+         * @description Stream a single ZIP of verified latest-run artifacts, attachments, references, and manifest.
+         */
+        get: operations["download_fcr_evidence_zip_api_v1_fcrs__fcr_id__evidence_zip_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/flow-check": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Check Single Flow
+         * @description Check one flow against a firewall's latest read-only discovery via asa-fcr-coverage-check.py.
+         */
+        post: operations["check_single_flow_api_v1_flow_check_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -452,6 +592,21 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** ActionStartedResponse */
+        ActionStartedResponse: {
+            /** Channel */
+            channel: string;
+            /** Device Id */
+            device_id?: number | null;
+            /** Fcr Id */
+            fcr_id?: number | null;
+            /** Output Path */
+            output_path?: string | null;
+            /** Run Id */
+            run_id: string;
+            /** Workflow Id */
+            workflow_id: string;
+        };
         /** ArtifactRecord */
         ArtifactRecord: {
             /**
@@ -471,6 +626,52 @@ export interface components {
             sha256: string;
             /** Size */
             size: number;
+        };
+        /**
+         * AttachmentEmailMetadata
+         * @description Sender/date/subject extracted in the worker for an uploaded approval email.
+         */
+        AttachmentEmailMetadata: {
+            /** Sender */
+            sender?: string | null;
+            /** Sent At */
+            sent_at?: string | null;
+            /** Subject */
+            subject?: string | null;
+        };
+        /** Body_preview_word_upload_api_v1_fcrs_preview_word_post */
+        Body_preview_word_upload_api_v1_fcrs_preview_word_post: {
+            /** Word File */
+            word_file: string;
+        };
+        /** Body_upload_approved_fcr_api_v1_fcrs_upload_post */
+        Body_upload_approved_fcr_api_v1_fcrs_upload_post: {
+            /** Access Until */
+            access_until?: string | null;
+            /** Approval Emails */
+            approval_emails: string[];
+            /** Business Reason */
+            business_reason: string;
+            /** Email Subject */
+            email_subject: string;
+            /** Fcr Number */
+            fcr_number?: string | null;
+            /** Gcr Number */
+            gcr_number: string;
+            /** Gnoc Cr Number */
+            gnoc_cr_number: string;
+            /** Notes */
+            notes?: string | null;
+            /** Requester */
+            requester?: string | null;
+            /** Rule Owner */
+            rule_owner: string;
+            /** Sd Ticket */
+            sd_ticket: string;
+            /** Summary */
+            summary?: string | null;
+            /** Word File */
+            word_file: string;
         };
         /**
          * CheckSummaryResponse
@@ -574,10 +775,31 @@ export interface components {
             }[];
         };
         /**
+         * DuplicateCheckResult
+         * @description Result of a live GNOC CR duplicate check.
+         */
+        DuplicateCheckResult: {
+            /** Duplicate */
+            duplicate: boolean;
+            /** Existing Fcr Id */
+            existing_fcr_id?: number | null;
+            /** Existing Fcr Number */
+            existing_fcr_number?: string | null;
+            /** Existing Gnoc Cr Number */
+            existing_gnoc_cr_number?: string | null;
+            /** Existing Jira Key */
+            existing_jira_key?: string | null;
+            /** Existing Ref */
+            existing_ref?: string | null;
+            /** Existing Source */
+            existing_source?: string | null;
+        };
+        /**
          * FcrAttachmentMeta
          * @description Non-filesystem attachment metadata exposed by FCR detail.
          */
         FcrAttachmentMeta: {
+            email_metadata?: components["schemas"]["AttachmentEmailMetadata"] | null;
             /** Id */
             id: number;
             /**
@@ -706,6 +928,8 @@ export interface components {
             jira_key?: string | null;
             /** Jira Url */
             jira_url?: string | null;
+            /** Notes */
+            notes?: string | null;
             /** Priority */
             priority?: string | null;
             /**
@@ -732,6 +956,19 @@ export interface components {
             summary?: string | null;
             /** Uploaded By */
             uploaded_by?: string | null;
+        };
+        /** FlowCheckRequest */
+        FlowCheckRequest: {
+            /** Destination */
+            destination: string;
+            /** Device Id */
+            device_id: number;
+            /** Scope */
+            scope?: string | null;
+            /** Service */
+            service: string;
+            /** Source */
+            source: string;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -1285,6 +1522,29 @@ export interface components {
             /** Error Type */
             type: string;
         };
+        /**
+         * WordPrefill
+         * @description Fields prefilled deterministically from an uploaded Word FCR (.docx).
+         */
+        WordPrefill: {
+            /** Access Until */
+            access_until?: string | null;
+            /** Business Reason */
+            business_reason?: string | null;
+            /** Fcr Number */
+            fcr_number?: string | null;
+            /**
+             * Flow Count
+             * @default 0
+             */
+            flow_count: number;
+            /** Requester */
+            requester?: string | null;
+            /** Rule Owner */
+            rule_owner?: string | null;
+            /** Summary */
+            summary?: string | null;
+        };
     };
     responses: never;
     parameters: never;
@@ -1709,6 +1969,37 @@ export interface operations {
             };
         };
     };
+    sync_device_now_api_v1_devices__device_id__sync_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                device_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionStartedResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_fcrs_api_v1_fcrs_get: {
         parameters: {
             query?: {
@@ -1737,6 +2028,103 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FcrListPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    check_duplicate_gnoc_cr_api_v1_fcrs_check_duplicate_get: {
+        parameters: {
+            query: {
+                gnoc_cr_number: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DuplicateCheckResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    preview_word_upload_api_v1_fcrs_preview_word_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_preview_word_upload_api_v1_fcrs_preview_word_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WordPrefill"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    upload_approved_fcr_api_v1_fcrs_upload_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": components["schemas"]["Body_upload_approved_fcr_api_v1_fcrs_upload_post"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionStartedResponse"];
                 };
             };
             /** @description Validation Error */
@@ -1781,6 +2169,37 @@ export interface operations {
             };
         };
     };
+    rerun_fcr_analysis_api_v1_fcrs__fcr_id__analyse_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                fcr_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionStartedResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     download_fcr_attachment_api_v1_fcrs__fcr_id__attachments__attachment_id__get: {
         parameters: {
             query?: never;
@@ -1800,6 +2219,70 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    download_fcr_evidence_zip_api_v1_fcrs__fcr_id__evidence_zip_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                fcr_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    check_single_flow_api_v1_flow_check_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FlowCheckRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ActionStartedResponse"];
                 };
             };
             /** @description Validation Error */

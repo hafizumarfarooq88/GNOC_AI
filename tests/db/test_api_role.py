@@ -36,6 +36,7 @@ EXPECTED_GAI_API_TABLE_PRIVILEGES: dict[str, frozenset[str]] = {
     "fcrs": frozenset({"SELECT", "INSERT"}),
     "fcr_intents": frozenset({"SELECT", "INSERT"}),
     "fcr_attachments": frozenset({"SELECT", "INSERT"}),
+    "fcr_attachment_metadata": frozenset({"SELECT"}),
     "coverage_results": frozenset({"SELECT"}),
     "plans": frozenset({"SELECT"}),
     "plan_changes": frozenset({"SELECT"}),

@@ -280,6 +280,7 @@ compose() {
       echo "GAI_ACME_EMAIL=${GAI_ACME_EMAIL}"
       echo "GAI_ACME_CA=${GAI_ACME_CA}"
       echo "GAI_BACKUP_DIR=${GAI_BACKUP_DIR}"
+      echo "GAI_JOBS_GID=${GAI_JOBS_GID:-1000}"
       echo "BATFISH_HEAP=${BATFISH_HEAP:-6g}"
       local s
       for s in "${GAI_SECRETS[@]}"; do
@@ -500,6 +501,10 @@ render_stack_env() {
   ensure_backup_dirs
   render_pgbackrest_conf
   install -d -m 755 "$GAI_JOBS/metrics" 2>/dev/null || true
+  install -d -m 2770 "$GAI_JOBS/uploads" 2>/dev/null || mkdir -p "$GAI_JOBS/uploads"
+  local jobs_gid="1000"
+  jobs_gid="$(getent group "${GAI_JOBS_GROUP:-gai}" | cut -d: -f3 2>/dev/null || true)"
+  [[ -n "$jobs_gid" ]] || jobs_gid="1000"
   if [[ ! -f "$GAI_JOBS/metrics/backup.prom" || -z "${GAI_BACKUP_AGE_RECIPIENT:-}" ]]; then
     gai_backup_metrics_init
   fi
@@ -526,6 +531,7 @@ render_stack_env() {
     echo "GAI_JIRA_ALLOWED_HOSTS=${GAI_JIRA_ALLOWED_HOSTS:-}"
     echo "GAI_JIRA_CA_BUNDLE=${GAI_JIRA_CA_BUNDLE:-}"
     echo "GAI_BACKUP_DIR=${GAI_BACKUP_DIR}"
+    echo "GAI_JOBS_GID=${jobs_gid}"
     echo "BATFISH_HEAP=${BATFISH_HEAP:-6g}"
     local name val
     for name in "${GAI_SECRETS[@]}"; do
@@ -992,9 +998,11 @@ PY
   _gai_age_encrypt_stream "$GAI_BACKUP_AGE_RECIPIENT" "$staging/keycloak-gai-realm.json.age" < "$kc_dir/gai-realm.json"
   rm -rf "$kc_dir"
 
-  log "Backing up GAI jobs output, NetBox persistent volumes, Caddy TLS data, and gai.env"
+  log "Backing up GAI jobs output, uploads, NetBox persistent volumes, Caddy TLS data, and gai.env"
   install -d -m 755 "$GAI_JOBS/output" 2>/dev/null || mkdir -p "$GAI_JOBS/output"
   _gai_age_encrypt_dir_tar "$GAI_BACKUP_AGE_RECIPIENT" "$GAI_JOBS/output" "$staging/gai-jobs-output.tgz.age"
+  install -d -m 2770 "$GAI_JOBS/uploads" 2>/dev/null || mkdir -p "$GAI_JOBS/uploads"
+  _gai_age_encrypt_dir_tar "$GAI_BACKUP_AGE_RECIPIENT" "$GAI_JOBS/uploads" "$staging/gai-jobs-uploads.tgz.age"
 
   local vol
   for vol in caddy-data netbox-media netbox-reports netbox-scripts; do
@@ -1261,6 +1269,15 @@ PY
     find "$GAI_JOBS/output" -mindepth 1 -delete
     tar xzf "$tmp_restore/gai-jobs-output.tgz" -C "$GAI_JOBS/output"
     restored_items+=("gai-jobs-output")
+  fi
+
+  if [[ -f "$tmp_restore/gai-jobs-uploads.tgz" ]]; then
+    log "Restoring $GAI_JOBS/uploads"
+    install -d -m 2770 -g "${GAI_JOBS_GROUP:-gai}" "$GAI_JOBS/uploads" 2>/dev/null || mkdir -p "$GAI_JOBS/uploads"
+    tar tzf "$tmp_restore/gai-jobs-uploads.tgz" >/dev/null
+    find "$GAI_JOBS/uploads" -mindepth 1 -delete
+    tar xzf "$tmp_restore/gai-jobs-uploads.tgz" -C "$GAI_JOBS/uploads"
+    restored_items+=("gai-jobs-uploads")
   fi
 
   log "Restoring OpenBao Raft snapshot"

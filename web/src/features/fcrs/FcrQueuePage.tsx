@@ -8,7 +8,7 @@ import {
   type ColDef,
   type GridApi,
 } from "ag-grid-community";
-import { Bookmark, Download, Plus, Search, Trash2 } from "lucide-react";
+import { Bookmark, Download, Plus, Search, Trash2, Upload } from "lucide-react";
 import { useAuth } from "@/auth/AuthProvider";
 import { hasPermission } from "@/auth/rbac";
 import { PageContainer } from "@/components/layout/PageContainer";
@@ -46,6 +46,7 @@ export interface FcrQueuePageProps {
   onSelectFcr: (fcrId: number) => void;
   onSelectRun?: (runId: string) => void;
   onSelectDevice?: (deviceId: number) => void;
+  onUploadFcr?: () => void;
 }
 
 function escapeCsvCell(val: string | number | null | undefined): string {
@@ -96,9 +97,15 @@ function buildQueueCsv(items: readonly FcrSummary[]): string {
   return `${header}\n${rows.join("\n")}\n`;
 }
 
-export function FcrQueuePage({ onSelectFcr, onSelectRun, onSelectDevice }: FcrQueuePageProps) {
+export function FcrQueuePage({
+  onSelectFcr,
+  onSelectRun,
+  onSelectDevice,
+  onUploadFcr,
+}: FcrQueuePageProps) {
   const { apiClient, me } = useAuth();
   const canRead = hasPermission(me?.permissions ?? [], "fcr.read");
+  const canSubmit = hasPermission(me?.permissions ?? [], "fcr.submit");
   const canReadDevices = canRead && hasPermission(me?.permissions ?? [], "device.read");
   const username = me?.username ?? "anonymous";
 
@@ -312,6 +319,24 @@ export function FcrQueuePage({ onSelectFcr, onSelectRun, onSelectDevice }: FcrQu
         },
       },
       {
+        headerName: "SD Ticket",
+        field: "sd_ticket",
+        minWidth: 115,
+        valueGetter: (p) => p.data?.sd_ticket || "—",
+      },
+      {
+        headerName: "GCR",
+        field: "gcr_number",
+        minWidth: 120,
+        valueGetter: (p) => p.data?.gcr_number || "—",
+      },
+      {
+        headerName: "GNOC CR",
+        field: "gnoc_cr_number",
+        minWidth: 135,
+        valueGetter: (p) => p.data?.gnoc_cr_number || "—",
+      },
+      {
         headerName: "Summary",
         field: "summary",
         flex: 1,
@@ -495,6 +520,12 @@ export function FcrQueuePage({ onSelectFcr, onSelectRun, onSelectDevice }: FcrQu
           <span className="rounded-md border bg-card px-3 py-1.5 text-xs font-semibold">
             Total: {totalLabel}
           </span>
+          {canSubmit && onUploadFcr ? (
+            <Button type="button" size="sm" onClick={onUploadFcr}>
+              <Upload className="mr-1.5 h-4 w-4" aria-hidden="true" />
+              Upload FCR
+            </Button>
+          ) : null}
           <Button type="button" variant="outline" size="sm" onClick={handleExportCsv}>
             <Download className="mr-1.5 h-4 w-4" aria-hidden="true" />
             Export CSV
@@ -518,7 +549,7 @@ export function FcrQueuePage({ onSelectFcr, onSelectRun, onSelectDevice }: FcrQu
               <Label htmlFor="fcr-quick-search">Quick search</Label>
               <Input
                 id="fcr-quick-search"
-                placeholder="FCR number, GNOC CR, IP, firewall, or requester..."
+                placeholder="FCR number, SD ticket, GCR, GNOC CR, IP, firewall, or requester..."
                 value={searchInput}
                 onChange={(e) => {
                   setSearchInput(e.target.value);

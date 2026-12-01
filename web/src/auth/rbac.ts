@@ -53,7 +53,6 @@ const MENU_DEFINITIONS: readonly NavItem[] = [
         id: "upload-fcr",
         label: "Upload FCR",
         path: "/changes/upload",
-        phaseNote: "coming in phase 1",
         requiredAnyPermissions: ["fcr.submit"],
       },
       {

@@ -166,6 +166,7 @@ class Steps:
         cancel_event: threading.Event | None = None,
         recorder: RunRecorder | None = None,
         run_id: str | None = None,
+        extra_env: dict[str, str] | None = None,
     ) -> None:
         self.n = 0
         self.dry_run = dry_run
@@ -173,6 +174,7 @@ class Steps:
         self._cancel_event = cancel_event
         self._recorder = recorder
         self._run_id = run_id
+        self._extra_env = dict(extra_env) if extra_env else {}
         self._seq = 0
         self._seq_lock = threading.Lock()
 
@@ -225,7 +227,12 @@ class Steps:
                 self._recorder.finish_step(self._run_id, step_no=step_no, status="skipped", result={})
             return True, {}
         cancelled = False
-        child_env = {**os.environ, "GAI_PARENT_RUN_ID": self._run_id} if self._run_id else None
+        repo_root = str(Path(__file__).resolve().parents[1])
+        existing_pp = os.environ.get("PYTHONPATH", "")
+        pythonpath = f"{repo_root}{os.pathsep}{existing_pp}" if existing_pp else repo_root
+        child_env: dict[str, str] = {**os.environ, "PYTHONPATH": pythonpath, **self._extra_env}
+        if self._run_id:
+            child_env["GAI_PARENT_RUN_ID"] = self._run_id
         if log is None and self._on_line is None and self._cancel_event is None and self._recorder is None:
             proc = subprocess.run(  # noqa: S603 - argv list validated by caller, shell=False
                 cmd,

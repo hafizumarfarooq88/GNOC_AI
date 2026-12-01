@@ -4,16 +4,22 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import datetime
+import json
+import os
+import tempfile
 import threading
 import time
 import uuid
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
 
+import psycopg
 from temporalio import activity
 from temporalio.exceptions import ApplicationError
 
+from gai.locks import DeviceBusyError, device_lock
 from gai.logging import get_logger, redact_text
 from gai.steps import Steps
 from gai.worker.allowlist import (
@@ -255,12 +261,46 @@ async def run_script_with_runtime(
             ),
         )
 
-    def _execute_steps() -> tuple[bool, dict[str, Any]]:
+    def _lookup_holder(conn: psycopg.Connection[Any]) -> str:
+        row = conn.execute(
+            """
+            SELECT r.actor, r.id
+              FROM gai.runs r
+              LEFT JOIN gai.devices d ON d.id = r.device_id
+             WHERE r.status = 'running'
+               AND (r.device_id = %s OR d.name = %s OR r.kind = 'netbox_sync')
+             ORDER BY r.started_at DESC
+             LIMIT 1
+            """,
+            (params.device_id, params.lock_device),
+        ).fetchone()
+        if row is None:
+            return "another active job"
+        return f"{row[0]} (run {row[1]})"
+
+    def _register_emitted_artifacts(artifacts_file: Path) -> None:
+        if active_recorder is None or not artifacts_file.exists():
+            return
+        for raw_line in artifacts_file.read_text(encoding="utf-8").splitlines():
+            if not raw_line.strip():
+                continue
+            try:
+                rec_art = json.loads(raw_line)
+                art_kind = str(rec_art.get("kind") or "summary")
+                art_path = Path(str(rec_art.get("path") or ""))
+                if art_path.is_file():
+                    active_recorder.register_artifact(run_id, kind=art_kind, path=art_path)  # type: ignore[arg-type]
+            except (ValueError, OSError):
+                continue
+
+    def _run_with_recorder(extra_env: dict[str, str], artifacts_file: Path) -> tuple[bool, dict[str, Any]]:
         if active_recorder is not None:
             active_recorder.open_run(
                 run_id=run_id,
                 workflow_id=workflow_id or None,
-                kind="script",
+                kind=params.kind,
+                fcr_id=params.fcr_id,
+                device_id=params.device_id,
                 trigger="portal",
                 actor=actor,
             )
@@ -270,9 +310,11 @@ async def run_script_with_runtime(
             cancel_event=cancel_event,
             recorder=active_recorder,
             run_id=run_id if active_recorder is not None else None,
+            extra_env=extra_env,
         )
         try:
             ok_res, doc_res = steps.run(title, spec.filename, clean_args)
+            _register_emitted_artifacts(artifacts_file)
         except BaseException:
             # Never leave the run "running" in the portal when the step itself blew up.
             if active_recorder is not None:
@@ -287,6 +329,59 @@ async def run_script_with_runtime(
                 summary=_redact_obj(doc_res),
             )
         return ok_res, doc_res
+
+    def _execute_steps() -> tuple[bool, dict[str, Any]]:
+        with tempfile.NamedTemporaryFile(
+            mode="w+", prefix="gai-art-", suffix=".jsonl", delete=False, encoding="utf-8"
+        ) as tf:
+            artifacts_file = Path(tf.name)
+        extra_env = {"GAI_WORKER_ARTIFACTS_FILE": str(artifacts_file)}
+        db_dsn = getattr(runtime.run_recorder, "_dsn", None) or os.environ.get("GAI_DATABASE_URL")
+        try:
+            if params.lock_device and db_dsn:
+                clean_dsn = str(db_dsn).replace("postgresql+psycopg://", "postgresql://")
+                with psycopg.connect(clean_dsn, autocommit=True) as lock_conn:
+                    try:
+                        with device_lock(lock_conn, "device", params.lock_device, wait_s=0):
+                            return _run_with_recorder(extra_env, artifacts_file)
+                    except DeviceBusyError:
+                        holder_desc = _lookup_holder(lock_conn)
+                        busy_msg = f"Device '{params.lock_device}' is busy (held by {holder_desc})."
+                        if active_recorder is not None:
+                            active_recorder.open_run(
+                                run_id=run_id,
+                                workflow_id=workflow_id or None,
+                                kind=params.kind,
+                                fcr_id=params.fcr_id,
+                                device_id=params.device_id,
+                                trigger="portal",
+                                actor=actor,
+                            )
+                            active_recorder.record_line(
+                                run_id, step_no=None, seq=1, text=busy_msg, script=spec.filename
+                            )
+                            active_recorder.finish_run(
+                                run_id, status="failed", summary={"error": busy_msg}
+                            )
+                        _safe_publish(
+                            runtime.publisher,
+                            channel,
+                            ValkeyStepEvent(
+                                seq=1,
+                                type="result",
+                                run_id=run_id,
+                                attempt=info.attempt,
+                                script=spec.filename,
+                                ts=_utc_iso(),
+                                ok=False,
+                                exit_code=1,
+                                text=busy_msg,
+                            ),
+                        )
+                        raise ApplicationError(busy_msg, type="DeviceBusyError", non_retryable=True) from None
+            return _run_with_recorder(extra_env, artifacts_file)
+        finally:
+            artifacts_file.unlink(missing_ok=True)
 
     stop_heartbeat = asyncio.Event()
 

@@ -9,6 +9,7 @@ import {
   History,
   Network,
   RefreshCw,
+  Search,
   Shield,
 } from "lucide-react";
 import { useAuth } from "@/auth/AuthProvider";
@@ -20,6 +21,8 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { FlowCheckDialog } from "@/features/actions/FlowCheckDialog";
+import { syncDeviceNow } from "@/features/actions/api";
 import { fetchFcrList } from "@/features/fcrs/api";
 import { formatFcrStatusLabel } from "@/features/fcrs/verdicts";
 import { fetchDeviceDetail, fetchSnapshotDiff } from "./api";
@@ -47,6 +50,8 @@ export function FirewallDetailPage({
   onSelectRun,
 }: FirewallDetailPageProps) {
   const { apiClient, me } = useAuth();
+  const canSync = hasPermission(me?.permissions ?? [], "netbox.sync");
+  const canFlowCheck = hasPermission(me?.permissions ?? [], "flow.check");
   const canRead =
     hasPermission(me?.permissions ?? [], "device.read") &&
     hasPermission(me?.permissions ?? [], "fcr.read");
@@ -56,6 +61,9 @@ export function FirewallDetailPage({
   const [toSnapshotId, setToSnapshotId] = useState<number | null>(null);
   const [fromDate, setFromDate] = useState("");
   const [toDate, setToDate] = useState("");
+  const [syncing, setSyncing] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [showFlowCheck, setShowFlowCheck] = useState(false);
 
   const detailQuery = useQuery({
     queryKey: ["devices", "detail", deviceId],
@@ -145,6 +153,26 @@ export function FirewallDetailPage({
     } else {
       setFromSnapshotId(selectedToId);
       setToSnapshotId(selectedFromId);
+    }
+  };
+
+  const handleSyncNow = async () => {
+    if (!apiClient) return;
+    setActionError(null);
+    setSyncing(true);
+    try {
+      const started = await syncDeviceNow(apiClient, deviceId);
+      if (onSelectRun) {
+        onSelectRun(started.run_id);
+      } else {
+        void detailQuery.refetch();
+      }
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : "Could not start NetBox sync.",
+      );
+    } finally {
+      setSyncing(false);
     }
   };
 
@@ -253,6 +281,17 @@ export function FirewallDetailPage({
       </Card>
 
       {/* NetBox Sync Status & Interfaces/DMZs */}
+      {showFlowCheck && canFlowCheck ? (
+        <FlowCheckDialog
+          deviceId={deviceId}
+          deviceName={device.name}
+          onRunStarted={(runId) => {
+            if (onSelectRun) onSelectRun(runId);
+          }}
+          onClose={() => setShowFlowCheck(false)}
+        />
+      ) : null}
+
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <Card>
           <CardHeader>
@@ -292,11 +331,42 @@ export function FirewallDetailPage({
             )}
 
             <div className="flex flex-wrap items-center gap-2 border-t pt-3">
-              <Button type="button" size="sm" variant="outline" disabled>
-                Sync now
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                disabled={!canSync || syncing}
+                onClick={() => void handleSyncNow()}
+              >
+                <RefreshCw className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                {syncing ? "Starting sync..." : "Sync now"}
               </Button>
-              <span className="text-xs text-muted-foreground">available in a later update</span>
+              {canFlowCheck ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => setShowFlowCheck((v) => !v)}
+                >
+                  <Search className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />
+                  {showFlowCheck ? "Hide flow check" : "Check one flow"}
+                </Button>
+              ) : null}
+              {!canSync ? (
+                <span className="text-xs text-muted-foreground">
+                  Requires netbox.sync permission
+                </span>
+              ) : null}
             </div>
+            {actionError ? (
+              <div
+                role="alert"
+                className="flex items-start gap-2 rounded-md border border-destructive bg-card p-2.5 text-xs text-foreground"
+              >
+                <AlertCircle className="mt-0.5 h-3.5 w-3.5 shrink-0 text-destructive" aria-hidden="true" />
+                <p>{actionError}</p>
+              </div>
+            ) : null}
           </CardContent>
         </Card>
 
