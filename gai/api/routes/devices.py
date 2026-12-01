@@ -19,6 +19,11 @@ from gai.api.read_store import (
     SnapshotDiffData,
     SnapshotItem,
 )
+from gai.api.snapshot_diff import (
+    SnapshotIntegrityError,
+    SnapshotMissingError,
+    SnapshotTooLargeError,
+)
 from gai.logging import redact_text
 from gai.netbox_readonly import NetBoxError, ReadOnlyNetBoxClient
 
@@ -173,8 +178,18 @@ async def get_device_snapshot_diff(
                 from_id,
                 to_id,
                 snapshots_root=pathlib.Path(settings.snapshots_dir),
+                max_bytes=settings.snapshot_diff_max_bytes,
             )
         )
+    except SnapshotTooLargeError as exc:
+        raise HTTPException(
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            detail=str(exc),
+        ) from exc
+    except SnapshotIntegrityError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    except SnapshotMissingError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
     except PermissionError as exc:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
     if diff is None:

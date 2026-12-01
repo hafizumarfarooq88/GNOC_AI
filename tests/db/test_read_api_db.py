@@ -59,14 +59,17 @@ def db():
 
 @contextmanager
 def _clean_rows(db: psycopg.Connection):
-    yield
-    db.execute(
-        "SET session_replication_role = replica; "
-        "DELETE FROM gai.artifacts; DELETE FROM gai.run_step_lines; DELETE FROM gai.run_steps; DELETE FROM gai.runs; "
-        "DELETE FROM gai.fcr_attachments; DELETE FROM gai.coverage_results; DELETE FROM gai.plans; "
-        "DELETE FROM gai.fcr_intents; DELETE FROM gai.fcrs; DELETE FROM gai.snapshots; DELETE FROM gai.devices; "
-        "SET session_replication_role = DEFAULT;"
-    )
+    try:
+        yield
+    finally:
+        db.execute(
+            "SET session_replication_role = replica; "
+            "DELETE FROM gai.artifacts; DELETE FROM gai.run_step_lines; DELETE FROM gai.run_steps; DELETE FROM gai.runs; "
+            "DELETE FROM gai.collector_runs; "
+            "DELETE FROM gai.fcr_attachments; DELETE FROM gai.coverage_results; DELETE FROM gai.plans; "
+            "DELETE FROM gai.fcr_intents; DELETE FROM gai.fcrs; DELETE FROM gai.snapshots; DELETE FROM gai.devices; "
+            "SET session_replication_role = DEFAULT;"
+        )
 
 
 def test_migration_0009_up_down_up(db: psycopg.Connection) -> None:
@@ -236,6 +239,19 @@ def test_run_list_count_is_capped_and_ordered_by_the_started_at_index(
         assert store.list_runs(status="running").items[0].status == "running"
 
 
+def test_time_machine_fcr_lookup_uses_indexes_not_a_full_scan(db: psycopg.Connection) -> None:
+    """QA T6 F1: attribution looked FCRs up with upper()/regexp_replace() on every row."""
+    from gai.api.read_store import _FCR_ID_LOOKUP_SQL
+
+    cands = ["FCR-2026-0001", "GNOC-1234"]
+    with db.transaction():
+        db.execute("SET LOCAL enable_seqscan = off")
+        plan = "\n".join(
+            r[0] for r in db.execute("EXPLAIN " + _FCR_ID_LOOKUP_SQL, (cands, cands, cands))
+        )
+    assert "Seq Scan on fcrs" not in plan, plan
+
+
 def test_migration_0010_up_down_up(db: psycopg.Connection) -> None:
     _alembic("downgrade", "0009")
     try:
@@ -248,3 +264,88 @@ def test_migration_0010_up_down_up(db: psycopg.Connection) -> None:
         assert "runs_running_started_idx" not in idx
     finally:
         _alembic("upgrade", "head")
+
+
+def test_device_netbox_sync_and_snapshot_diff_attribution_as_gai_api(
+    db: psycopg.Connection, tmp_path: pathlib.Path
+) -> None:
+    """WP-11 T6: gai_api reads last NetBox sync (runs + collector_runs) and attributes diff lines to gai.fcrs."""
+    import hashlib
+    import json
+
+    from gai.api.snapshot_diff import SnapshotTooLargeError
+
+    fx_dir = ROOT / "tests" / "fixtures" / "asa" / "snapshots"
+    before_text = (fx_dir / "host-443-before.cfg").read_text(encoding="utf-8")
+    after_text = (fx_dir / "host-443-after.cfg").read_text(encoding="utf-8")
+    (tmp_path / "before.cfg").write_text(before_text, encoding="utf-8")
+    (tmp_path / "after.cfg").write_text(after_text, encoding="utf-8")
+    sha_before = hashlib.sha256(before_text.encode("utf-8")).hexdigest()
+    sha_after = hashlib.sha256(after_text.encode("utf-8")).hexdigest()
+
+    with _clean_rows(db):
+        dev_id = db.execute(
+            "INSERT INTO gai.devices (name, platform, role, mgmt_host, netbox_id) "
+            "VALUES ('host-443.example.com', 'asa', 'perimeter', '192.0.2.1', 42) RETURNING id"
+        ).fetchone()[0]
+        fcr_id = db.execute(
+            "INSERT INTO gai.fcrs (source, sd_ticket, email_subject, gcr_number, gnoc_cr_number, "
+            "fcr_number, summary, requester, status, business_reason, rule_owner) "
+            "VALUES ('word_upload', 'SD-10002', 'Approved', 'GCR-01234', 'GNOC-CR-01234', "
+            "'01234', 'Telemetry TCP', 'Alex Morgan', 'awaiting_approval', 'Lab telemetry', 'Platform Owner') "
+            "RETURNING id"
+        ).fetchone()[0]
+        s1_id = db.execute(
+            "INSERT INTO gai.snapshots (device_id, source, taken_at, storage_path, sha256, size_bytes) "
+            "VALUES (%s, 'asa_cli', '2026-10-20T10:00:00Z', 'before.cfg', %s, %s) RETURNING id",
+            (dev_id, sha_before, len(before_text.encode("utf-8"))),
+        ).fetchone()[0]
+        s2_id = db.execute(
+            "INSERT INTO gai.snapshots (device_id, source, taken_at, storage_path, sha256, size_bytes) "
+            "VALUES (%s, 'asa_cli', '2026-10-21T20:00:00Z', 'after.cfg', %s, %s) RETURNING id",
+            (dev_id, sha_after, len(after_text.encode("utf-8"))),
+        ).fetchone()[0]
+
+        cr_id = db.execute(
+            "INSERT INTO gai.collector_runs (collector, started_at, finished_at, status, dry_run, summary, results) "
+            "VALUES ('netbox-devices-sync', '2026-10-21T20:05:00Z', '2026-10-21T20:06:00Z', 'ok', false, "
+            "%s::jsonb, %s::jsonb) RETURNING id",
+            (
+                json.dumps({"devices": 1, "synced": 1}),
+                json.dumps(
+                    [
+                        {
+                            "device": "host-443.example.com",
+                            "status": "ok",
+                            "changes": ["read host-443.example.com: 4 interface(s)", "updated prefix 10.64.222.64/26"],
+                        }
+                    ]
+                ),
+            ),
+        ).fetchone()[0]
+        run_id = uuid.uuid4()
+        db.execute(
+            "INSERT INTO gai.runs (id, kind, started_at, finished_at, status, trigger, actor, summary, collector_run_id) "
+            "VALUES (%s, 'netbox_sync', '2026-10-21T20:05:00Z', '2026-10-21T20:06:00Z', 'ok', 'timer', 'netbox-devices-sync', %s::jsonb, %s)",
+            (run_id, json.dumps({"results": [{"device": "host-443.example.com", "status": "ok"}]}), cr_id),
+        )
+
+        store = PostgresReadStore(_api_url())
+        detail = store.get_device_detail(dev_id)
+        assert detail is not None
+        assert detail.last_netbox_sync is not None
+        assert detail.last_netbox_sync.run_id == str(run_id)
+        assert detail.last_netbox_sync.collector_run_id == cr_id
+        assert detail.last_netbox_sync.status == "ok"
+        assert "4 interface(s)" in detail.last_netbox_sync.summary
+
+        diff = store.get_snapshot_diff(dev_id, s1_id, s2_id, snapshots_root=tmp_path)
+        assert diff is not None
+        assert diff.added_lines == 6
+        assert diff.removed_lines == 0
+        assert len(diff.attributions) == 5
+        assert all(a.fcr_id == fcr_id and a.fcr_number == "01234" for a in diff.attributions)
+
+        with pytest.raises(SnapshotTooLargeError):
+            store.get_snapshot_diff(dev_id, s1_id, s2_id, snapshots_root=tmp_path, max_bytes=100)
+

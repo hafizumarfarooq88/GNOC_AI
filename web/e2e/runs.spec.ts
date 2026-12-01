@@ -1,8 +1,8 @@
 import fs from "node:fs";
 import path from "node:path";
-import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
 import { startMockOidcApiServer, type MockOidcServerHandle } from "./fixtures/mock-oidc-api.mjs";
+import { assertNoSeriousAxeViolations } from "./fixtures/axe";
 
 const DIST_DIR = path.resolve(process.cwd(), "dist");
 const RUN4_LIVE_ID = "000009a1-0000-4000-8000-000000000004";
@@ -31,18 +31,6 @@ function attachCspAndConsoleGuards(page: Page, bucket: string[]) {
   });
 }
 
-async function assertNoSeriousAxeViolations(page: Page, label: string) {
-  const results = await new AxeBuilder({ page })
-    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
-    .analyze();
-  const seriousOrCritical = results.violations.filter(
-    (v) => v.impact === "serious" || v.impact === "critical",
-  );
-  expect(
-    seriousOrCritical,
-    `axe-core violations on ${label}: ${JSON.stringify(seriousOrCritical, null, 2)}`,
-  ).toEqual([]);
-}
 
 async function signInAsEngineer(page: Page) {
   mockServer.setUser({

@@ -498,6 +498,7 @@ export interface components {
         /** DeviceDetailData */
         DeviceDetailData: {
             device: components["schemas"]["DeviceSummary"];
+            last_netbox_sync?: components["schemas"]["NetBoxSyncSummary"] | null;
             netbox?: components["schemas"]["NetBoxDeviceIpam"];
             /** Snapshots */
             snapshots?: components["schemas"]["SnapshotItem"][];
@@ -535,6 +536,22 @@ export interface components {
             site?: string | null;
             /** Smart Status */
             smart_status?: string | null;
+        };
+        /**
+         * DiffLineAttribution
+         * @description Deterministic attribution of an added diff line to an existing FCR.
+         */
+        DiffLineAttribution: {
+            /** Fcr Id */
+            fcr_id: number;
+            /** Fcr Number */
+            fcr_number: string;
+            /** Line No */
+            line_no: number;
+            /** Line Text */
+            line_text: string;
+            /** Reason */
+            reason: string;
         };
         /**
          * DiscoverFieldsResponse
@@ -840,6 +857,32 @@ export interface components {
             }[];
         };
         /**
+         * NetBoxSyncSummary
+         * @description Latest NetBox sync run metadata for a device (from ``gai.runs`` and ``gai.collector_runs``).
+         */
+        NetBoxSyncSummary: {
+            /** Collector Run Id */
+            collector_run_id?: number | null;
+            /** Device Status */
+            device_status?: string | null;
+            /** Finished At */
+            finished_at?: string | null;
+            /** Run Id */
+            run_id: string;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Status */
+            status: string;
+            /**
+             * Summary
+             * @default
+             */
+            summary: string;
+        };
+        /**
          * ReadyChecks
          * @description Minimal per-dependency readiness states (no hosts, URLs, or error text).
          */
@@ -1101,13 +1144,25 @@ export interface components {
         SnapshotDiffData: {
             /** Added Lines */
             added_lines: number;
+            /** Attributions */
+            attributions?: components["schemas"]["DiffLineAttribution"][];
             /** Device Id */
             device_id: number;
             /** Diff */
             diff: string;
+            /**
+             * From Content
+             * @default
+             */
+            from_content: string;
             from_snapshot: components["schemas"]["SnapshotItem"];
             /** Removed Lines */
             removed_lines: number;
+            /**
+             * To Content
+             * @default
+             */
+            to_content: string;
             to_snapshot: components["schemas"]["SnapshotItem"];
         };
         /** SnapshotItem */

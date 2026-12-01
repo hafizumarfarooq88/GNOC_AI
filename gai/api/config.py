@@ -61,6 +61,7 @@ class ApiSettings(BaseModel):
     jobs_output_dir: str = "/var/lib/gai-jobs/output"
     jobs_uploads_dir: str = "/var/lib/gai-jobs/uploads"
     snapshots_dir: str = "/var/lib/gai/snapshots"
+    snapshot_diff_max_bytes: int = 5 * 1024 * 1024
     netbox_url: str = ""
     netbox_read_token: str = ""
     sse_keepalive_seconds: float = 15.0
@@ -123,6 +124,9 @@ class ApiSettings(BaseModel):
             snapshots_dir=(
                 os.environ.get("GAI_API_SNAPSHOTS_DIR", "/var/lib/gai/snapshots").strip()
                 or "/var/lib/gai/snapshots"
+            ),
+            snapshot_diff_max_bytes=max(
+                1024, int(os.environ.get("GAI_API_SNAPSHOT_DIFF_MAX_BYTES", str(5 * 1024 * 1024)))
             ),
             netbox_url=os.environ.get("NETBOX_URL", "").strip(),
             netbox_read_token=os.environ.get("GAI_NETBOX_READ_TOKEN", "").strip(),

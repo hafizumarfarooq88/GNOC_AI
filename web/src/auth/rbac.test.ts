@@ -78,6 +78,8 @@ describe("portal RBAC navigation and route access", () => {
       expect(ids).toContain("devices");
       expect(ids).toContain("ipam");
       expect(ids).not.toContain("system");
+      expect(canAccessRoute("/firewalls", perms)).toBe(true);
+      expect(canAccessRoute("/firewalls/1", perms)).toBe(true);
       expect(canAccessRoute("/system/admin", perms)).toBe(false);
     }
   });

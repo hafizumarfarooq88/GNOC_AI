@@ -18,6 +18,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { getStatusConfig } from "@/lib/status";
+import { fetchDevicesList } from "@/features/devices/api";
 import {
   fetchFcrList,
   searchPortal,
@@ -44,6 +45,7 @@ ModuleRegistry.registerModules([AllCommunityModule]);
 export interface FcrQueuePageProps {
   onSelectFcr: (fcrId: number) => void;
   onSelectRun?: (runId: string) => void;
+  onSelectDevice?: (deviceId: number) => void;
 }
 
 function escapeCsvCell(val: string | number | null | undefined): string {
@@ -94,9 +96,10 @@ function buildQueueCsv(items: readonly FcrSummary[]): string {
   return `${header}\n${rows.join("\n")}\n`;
 }
 
-export function FcrQueuePage({ onSelectFcr, onSelectRun }: FcrQueuePageProps) {
+export function FcrQueuePage({ onSelectFcr, onSelectRun, onSelectDevice }: FcrQueuePageProps) {
   const { apiClient, me } = useAuth();
   const canRead = hasPermission(me?.permissions ?? [], "fcr.read");
+  const canReadDevices = canRead && hasPermission(me?.permissions ?? [], "device.read");
   const username = me?.username ?? "anonymous";
 
   const [statusFilter, setStatusFilter] = useState("");
@@ -164,6 +167,28 @@ export function FcrQueuePage({ onSelectFcr, onSelectRun }: FcrQueuePageProps) {
       return searchPortal(apiClient, submittedSearch.trim());
     },
   });
+
+  const devicesQuery = useQuery({
+    queryKey: ["devices", "queue-links"],
+    enabled: Boolean(apiClient) && canReadDevices,
+    retry: false,
+    queryFn: async () => {
+      if (!apiClient) return [];
+      try {
+        return await fetchDevicesList(apiClient, { limit: 200 });
+      } catch {
+        return [];
+      }
+    },
+  });
+
+  const deviceIdByName = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const d of devicesQuery.data ?? []) {
+      map.set(d.name, d.id);
+    }
+    return map;
+  }, [devicesQuery.data]);
 
   const displayedItems = useMemo(() => {
     const items = listQuery.data?.items ?? [];
@@ -298,6 +323,43 @@ export function FcrQueuePage({ onSelectFcr, onSelectRun }: FcrQueuePageProps) {
         field: "devices",
         minWidth: 165,
         valueGetter: (p) => (p.data?.devices?.length ? p.data.devices.join(", ") : "Pending"),
+        cellRenderer: (params: { data?: FcrSummary }) => {
+          const devs = params.data?.devices ?? [];
+          if (devs.length === 0) {
+            const pending = document.createElement("span");
+            pending.className = "text-muted-foreground";
+            pending.textContent = "Pending";
+            return pending;
+          }
+          const wrap = document.createElement("div");
+          wrap.className = "flex flex-wrap items-center gap-1.5";
+          devs.forEach((devName, idx) => {
+            const devId = deviceIdByName.get(devName);
+            if (devId != null) {
+              const link = document.createElement("a");
+              link.href = `/firewalls/${devId}`;
+              link.className = "font-medium text-primary underline underline-offset-2 dark:text-sky-300";
+              link.textContent = devName;
+              link.addEventListener("click", (ev) => {
+                if (onSelectDevice) {
+                  ev.preventDefault();
+                  onSelectDevice(devId);
+                }
+              });
+              wrap.appendChild(link);
+            } else {
+              const txt = document.createElement("span");
+              txt.textContent = devName;
+              wrap.appendChild(txt);
+            }
+            if (idx < devs.length - 1) {
+              const sep = document.createElement("span");
+              sep.textContent = ",";
+              wrap.appendChild(sep);
+            }
+          });
+          return wrap;
+        },
       },
       {
         headerName: "Owner",
@@ -317,7 +379,7 @@ export function FcrQueuePage({ onSelectFcr, onSelectRun }: FcrQueuePageProps) {
         width: 85,
       },
     ],
-    [onSelectFcr, onSelectRun],
+    [onSelectFcr, onSelectRun, onSelectDevice, deviceIdByName],
   );
 
   useEffect(() => {

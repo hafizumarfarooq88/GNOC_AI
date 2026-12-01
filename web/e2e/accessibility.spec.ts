@@ -1,7 +1,7 @@
 import path from "node:path";
-import AxeBuilder from "@axe-core/playwright";
-import { expect, test, type Page } from "@playwright/test";
+import { expect, test } from "@playwright/test";
 import { startMockOidcApiServer, type MockOidcServerHandle } from "./fixtures/mock-oidc-api.mjs";
+import { assertNoSeriousAxeViolations } from "./fixtures/axe";
 
 const DIST_DIR = path.resolve(process.cwd(), "dist");
 
@@ -15,18 +15,6 @@ test.afterAll(async () => {
   await mockServer.close();
 });
 
-async function assertNoSeriousAxeViolations(page: Page, label: string) {
-  const results = await new AxeBuilder({ page })
-    .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
-    .analyze();
-  const seriousOrCritical = results.violations.filter(
-    (v) => v.impact === "serious" || v.impact === "critical",
-  );
-  expect(
-    seriousOrCritical,
-    `axe-core violations on ${label}: ${JSON.stringify(seriousOrCritical, null, 2)}`,
-  ).toEqual([]);
-}
 
 test("has zero serious or critical axe-core WCAG 2.2 AA violations across all shell routes in light and dark mode", async ({ page }) => {
   // 1. Unauthenticated Sign-in page (light & dark)

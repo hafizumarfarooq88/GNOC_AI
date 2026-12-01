@@ -703,3 +703,27 @@ sudo gaictl run-history-import
   1. Check the status badge at the top right of the console. If you see **Stream limit reached (429)**, you already have the maximum `5` concurrent live console streams open; close another tab and click **Reconnect**.
   2. If the run finishes with an error such as `The job stopped without finishing ... marked failed by gai-recorder`, the host job exited unexpectedly (or hit its timeout) before finishing. Check `sudo gaictl status` and `sudo gaictl logs recorder` / `sudo gaictl logs worker` on the host.
   3. Run `sudo gaictl doctor` to confirm PostgreSQL, Valkey, and `gai-recorder` are healthy; remember unrecorded host runs still finish and can be imported later with `sudo gaictl run-history-import`.
+
+---
+
+## Part N: Firewall Page and Configuration Time Machine (WP-11 T6)
+
+### N1. What the firewall list and firewall page show
+
+- **Entry points:** open **Devices -> Firewalls** (`/firewalls`) or click any firewall name on the FCR queue (`/changes`) or FCR page (`/changes/<id>`) to open `/firewalls/<device_id>`.
+- **Firewall header:** displays the device name, platform (`asa` or `ftd`), NetBox site, manager (or `Standalone / Direct`), HA mode, enabled state, and last collection timestamp.
+- **Interfaces & DMZs (NetBox):** lists each interface, its connected prefix, VLAN, and the IPAM class with evidence written by `netbox-ipam-sync.py` (for example `Server segment (DMZ)` with `strong: 4 host(s) in ARP`). Prefixes without an IPAM classification comment show `not classified` (GAI never guesses). If NetBox is unreachable, a plain banner explains why while the rest of the page stays usable.
+- **Last NetBox sync & Recent FCRs:** shows the timestamp, `ok`/`failed`/`partial` status, and summary of the latest `netbox_sync` run (linking to its run console), a disabled **Sync now** button (`available in a later update` until WP-11 T7), and the firewall's recent FCRs linking to `/changes/<fcr_id>`.
+
+### N2. Using the Configuration Time Machine and reading FCR links
+
+- **Pick snapshots or pick dates:** select any two snapshots from the dropdowns, or switch to **Pick dates** to choose two UTC dates (each date automatically selects the latest snapshot taken on or before that date and states which snapshot was picked). Click **Swap from/to** to reverse the comparison.
+- **Read-only Monaco diff editor:** lazy-loaded on demand under the portal CSP (same-origin worker, no CDN) showing added and removed lines side by side (or inline on tablet widths).
+- **What the FCR link means:** added lines are matched deterministically on the API server against `gai.fcrs` using the GAI ACL remark (FCR number at the start of the remark above contiguous added rules in the same ACL) and `GAI_<FCR>_*` object/object-group names. Only lines that match an existing FCR link to `/changes/<fcr_id>`; manual lines and remarks naming non-existent FCRs are shown without a link.
+
+### N3. What the HTTP 413 message means and what to do
+
+- **Size limit (`GAI_API_SNAPSHOT_DIFF_MAX_BYTES`, default `5242880` bytes / 5 MB):** before reading either snapshot file, the API checks its size on disk (alongside path containment, `O_NOFOLLOW` symlink refusal, and SHA-256 verification). If a snapshot exceeds the configured limit, the API returns `HTTP 413` (`Snapshot <id> is too large to diff (...)`) instead of loading unbounded memory, and the page displays that message in an alert banner.
+- **What to do if you see HTTP 413:**
+  1. Confirm the snapshot file under `/var/lib/gai/snapshots` is a valid firewall configuration and not an unexpected log or capture (`ls -lh /var/lib/gai/snapshots`).
+  2. If your legitimate ASA/FTD running-config exceeds 5 MB, set `GAI_API_SNAPSHOT_DIFF_MAX_BYTES` in `/etc/gai/gai.env` (for example `10485760` for 10 MB) and restart the API (`sudo gaictl restart api`), or compare the raw files directly on the host with `diff -u`.

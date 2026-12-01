@@ -4,6 +4,7 @@ import path from "node:path";
 
 const REPO_ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), "../../..");
 const FIXTURES_ROOT = path.join(REPO_ROOT, "tests", "fixtures", "fcr_runs");
+const SNAPSHOTS_ROOT = path.join(REPO_ROOT, "tests", "fixtures", "asa", "snapshots");
 
 function readJson(relPath) {
   return JSON.parse(fs.readFileSync(path.join(FIXTURES_ROOT, relPath), "utf8"));
@@ -615,5 +616,213 @@ export function buildFcrMockFixtures() {
     ],
   ]);
 
-  return { fcrSummaries, fcrDetails, runs, runLines, artifacts, attachments };
+  const beforeCfg = fs.readFileSync(path.join(SNAPSHOTS_ROOT, "host-443-before.cfg"), "utf8");
+  const afterCfg = fs.readFileSync(path.join(SNAPSHOTS_ROOT, "host-443-after.cfg"), "utf8");
+  const beforeBytes = Buffer.from(beforeCfg, "utf8");
+  const afterBytes = Buffer.from(afterCfg, "utf8");
+  const netboxSyncRunId = "000009a1-0000-4000-8000-000000000005";
+
+  const devices = [
+    {
+      id: 1,
+      name: fw2,
+      platform: "asa",
+      role: "perimeter",
+      site: "DC1",
+      mgmt_host: "192.0.2.10",
+      manager_id: null,
+      manager_name: null,
+      ha_mode: "ha_pair",
+      netbox_id: 42,
+      enabled: true,
+      smart_status: "AUTHORIZED",
+      capabilities: ["BASE"],
+      last_collected_at: "2026-10-21T20:00:00Z",
+    },
+    {
+      id: 2,
+      name: fw3,
+      platform: "asa",
+      role: "internal",
+      site: "DC1",
+      mgmt_host: "192.0.2.11",
+      manager_id: null,
+      manager_name: null,
+      ha_mode: "standalone",
+      netbox_id: 43,
+      enabled: true,
+      smart_status: "AUTHORIZED",
+      capabilities: ["BASE"],
+      last_collected_at: "2026-10-22T06:40:00Z",
+    },
+  ];
+
+  const deviceSnapshots = new Map([
+    [
+      1,
+      [
+        {
+          id: 11,
+          device_id: 1,
+          source: "asa_cli",
+          taken_at: "2026-10-21T20:00:00Z",
+          storage_path: "host-443-after.cfg",
+          sha256: sha256Hex(afterBytes),
+          size_bytes: afterBytes.length,
+          versions: { asa: "9.16(4)" },
+          created_at: "2026-10-21T20:00:00Z",
+          content: afterCfg,
+        },
+        {
+          id: 10,
+          device_id: 1,
+          source: "asa_cli",
+          taken_at: "2026-10-20T10:00:00Z",
+          storage_path: "host-443-before.cfg",
+          sha256: sha256Hex(beforeBytes),
+          size_bytes: beforeBytes.length,
+          versions: { asa: "9.16(4)" },
+          created_at: "2026-10-20T10:00:00Z",
+          content: beforeCfg,
+        },
+      ],
+    ],
+    [2, []],
+  ]);
+
+  const deviceNetbox = new Map([
+    [
+      1,
+      {
+        available: true,
+        interfaces: [
+          {
+            id: 101,
+            name: "GigabitEthernet0/2.225",
+            label: "ZONE_622531",
+            enabled: true,
+            description: "nameif ZONE_622531, security-level 5",
+            type: "virtual",
+            ip_addresses: ["10.64.222.65/26"],
+          },
+          {
+            id: 102,
+            name: "GigabitEthernet0/2.430",
+            label: "ZONE_01659e",
+            enabled: true,
+            description: "nameif ZONE_01659e, security-level 16",
+            type: "virtual",
+            ip_addresses: ["10.64.216.1/24"],
+          },
+          {
+            id: 103,
+            name: "GigabitEthernet0/0",
+            label: "outside",
+            enabled: true,
+            description: "nameif outside, security-level 0",
+            type: "other",
+            ip_addresses: ["198.51.100.2/24"],
+          },
+          {
+            id: 104,
+            name: "Management0/0",
+            label: "management",
+            enabled: true,
+            description: "nameif management, security-level 100",
+            type: "other",
+            ip_addresses: ["192.168.255.10/24"],
+          },
+        ],
+        prefixes: [
+          {
+            id: 201,
+            prefix: "10.64.222.64/26",
+            status: "active",
+            description: `ZONE_622531 on ${fw2} (security-level 5)`,
+            vlan: 225,
+            vlan_name: "ZONE_622531",
+            role: "Server segment (DMZ)",
+            comments: "GAI: Server segment (DMZ) (strong: 4 host(s) in ARP)",
+            classification: "Server segment (DMZ)",
+            evidence: "strong: 4 host(s) in ARP",
+          },
+          {
+            id: 202,
+            prefix: "10.64.216.0/24",
+            status: "active",
+            description: `ZONE_01659e on ${fw2} (security-level 16)`,
+            vlan: 430,
+            vlan_name: "ZONE_01659e",
+            role: "Server segment (DMZ)",
+            comments: "GAI: Server segment (DMZ) (strong: 2 host(s) in ARP)",
+            classification: "Server segment (DMZ)",
+            evidence: "strong: 2 host(s) in ARP",
+          },
+          {
+            id: 203,
+            prefix: "198.51.100.0/24",
+            status: "active",
+            description: `outside on ${fw2} (security-level 0)`,
+            vlan: null,
+            vlan_name: null,
+            role: null,
+            comments: "",
+            classification: null,
+            evidence: null,
+          },
+          {
+            id: 204,
+            prefix: "192.168.255.0/24",
+            status: "active",
+            description: `management on ${fw2} (security-level 100)`,
+            vlan: null,
+            vlan_name: null,
+            role: "Management",
+            comments: "GAI: Management (strong: interface is management-only; name management)",
+            classification: "Management",
+            evidence: "strong: interface is management-only; name management",
+          },
+        ],
+        error: null,
+      },
+    ],
+    [
+      2,
+      {
+        available: true,
+        interfaces: [],
+        prefixes: [],
+        error: null,
+      },
+    ],
+  ]);
+
+  const deviceLastSync = new Map([
+    [
+      1,
+      {
+        run_id: netboxSyncRunId,
+        collector_run_id: 7,
+        status: "ok",
+        started_at: "2026-10-21T20:05:00Z",
+        finished_at: "2026-10-21T20:06:00Z",
+        device_status: "ok",
+        summary: `read ${fw2}: 4 interface(s); updated prefix 10.64.222.64/26`,
+      },
+    ],
+    [2, null],
+  ]);
+
+  return {
+    fcrSummaries,
+    fcrDetails,
+    runs,
+    runLines,
+    artifacts,
+    attachments,
+    devices,
+    deviceSnapshots,
+    deviceNetbox,
+    deviceLastSync,
+  };
 }

@@ -11,6 +11,8 @@ export interface MockOidcServerHandle {
   setUser: (user: MockOidcUser) => void;
   setFcrListOverride: (override: { total: number; total_exact: boolean } | null) => void;
   setRunRateLimited: (limited: boolean) => void;
+  setNetboxReachable: (reachable: boolean) => void;
+  setDiffTooLarge: (tooLarge: boolean) => void;
   emitRunLine: (runId: string, text: string, stepId?: number) => number;
   dropRunSseConnections: (runId: string) => void;
   finishRun: (runId: string, status?: string, summary?: Record<string, unknown>) => void;

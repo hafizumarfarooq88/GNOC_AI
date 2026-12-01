@@ -77,6 +77,7 @@ export const STATUS_BADGE_MAP: Readonly<Record<string, StatusEntry>> = {
   check_failed: entry("Check failed", "critical", XCircle),
   token_expires_soon: entry("Token expires soon", "warning", AlertTriangle),
   disabled: entry("Disabled", "neutral", MinusCircle),
+  enabled: entry("Enabled", "healthy", CheckCircle2),
   pass: entry("Pass", "healthy", CheckCircle2),
   passed: entry("Passed", "healthy", CheckCircle2),
   warn: entry("Warning", "warning", AlertTriangle),
