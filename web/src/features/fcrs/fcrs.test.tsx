@@ -284,6 +284,8 @@ describe("FcrQueuePage", () => {
             devices: ["host-443.example.com"],
             sites: ["DC1"],
             flow_count: 1,
+            has_running_run: true,
+            active_run_id: "000009a1-0000-4000-8000-000000000004",
           },
         ],
         total: 100000,
@@ -301,6 +303,7 @@ describe("FcrQueuePage", () => {
     expect(screen.getAllByText("Jira").length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText("Telemetry lab FCR")).toBeInTheDocument();
     expect(screen.getByText("Platform Owner")).toBeInTheDocument();
+    expect(screen.getByText("Live run in progress")).toBeInTheDocument();
 
     // Filtered cap response -> "10,000+"
     mockAuthState.apiGet.mockResolvedValueOnce({
@@ -528,6 +531,13 @@ describe("FcrDetailPage", () => {
     fireEvent.click(evidenceBtn);
     const alert = await screen.findByRole("alert");
     expect(within(alert).getByText(/changed since it was recorded/i)).toBeInTheDocument();
+
+    // Timeline links each run directly to its live run console
+    const consoleLink = screen.getByRole("link", { name: /Open run console/i });
+    expect(consoleLink).toHaveAttribute(
+      "href",
+      "/runs/000009a1-0000-4000-8000-000000000002",
+    );
   });
 
   it("renders external Jira ticket link in the unified header when source is jira", async () => {

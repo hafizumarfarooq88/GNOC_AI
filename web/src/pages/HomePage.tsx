@@ -1,14 +1,49 @@
-import { Activity, Clock, FolderCheck, Network, ShieldCheck } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Activity, Clock, FolderCheck, Network, ShieldCheck, Terminal } from "lucide-react";
 import { useAuth } from "@/auth/AuthProvider";
-import { getRoleLabel } from "@/auth/rbac";
+import { getRoleLabel, hasPermission } from "@/auth/rbac";
 import { PageContainer } from "@/components/layout/PageContainer";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { fetchRunsList, mergeRunningFirst, type RunSummary } from "@/features/runs/api";
 
 export function HomePage({ onNavigate }: { onNavigate: (path: string) => void }) {
-  const { me, config } = useAuth();
+  const { me, config, apiClient } = useAuth();
   const roleLabel = getRoleLabel(me?.roles ?? []);
+  const canReadRuns = hasPermission(me?.permissions ?? [], "fcr.read");
+  const [runs, setRuns] = useState<RunSummary[]>([]);
+  const [runsLoaded, setRunsLoaded] = useState(false);
+
+  useEffect(() => {
+    if (!apiClient || !canReadRuns) return;
+    let active = true;
+    const loadRuns = async () => {
+      try {
+        // Running runs first (they can be older than recent finished ones), then the newest.
+        const [running, recent] = await Promise.all([
+          fetchRunsList(apiClient, { status: "running", limit: 8 }),
+          fetchRunsList(apiClient, { limit: 8 }),
+        ]);
+        if (active) {
+          setRuns(mergeRunningFirst(running.items ?? [], recent.items ?? [], 8));
+          setRunsLoaded(true);
+        }
+      } catch {
+        if (active) {
+          setRunsLoaded(true);
+        }
+      }
+    };
+    void loadRuns();
+    const timer = window.setInterval(() => {
+      void loadRuns();
+    }, 5000);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [apiClient, canReadRuns]);
 
   return (
     <PageContainer>
@@ -88,6 +123,83 @@ export function HomePage({ onNavigate }: { onNavigate: (path: string) => void })
           </Card>
         </div>
       </section>
+
+      {canReadRuns ? (
+        <Card>
+          <CardHeader>
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Terminal className="h-5 w-5 text-brand-deepBlue dark:text-sky-300" aria-hidden="true" />
+                <CardTitle className="text-lg">Recent &amp; Running Runs</CardTitle>
+              </div>
+              <Button variant="outline" size="sm" onClick={() => onNavigate("/runs")}>
+                View all runs
+              </Button>
+            </div>
+            <CardDescription>
+              Live running FCR analyses and recent execution runs with console links.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            {runs.length === 0 ? (
+              <p className="text-sm text-muted-foreground">
+                {runsLoaded ? "No recent or running runs recorded." : "Loading recent runs..."}
+              </p>
+            ) : (
+              <ul className="space-y-2">
+                {runs.map((run) => (
+                  <li
+                    key={run.id}
+                    className="flex flex-wrap items-center justify-between gap-3 rounded-md border p-3 text-sm"
+                  >
+                    <div className="flex flex-wrap items-center gap-2">
+                      <StatusBadge status={run.status} />
+                      {run.status === "running" ? (
+                        <span className="inline-flex items-center gap-1 rounded-full border border-sky-300 bg-brand-steelBlue-light px-2 py-0.5 text-xs font-semibold text-brand-steelBlue-dark dark:border-blue-800 dark:bg-blue-950 dark:text-blue-300">
+                          <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-primary dark:bg-sky-300" />
+                          Live
+                          <span className="sr-only">Live run in progress</span>
+                        </span>
+                      ) : null}
+                      {run.fcr_id ? (
+                        <a
+                          href={`/changes/${run.fcr_id}`}
+                          onClick={(ev) => {
+                            ev.preventDefault();
+                            onNavigate(`/changes/${run.fcr_id}`);
+                          }}
+                          className="font-semibold text-primary underline underline-offset-2 dark:text-sky-300"
+                        >
+                          {run.fcr_number || `FCR-${run.fcr_id}`}
+                        </a>
+                      ) : (
+                        <span className="font-semibold">{run.kind}</span>
+                      )}
+                      {run.device_name ? (
+                        <span className="font-mono text-xs text-muted-foreground">
+                          {run.device_name}
+                        </span>
+                      ) : null}
+                      <span className="text-xs text-muted-foreground">{run.started_at}</span>
+                    </div>
+
+                    <a
+                      href={`/runs/${run.id}`}
+                      onClick={(ev) => {
+                        ev.preventDefault();
+                        onNavigate(`/runs/${run.id}`);
+                      }}
+                      className="text-xs font-semibold text-primary underline underline-offset-2 dark:text-sky-300"
+                    >
+                      Open run console
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </CardContent>
+        </Card>
+      ) : null}
 
       <Card>
         <CardHeader>

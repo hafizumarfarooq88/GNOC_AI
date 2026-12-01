@@ -22,6 +22,7 @@ def test_openapi_schema_is_3_1_with_expected_paths_and_security(client: TestClie
         "/api/v1/fcrs",
         "/api/v1/fcrs/{fcr_id}",
         "/api/v1/fcrs/{fcr_id}/attachments/{attachment_id}",
+        "/api/v1/runs",
         "/api/v1/runs/{run_id}",
         "/api/v1/runs/{run_id}/events",
         "/api/v1/artifacts/{artifact_id}",

@@ -10,6 +10,11 @@ export interface MockOidcServerHandle {
   url: string;
   setUser: (user: MockOidcUser) => void;
   setFcrListOverride: (override: { total: number; total_exact: boolean } | null) => void;
+  setRunRateLimited: (limited: boolean) => void;
+  emitRunLine: (runId: string, text: string, stepId?: number) => number;
+  dropRunSseConnections: (runId: string) => void;
+  finishRun: (runId: string, status?: string, summary?: Record<string, unknown>) => void;
+  getRunSseRequests: (runId: string) => Array<{ lastEventId: string | null }>;
   getMetrics: () => { refreshCount: number; logoutCount: number };
   resetMetrics: () => void;
   close: () => Promise<void>;

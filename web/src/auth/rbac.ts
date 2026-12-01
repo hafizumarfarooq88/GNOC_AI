@@ -152,7 +152,6 @@ const MENU_DEFINITIONS: readonly NavItem[] = [
         id: "runs",
         label: "Runs and logs",
         path: "/system/runs",
-        phaseNote: "coming in phase 1",
         requiredAnyPermissions: ["audit.read"],
       },
       {
@@ -211,6 +210,7 @@ const ROUTE_PERMISSION_MAP: ReadonlyArray<{ prefix: string; perms: readonly stri
   { prefix: "/changes/upload", perms: ["fcr.submit"] },
   { prefix: "/changes/calendar", perms: ["schedule.read"] },
   { prefix: "/changes", perms: ["fcr.read", "schedule.read"] },
+  { prefix: "/runs", perms: ["fcr.read"] },
   { prefix: "/devices", perms: ["device.read"] },
   { prefix: "/ipam", perms: ["ipam.read"] },
   {

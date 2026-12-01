@@ -52,10 +52,21 @@ const FcrQueuePage = lazy(() =>
 const FcrDetailPage = lazy(() =>
   import("@/features/fcrs/FcrDetailPage").then((m) => ({ default: m.FcrDetailPage })),
 );
+const RunConsolePage = lazy(() =>
+  import("@/features/runs/RunConsolePage").then((m) => ({ default: m.RunConsolePage })),
+);
+const RunsListPage = lazy(() =>
+  import("@/features/runs/RunsListPage").then((m) => ({ default: m.RunsListPage })),
+);
 
 function FcrQueueRouteView() {
   const navigate = useNavigate();
-  return <FcrQueuePage onSelectFcr={(id) => void navigate({ to: `/changes/${id}` })} />;
+  return (
+    <FcrQueuePage
+      onSelectFcr={(id) => void navigate({ to: `/changes/${id}` })}
+      onSelectRun={(runId) => void navigate({ to: `/runs/${runId}` })}
+    />
+  );
 }
 
 function FcrDetailRouteView() {
@@ -67,6 +78,32 @@ function FcrDetailRouteView() {
     <FcrDetailPage
       fcrId={Number.isFinite(fcrId) ? fcrId : 0}
       onBack={() => void navigate({ to: "/changes" })}
+      onSelectRun={(runId) => void navigate({ to: `/runs/${runId}` })}
+    />
+  );
+}
+
+function RunsListRouteView() {
+  const navigate = useNavigate();
+  return (
+    <RunsListPage
+      onSelectRun={(runId) => void navigate({ to: `/runs/${runId}` })}
+      onSelectFcr={(id) => void navigate({ to: `/changes/${id}` })}
+    />
+  );
+}
+
+function RunConsoleRouteView() {
+  const navigate = useNavigate();
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const parts = pathname.split("/").filter(Boolean);
+  const runId = decodeURIComponent(parts[parts.length - 1] || "");
+  return (
+    <RunConsolePage
+      key={runId}
+      runId={runId}
+      onBack={() => void navigate({ to: "/runs" })}
+      onSelectFcr={(id) => void navigate({ to: `/changes/${id}` })}
     />
   );
 }
@@ -305,6 +342,16 @@ const routes = [
   }),
   createRoute({
     getParentRoute: () => rootRoute,
+    path: "/runs",
+    component: RunsListRouteView,
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/runs/$runId",
+    component: RunConsoleRouteView,
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
     path: "/changes/upload",
     component: makeComingSoonRoute(
       "Upload FCR",
@@ -423,11 +470,7 @@ const routes = [
   createRoute({
     getParentRoute: () => rootRoute,
     path: "/system/runs",
-    component: makeComingSoonRoute(
-      "Runs and logs",
-      "Coming in Phase 1 (WP-11)",
-      "Live job execution stream and run history arrive in Phase 1.",
-    ),
+    component: RunsListRouteView,
   }),
   createRoute({
     getParentRoute: () => rootRoute,

@@ -368,6 +368,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Runs
+         * @description List execution runs, newest first (ask status=running for the active ones).
+         */
+        get: operations["list_runs_api_v1_runs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/runs/{run_id}": {
         parameters: {
             query?: never;
@@ -637,6 +657,8 @@ export interface components {
         FcrSummary: {
             /** Access Until */
             access_until?: string | null;
+            /** Active Run Id */
+            active_run_id?: string | null;
             /** Business Reason */
             business_reason?: string | null;
             /** Closed At */
@@ -656,6 +678,11 @@ export interface components {
             gcr_number?: string | null;
             /** Gnoc Cr Number */
             gnoc_cr_number?: string | null;
+            /**
+             * Has Running Run
+             * @default false
+             */
+            has_running_run: boolean;
             /** Id */
             id: number;
             /** Jira Key */
@@ -902,6 +929,25 @@ export interface components {
             /** Workflow Id */
             workflow_id?: string | null;
         };
+        /**
+         * RunListPage
+         * @description Bounded paginated list of execution runs.
+         */
+        RunListPage: {
+            /** Items */
+            items: components["schemas"]["RunSummary"][];
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /** Total */
+            total: number;
+            /**
+             * Total Exact
+             * @default true
+             */
+            total_exact: boolean;
+        };
         /** RunStepItem */
         RunStepItem: {
             /** Command Line */
@@ -927,6 +973,48 @@ export interface components {
             step_no: number;
             /** Title */
             title: string;
+        };
+        /**
+         * RunSummary
+         * @description Run summary row rendered on HomePage recent/running runs and /runs list.
+         */
+        RunSummary: {
+            /** Actor */
+            actor: string;
+            /** Device Id */
+            device_id?: number | null;
+            /** Device Name */
+            device_name?: string | null;
+            /** Fcr Id */
+            fcr_id?: number | null;
+            /** Fcr Number */
+            fcr_number?: string | null;
+            /** Finished At */
+            finished_at?: string | null;
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Parent Run Id */
+            parent_run_id?: string | null;
+            /**
+             * Recorded
+             * @default true
+             */
+            recorded: boolean;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Status */
+            status: string;
+            /** Summary */
+            summary?: {
+                [key: string]: unknown;
+            };
+            /** Trigger */
+            trigger: string;
         };
         /**
          * SaveTicketingSettingsRequest
@@ -1735,6 +1823,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ReadyResponse"];
+                };
+            };
+        };
+    };
+    list_runs_api_v1_runs_get: {
+        parameters: {
+            query?: {
+                status?: string | null;
+                kind?: string | null;
+                fcr_id?: number | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RunListPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

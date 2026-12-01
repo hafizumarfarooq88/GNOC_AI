@@ -43,6 +43,7 @@ ModuleRegistry.registerModules([AllCommunityModule]);
 
 export interface FcrQueuePageProps {
   onSelectFcr: (fcrId: number) => void;
+  onSelectRun?: (runId: string) => void;
 }
 
 function escapeCsvCell(val: string | number | null | undefined): string {
@@ -93,7 +94,7 @@ function buildQueueCsv(items: readonly FcrSummary[]): string {
   return `${header}\n${rows.join("\n")}\n`;
 }
 
-export function FcrQueuePage({ onSelectFcr }: FcrQueuePageProps) {
+export function FcrQueuePage({ onSelectFcr, onSelectRun }: FcrQueuePageProps) {
   const { apiClient, me } = useAuth();
   const canRead = hasPermission(me?.permissions ?? [], "fcr.read");
   const username = me?.username ?? "anonymous";
@@ -224,6 +225,33 @@ export function FcrQueuePage({ onSelectFcr }: FcrQueuePageProps) {
             sub.textContent = row.gnoc_cr_number;
             wrap.appendChild(sub);
           }
+          if (row.has_running_run) {
+            const pulseEl = document.createElement(row.active_run_id ? "a" : "span");
+            if (row.active_run_id && pulseEl instanceof HTMLAnchorElement) {
+              const runTargetId = row.active_run_id;
+              pulseEl.href = `/runs/${runTargetId}`;
+              pulseEl.addEventListener("click", (ev) => {
+                if (onSelectRun) {
+                  ev.preventDefault();
+                  onSelectRun(runTargetId);
+                }
+              });
+            }
+            pulseEl.className =
+              "inline-flex items-center gap-1 rounded-full border border-sky-300 bg-brand-steelBlue-light px-1.5 py-0.5 text-[11px] font-semibold text-brand-steelBlue-dark dark:border-blue-800 dark:bg-blue-950 dark:text-blue-300";
+            const dot = document.createElement("span");
+            dot.className = "h-1.5 w-1.5 animate-pulse rounded-full bg-primary dark:bg-sky-300";
+            dot.setAttribute("aria-hidden", "true");
+            const txt = document.createElement("span");
+            txt.textContent = "Running";
+            const sr = document.createElement("span");
+            sr.className = "sr-only";
+            sr.textContent = "Live run in progress";
+            pulseEl.appendChild(dot);
+            pulseEl.appendChild(txt);
+            pulseEl.appendChild(sr);
+            wrap.appendChild(pulseEl);
+          }
           return wrap;
         },
       },
@@ -289,7 +317,7 @@ export function FcrQueuePage({ onSelectFcr }: FcrQueuePageProps) {
         width: 85,
       },
     ],
-    [onSelectFcr],
+    [onSelectFcr, onSelectRun],
   );
 
   useEffect(() => {

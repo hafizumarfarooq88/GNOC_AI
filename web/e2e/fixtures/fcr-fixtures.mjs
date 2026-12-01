@@ -345,15 +345,38 @@ export function buildFcrMockFixtures() {
         fcr_id: 4,
         device_id: 1,
         device_name: fw2,
-        started_at: "2026-11-28T09:05:00Z",
-        finished_at: "2026-11-28T09:07:00Z",
-        status: "ok",
+        started_at: new Date(Date.now() - 8000).toISOString(),
+        finished_at: null,
+        status: "running",
         trigger: "portal",
         actor: "alice.engineer",
-        summary: { ok: true, flows: 8 },
+        summary: {},
         collector_run_id: null,
         recorded: true,
-        steps: [],
+        steps: [
+          {
+            id: 41,
+            step_no: 1,
+            title: "Collect ASA config & NAT rules",
+            script: "asa-firewall-config-collect.py",
+            command_line: "scripts/asa-firewall-config-collect.py --device host-443.example.com",
+            started_at: new Date(Date.now() - 7000).toISOString(),
+            finished_at: null,
+            status: "running",
+            result: null,
+          },
+          {
+            id: 42,
+            step_no: 2,
+            title: "Verify flows with Batfish",
+            script: "asa-fcr-coverage-check.py",
+            command_line: "scripts/asa-fcr-coverage-check.py",
+            started_at: new Date(Date.now() - 7000).toISOString(),
+            finished_at: null,
+            status: "waiting",
+            result: null,
+          },
+        ],
         artifacts: [],
       },
     ],
@@ -383,6 +406,8 @@ export function buildFcrMockFixtures() {
       devices: [fw2],
       sites: ["DC1"],
       flow_count: fcr2.intent.flows.length,
+      has_running_run: false,
+      active_run_id: null,
     },
     {
       id: 3,
@@ -407,6 +432,8 @@ export function buildFcrMockFixtures() {
       devices: [fw3],
       sites: ["DC1"],
       flow_count: fcr3.intent.flows.length,
+      has_running_run: false,
+      active_run_id: null,
     },
     {
       id: 4,
@@ -431,6 +458,8 @@ export function buildFcrMockFixtures() {
       devices: [fw2],
       sites: ["DC1"],
       flow_count: fcr2.intent.flows.length,
+      has_running_run: true,
+      active_run_id: run4Id,
     },
   ];
 
@@ -526,5 +555,65 @@ export function buildFcrMockFixtures() {
     ],
   ]);
 
-  return { fcrSummaries, fcrDetails, runs, artifacts, attachments };
+  const runLines = new Map([
+    [
+      run2Id,
+      [
+        {
+          seq: 1,
+          step_id: 21,
+          logged_at: "2026-10-21T19:35:11Z",
+          text: "[step 1] Checking 8 flows on host-443.example.com",
+        },
+        {
+          seq: 2,
+          step_id: 21,
+          logged_at: "2026-10-21T19:36:40Z",
+          text: "[step 1] Flow check summary: 1 permitted, 1 denied_explicit, 6 needs rule",
+        },
+        {
+          seq: 3,
+          step_id: 22,
+          logged_at: "2026-10-21T19:37:55Z",
+          text: "[step 2] Generated config.txt, rollback.txt, and review.md",
+        },
+      ],
+    ],
+    [
+      run3Id,
+      [
+        {
+          seq: 1,
+          step_id: 31,
+          logged_at: "2026-10-22T06:36:12Z",
+          text: "[step 1] Validating 12 flows against host-190.example.com",
+        },
+        {
+          seq: 2,
+          step_id: 32,
+          logged_at: "2026-10-22T06:40:50Z",
+          text: "[step 2] Evidence workbook archived cleanly",
+        },
+      ],
+    ],
+    [
+      run4Id,
+      [
+        {
+          seq: 1,
+          step_id: 41,
+          logged_at: new Date(Date.now() - 6000).toISOString(),
+          text: "[step 1] Connecting read-only SSH session to host-443.example.com",
+        },
+        {
+          seq: 2,
+          step_id: 41,
+          logged_at: new Date(Date.now() - 4000).toISOString(),
+          text: "[step 1] Captured running-config snapshot (421 lines)",
+        },
+      ],
+    ],
+  ]);
+
+  return { fcrSummaries, fcrDetails, runs, runLines, artifacts, attachments };
 }

@@ -13,6 +13,8 @@ export default defineConfig({
     environment: "jsdom",
     setupFiles: ["./src/test-setup.ts"],
     include: ["src/**/*.test.{ts,tsx}"],
+    // AG Grid and lazy-route tests wait up to 5 s for elements (test-setup.ts); leave room for that.
+    testTimeout: 20000,
     coverage: {
       provider: "v8",
       reporter: ["text", "json-summary"],

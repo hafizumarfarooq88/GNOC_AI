@@ -40,6 +40,9 @@ describe("status badge mapping (design-system §9.1)", () => {
   it("maps every design-system §3 semantic status with word, icon, and light/dark classes", () => {
     const requiredStatuses = [
       "ok",
+      "running",
+      "waiting",
+      "partial",
       "fail",
       "degraded",
       "not_configured",

@@ -168,8 +168,11 @@ export function startMockOidcApiServer({ distDir, port = 0, portalOrigin } = {})
   const refreshTokens = new Map();
   const accessTokens = new Map();
   const integrationRuns = new Map();
-  const fcrData = buildFcrMockFixtures();
+  let fcrData = buildFcrMockFixtures();
   let fcrListOverride = null;
+  let runRateLimited = false;
+  const activeRunStreams = new Map();
+  const runSseRequests = new Map();
   let jiraState = {
     configured: false,
     version: 0,
@@ -545,6 +548,102 @@ export function startMockOidcApiServer({ distDir, port = 0, portalOrigin } = {})
         const detail = fcrData.fcrDetails.get(Number(fcrMatch[1]));
         if (!detail) return sendFcrJson(404, { detail: "FCR not found" });
         return sendFcrJson(200, detail);
+      }
+
+      if (pathname === "/api/v1/runs" && req.method === "GET") {
+        const fcrNumberById = new Map(
+          fcrData.fcrSummaries.map((f) => [f.id, f.fcr_number || f.jira_key || `FCR-${f.id}`]),
+        );
+        const statusQ = reqUrl.searchParams.get("status");
+        const kindQ = reqUrl.searchParams.get("kind");
+        const fcrIdQ = reqUrl.searchParams.get("fcr_id");
+        const limit = Math.min(200, Math.max(1, Number(reqUrl.searchParams.get("limit") || "25")));
+        const offset = Math.max(0, Number(reqUrl.searchParams.get("offset") || "0"));
+        let rows = Array.from(fcrData.runs.values()).map((r) => ({
+          id: r.id,
+          kind: r.kind,
+          parent_run_id: r.parent_run_id,
+          fcr_id: r.fcr_id,
+          fcr_number: r.fcr_id ? fcrNumberById.get(r.fcr_id) ?? null : null,
+          device_id: r.device_id,
+          device_name: r.device_name,
+          started_at: r.started_at,
+          finished_at: r.finished_at,
+          status: r.status,
+          trigger: r.trigger,
+          actor: r.actor,
+          summary: r.summary,
+          recorded: r.recorded,
+        }));
+        rows.sort((a, b) => {
+          if (a.status === "running" && b.status !== "running") return -1;
+          if (a.status !== "running" && b.status === "running") return 1;
+          return Date.parse(b.started_at) - Date.parse(a.started_at);
+        });
+        if (statusQ) rows = rows.filter((r) => r.status === statusQ);
+        if (kindQ) rows = rows.filter((r) => r.kind === kindQ);
+        if (fcrIdQ) rows = rows.filter((r) => String(r.fcr_id) === fcrIdQ);
+        return sendFcrJson(200, {
+          items: rows.slice(offset, offset + limit),
+          total: rows.length,
+          limit,
+          offset,
+        });
+      }
+
+      const runEventsMatch = pathname.match(/^\/api\/v1\/runs\/([0-9a-f-]+)\/events$/);
+      if (runEventsMatch && req.method === "GET") {
+        const runId = runEventsMatch[1];
+        const run = fcrData.runs.get(runId);
+        if (!run) return sendFcrJson(404, { detail: "Run not found" });
+        if (runRateLimited) {
+          return sendFcrJson(429, { detail: "Too many concurrent SSE connections for this user" });
+        }
+        const rawLast = req.headers["last-event-id"];
+        const lastIdNum = rawLast ? Math.max(0, Number.parseInt(String(rawLast), 10) || 0) : 0;
+        if (!runSseRequests.has(runId)) runSseRequests.set(runId, []);
+        runSseRequests.get(runId).push({ lastEventId: rawLast ? String(rawLast) : null });
+
+        res.writeHead(200, {
+          "Content-Type": "text/event-stream",
+          "Cache-Control": "no-cache",
+          Connection: "keep-alive",
+        });
+
+        const existingLines = (fcrData.runLines.get(runId) || []).filter((ln) => ln.seq > lastIdNum);
+        let maxSeq = lastIdNum;
+        for (const ln of existingLines) {
+          res.write(
+            `id: ${ln.seq}\nevent: line\ndata: ${JSON.stringify({
+              kind: "line",
+              seq: ln.seq,
+              step_id: ln.step_id,
+              logged_at: ln.logged_at,
+              text: ln.text,
+            })}\n\n`,
+          );
+          maxSeq = Math.max(maxSeq, ln.seq);
+        }
+
+        if (run.status !== "running") {
+          res.write(
+            `id: ${maxSeq + 1}\nevent: result\ndata: ${JSON.stringify({
+              kind: "result",
+              status: run.status,
+              ok: run.status === "ok" || run.status === "partial",
+              summary: run.summary,
+            })}\n\n`,
+          );
+          res.end();
+          return;
+        }
+
+        if (!activeRunStreams.has(runId)) activeRunStreams.set(runId, new Set());
+        activeRunStreams.get(runId).add(res);
+        req.on("close", () => {
+          activeRunStreams.get(runId)?.delete(res);
+        });
+        return;
       }
 
       const runMatch = pathname.match(/^\/api\/v1\/runs\/([0-9a-f-]+)$/);
@@ -967,12 +1066,101 @@ export function startMockOidcApiServer({ distDir, port = 0, portalOrigin } = {})
         setFcrListOverride(ovr) {
           fcrListOverride = ovr;
         },
+        setRunRateLimited(limited) {
+          runRateLimited = Boolean(limited);
+        },
+        emitRunLine(runId, text, stepId = 41) {
+          const list = fcrData.runLines.get(runId) || [];
+          const nextSeq = (list.at(-1)?.seq || 0) + 1;
+          const item = {
+            seq: nextSeq,
+            step_id: stepId,
+            logged_at: new Date().toISOString(),
+            text,
+          };
+          list.push(item);
+          fcrData.runLines.set(runId, list);
+          const clients = activeRunStreams.get(runId);
+          if (clients) {
+            const frame = `id: ${nextSeq}\nevent: line\ndata: ${JSON.stringify({
+              kind: "line",
+              seq: nextSeq,
+              step_id: stepId,
+              logged_at: item.logged_at,
+              text,
+            })}\n\n`;
+            for (const clientRes of clients) {
+              clientRes.write(frame);
+            }
+          }
+          return nextSeq;
+        },
+        dropRunSseConnections(runId) {
+          const clients = activeRunStreams.get(runId);
+          if (!clients) return;
+          for (const clientRes of Array.from(clients)) {
+            clients.delete(clientRes);
+            if (clientRes.socket && !clientRes.socket.destroyed) {
+              clientRes.socket.destroy();
+            } else {
+              clientRes.end();
+            }
+          }
+        },
+        finishRun(runId, status = "ok", summary = { ok: status === "ok" }) {
+          const run = fcrData.runs.get(runId);
+          if (run) {
+            run.status = status;
+            run.finished_at = new Date().toISOString();
+            run.summary = summary;
+            for (const st of run.steps || []) {
+              if (st.status === "running" || st.status === "waiting") {
+                st.status = status;
+                st.finished_at = run.finished_at;
+              }
+            }
+            for (const fcrSummary of fcrData.fcrSummaries) {
+              if (fcrSummary.active_run_id === runId) {
+                fcrSummary.has_running_run = false;
+                fcrSummary.active_run_id = null;
+              }
+            }
+          }
+          const list = fcrData.runLines.get(runId) || [];
+          const nextSeq = (list.at(-1)?.seq || 0) + 1;
+          const clients = activeRunStreams.get(runId);
+          if (clients) {
+            const frame = `id: ${nextSeq}\nevent: result\ndata: ${JSON.stringify({
+              kind: "result",
+              status,
+              ok: status === "ok" || status === "partial",
+              summary,
+            })}\n\n`;
+            for (const clientRes of Array.from(clients)) {
+              clients.delete(clientRes);
+              clientRes.write(frame);
+              clientRes.end();
+            }
+          }
+        },
+        getRunSseRequests(runId) {
+          return [...(runSseRequests.get(runId) || [])];
+        },
         getMetrics() {
           return { refreshCount, logoutCount };
         },
         resetMetrics() {
           refreshCount = 0;
           logoutCount = 0;
+          runRateLimited = false;
+          for (const clients of activeRunStreams.values()) {
+            for (const clientRes of clients) {
+              if (!clientRes.writableEnded) clientRes.end();
+            }
+          }
+          activeRunStreams.clear();
+          runSseRequests.clear();
+          fcrData = buildFcrMockFixtures();
           resetJiraState();
         },
         close() {

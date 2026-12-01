@@ -136,6 +136,28 @@ def test_postgres_read_store_works_as_least_privilege_gai_api(db: psycopg.Connec
         replay = store.get_run_replay(str(run_id), after_seq=0)
         assert replay is not None and replay.finished is True
 
+        active_run_id = uuid.uuid4()
+        db.execute(
+            "INSERT INTO gai.runs (id, kind, fcr_id, device_id, trigger, actor, status, started_at) "
+            "VALUES (%s, 'fcr_device', %s, %s, 'portal', 'alice.engineer', 'running', now() + interval '1 second')",
+            (active_run_id, fcr_id, dev_id),
+        )
+        running_page = store.list_fcrs(source="word_upload")
+        assert running_page.items[0].has_running_run is True
+        assert running_page.items[0].active_run_id == str(active_run_id)
+        detail_with_run = store.get_fcr_detail(fcr_id)
+        assert detail_with_run is not None
+        assert detail_with_run.fcr.has_running_run is True
+        assert detail_with_run.fcr.active_run_id == str(active_run_id)
+
+        recent_runs = store.list_runs(limit=10)
+        assert recent_runs.total == 2
+        assert recent_runs.items[0].id == str(active_run_id)
+        assert recent_runs.items[0].status == "running"
+        assert recent_runs.items[0].fcr_number == "FCR-701"
+        only_running = store.list_runs(status="running", fcr_id=fcr_id)
+        assert only_running.total == 1 and only_running.items[0].id == str(active_run_id)
+
         assert len(store.search("SD-701")) >= 1
         assert len(store.search("192.0.2.10")) >= 1
         assert store.search("'; DROP TABLE gai.fcrs; --") == []
@@ -178,3 +200,51 @@ def test_fcr_list_count_is_capped_and_never_scans_the_whole_table(
         assert len(filtered.items) == 3
         unfiltered = store.list_fcrs()
         assert (unfiltered.total, unfiltered.total_exact) == (3, False)
+
+
+def test_run_list_count_is_capped_and_ordered_by_the_started_at_index(
+    db: psycopg.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """QA T5 F1: GET /runs (polled by the home page) never counts or sorts the whole table."""
+    import gai.api.read_store as rs
+
+    idx = {
+        r[0]
+        for r in db.execute(
+            "SELECT indexname FROM pg_indexes WHERE schemaname = 'gai' AND tablename = 'runs'"
+        )
+    }
+    assert "runs_running_started_idx" in idx
+
+    with _clean_rows(db):
+        for n, st in enumerate(["ok", "running", "failed"]):
+            db.execute(
+                "INSERT INTO gai.runs (id, kind, trigger, actor, status, started_at, finished_at) "
+                "VALUES (%s, 'fcr_device', 'portal', 'alice.engineer', %s, "
+                "now() - make_interval(mins => %s), CASE WHEN %s THEN NULL ELSE now() END)",
+                (uuid.uuid4(), st, 10 - n, st == "running"),
+            )
+        store = PostgresReadStore(_api_url())
+        page = store.list_runs()
+        assert (page.total, page.total_exact) == (3, True)
+        assert [i.status for i in page.items] == ["failed", "running", "ok"]
+
+        monkeypatch.setattr(rs, "_COUNT_CAP", 2)
+        capped = store.list_runs()
+        assert (capped.total, capped.total_exact) == (2, False)
+        assert len(capped.items) == 3
+        assert store.list_runs(status="running").items[0].status == "running"
+
+
+def test_migration_0010_up_down_up(db: psycopg.Connection) -> None:
+    _alembic("downgrade", "0009")
+    try:
+        idx = {
+            r[0]
+            for r in db.execute(
+                "SELECT indexname FROM pg_indexes WHERE schemaname = 'gai' AND tablename = 'runs'"
+            )
+        }
+        assert "runs_running_started_idx" not in idx
+    finally:
+        _alembic("upgrade", "head")
