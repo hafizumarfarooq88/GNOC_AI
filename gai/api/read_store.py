@@ -2,9 +2,7 @@
 from __future__ import annotations
 
 import datetime
-import difflib
 import json
-import os
 import pathlib
 import queue
 from collections.abc import Iterator
@@ -15,6 +13,15 @@ import psycopg
 from psycopg import sql
 from pydantic import BaseModel, ConfigDict, Field
 
+from gai.api._paths import resolve_safe_path as resolve_safe_path
+from gai.api.snapshot_diff import (
+    DiffLineAttribution,
+    attribute_diff_lines,
+    compute_unified_diff_and_added_lines,
+    extract_diff_candidate_tokens,
+    normalize_fcr_token,
+    read_verified_snapshot_text,
+)
 from gai.config import get_settings
 
 FcrSortOrder = Literal[
@@ -248,12 +255,27 @@ class NetBoxDeviceIpam(BaseModel):
     error: str | None = None
 
 
+class NetBoxSyncSummary(BaseModel):
+    """Latest NetBox sync run metadata for a device (from ``gai.runs`` and ``gai.collector_runs``)."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    run_id: str
+    collector_run_id: int | None = None
+    status: str
+    started_at: datetime.datetime
+    finished_at: datetime.datetime | None = None
+    device_status: str | None = None
+    summary: str = ""
+
+
 class DeviceDetailData(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     device: DeviceSummary
     snapshots: list[SnapshotItem] = Field(default_factory=list)
     netbox: NetBoxDeviceIpam = Field(default_factory=NetBoxDeviceIpam)
+    last_netbox_sync: NetBoxSyncSummary | None = None
 
 
 class SnapshotDiffData(BaseModel):
@@ -265,6 +287,9 @@ class SnapshotDiffData(BaseModel):
     added_lines: int
     removed_lines: int
     diff: str
+    from_content: str = ""
+    to_content: str = ""
+    attributions: list[DiffLineAttribution] = Field(default_factory=list)
 
 
 class SearchHit(BaseModel):
@@ -339,6 +364,7 @@ class ReadStoreProtocol(Protocol):
         to_id: int,
         *,
         snapshots_root: pathlib.Path,
+        max_bytes: int = 5 * 1024 * 1024,
     ) -> SnapshotDiffData | None: ...
 
     def search(self, query: str, *, limit: int = 25) -> list[SearchHit]: ...
@@ -382,32 +408,45 @@ _SORT_CLAUSES: dict[str, sql.Composable] = {
 }
 
 
-def resolve_safe_path(
-    stored_path: str,
-    root: pathlib.Path,
-    *,
-    strip_output_prefix: bool = False,
-) -> pathlib.Path:
-    """Resolve ``stored_path`` inside ``root``, rejecting traversal and symlink escapes."""
-    if not stored_path or "\x00" in stored_path:
-        raise PermissionError("Invalid artifact path")
-    raw_p = pathlib.Path(stored_path)
-    if ".." in raw_p.parts:
-        raise PermissionError("Path traversal segments are forbidden")
+def _summarize_netbox_sync_entry(
+    device_name: str,
+    run_status: str,
+    run_summary: dict[str, Any],
+    cr_status: str | None,
+    cr_summary: dict[str, Any],
+    cr_results: list[Any],
+) -> tuple[str, str | None, str]:
+    """Extract effective status, device status, and plain-text summary from a netbox_sync run."""
+    all_results: list[dict[str, Any]] = []
+    for candidate in (cr_results, run_summary.get("results")):
+        if isinstance(candidate, list):
+            all_results.extend(item for item in candidate if isinstance(item, dict))
 
-    resolved_root = pathlib.Path(os.path.realpath(root))
-    if not raw_p.is_absolute():
-        rel_parts = raw_p.parts
-        if strip_output_prefix and len(rel_parts) >= 2 and rel_parts[0] == "output":
-            raw_p = pathlib.Path(*rel_parts[1:])
-        candidate = resolved_root / raw_p
-    else:
-        candidate = raw_p
+    dev_entry = next(
+        (item for item in all_results if str(item.get("device") or "") == device_name),
+        None,
+    )
+    eff_status = str(cr_status or run_status)
+    if dev_entry is not None:
+        dev_status = str(dev_entry.get("status") or eff_status)
+        if dev_entry.get("error"):
+            return eff_status, dev_status, str(dev_entry["error"])
+        changes = dev_entry.get("changes")
+        if isinstance(changes, list) and changes:
+            return eff_status, dev_status, "; ".join(str(c) for c in changes[:4])
+        return eff_status, dev_status, f"NetBox sync {dev_status} for {device_name}"
 
-    resolved_target = pathlib.Path(os.path.realpath(candidate))
-    if not resolved_target.is_relative_to(resolved_root):
-        raise PermissionError("Resolved file path escapes the permitted root directory")
-    return resolved_target
+    if run_summary.get("error"):
+        return eff_status, None, str(run_summary["error"])
+    if cr_summary:
+        parts = [f"{k}: {v}" for k, v in list(cr_summary.items())[:4]]
+        if parts:
+            return eff_status, None, ", ".join(parts)
+    if run_summary:
+        parts = [f"{k}: {v}" for k, v in list(run_summary.items())[:4] if k != "results"]
+        if parts:
+            return eff_status, None, ", ".join(parts)
+    return eff_status, None, f"NetBox sync finished ({eff_status})"
 
 
 class PostgresReadStore:
@@ -1138,6 +1177,7 @@ class PostgresReadStore:
             if row is None:
                 return None
             snaps = self._query_snapshots(conn, device_id, limit=50)
+            last_sync = self._query_last_netbox_sync(conn, device_id, str(row[1]))
         dev = DeviceSummary(
             id=int(row[0]),
             name=str(row[1]),
@@ -1154,7 +1194,59 @@ class PostgresReadStore:
             capabilities=list(row[11] or []),
             last_collected_at=row[12],
         )
-        return DeviceDetailData(device=dev, snapshots=snaps)
+        return DeviceDetailData(device=dev, snapshots=snaps, last_netbox_sync=last_sync)
+
+    def _query_last_netbox_sync(
+        self, conn: Any, device_id: int, device_name: str
+    ) -> NetBoxSyncSummary | None:
+        rows = conn.execute(
+            """
+            SELECT r.id::text, r.collector_run_id, r.status, r.started_at, r.finished_at,
+                   r.device_id, r.summary, cr.status, cr.summary, cr.results
+              FROM gai.runs r
+              LEFT JOIN gai.collector_runs cr ON cr.id = r.collector_run_id
+             WHERE r.kind = 'netbox_sync'
+               AND (r.device_id IS NULL OR r.device_id = %s)
+             ORDER BY r.started_at DESC
+             LIMIT 10
+            """,
+            (device_id,),
+        ).fetchall()
+        if not rows:
+            return None
+
+        chosen = rows[0]
+        for r in rows:
+            run_sum = r[6] if isinstance(r[6], dict) else {}
+            cr_res = r[9] if isinstance(r[9], list) else []
+            has_dev_result = any(
+                isinstance(item, dict) and str(item.get("device") or "") == device_name
+                for item in (cr_res or run_sum.get("results") or [])
+            )
+            if r[5] == device_id or has_dev_result:
+                chosen = r
+                break
+
+        run_summary = dict(chosen[6] or {}) if isinstance(chosen[6], dict) else {}
+        cr_summary = dict(chosen[8] or {}) if isinstance(chosen[8], dict) else {}
+        cr_results = list(chosen[9] or []) if isinstance(chosen[9], list) else []
+        eff_status, dev_status, summary_text = _summarize_netbox_sync_entry(
+            device_name,
+            str(chosen[2]),
+            run_summary,
+            str(chosen[7]) if chosen[7] is not None else None,
+            cr_summary,
+            cr_results,
+        )
+        return NetBoxSyncSummary(
+            run_id=str(chosen[0]),
+            collector_run_id=int(chosen[1]) if chosen[1] is not None else None,
+            status=eff_status,
+            started_at=chosen[3],
+            finished_at=chosen[4],
+            device_status=dev_status,
+            summary=summary_text,
+        )
 
     def _query_snapshots(self, conn: Any, device_id: int, *, limit: int) -> list[SnapshotItem]:
         rows = conn.execute(
@@ -1196,6 +1288,7 @@ class PostgresReadStore:
         to_id: int,
         *,
         snapshots_root: pathlib.Path,
+        max_bytes: int = 5 * 1024 * 1024,
     ) -> SnapshotDiffData | None:
         with self._conn() as conn:
             rows = conn.execute(
@@ -1223,23 +1316,54 @@ class PostgresReadStore:
         s1, s2 = by_id.get(from_id), by_id.get(to_id)
         if s1 is None or s2 is None:
             return None
-        p1 = resolve_safe_path(s1.storage_path, snapshots_root)
-        p2 = resolve_safe_path(s2.storage_path, snapshots_root)
-        t1 = (
-            p1.read_text(encoding="utf-8", errors="replace").splitlines(keepends=True)
-            if p1.is_file()
-            else []
+
+        t1 = read_verified_snapshot_text(
+            s1.storage_path,
+            s1.sha256,
+            snapshots_root=snapshots_root,
+            max_bytes=max_bytes,
+            snapshot_id=s1.id,
         )
-        t2 = (
-            p2.read_text(encoding="utf-8", errors="replace").splitlines(keepends=True)
-            if p2.is_file()
-            else []
+        t2 = read_verified_snapshot_text(
+            s2.storage_path,
+            s2.sha256,
+            snapshots_root=snapshots_root,
+            max_bytes=max_bytes,
+            snapshot_id=s2.id,
         )
-        diff_text = "".join(
-            difflib.unified_diff(t1, t2, fromfile=f"snapshot-{s1.id}", tofile=f"snapshot-{s2.id}")
+        diff_text, added, removed, added_map = compute_unified_diff_and_added_lines(
+            t1, t2, from_label=f"snapshot-{s1.id}", to_label=f"snapshot-{s2.id}"
         )
-        added = sum(1 for ln in diff_text.splitlines() if ln.startswith("+") and not ln.startswith("+++"))
-        removed = sum(1 for ln in diff_text.splitlines() if ln.startswith("-") and not ln.startswith("---"))
+        tokens = extract_diff_candidate_tokens(t2, added_map)
+        resolved_fcrs: dict[str, tuple[int, str]] = {}
+        if tokens:
+            tok_upper = sorted({t.upper() for t in tokens})
+            norm_upper = sorted({normalize_fcr_token(t) for t in tokens})
+            with self._conn() as conn:
+                fcr_rows = conn.execute(
+                    """
+                    SELECT id, fcr_number, jira_key, gnoc_cr_number
+                      FROM gai.fcrs
+                     WHERE upper(coalesce(fcr_number, '')) = ANY(%s)
+                        OR upper(coalesce(jira_key, '')) = ANY(%s)
+                        OR upper(coalesce(gnoc_cr_number, '')) = ANY(%s)
+                        OR upper(regexp_replace(
+                            coalesce(fcr_number, ''), '[^A-Za-z0-9_-]', '_', 'g'
+                        )) = ANY(%s)
+                        OR upper(regexp_replace(
+                            coalesce(jira_key, ''), '[^A-Za-z0-9_-]', '_', 'g'
+                        )) = ANY(%s)
+                    """,
+                    (tok_upper, tok_upper, tok_upper, norm_upper, norm_upper),
+                ).fetchall()
+            for fid, fnum, jkey, gnoc_cr in fcr_rows:
+                canonical = str(fnum or jkey or gnoc_cr or f"FCR-{fid}")
+                pair = (int(fid), canonical)
+                for cand in (fnum, jkey, gnoc_cr):
+                    if cand:
+                        resolved_fcrs[str(cand)] = pair
+
+        attributions = attribute_diff_lines(t2, added_map, resolved_fcrs)
         return SnapshotDiffData(
             device_id=device_id,
             from_snapshot=s1,
@@ -1247,6 +1371,9 @@ class PostgresReadStore:
             added_lines=added,
             removed_lines=removed,
             diff=diff_text,
+            from_content=t1,
+            to_content=t2,
+            attributions=attributions,
         )
 
     def search(self, query: str, *, limit: int = 25) -> list[SearchHit]:

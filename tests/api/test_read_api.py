@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import asyncio
 import datetime
-import difflib
 import hashlib
 import json
 import pathlib
@@ -193,11 +192,12 @@ class InMemoryReadStore(ReadStoreProtocol):
         snap1 = tmp_root / "snapshots" / "snap1.cfg"
         snap2 = tmp_root / "snapshots" / "snap2.cfg"
         snap1.parent.mkdir(parents=True, exist_ok=True)
-        snap1.write_text("interface Ethernet1/1\n nameif inside\n", encoding="utf-8")
-        snap2.write_text(
-            "interface Ethernet1/1\n nameif inside\naccess-list inside_in extended permit tcp any host 198.51.100.20 eq 443\n",
-            encoding="utf-8",
+        snap1_txt = "interface Ethernet1/1\n nameif inside\n"
+        snap2_txt = (
+            "interface Ethernet1/1\n nameif inside\naccess-list inside_in extended permit tcp any host 198.51.100.20 eq 443\n"
         )
+        snap1.write_text(snap1_txt, encoding="utf-8")
+        snap2.write_text(snap2_txt, encoding="utf-8")
         self.snapshots = [
             SnapshotItem(
                 id=10,
@@ -205,7 +205,7 @@ class InMemoryReadStore(ReadStoreProtocol):
                 source="asa_cli",
                 taken_at=now - datetime.timedelta(days=1),
                 storage_path="snap1.cfg",
-                sha256="1" * 64,
+                sha256=hashlib.sha256(snap1_txt.encode("utf-8")).hexdigest(),
                 size_bytes=snap1.stat().st_size,
                 versions={"asa": "9.16"},
                 created_at=now - datetime.timedelta(days=1),
@@ -216,7 +216,7 @@ class InMemoryReadStore(ReadStoreProtocol):
                 source="asa_cli",
                 taken_at=now,
                 storage_path="snap2.cfg",
-                sha256="2" * 64,
+                sha256=hashlib.sha256(snap2_txt.encode("utf-8")).hexdigest(),
                 size_bytes=snap2.stat().st_size,
                 versions={"asa": "9.16"},
                 created_at=now,
@@ -566,22 +566,36 @@ class InMemoryReadStore(ReadStoreProtocol):
         to_id: int,
         *,
         snapshots_root: pathlib.Path,
+        max_bytes: int = 5 * 1024 * 1024,
     ) -> SnapshotDiffData | None:
+        from gai.api.snapshot_diff import (
+            compute_unified_diff_and_added_lines,
+            read_verified_snapshot_text,
+        )
+
         if device_id != 1:
             return None
         s1 = next((s for s in self.snapshots if s.id == from_id), None)
         s2 = next((s for s in self.snapshots if s.id == to_id), None)
         if s1 is None or s2 is None:
             return None
-        p1 = snapshots_root / s1.storage_path
-        p2 = snapshots_root / s2.storage_path
-        t1 = p1.read_text(encoding="utf-8").splitlines(keepends=True)
-        t2 = p2.read_text(encoding="utf-8").splitlines(keepends=True)
-        diff_text = "".join(
-            difflib.unified_diff(t1, t2, fromfile=f"snapshot-{s1.id}", tofile=f"snapshot-{s2.id}")
+        t1 = read_verified_snapshot_text(
+            s1.storage_path,
+            s1.sha256,
+            snapshots_root=snapshots_root,
+            max_bytes=max_bytes,
+            snapshot_id=s1.id,
         )
-        added = sum(1 for ln in diff_text.splitlines() if ln.startswith("+") and not ln.startswith("+++"))
-        removed = sum(1 for ln in diff_text.splitlines() if ln.startswith("-") and not ln.startswith("---"))
+        t2 = read_verified_snapshot_text(
+            s2.storage_path,
+            s2.sha256,
+            snapshots_root=snapshots_root,
+            max_bytes=max_bytes,
+            snapshot_id=s2.id,
+        )
+        diff_text, added, removed, _ = compute_unified_diff_and_added_lines(
+            t1, t2, from_label=f"snapshot-{s1.id}", to_label=f"snapshot-{s2.id}"
+        )
         return SnapshotDiffData(
             device_id=device_id,
             from_snapshot=s1,
@@ -589,6 +603,9 @@ class InMemoryReadStore(ReadStoreProtocol):
             added_lines=added,
             removed_lines=removed,
             diff=diff_text,
+            from_content=t1,
+            to_content=t2,
+            attributions=[],
         )
 
     def search(self, query: str, *, limit: int = 25) -> list[SearchHit]:

@@ -2,11 +2,33 @@
 from __future__ import annotations
 
 import builtins
+import re
 from typing import Any
 
 import requests
 
 from gai.logging import register_secret
+
+_GAI_COMMENT_RE = re.compile(
+    r"^GAI:\s*(?P<label>.+?)\s*\((?P<evidence>(?:strong|weak):\s*.+)\)(?:\s+Shut down on [^.]+\.)?$"
+)
+
+
+def _extract_ipam_classification(
+    role_name: str | None, comments: str
+) -> tuple[str | None, str | None]:
+    """Extract existing GAI segment class and evidence from NetBox prefix metadata.
+
+    Only returns a class with evidence when the existing IPAM sync wrote it (``GAI: ...``
+    comment, optionally backed by the NetBox IPAM role); never invents one.
+    """
+    m = _GAI_COMMENT_RE.match(comments.strip())
+    if m:
+        label = role_name or m.group("label").strip()
+        evidence = m.group("evidence").strip()
+        if label and evidence:
+            return label, evidence
+    return None, None
 
 
 class NetBoxError(Exception):
@@ -84,20 +106,41 @@ class ReadOnlyNetBoxClient:
     ) -> tuple[builtins.list[dict[str, Any]], builtins.list[dict[str, Any]]]:
         """Read interfaces and connected IP prefixes for one NetBox device ID (read-only)."""
         raw_ifaces = self.list("dcim/interfaces/", device_id=netbox_device_id)
-        interfaces: list[dict[str, Any]] = [
-            {
-                "id": iface.get("id"),
-                "name": iface.get("name"),
-                "enabled": iface.get("enabled"),
-                "description": iface.get("description") or "",
-                "type": (
-                    (iface.get("type") or {}).get("value")
-                    if isinstance(iface.get("type"), dict)
-                    else None
-                ),
-            }
-            for iface in raw_ifaces
-        ]
+        ips_by_iface: dict[int, list[str]] = {}
+        try:
+            raw_ips = self.list("ipam/ip-addresses/", device_id=netbox_device_id)
+        except NetBoxError:
+            raw_ips = []
+        for ip_obj in raw_ips:
+            if ip_obj.get("assigned_object_type") == "dcim.interface":
+                iface_id = ip_obj.get("assigned_object_id")
+                if not isinstance(iface_id, int):
+                    assigned = ip_obj.get("assigned_object")
+                    iface_id = assigned.get("id") if isinstance(assigned, dict) else None
+                addr = ip_obj.get("address")
+                if isinstance(iface_id, int) and isinstance(addr, str) and addr:
+                    ips_by_iface.setdefault(iface_id, []).append(addr)
+
+        interfaces: list[dict[str, Any]] = []
+        for iface in raw_ifaces:
+            iface_id = iface.get("id")
+            interfaces.append(
+                {
+                    "id": iface_id,
+                    "name": iface.get("name"),
+                    "label": iface.get("label") or "",
+                    "enabled": iface.get("enabled"),
+                    "description": iface.get("description") or "",
+                    "type": (
+                        (iface.get("type") or {}).get("value")
+                        if isinstance(iface.get("type"), dict)
+                        else None
+                    ),
+                    "ip_addresses": ips_by_iface.get(iface_id, [])
+                    if isinstance(iface_id, int)
+                    else [],
+                }
+            )
         # Read prefixes matching this device's site or GAI interface descriptions when present.
         device_obj = self.get(f"dcim/devices/{netbox_device_id}/")
         site_id = (
@@ -106,16 +149,33 @@ class ReadOnlyNetBoxClient:
             else None
         )
         raw_prefixes = self.list("ipam/prefixes/", site_id=site_id) if site_id else []
-        prefixes: list[dict[str, Any]] = [
-            {
-                "id": p.get("id"),
-                "prefix": p.get("prefix"),
-                "status": (p.get("status") or {}).get("value") if isinstance(p.get("status"), dict) else None,
-                "description": p.get("description") or "",
-                "vlan": (p.get("vlan") or {}).get("vid") if isinstance(p.get("vlan"), dict) else None,
-            }
-            for p in raw_prefixes
-        ]
+        prefixes: list[dict[str, Any]] = []
+        for p in raw_prefixes:
+            role_obj = p.get("role")
+            role_name = (
+                str(role_obj.get("name"))
+                if isinstance(role_obj, dict) and role_obj.get("name")
+                else None
+            )
+            comments = str(p.get("comments") or "")
+            classification, evidence = _extract_ipam_classification(role_name, comments)
+            vlan_obj = p.get("vlan")
+            prefixes.append(
+                {
+                    "id": p.get("id"),
+                    "prefix": p.get("prefix"),
+                    "status": (p.get("status") or {}).get("value")
+                    if isinstance(p.get("status"), dict)
+                    else None,
+                    "description": p.get("description") or "",
+                    "vlan": vlan_obj.get("vid") if isinstance(vlan_obj, dict) else None,
+                    "vlan_name": vlan_obj.get("name") if isinstance(vlan_obj, dict) else None,
+                    "role": role_name,
+                    "comments": comments,
+                    "classification": classification,
+                    "evidence": evidence,
+                }
+            )
         return interfaces, prefixes
 
     def get_device_sites(self) -> builtins.dict[str, str]:
