@@ -233,67 +233,89 @@ describe("FcrQueuePage", () => {
     mockNavigate.mockReset();
   });
 
-  it("renders source column, status badges, and 'about 100,000' / '10,000+' non-exact counts", async () => {
-    mockAuthState.apiGet.mockResolvedValueOnce({
-      data: {
-        items: [
-          {
-            id: 2,
-            source: "word_upload",
-            jira_key: null,
-            jira_url: null,
-            sd_ticket: "SD-10002",
-            email_subject: "Approval thread",
-            gcr_number: "GCR-01234",
-            gnoc_cr_number: "GNOC-CR-01234",
-            uploaded_by: "alice.engineer",
-            fcr_number: "01234",
-            summary: "Telemetry lab FCR",
-            requester: "Alex Morgan",
-            status: "awaiting_approval",
-            priority: "Normal",
-            business_reason: "Lab",
-            rule_owner: "Platform Owner",
-            access_until: null,
-            received_at: "2026-10-21T19:30:00Z",
-            closed_at: null,
-            devices: ["host-443.example.com"],
-            sites: ["DC1"],
-            flow_count: 8,
+  it("renders source column, status badges, firewall links, and 'about 100,000' / '10,000+' non-exact counts", async () => {
+    let fcrCall = 0;
+    mockAuthState.apiGet.mockImplementation((path: string) => {
+      if (path === "/api/v1/devices") {
+        return Promise.resolve({
+          data: [{ id: 1, name: "host-443.example.com", platform: "asa", enabled: true, capabilities: [] }],
+          response: new Response(null, { status: 200 }),
+        });
+      }
+      fcrCall += 1;
+      if (fcrCall === 1) {
+        return Promise.resolve({
+          data: {
+            items: [
+              {
+                id: 2,
+                source: "word_upload",
+                jira_key: null,
+                jira_url: null,
+                sd_ticket: "SD-10002",
+                email_subject: "Approval thread",
+                gcr_number: "GCR-01234",
+                gnoc_cr_number: "GNOC-CR-01234",
+                uploaded_by: "alice.engineer",
+                fcr_number: "01234",
+                summary: "Telemetry lab FCR",
+                requester: "Alex Morgan",
+                status: "awaiting_approval",
+                priority: "Normal",
+                business_reason: "Lab",
+                rule_owner: "Platform Owner",
+                access_until: null,
+                received_at: "2026-10-21T19:30:00Z",
+                closed_at: null,
+                devices: ["host-443.example.com"],
+                sites: ["DC1"],
+                flow_count: 8,
+              },
+              {
+                id: 4,
+                source: "jira",
+                jira_key: "GNOC-9004",
+                jira_url: "https://jira.example.com/browse/GNOC-9004",
+                sd_ticket: null,
+                email_subject: null,
+                gcr_number: "GCR-09004",
+                gnoc_cr_number: "GNOC-CR-09004",
+                uploaded_by: null,
+                fcr_number: "09004",
+                summary: "Jira FCR",
+                requester: "Ops",
+                status: "received",
+                priority: "High",
+                business_reason: "API",
+                rule_owner: "Integration Owner",
+                access_until: null,
+                received_at: "2026-11-28T09:00:00Z",
+                closed_at: null,
+                devices: ["host-443.example.com"],
+                sites: ["DC1"],
+                flow_count: 1,
+                has_running_run: true,
+                active_run_id: "000009a1-0000-4000-8000-000000000004",
+              },
+            ],
+            total: 100000,
+            total_exact: false,
+            limit: 50,
+            offset: 0,
           },
-          {
-            id: 4,
-            source: "jira",
-            jira_key: "GNOC-9004",
-            jira_url: "https://jira.example.com/browse/GNOC-9004",
-            sd_ticket: null,
-            email_subject: null,
-            gcr_number: "GCR-09004",
-            gnoc_cr_number: "GNOC-CR-09004",
-            uploaded_by: null,
-            fcr_number: "09004",
-            summary: "Jira FCR",
-            requester: "Ops",
-            status: "received",
-            priority: "High",
-            business_reason: "API",
-            rule_owner: "Integration Owner",
-            access_until: null,
-            received_at: "2026-11-28T09:00:00Z",
-            closed_at: null,
-            devices: ["host-443.example.com"],
-            sites: ["DC1"],
-            flow_count: 1,
-            has_running_run: true,
-            active_run_id: "000009a1-0000-4000-8000-000000000004",
-          },
-        ],
-        total: 100000,
-        total_exact: false,
-        limit: 50,
-        offset: 0,
-      },
-      response: new Response(null, { status: 200 }),
+          response: new Response(null, { status: 200 }),
+        });
+      }
+      return Promise.resolve({
+        data: {
+          items: [],
+          total: 10000,
+          total_exact: false,
+          limit: 50,
+          offset: 0,
+        },
+        response: new Response(null, { status: 200 }),
+      });
     });
 
     renderWithQuery(<FcrQueuePage onSelectFcr={mockNavigate} />);
@@ -303,19 +325,12 @@ describe("FcrQueuePage", () => {
     expect(screen.getAllByText("Jira").length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText("Telemetry lab FCR")).toBeInTheDocument();
     expect(screen.getByText("Platform Owner")).toBeInTheDocument();
-    expect(screen.getByText("Live run in progress")).toBeInTheDocument();
+    expect(await screen.findByText("Live run in progress")).toBeInTheDocument();
+    expect(
+      (await screen.findAllByRole("link", { name: "host-443.example.com" }))[0],
+    ).toHaveAttribute("href", "/firewalls/1");
 
     // Filtered cap response -> "10,000+"
-    mockAuthState.apiGet.mockResolvedValueOnce({
-      data: {
-        items: [],
-        total: 10000,
-        total_exact: false,
-        limit: 50,
-        offset: 0,
-      },
-      response: new Response(null, { status: 200 }),
-    });
     fireEvent.change(screen.getByLabelText(/Filter by status/i), {
       target: { value: "received" },
     });

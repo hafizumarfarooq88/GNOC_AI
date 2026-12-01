@@ -82,9 +82,15 @@ const MENU_DEFINITIONS: readonly NavItem[] = [
   {
     id: "devices",
     label: "Devices",
-    path: "/devices",
+    path: "/firewalls",
     requiredAnyPermissions: ["device.read"],
     children: [
+      {
+        id: "firewalls",
+        label: "Firewalls",
+        path: "/firewalls",
+        requiredAnyPermissions: ["device.read"],
+      },
       {
         id: "backups",
         label: "Config backups",
@@ -211,6 +217,7 @@ const ROUTE_PERMISSION_MAP: ReadonlyArray<{ prefix: string; perms: readonly stri
   { prefix: "/changes/calendar", perms: ["schedule.read"] },
   { prefix: "/changes", perms: ["fcr.read", "schedule.read"] },
   { prefix: "/runs", perms: ["fcr.read"] },
+  { prefix: "/firewalls", perms: ["device.read"] },
   { prefix: "/devices", perms: ["device.read"] },
   { prefix: "/ipam", perms: ["ipam.read"] },
   {

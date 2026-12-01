@@ -58,6 +58,12 @@ const RunConsolePage = lazy(() =>
 const RunsListPage = lazy(() =>
   import("@/features/runs/RunsListPage").then((m) => ({ default: m.RunsListPage })),
 );
+const FirewallListPage = lazy(() =>
+  import("@/features/devices/FirewallListPage").then((m) => ({ default: m.FirewallListPage })),
+);
+const FirewallDetailPage = lazy(() =>
+  import("@/features/devices/FirewallDetailPage").then((m) => ({ default: m.FirewallDetailPage })),
+);
 
 function FcrQueueRouteView() {
   const navigate = useNavigate();
@@ -65,6 +71,7 @@ function FcrQueueRouteView() {
     <FcrQueuePage
       onSelectFcr={(id) => void navigate({ to: `/changes/${id}` })}
       onSelectRun={(runId) => void navigate({ to: `/runs/${runId}` })}
+      onSelectDevice={(deviceId) => void navigate({ to: `/firewalls/${deviceId}` })}
     />
   );
 }
@@ -78,6 +85,32 @@ function FcrDetailRouteView() {
     <FcrDetailPage
       fcrId={Number.isFinite(fcrId) ? fcrId : 0}
       onBack={() => void navigate({ to: "/changes" })}
+      onSelectRun={(runId) => void navigate({ to: `/runs/${runId}` })}
+      onSelectDevice={(deviceId) => void navigate({ to: `/firewalls/${deviceId}` })}
+    />
+  );
+}
+
+function FirewallListRouteView() {
+  const navigate = useNavigate();
+  return (
+    <FirewallListPage
+      onSelectDevice={(deviceId) => void navigate({ to: `/firewalls/${deviceId}` })}
+    />
+  );
+}
+
+function FirewallDetailRouteView() {
+  const navigate = useNavigate();
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const parts = pathname.split("/").filter(Boolean);
+  const deviceId = Number(parts[parts.length - 1] || "0");
+  return (
+    <FirewallDetailPage
+      key={deviceId}
+      deviceId={Number.isFinite(deviceId) ? deviceId : 0}
+      onBack={() => void navigate({ to: "/firewalls" })}
+      onSelectFcr={(id) => void navigate({ to: `/changes/${id}` })}
       onSelectRun={(runId) => void navigate({ to: `/runs/${runId}` })}
     />
   );
@@ -349,6 +382,16 @@ const routes = [
     getParentRoute: () => rootRoute,
     path: "/runs/$runId",
     component: RunConsoleRouteView,
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/firewalls",
+    component: FirewallListRouteView,
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/firewalls/$deviceId",
+    component: FirewallDetailRouteView,
   }),
   createRoute({
     getParentRoute: () => rootRoute,

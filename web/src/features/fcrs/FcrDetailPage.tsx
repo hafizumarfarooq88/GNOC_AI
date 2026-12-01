@@ -12,11 +12,13 @@ import {
   Shield,
 } from "lucide-react";
 import { useAuth } from "@/auth/AuthProvider";
+import { hasPermission } from "@/auth/rbac";
 import { PageContainer } from "@/components/layout/PageContainer";
 import { ErrorState, LoadingState } from "@/components/StateViews";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { fetchDevicesList } from "@/features/devices/api";
 import {
   IntegrityDownloadError,
   downloadArtifactBlob,
@@ -46,6 +48,7 @@ export interface FcrDetailPageProps {
   fcrId: number;
   onBack: () => void;
   onSelectRun?: (runId: string) => void;
+  onSelectDevice?: (deviceId: number) => void;
 }
 
 interface TimelineEntry {
@@ -62,8 +65,11 @@ function artifactBaseName(p: string): string {
   return parts[parts.length - 1] || p;
 }
 
-export function FcrDetailPage({ fcrId, onBack, onSelectRun }: FcrDetailPageProps) {
-  const { apiClient } = useAuth();
+export function FcrDetailPage({ fcrId, onBack, onSelectRun, onSelectDevice }: FcrDetailPageProps) {
+  const { apiClient, me } = useAuth();
+  const canReadDevices =
+    hasPermission(me?.permissions ?? [], "device.read") &&
+    hasPermission(me?.permissions ?? [], "fcr.read");
   const [expandedFlowKey, setExpandedFlowKey] = useState<string | null>(null);
   const [activeDeviceTab, setActiveDeviceTab] = useState<string>("");
   const [monacoView, setMonacoView] = useState<{
@@ -113,6 +119,51 @@ export function FcrDetailPage({ fcrId, onBack, onSelectRun }: FcrDetailPageProps
     }
     return Array.from(names);
   }, [detailQuery.data, runDetails]);
+
+  const devicesQuery = useQuery({
+    queryKey: ["devices", "fcr-detail-links"],
+    enabled: Boolean(apiClient) && canReadDevices,
+    retry: false,
+    queryFn: async () => {
+      if (!apiClient) return [];
+      try {
+        return await fetchDevicesList(apiClient, { limit: 200 });
+      } catch {
+        return [];
+      }
+    },
+  });
+
+  const deviceIdByName = useMemo(() => {
+    const map = new Map<string, number>();
+    if (Array.isArray(devicesQuery.data)) {
+      for (const d of devicesQuery.data) {
+        map.set(d.name, d.id);
+      }
+    }
+    for (const rd of runDetails) {
+      if (rd.device_name && typeof rd.device_id === "number") {
+        map.set(rd.device_name, rd.device_id);
+      }
+    }
+    for (const fl of detailQuery.data?.flows_with_verdicts ?? []) {
+      const verdicts = Array.isArray(fl.verdicts) ? fl.verdicts : [];
+      for (const v of verdicts) {
+        if (
+          v &&
+          typeof v === "object" &&
+          typeof (v as { device_name?: unknown }).device_name === "string" &&
+          typeof (v as { device_id?: unknown }).device_id === "number"
+        ) {
+          map.set(
+            (v as { device_name: string }).device_name,
+            (v as { device_id: number }).device_id,
+          );
+        }
+      }
+    }
+    return map;
+  }, [devicesQuery.data, runDetails, detailQuery.data?.flows_with_verdicts]);
 
   const selectedDeviceTab =
     deviceNames.length > 0
@@ -372,8 +423,35 @@ export function FcrDetailPage({ fcrId, onBack, onSelectRun }: FcrDetailPageProps
             </div>
             <div>
               <dt className="text-xs font-medium text-muted-foreground">Firewalls</dt>
-              <dd className="font-medium">
-                {deviceNames.length > 0 ? deviceNames.join(", ") : "Pending assignment"}
+              <dd className="flex flex-wrap items-center gap-1.5 font-medium">
+                {deviceNames.length > 0 ? (
+                  deviceNames.map((devName, idx) => {
+                    const devId = deviceIdByName.get(devName);
+                    return (
+                      <span key={devName} className="inline-flex items-center gap-1">
+                        {devId != null ? (
+                          <a
+                            href={`/firewalls/${devId}`}
+                            onClick={(ev) => {
+                              if (onSelectDevice) {
+                                ev.preventDefault();
+                                onSelectDevice(devId);
+                              }
+                            }}
+                            className="text-primary underline underline-offset-2 dark:text-sky-300"
+                          >
+                            {devName}
+                          </a>
+                        ) : (
+                          <span>{devName}</span>
+                        )}
+                        {idx < deviceNames.length - 1 ? <span>,</span> : null}
+                      </span>
+                    );
+                  })
+                ) : (
+                  "Pending assignment"
+                )}
               </dd>
             </div>
             <div className="sm:col-span-2">

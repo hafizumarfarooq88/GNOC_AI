@@ -212,7 +212,7 @@ reconnect after a network drop resumes without losing lines (SSE `Last-Event-ID`
 
 ## T6 — Firewall page and time machine (Antigravity)
 
-**Files:** `web/src/features/devices/`.
+**Files:** `web/src/features/devices/` (`api.ts`, `timeMachine.ts`, `MonacoDiffViewer.tsx`, `FirewallListPage.tsx`, `FirewallDetailPage.tsx`, `devices.test.tsx`), `web/src/features/fcrs/` (`FcrQueuePage.tsx`, `FcrDetailPage.tsx`, `MonacoCodeViewer.tsx`, `fcrs.test.tsx`), `web/src/lib/` (`monaco-asa.ts`, `status.ts`), `web/src/routes/router.tsx`, `web/src/auth/` (`rbac.ts`, `rbac.test.ts`), `web/src/api/schema.d.ts`, `web/e2e/devices.spec.ts`, `web/e2e/fixtures/` (`fcr-fixtures.mjs`, `mock-oidc-api.mjs`, `mock-oidc-api.d.mts`), `gai/api/` (`_paths.py`, `config.py`, `read_store.py`, `snapshot_diff.py`, `routes/devices.py`), `gai/netbox_readonly.py`, `tests/api/` (`test_read_api.py`, `test_snapshot_diff.py`), `tests/db/test_read_api_db.py`, `tests/unit/test_netbox_readonly.py`, `tests/fixtures/asa/snapshots/`, `docs/how-to/08-operate-the-portal.md`.
 
 - Interfaces and DMZs (name, prefix, class with evidence, VLAN) from NetBox; recent FCRs; last
   sync and its result; "sync now" (T7).

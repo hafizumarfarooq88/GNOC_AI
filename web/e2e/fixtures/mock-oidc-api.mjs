@@ -171,6 +171,8 @@ export function startMockOidcApiServer({ distDir, port = 0, portalOrigin } = {})
   let fcrData = buildFcrMockFixtures();
   let fcrListOverride = null;
   let runRateLimited = false;
+  let netboxReachable = true;
+  let diffTooLarge = false;
   const activeRunStreams = new Map();
   const runSseRequests = new Map();
   let jiraState = {
@@ -462,11 +464,12 @@ export function startMockOidcApiServer({ distDir, port = 0, portalOrigin } = {})
       return;
     }
 
-    // ---- WP-11 T3/T4 Read API mock endpoints ----
+    // ---- WP-11 T3/T4/T6 Read API mock endpoints ----
     if (
       pathname.startsWith("/api/v1/fcrs") ||
       pathname.startsWith("/api/v1/runs") ||
       pathname.startsWith("/api/v1/artifacts") ||
+      pathname.startsWith("/api/v1/devices") ||
       pathname === "/api/v1/search"
     ) {
       const auth = req.headers.authorization || "";
@@ -668,6 +671,221 @@ export function startMockOidcApiServer({ distDir, port = 0, portalOrigin } = {})
         });
         res.end(art.bytes);
         return;
+      }
+
+      if (pathname === "/api/v1/devices" && req.method === "GET") {
+        if (!perms.has("device.read")) {
+          return sendFcrJson(403, { detail: "Missing device.read" });
+        }
+        const siteQ = reqUrl.searchParams.get("site");
+        const platformQ = reqUrl.searchParams.get("platform");
+        let devs = [...fcrData.devices];
+        if (siteQ) devs = devs.filter((d) => (d.site || "").toLowerCase() === siteQ.toLowerCase());
+        if (platformQ) devs = devs.filter((d) => d.platform === platformQ);
+        return sendFcrJson(200, devs);
+      }
+
+      const devDiffMatch = pathname.match(/^\/api\/v1\/devices\/(\d+)\/diff$/);
+      if (devDiffMatch && req.method === "GET") {
+        if (!perms.has("device.read")) {
+          return sendFcrJson(403, { detail: "Missing device.read" });
+        }
+        const deviceId = Number(devDiffMatch[1]);
+        const fromId = Number(reqUrl.searchParams.get("from") || "0");
+        const toId = Number(reqUrl.searchParams.get("to") || "0");
+        const list = fcrData.deviceSnapshots.get(deviceId) || [];
+        const s1 = list.find((s) => s.id === fromId);
+        const s2 = list.find((s) => s.id === toId);
+        if (!s1 || !s2) {
+          return sendFcrJson(404, { detail: `Snapshots (${fromId}, ${toId}) not found for device ${deviceId}` });
+        }
+        if (diffTooLarge) {
+          return sendFcrJson(413, {
+            detail: `Snapshot ${s2.id} is too large to diff (6291456 bytes exceeds the 5242880 byte limit).`,
+          });
+        }
+        const stripContent = (s) => {
+          const { content, ...rest } = s;
+          void content;
+          return rest;
+        };
+        const t1Lines = s1.content.split("\n");
+        const t2Lines = s2.content.split("\n");
+        // Compute simple LCS line diff for fixture snapshots
+        const n = t1Lines.length;
+        const m = t2Lines.length;
+        const dp = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
+        for (let i = n - 1; i >= 0; i -= 1) {
+          for (let j = m - 1; j >= 0; j -= 1) {
+            dp[i][j] = t1Lines[i] === t2Lines[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+          }
+        }
+        const addedMap = new Map();
+        const diffLines = [
+          `--- snapshot-${s1.id}`,
+          `+++ snapshot-${s2.id}`,
+          `@@ -1,${n} +1,${m} @@`,
+        ];
+        let addedCount = 0;
+        let removedCount = 0;
+        let i = 0;
+        let j = 0;
+        while (i < n || j < m) {
+          if (i < n && j < m && t1Lines[i] === t2Lines[j]) {
+            diffLines.push(` ${t2Lines[j]}`);
+            i += 1;
+            j += 1;
+          } else if (j < m && (i === n || dp[i][j + 1] >= dp[i + 1][j])) {
+            addedCount += 1;
+            addedMap.set(j + 1, t2Lines[j]);
+            diffLines.push(`+${t2Lines[j]}`);
+            j += 1;
+          } else {
+            removedCount += 1;
+            diffLines.push(`-${t1Lines[i]}`);
+            i += 1;
+          }
+        }
+        const fcrByTok = new Map();
+        for (const f of fcrData.fcrSummaries) {
+          const num = f.fcr_number || f.jira_key || `FCR-${f.id}`;
+          if (f.fcr_number) fcrByTok.set(f.fcr_number.toUpperCase(), { id: f.id, num });
+          if (f.jira_key) fcrByTok.set(f.jira_key.toUpperCase(), { id: f.id, num });
+        }
+        const attributions = [];
+        let activeRemark = null;
+        let activeObject = null;
+        for (let idx = 0; idx < t2Lines.length; idx += 1) {
+          const lineNo = idx + 1;
+          const line = t2Lines[idx];
+          const isAdded = addedMap.has(lineNo);
+          let entry = null;
+          if (!/^[ \t]/.test(line)) {
+            const objMatch = line.match(/^object(?:-group)?\s+\S+\s+(GAI_([A-Za-z0-9_-]+?)_(?:SRC|DST|SVC)(?:_\d+)?)\b/);
+            if (objMatch && isAdded && fcrByTok.has(objMatch[2].toUpperCase())) {
+              const hit = fcrByTok.get(objMatch[2].toUpperCase());
+              activeObject = { ...hit, name: objMatch[1] };
+            } else {
+              activeObject = null;
+            }
+          } else if (activeObject && isAdded) {
+            entry = {
+              line_no: lineNo,
+              line_text: line,
+              fcr_id: activeObject.id,
+              fcr_number: activeObject.num,
+              reason: `Member of ${activeObject.name}`,
+            };
+          }
+          const remMatch = line.match(/^\s*access-list\s+(\S+)\s+(?:line\s+\d+\s+)?remark\s+(.+)$/i);
+          const ruleMatch = !remMatch && line.match(/^\s*access-list\s+(\S+)\s+/i);
+          if (remMatch) {
+            const tok = remMatch[2].trim().split(/\s+/)[0].replace(/[:,.]+$/, "").toUpperCase();
+            if (isAdded && fcrByTok.has(tok)) {
+              const hit = fcrByTok.get(tok);
+              activeRemark = { acl: remMatch[1], ...hit };
+              entry = {
+                line_no: lineNo,
+                line_text: line,
+                fcr_id: hit.id,
+                fcr_number: hit.num,
+                reason: `GAI ACL remark in ${remMatch[1]}`,
+              };
+            } else {
+              activeRemark = null;
+            }
+          } else if (ruleMatch) {
+            if (isAdded && activeRemark && activeRemark.acl === ruleMatch[1]) {
+              entry = {
+                line_no: lineNo,
+                line_text: line,
+                fcr_id: activeRemark.id,
+                fcr_number: activeRemark.num,
+                reason: `Below GAI ACL remark in ${ruleMatch[1]}`,
+              };
+            } else {
+              activeRemark = null;
+            }
+          } else {
+            activeRemark = null;
+          }
+          if (isAdded) {
+            const refMatch = line.match(/\b(GAI_([A-Za-z0-9_-]+?)_(?:SRC|DST|SVC)(?:_\d+)?)\b/);
+            if (refMatch && fcrByTok.has(refMatch[2].toUpperCase())) {
+              const hit = fcrByTok.get(refMatch[2].toUpperCase());
+              if (entry && entry.fcr_id === hit.id) {
+                entry.reason = `${entry.reason} and object ${refMatch[1]}`;
+              } else {
+                entry = {
+                  line_no: lineNo,
+                  line_text: line,
+                  fcr_id: hit.id,
+                  fcr_number: hit.num,
+                  reason: `GAI object ${refMatch[1]}`,
+                };
+              }
+            }
+          }
+          if (entry) attributions.push(entry);
+        }
+
+        return sendFcrJson(200, {
+          device_id: deviceId,
+          from_snapshot: stripContent(s1),
+          to_snapshot: stripContent(s2),
+          added_lines: addedCount,
+          removed_lines: removedCount,
+          diff: diffLines.join("\n"),
+          from_content: s1.content,
+          to_content: s2.content,
+          attributions,
+        });
+      }
+
+      const devSnapsMatch = pathname.match(/^\/api\/v1\/devices\/(\d+)\/snapshots$/);
+      if (devSnapsMatch && req.method === "GET") {
+        if (!perms.has("device.read")) {
+          return sendFcrJson(403, { detail: "Missing device.read" });
+        }
+        const deviceId = Number(devSnapsMatch[1]);
+        const list = fcrData.deviceSnapshots.get(deviceId);
+        if (!list) return sendFcrJson(404, { detail: `Device ${deviceId} not found` });
+        return sendFcrJson(
+          200,
+          list.map(({ content, ...rest }) => {
+            void content;
+            return rest;
+          }),
+        );
+      }
+
+      const devDetailMatch = pathname.match(/^\/api\/v1\/devices\/(\d+)$/);
+      if (devDetailMatch && req.method === "GET") {
+        if (!perms.has("device.read")) {
+          return sendFcrJson(403, { detail: "Missing device.read" });
+        }
+        const deviceId = Number(devDetailMatch[1]);
+        const dev = fcrData.devices.find((d) => d.id === deviceId);
+        if (!dev) return sendFcrJson(404, { detail: `Device ${deviceId} not found` });
+        const snaps = (fcrData.deviceSnapshots.get(deviceId) || []).map(({ content, ...rest }) => {
+          void content;
+          return rest;
+        });
+        const netbox = netboxReachable
+          ? fcrData.deviceNetbox.get(deviceId) || { available: false, interfaces: [], prefixes: [], error: null }
+          : {
+              available: false,
+              interfaces: [],
+              prefixes: [],
+              error: "NetBox not reachable at https://netbox.example.com: ConnectError",
+            };
+        const lastSync = fcrData.deviceLastSync.get(deviceId) ?? null;
+        return sendFcrJson(200, {
+          device: dev,
+          snapshots: snaps,
+          netbox,
+          last_netbox_sync: lastSync,
+        });
       }
 
       if (pathname === "/api/v1/search" && req.method === "GET") {
@@ -1069,6 +1287,12 @@ export function startMockOidcApiServer({ distDir, port = 0, portalOrigin } = {})
         setRunRateLimited(limited) {
           runRateLimited = Boolean(limited);
         },
+        setNetboxReachable(reachable) {
+          netboxReachable = Boolean(reachable);
+        },
+        setDiffTooLarge(tooLarge) {
+          diffTooLarge = Boolean(tooLarge);
+        },
         emitRunLine(runId, text, stepId = 41) {
           const list = fcrData.runLines.get(runId) || [];
           const nextSeq = (list.at(-1)?.seq || 0) + 1;
@@ -1153,6 +1377,8 @@ export function startMockOidcApiServer({ distDir, port = 0, portalOrigin } = {})
           refreshCount = 0;
           logoutCount = 0;
           runRateLimited = false;
+          netboxReachable = true;
+          diffTooLarge = false;
           for (const clients of activeRunStreams.values()) {
             for (const clientRes of clients) {
               if (!clientRes.writableEnded) clientRes.end();
