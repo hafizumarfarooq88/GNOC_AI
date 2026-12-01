@@ -127,3 +127,16 @@ wait_http_ready loki grafana http://loki:3100/ready 10
     res = subprocess.run(["bash", "-c", script], capture_output=True, text=True, check=False)
     assert res.returncode == 0, res.stderr
     assert counter.read_text(encoding="utf-8").strip() == "3"
+
+
+def test_doctor_checks_loki_in_ways_that_can_pass() -> None:
+    """5. gaictl doctor wanted Loki "healthy" (impossible without a health check) and asked /ready from
+    the tools container, which is on the core network only and cannot resolve loki."""
+    gaictl = (ROOT / "bin" / "gaictl").read_text(encoding="utf-8")
+    loop = re.search(r'for svc in ([a-z -]+); do\n\s+check "\$svc healthy"', gaictl)
+    assert loop is not None and "loki" not in loop.group(1).split()
+    body = re.search(r"loki_ready_ok\(\) \{(.*?)\n  \}", gaictl, re.S)
+    assert body is not None and "run --rm -T tools" not in body.group(1)
+    nets = {n: set(s.get("networks", [])) for n, s in _compose()["services"].items()}
+    probe = re.search(r"compose exec -T (\S+) wget", body.group(1))
+    assert probe is not None and nets[probe.group(1)] & nets["loki"], "probe must share a network with loki"

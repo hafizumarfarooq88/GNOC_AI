@@ -689,7 +689,8 @@ When something fails:
   take about 90 seconds on its first start.
 - **What to do:** update the code (`git pull`) and run `sudo ./install.sh --upgrade` again. Since the
   2026-12-01 fix the installer asks Loki directly whether it is ready (for up to 3 minutes) instead.
-  `docker ps` no longer shows "(healthy)" next to `gai-loki-1`; that is expected. To check Loki by hand:
+  `docker ps` no longer shows "(healthy)" next to `gai-loki-1`; that is expected, and `gaictl doctor`
+  shows `loki running` and `Loki ready (/ready)` instead. To check Loki by hand:
   ```bash
   sudo docker exec gai-grafana-1 wget -q -O - http://loki:3100/ready
   ```
