@@ -1,16 +1,103 @@
 name: CI
 
 on:
-  push:
-    branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+  schedule:
+    - cron: "0 3 * * 1"
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
 
 jobs:
+  changes:
+    name: Detect changed paths
+    runs-on: ubuntu-24.04
+    outputs:
+      docs_only: ${{ steps.filter.outputs.docs_only }}
+      fwexpert: ${{ steps.filter.outputs.fwexpert }}
+      restore: ${{ steps.filter.outputs.restore }}
+      deps: ${{ steps.filter.outputs.deps }}
+      load: ${{ steps.filter.outputs.load }}
+    steps:
+      - uses: actions/checkout@v4
+        if: github.event_name == 'pull_request'
+        with:
+          fetch-depth: 0
+      - id: filter
+        name: Compute path filter flags
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" != "pull_request" ]]; then
+            {
+              echo "docs_only=false"
+              echo "fwexpert=true"
+              echo "restore=true"
+              echo "deps=true"
+              echo "load=true"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          changed="$(git diff --name-only "${BASE_SHA}...${HEAD_SHA}")"
+          echo "Changed files (${BASE_SHA}...${HEAD_SHA}):"
+          printf '%s\n' "$changed"
+
+          docs_only=false
+          fwexpert=false
+          restore=false
+          deps=false
+          load=false
+
+          if [[ -n "$changed" ]]; then
+            docs_only=true
+            while IFS= read -r f; do
+              [[ -z "$f" ]] && continue
+              case "$f" in
+                docs/*|*.md) ;;
+                *) docs_only=false ;;
+              esac
+              case "$f" in
+                fwexpert/*) fwexpert=true ;;
+              esac
+              case "$f" in
+                deploy/*|db/*|install.sh|bin/gaictl|tools/qa/ci-restore-test.sh|gai/backup/*|gai/db.py|gai/metrics_textfile.py|scripts/gai-audit-chain-verify.py)
+                  restore=true
+                  ;;
+              esac
+              case "$f" in
+                requirements*.txt|*/requirements*.txt|requirements*.in|*/requirements*.in|pyproject.toml|web/package*.json|Dockerfile*|*/Dockerfile*|deploy/versions.env|deploy/compose/*)
+                  deps=true
+                  ;;
+              esac
+              case "$f" in
+                gai/api/*|db/*|gai/*/read_store*|gai/read_store*|tools/qa/ci-load-test.sh|tests/load/*)
+                  load=true
+                  ;;
+              esac
+            done <<< "$changed"
+          fi
+
+          {
+            echo "docs_only=$docs_only"
+            echo "fwexpert=$fwexpert"
+            echo "restore=$restore"
+            echo "deps=$deps"
+            echo "load=$load"
+          } >> "$GITHUB_OUTPUT"
+
   quality:
     name: QA gate (tools/qa/check.sh --quick)
+    # Always runs, docs-only changes included: its guards read the how-to guides and AGENTS.md.
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -30,6 +117,11 @@ jobs:
 
   openapi-client:
     name: OpenAPI 3.1 TypeScript client check
+    needs: changes
+    if: >-
+      github.event_name == 'schedule' ||
+      github.event_name == 'workflow_dispatch' ||
+      needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -56,6 +148,11 @@ jobs:
 
   web:
     name: Web shell (lint, unit, build, Playwright, axe, Lighthouse)
+    needs: changes
+    if: >-
+      github.event_name == 'schedule' ||
+      github.event_name == 'workflow_dispatch' ||
+      needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -84,6 +181,11 @@ jobs:
 
   fwexpert:
     name: Cisco Firewall Expert tests
+    needs: changes
+    if: >-
+      github.event_name == 'schedule' ||
+      github.event_name == 'workflow_dispatch' ||
+      needs.changes.outputs.fwexpert == 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -96,6 +198,11 @@ jobs:
 
   database:
     name: Database migrations
+    needs: changes
+    if: >-
+      github.event_name == 'schedule' ||
+      github.event_name == 'workflow_dispatch' ||
+      needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-24.04
     services:
       postgres:
@@ -131,6 +238,11 @@ jobs:
 
   worker-integration:
     name: Temporal worker kill-restart integration
+    needs: changes
+    if: >-
+      github.event_name == 'schedule' ||
+      github.event_name == 'workflow_dispatch' ||
+      (!github.event.pull_request.draft && needs.changes.outputs.docs_only != 'true')
     runs-on: ubuntu-24.04
     services:
       postgres:
@@ -188,6 +300,11 @@ jobs:
 
   openbao-acl:
     name: OpenBao write-only ACL check
+    needs: changes
+    if: >-
+      github.event_name == 'schedule' ||
+      github.event_name == 'workflow_dispatch' ||
+      (!github.event.pull_request.draft && needs.changes.outputs.docs_only != 'true')
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -240,6 +357,11 @@ jobs:
 
   installer:
     name: Installer lint
+    needs: changes
+    if: >-
+      github.event_name == 'schedule' ||
+      github.event_name == 'workflow_dispatch' ||
+      (!github.event.pull_request.draft && needs.changes.outputs.docs_only != 'true')
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -257,6 +379,11 @@ jobs:
 
   observability:
     name: Observability config & Prometheus alert tests
+    needs: changes
+    if: >-
+      github.event_name == 'schedule' ||
+      github.event_name == 'workflow_dispatch' ||
+      (!github.event.pull_request.draft && needs.changes.outputs.docs_only != 'true')
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -278,6 +405,11 @@ jobs:
 
   lockfiles-and-licenses:
     name: Python hashed lockfiles and licence policy
+    needs: changes
+    if: >-
+      github.event_name == 'schedule' ||
+      github.event_name == 'workflow_dispatch' ||
+      needs.changes.outputs.docs_only != 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -325,6 +457,11 @@ jobs:
 
   trivy:
     name: Trivy image & dependency scans
+    needs: changes
+    if: >-
+      github.event_name == 'schedule' ||
+      github.event_name == 'workflow_dispatch' ||
+      (!github.event.pull_request.draft && needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.deps == 'true')
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -378,6 +515,11 @@ jobs:
 
   compose-e2e-and-zap:
     name: Compose-stack Playwright E2E and OWASP ZAP baseline
+    needs: changes
+    if: >-
+      github.event_name == 'schedule' ||
+      github.event_name == 'workflow_dispatch' ||
+      (!github.event.pull_request.draft && needs.changes.outputs.docs_only != 'true')
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -403,6 +545,11 @@ jobs:
 
   restore-roundtrip:
     name: Backup and restore round-trip (WAL + age + OpenBao + Keycloak + NetBox)
+    needs: changes
+    if: >-
+      github.event_name == 'schedule' ||
+      github.event_name == 'workflow_dispatch' ||
+      (!github.event.pull_request.draft && needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.restore == 'true')
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -415,6 +562,11 @@ jobs:
 
   load-test:
     name: Read API 100k-FCR load benchmark (Locust, 50 users, p95 < 300 ms)
+    needs: changes
+    if: >-
+      github.event_name == 'schedule' ||
+      github.event_name == 'workflow_dispatch' ||
+      (!github.event.pull_request.draft && needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.load == 'true')
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
