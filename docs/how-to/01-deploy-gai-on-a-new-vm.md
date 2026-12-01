@@ -682,6 +682,20 @@ When something fails:
   `[ OK ] Created missing Keycloak client 'gai-grafana' ...`. Existing clients and users are not changed
   apart from the usual sync.
 
+### Upgrade stops with "loki not healthy after 60s"
+
+- **What it means:** Loki (the log store) was probably fine. Its image has no tool for Docker's health
+  check, so Docker could never mark it healthy, and the old installer waited only 60 seconds. Loki can
+  take about 90 seconds on its first start.
+- **What to do:** update the code (`git pull`) and run `sudo ./install.sh --upgrade` again. Since the
+  2026-12-01 fix the installer asks Loki directly whether it is ready (for up to 3 minutes) instead.
+  `docker ps` no longer shows "(healthy)" next to `gai-loki-1`; that is expected. To check Loki by hand:
+  ```bash
+  sudo docker exec gai-grafana-1 wget -q -O - http://loki:3100/ready
+  ```
+  Expected output: `ready`. If it prints `503 Service Unavailable` for more than 3 minutes, run
+  `sudo gaictl logs loki` and send the last lines.
+
 ### Clone hangs or times out
 
 The network blocks SSH to GitHub. Use a read-only token over HTTPS instead:

@@ -539,6 +539,16 @@ wait_healthy() {
   die "$svc not healthy after ${timeout}s (state: ${state:-missing}). Check: gaictl logs $svc"
 }
 
+wait_http_ready() {
+  # For images with no shell or HTTP tool (Loki): poll URL $3 from service $2, which has wget.
+  local svc="$1" probe="$2" url="$3" timeout="${4:-120}"
+  for _ in $(seq 1 "$timeout"); do
+    compose exec -T "$probe" wget -q -O /dev/null "$url" >/dev/null 2>&1 && return 0
+    sleep 1
+  done
+  die "$svc not ready after ${timeout}s ($url). Check: gaictl logs $svc"
+}
+
 # ---------------------------------------------------------------- Keycloak Admin REST (loopback, stdin auth)
 kc_admin_url() {
   portal_env_defaults

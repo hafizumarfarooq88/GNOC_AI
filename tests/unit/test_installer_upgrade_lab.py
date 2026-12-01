@@ -98,3 +98,32 @@ def test_every_realm_client_the_installer_looks_up_is_created_when_missing() -> 
     ensured = re.search(r"for want_client in ([a-z -]+); do", install)
     assert ensured is not None
     assert looked_up <= set(ensured.group(1).split()), looked_up - set(ensured.group(1).split())
+
+
+def test_loki_readiness_is_checked_from_outside_its_shell_less_image() -> None:
+    """4. grafana/loki has no shell, wget or curl: its wget health check could never pass, and the
+    upgrade stopped with "loki not healthy after 60s" although Loki was fine (ready after ~90 s)."""
+    loki = _compose()["services"]["loki"]
+    test = loki.get("healthcheck", {}).get("test", [])
+    assert loki.get("healthcheck", {}).get("disable") is True or "wget" not in " ".join(map(str, test))
+    install = (ROOT / "install.sh").read_text(encoding="utf-8")
+    assert "wait_healthy loki" not in install
+    wait = re.search(r"wait_http_ready loki (\S+) http://loki:3100/ready (\d+)", install)
+    assert wait is not None
+    assert wait.group(1) != "prometheus"  # its busybox wget cannot resolve service names
+    assert int(wait.group(2)) >= 180
+    # The probe runs after the probing service is itself healthy.
+    assert install.index(f"wait_healthy {wait.group(1)}") < install.index("wait_http_ready loki")
+
+
+def test_wait_http_ready_retries_until_ready_then_returns(tmp_path: pathlib.Path) -> None:
+    counter = tmp_path / "n"
+    script = f'''
+source "{ROOT}/deploy/lib.sh"
+sleep() {{ :; }}
+compose() {{ n=$(cat "{counter}" 2>/dev/null || echo 0); n=$((n+1)); echo $n > "{counter}"; (( n >= 3 )); }}
+wait_http_ready loki grafana http://loki:3100/ready 10
+'''
+    res = subprocess.run(["bash", "-c", script], capture_output=True, text=True, check=False)
+    assert res.returncode == 0, res.stderr
+    assert counter.read_text(encoding="utf-8").strip() == "3"

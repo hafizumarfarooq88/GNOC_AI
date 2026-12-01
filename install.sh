@@ -542,9 +542,11 @@ setup_services() {
   wait_healthy prometheus 60
   wait_healthy blackbox-exporter 60
   wait_healthy alertmanager 60
-  wait_healthy loki 60
   wait_healthy alloy 60
   wait_healthy grafana 90
+  # Loki's image has no HTTP tool; ask from grafana (its busybox wget resolves service names;
+  # prometheus's does not). First start can take over a minute before /ready says "ready".
+  wait_http_ready loki grafana http://loki:3100/ready 180
   export_caddy_root_ca
   ok "Platform stack (OPA, Temporal, Keycloak, API, worker, Caddy, Observability) is up"
 }

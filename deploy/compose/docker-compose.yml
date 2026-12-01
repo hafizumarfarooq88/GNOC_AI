@@ -473,12 +473,12 @@ services:
     networks: [observability]
     mem_limit: 512m
     cpus: 0.5
+    # The Loki image has no shell, wget or curl (and no health flag), so a container health check can
+    # never pass. Readiness is checked from outside: install.sh waits on http://loki:3100/ready from
+    # the grafana container, gaictl doctor checks it from the tools container, and Prometheus
+    # scrapes Loki (an "up" alert fires if it stops).
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3100/ready"]
-      start_period: 20s
-      interval: 15s
-      timeout: 5s
-      retries: 10
+      disable: true
 
   alloy:
     <<: [*restart, *logging]
