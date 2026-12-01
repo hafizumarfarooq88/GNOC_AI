@@ -628,6 +628,28 @@ kc_group_id() {
     | jq -er --arg n "$name" '.[] | select(.name == $n) | .id' | head -n1
 }
 
+# Realm 'gai' made by an older install nests the optional second factor in a subflow
+# (gai-mfa-optional -> gai-mfa-factors-optional). Keycloak 26 then fails sign-in for every user
+# with no second factor (gai-admin after user-reset included) with "Invalid username or password".
+# Put OTP and WebAuthn straight into gai-mfa-optional, like Keycloak's own "Conditional 2FA".
+kc_fix_mfa_optional_flow() {
+  local token="$1" base="/admin/realms/gai/authentication/flows/gai-mfa-optional/executions"
+  local execs sub_id provider exec_json
+  execs="$(kc_api "$token" GET "$base")" || return 1
+  sub_id="$(jq -r '.[] | select(.level == 0 and .authenticationFlow == true) | .id' <<<"$execs" | head -n1)"
+  [[ -n "$sub_id" ]] || return 0
+  for provider in auth-otp-form webauthn-authenticator; do
+    jq -e --arg p "$provider" '.[] | select(.level == 0 and .providerId == $p)' <<<"$execs" >/dev/null \
+      || kc_api "$token" POST "${base}/execution" "$(jq -nc --arg p "$provider" '{provider: $p}')" >/dev/null
+  done
+  kc_api "$token" DELETE "/admin/realms/gai/authentication/executions/${sub_id}" >/dev/null
+  execs="$(kc_api "$token" GET "$base")" || return 1
+  for provider in auth-otp-form webauthn-authenticator; do
+    exec_json="$(jq -c --arg p "$provider" '.[] | select(.level == 0 and .providerId == $p)' <<<"$execs" | head -n1)"
+    kc_api "$token" PUT "$base" "$(jq -c '.requirement = "ALTERNATIVE"' <<<"$exec_json")" >/dev/null
+  done
+}
+
 kc_user_id() {
   local token="$1" username="$2"
   kc_api "$token" GET "/admin/realms/gai/users?username=${username}&exact=true" \

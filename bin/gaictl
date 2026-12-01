@@ -521,6 +521,8 @@ cmd_user_reset() {
   [[ -z "$(jq -r '.federationLink // empty' <<<"$user_json")" ]] \
     || warn "User '$username' is linked to Active Directory: its password is checked there, not reset here."
   kc_api "$token" DELETE "/admin/realms/gai/attack-detection/brute-force/users/${uid}" >/dev/null
+  # Older realms refuse every user with no second factor (a reset user included); repair first.
+  kc_fix_mfa_optional_flow "$token" || die "Could not repair the Keycloak sign-in flow."
 
   creds="$(kc_api "$token" GET "/admin/realms/gai/users/${uid}/credentials")"
   for cid in $(jq -r '.[] | select(.type == "otp" or .type == "webauthn" or .type == "webauthn-passwordless") | .id' <<<"$creds"); do

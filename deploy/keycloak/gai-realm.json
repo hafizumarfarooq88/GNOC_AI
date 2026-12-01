@@ -365,33 +365,17 @@
           "userSetupAllowed": false
         },
         {
-          "authenticatorFlow": true,
-          "flowAlias": "gai-mfa-factors-optional",
-          "requirement": "REQUIRED",
-          "priority": 20,
-          "userSetupAllowed": false
-        }
-      ]
-    },
-    {
-      "alias": "gai-mfa-factors-optional",
-      "description": "TOTP or WebAuthn options for enrolled users",
-      "providerId": "basic-flow",
-      "topLevel": false,
-      "builtIn": false,
-      "authenticationExecutions": [
-        {
           "authenticator": "auth-otp-form",
           "authenticatorFlow": false,
           "requirement": "ALTERNATIVE",
-          "priority": 10,
+          "priority": 20,
           "userSetupAllowed": false
         },
         {
           "authenticator": "webauthn-authenticator",
           "authenticatorFlow": false,
           "requirement": "ALTERNATIVE",
-          "priority": 20,
+          "priority": 30,
           "userSetupAllowed": false
         }
       ]

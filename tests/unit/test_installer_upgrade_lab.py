@@ -171,3 +171,33 @@ def test_user_reset_proves_keycloak_accepts_the_new_password() -> None:
     assert "password@-" in fn.group(1), "the password goes on stdin, never on the command line"
     assert "not fully set up" in fn.group(1)
 
+
+def test_optional_second_factor_is_not_a_nested_subflow() -> None:
+    """8. With OTP/WebAuthn nested in a subflow under gai-mfa-optional, Keycloak 26 refused every
+    user with no second factor ("Invalid username or password"), gai-admin after a reset too.
+    Reproduced on keycloak:26.8.2; CI missed it because its test user already has TOTP."""
+    import json
+
+    realm = json.loads((ROOT / "deploy" / "keycloak" / "gai-realm.json").read_text(encoding="utf-8"))
+    flows = {f["alias"]: f for f in realm["authenticationFlows"]}
+    execs = flows["gai-mfa-optional"]["authenticationExecutions"]
+    assert not any(e.get("authenticatorFlow") for e in execs)
+    assert [e.get("authenticator") for e in execs] == [
+        "conditional-user-configured", "auth-otp-form", "webauthn-authenticator"]
+    assert [e["requirement"] for e in execs[1:]] == ["ALTERNATIVE", "ALTERNATIVE"]
+
+
+def test_upgrade_and_user_reset_repair_the_mfa_step_of_an_older_realm() -> None:
+    """Keycloak imports the realm file only once, so existing realms are repaired in place."""
+    install = (ROOT / "install.sh").read_text(encoding="utf-8")
+    gaictl = (ROOT / "bin" / "gaictl").read_text(encoding="utf-8")
+    lib = (ROOT / "deploy" / "lib.sh").read_text(encoding="utf-8")
+    assert 'kc_fix_mfa_optional_flow "$token"' in install
+    reset = re.search(r"cmd_user_reset\(\) \{(.*?)\n\}", gaictl, re.S)
+    assert reset is not None and 'kc_fix_mfa_optional_flow "$token"' in reset.group(1)
+    fn = re.search(r"kc_fix_mfa_optional_flow\(\) \{(.*?)\n\}", lib, re.S)
+    assert fn is not None
+    body = fn.group(1)
+    assert '[[ -n "$sub_id" ]] || return 0' in body, "must be a no-op on a repaired or new realm"
+    assert body.index("/execution\"") < body.index("DELETE"), "add the factors before removing the subflow"
+

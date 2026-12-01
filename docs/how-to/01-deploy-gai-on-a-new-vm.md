@@ -712,6 +712,11 @@ When something fails:
   one printed. Type it by hand instead of pasting (some terminals add a space or line break when you
   copy), and make sure the username is exactly `gai-admin`. Do not retry more than 4 times: run
   `sudo gaictl user-reset gai-admin` again first, because 5 wrong tries lock the account again.
+- **If you installed GAI before December 2026:** the Keycloak sign-in steps made by that install refused
+  every account without a second factor (an authenticator app or security key) with this same message,
+  even with the right password. `sudo ./install.sh --upgrade` and `sudo gaictl user-reset <user>` both
+  repair it, and doing it again changes nothing. To check it worked: `sudo gaictl user-reset gai-admin`,
+  then sign in; you should see Keycloak's "Update password" page instead of the error.
 - **If it stops with "Keycloak refuses the password it was just given":** Keycloak itself is not
   storing passwords. Run `sudo gaictl logs keycloak` and send the last 50 lines to the GAI team.
 

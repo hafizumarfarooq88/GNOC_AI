@@ -349,6 +349,8 @@ setup_keycloak() {
   for want_client in gai-portal gai-api gai-grafana; do
     kc_ensure_client "$token" "$want_client"
   done
+  # A realm made before 2026-12 refuses every user with no second factor; repair its MFA step.
+  kc_fix_mfa_optional_flow "$token" || die "Could not repair the Keycloak sign-in flow (see: sudo gaictl logs keycloak)."
 
   # 5. Sync gai-portal redirect URIs / web origins and gai-api client secret from OpenBao.
   local portal_cid portal_json portal_patch api_cid api_secret api_json api_patch
