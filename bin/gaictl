@@ -544,8 +544,20 @@ cmd_user_reset() {
   kc_api "$token" PUT "/admin/realms/gai/users/${uid}/reset-password" "$pw_payload" >/dev/null
   kc_api "$token" POST "/admin/realms/gai/users/${uid}/logout" "{}" >/dev/null
 
+  # Prove Keycloak accepts the new password before handing it over, then clear any failure the
+  # check itself counted.
+  local pw_check
+  pw_check="$(kc_password_check "$username" "$pw")"
+  kc_api "$token" DELETE "/admin/realms/gai/attack-detection/brute-force/users/${uid}" >/dev/null
+  [[ "$pw_check" != "wrong" ]] \
+    || die "Keycloak refuses the password it was just given for '$username'. Send: sudo gaictl logs keycloak"
+
   printf 'Reset user:        %s\n' "$username"
   printf 'Was locked out:    %s (lock cleared)\n' "$locked"
+  case "$pw_check" in
+    ok) printf 'Password check:    OK (Keycloak accepts the one-time password below)\n' ;;
+    *)  printf 'Password check:    skipped (Keycloak direct sign-in is off)\n' ;;
+  esac
   printf 'Cleared MFA creds: %s\n' "$cleared"
   printf 'Required actions:  %s\n' "$req_actions"
   printf 'One-time password: %s\n' "$pw"

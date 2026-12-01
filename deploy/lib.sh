@@ -418,10 +418,30 @@ gen_secret() { openssl rand -base64 $(( ${1:-40} * 2 )) | tr -dc 'A-Za-z0-9' | h
 rand_chars() { LC_ALL=C tr -dc "$1" </dev/urandom 2>/dev/null | head -c "$2" || true; }
 
 # 20-character password that meets the realm gai passwordPolicy (length >= 12, upper, lower,
-# digit, special). The special set puts '-' last: inside the set it would make a reversed range.
+# digit, special). People type it from a terminal, so it leaves out look-alike characters
+# (I, l, O, o, 0, 1) and uses only '@#%-' as specials ('-' last, or it would make a range).
 gen_policy_password() {
-  printf '%s%s%s%s%s' "$(rand_chars 'A-Z' 2)" "$(rand_chars 'a-z' 2)" "$(rand_chars '0-9' 2)" \
-    "$(rand_chars '@#%_+=-' 2)" "$(rand_chars 'A-Za-z0-9' 12)"
+  printf '%s%s%s%s%s' "$(rand_chars 'A-HJ-NP-Z' 2)" "$(rand_chars 'a-km-np-z' 2)" "$(rand_chars '2-9' 2)" \
+    "$(rand_chars '@#%-' 2)" "$(rand_chars 'A-HJ-NP-Za-km-np-z2-9' 12)"
+}
+
+# Ask Keycloak whether user $1 can sign in with password $2, without a browser (direct grant
+# through realm gai's built-in admin-cli client). Prints one word:
+#   ok       the password is right (a one-time password answers "Account is not fully set up")
+#   wrong    Keycloak refuses this password
+#   unknown  the check could not run (admin-cli missing or direct sign-in turned off)
+kc_password_check() {
+  local username="$1" pw="$2" resp desc
+  resp="$(printf '%s' "$pw" | curl -sS -X POST "$(kc_admin_url)/realms/gai/protocol/openid-connect/token" \
+    --data-urlencode 'grant_type=password' --data-urlencode 'client_id=admin-cli' \
+    --data-urlencode "username=${username}" --data-urlencode 'password@-' 2>/dev/null)" || true
+  desc="$(jq -r '(.error_description // "") + "|" + (.error // "") + "|" + (if .access_token then "token" else "" end)' \
+    <<<"$resp" 2>/dev/null)" || desc=""
+  case "$desc" in
+    *"not fully set up"*|*"|token") echo ok ;;
+    *"Invalid user credentials"*) echo wrong ;;
+    *) echo unknown ;;
+  esac
 }
 
 # True when $1 meets the realm gai passwordPolicy (Keycloak refuses any other password).

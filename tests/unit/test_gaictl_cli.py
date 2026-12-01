@@ -100,6 +100,7 @@ def test_gen_policy_password_meets_realm_policy_without_tr_errors() -> None:
     for p in passwords:
         assert len(p) == 20
         assert _lib('meets_kc_password_policy "$1"', p).returncode == 0, p
+        assert not set(p) & set("IlOo01"), f"look-alike characters are hard to type: {p}"
 
 
 @pytest.mark.parametrize(

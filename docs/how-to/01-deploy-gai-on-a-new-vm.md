@@ -704,8 +704,16 @@ When something fails:
   tries Keycloak also locks the account for up to 15 minutes and keeps showing the same message.
 - **What to do:** run `sudo gaictl user-reset gai-admin`. It clears the lock, re-enables the account if
   needed, and prints a one-time password. Expected output includes `Was locked out: true|false (lock
-  cleared)` and `One-time password: ...`. Sign in in a private browser window (so the browser does not
-  fill in an old password), paste the one-time password, then choose a new password.
+  cleared)`, `Password check: OK (Keycloak accepts the one-time password below)` and
+  `One-time password: ...`. Sign in in a private browser window (so the browser does not fill in an old
+  password), paste the one-time password, then choose a new password. The one-time password has no
+  look-alike characters (no I, l, O, o, 0 or 1), so it can also be typed.
+- **If the password check says OK but sign-in still fails:** the password reaching Keycloak is not the
+  one printed. Type it by hand instead of pasting (some terminals add a space or line break when you
+  copy), and make sure the username is exactly `gai-admin`. Do not retry more than 4 times: run
+  `sudo gaictl user-reset gai-admin` again first, because 5 wrong tries lock the account again.
+- **If it stops with "Keycloak refuses the password it was just given":** Keycloak itself is not
+  storing passwords. Run `sudo gaictl logs keycloak` and send the last 50 lines to the GAI team.
 
 ### Clone hangs or times out
 

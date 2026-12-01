@@ -152,3 +152,22 @@ def test_user_reset_clears_a_brute_force_lock_and_reports_account_state() -> Non
     assert 'DELETE "/admin/realms/gai/attack-detection/brute-force/users/${uid}"' in reset
     assert reset.index("attack-detection") < reset.index("reset-password")
     assert "federationLink" in reset and '"enabled": true' in reset
+
+
+def test_user_reset_proves_keycloak_accepts_the_new_password() -> None:
+    """7. Sign-in still said "invalid username or password" after a reset; the reset now checks
+    the one-time password with Keycloak before printing it, and clears the failure it counted."""
+    gaictl = (ROOT / "bin" / "gaictl").read_text(encoding="utf-8")
+    reset = re.search(r"cmd_user_reset\(\) \{(.*?)\n\}", gaictl, re.S)
+    assert reset is not None
+    body = reset.group(1)
+    check = body.index("kc_password_check")
+    assert body.index("reset-password") < check
+    assert "attack-detection" in body[check:], "the check's own failure must be cleared"
+    assert '"wrong"' in body and "die " in body[check:]
+    lib = (ROOT / "deploy" / "lib.sh").read_text(encoding="utf-8")
+    fn = re.search(r"kc_password_check\(\) \{(.*?)\n\}", lib, re.S)
+    assert fn is not None
+    assert "password@-" in fn.group(1), "the password goes on stdin, never on the command line"
+    assert "not fully set up" in fn.group(1)
+
