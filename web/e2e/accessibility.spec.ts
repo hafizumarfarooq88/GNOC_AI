@@ -16,6 +16,11 @@ test.afterAll(async () => {
 });
 
 async function assertNoSeriousAxeViolations(page: Page, label: string) {
+  // Measure settled colours: a theme switch starts colour transitions (e.g. buttons'
+  // transition-colors), and axe reading mid-fade reported a false 3.37:1 contrast on CI.
+  await page.evaluate(() =>
+    Promise.all(document.getAnimations().map((a) => a.finished.catch(() => undefined))),
+  );
   const results = await new AxeBuilder({ page })
     .withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"])
     .analyze();
