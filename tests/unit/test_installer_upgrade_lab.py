@@ -58,3 +58,43 @@ def test_clear_docker_made_dirs_removes_only_empty_directories(tmp_path: pathlib
     assert (run / "portal-config.json" / "keep").is_file()
     assert (run / "alertmanager.yml").read_text(encoding="utf-8") == "route: {}\n"
     assert "tls-mode.caddy" in res.stderr
+
+
+def _run_ensure_client(tmp_path: pathlib.Path, existing: str) -> tuple[subprocess.CompletedProcess[str], str]:
+    calls = tmp_path / "calls.log"
+    script = f'''
+source "{ROOT}/deploy/lib.sh"
+kc_api() {{
+  echo "$2 $3" >> "{calls}"
+  if [[ "$2" == GET ]]; then echo '{existing}'; else printf '%s' "$4" > "{tmp_path}/posted.json"; fi
+}}
+kc_ensure_client tok gai-grafana
+'''
+    res = subprocess.run(["bash", "-c", script], capture_output=True, text=True, check=False)
+    return res, calls.read_text(encoding="utf-8") if calls.exists() else ""
+
+
+def test_upgrade_creates_a_keycloak_client_missing_from_an_older_realm(tmp_path: pathlib.Path) -> None:
+    """3. A realm made before WP-10 T5 has no gai-grafana client; the upgrade stopped looking it up."""
+    import json
+
+    res, calls = _run_ensure_client(tmp_path, "[]")
+    assert res.returncode == 0, res.stderr
+    assert "POST /admin/realms/gai/clients" in calls
+    posted = json.loads((tmp_path / "posted.json").read_text(encoding="utf-8"))
+    assert posted["clientId"] == "gai-grafana"
+    assert "secret" not in posted  # never the realm file's placeholder; the sync sets the real one
+
+
+def test_upgrade_leaves_an_existing_keycloak_client_alone(tmp_path: pathlib.Path) -> None:
+    res, calls = _run_ensure_client(tmp_path, '[{"clientId": "gai-grafana", "id": "x"}]')
+    assert res.returncode == 0, res.stderr
+    assert "POST" not in calls
+
+
+def test_every_realm_client_the_installer_looks_up_is_created_when_missing() -> None:
+    install = (ROOT / "install.sh").read_text(encoding="utf-8")
+    looked_up = set(re.findall(r"/admin/realms/gai/clients\?clientId=([a-z-]+)", install))
+    ensured = re.search(r"for want_client in ([a-z -]+); do", install)
+    assert ensured is not None
+    assert looked_up <= set(ensured.group(1).split()), looked_up - set(ensured.group(1).split())

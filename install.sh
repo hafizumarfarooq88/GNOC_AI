@@ -341,6 +341,15 @@ setup_keycloak() {
     fi
   done
 
+  # 4b. Create any client from gai-realm.json that the realm lacks. Keycloak imports the realm file
+  # only when the realm is first created, so clients added in later releases (gai-grafana, WP-10 T5)
+  # never reach a realm made by an earlier install. Created without the file's placeholder secret;
+  # the steps below set the real secret, hosts and scopes.
+  local want_client
+  for want_client in gai-portal gai-api gai-grafana; do
+    kc_ensure_client "$token" "$want_client"
+  done
+
   # 5. Sync gai-portal redirect URIs / web origins and gai-api client secret from OpenBao.
   local portal_cid portal_json portal_patch api_cid api_secret api_json api_patch
   portal_cid="$(kc_api "$token" GET "/admin/realms/gai/clients?clientId=gai-portal" \

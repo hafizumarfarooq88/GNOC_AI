@@ -579,6 +579,19 @@ kc_api() {
   fi
 }
 
+kc_ensure_client() {
+  # Create realm 'gai' client $2 from deploy/keycloak/gai-realm.json if it does not exist yet.
+  local token="$1" client_id="$2" found def
+  found="$(kc_api "$token" GET "/admin/realms/gai/clients?clientId=${client_id}" \
+    | jq -r --arg c "$client_id" '[.[] | select(.clientId == $c)] | length')"
+  [[ "$found" != "0" ]] && return 0
+  def="$(jq -ce --arg c "$client_id" '.clients[] | select(.clientId == $c) | del(.secret, .id)' \
+    "$GAI_ROOT/deploy/keycloak/gai-realm.json")" || die "Client $client_id is not in gai-realm.json."
+  kc_api "$token" POST "/admin/realms/gai/clients" "$def" >/dev/null \
+    || die "Keycloak refused to create client $client_id (see: sudo gaictl logs keycloak)."
+  ok "Created missing Keycloak client '$client_id' (added in a release after this realm was made)"
+}
+
 kc_group_id() {
   local token="$1" name="$2"
   kc_api "$token" GET "/admin/realms/gai/groups?search=${name}&exact=true" \

@@ -672,6 +672,16 @@ When something fails:
 - **What to do:** update the code (`git pull`) and run `sudo ./install.sh --upgrade` again. Expected
   output: the upgrade continues past "Pulling" and builds `gai-worker:local` itself.
 
+### Upgrade stops right after "Synchronizing Keycloak realm 'gai'"
+
+- **What it means:** Keycloak reads its settings file (`deploy/keycloak/gai-realm.json`) only when the
+  realm is first created. A sign-in client added in a later release (for example `gai-grafana`) was
+  missing from a realm made by an older install, and the upgrade stopped looking for it.
+- **What to do:** update the code (`git pull`) and run `sudo ./install.sh --upgrade` again. Since the
+  2026-12-01 fix the installer creates any missing client and prints
+  `[ OK ] Created missing Keycloak client 'gai-grafana' ...`. Existing clients and users are not changed
+  apart from the usual sync.
+
 ### Clone hangs or times out
 
 The network blocks SSH to GitHub. Use a read-only token over HTTPS instead:
