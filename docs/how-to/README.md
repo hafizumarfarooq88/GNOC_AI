@@ -13,5 +13,6 @@ and Docker. They are updated with every release that changes how GAI is installe
 | [06 – Run the FCR demos from a Word document](06-run-the-fcr-demos-from-word.md) | Read an FCR .docx and run GAI's scripts by hand (no AI), or let the GAI agent (Claude Code) do it, ending with the Word evidence report |
 | [07 – Process FCRs automatically from an inbox folder](07-process-fcrs-automatically.md) | Drop FCRs in a folder and let GAI find the right firewalls in NetBox and prepare them on each, every minute, without AI; keep NetBox up to date from every device |
 | [08 – Operate the GAI portal platform](08-operate-the-portal.md) | Check health (`doctor`), manage users & roles, reset MFA, renew/replace TLS certs, run encrypted backups/restore drills, read monitoring alerts, connect Jira Cloud, and check CI gates |
+| [09 – Use the GAI portal](09-use-the-portal.md) | Sign in, read the home dashboard, search the FCR queue, inspect flows and deliverables, watch live runs, upload approved FCRs, check one flow, sync NetBox, use the Time Machine, and download evidence ZIPs |
 
 Also see [../operations.md](../operations.md) for day-to-day operations, backups and restore.
