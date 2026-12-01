@@ -409,7 +409,7 @@ _SORT_CLAUSES: dict[str, sql.Composable] = {
 
 
 # Time machine attribution: candidate FCR identifiers -> FCR rows, by exact match on indexed columns.
-_FCR_TOKEN_LOOKUP_SQL = """
+_FCR_ID_LOOKUP_SQL = """
     SELECT id, fcr_number, jira_key, gnoc_cr_number
       FROM gai.fcrs
      WHERE fcr_number = ANY(%s)
@@ -1355,7 +1355,7 @@ class PostgresReadStore:
                 {v for t in tokens for v in (t, t.upper(), t.lower(), normalize_fcr_token(t)) if v}
             )[:200]
             with self._conn() as conn:
-                fcr_rows = conn.execute(_FCR_TOKEN_LOOKUP_SQL, (cands, cands, cands)).fetchall()
+                fcr_rows = conn.execute(_FCR_ID_LOOKUP_SQL, (cands, cands, cands)).fetchall()
             for fid, fnum, jkey, gnoc_cr in fcr_rows:
                 canonical = str(fnum or jkey or gnoc_cr or f"FCR-{fid}")
                 pair = (int(fid), canonical)

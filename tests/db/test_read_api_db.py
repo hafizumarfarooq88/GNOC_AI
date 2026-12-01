@@ -241,13 +241,13 @@ def test_run_list_count_is_capped_and_ordered_by_the_started_at_index(
 
 def test_time_machine_fcr_lookup_uses_indexes_not_a_full_scan(db: psycopg.Connection) -> None:
     """QA T6 F1: attribution looked FCRs up with upper()/regexp_replace() on every row."""
-    from gai.api.read_store import _FCR_TOKEN_LOOKUP_SQL
+    from gai.api.read_store import _FCR_ID_LOOKUP_SQL
 
     cands = ["FCR-2026-0001", "GNOC-1234"]
     with db.transaction():
         db.execute("SET LOCAL enable_seqscan = off")
         plan = "\n".join(
-            r[0] for r in db.execute("EXPLAIN " + _FCR_TOKEN_LOOKUP_SQL, (cands, cands, cands))
+            r[0] for r in db.execute("EXPLAIN " + _FCR_ID_LOOKUP_SQL, (cands, cands, cands))
         )
     assert "Seq Scan on fcrs" not in plan, plan
 
