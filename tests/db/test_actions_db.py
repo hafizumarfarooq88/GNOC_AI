@@ -131,6 +131,17 @@ def test_worker_writes_email_meta_and_api_reads_detail_search_and_duplicate(db: 
                 ),
             )
             wconn.commit()
+            assert db.execute("SELECT status FROM gai.fcrs WHERE id = %s", (fcr_id,)).fetchone()[0] == (
+                "awaiting_approval"
+            )
+
+            # A re-run on an approved FCR records coverage but never moves the FCR backwards.
+            db.execute("UPDATE gai.fcrs SET status = 'approved' WHERE id = %s", (fcr_id,))
+            wconn.execute(
+                "SELECT gai.worker_record_fcr_analysis(%s, 'needs_clarification', '[]'::jsonb)", (fcr_id,)
+            )
+            wconn.commit()
+            assert db.execute("SELECT status FROM gai.fcrs WHERE id = %s", (fcr_id,)).fetchone()[0] == "approved"
 
         store = PostgresReadStore(_role_url("gai_api", _GAI_API_TEST_PW))
         detail = store.get_fcr_detail(fcr_id)

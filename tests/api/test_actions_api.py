@@ -624,12 +624,20 @@ def test_rerun_sync_busy_lock_and_flow_check(tmp_path: pathlib.Path) -> None:
     assert "bob.senior" in flow_busy.json()["detail"]
 
     store.active_device_lock = None
-    flow_ok = client.post(
+    # The API sees the jobs output folder read-only, so it must not create folders there itself.
+    flow_dir = store.output_dir / "flow-checks"
+    assert not flow_dir.exists()
+    store.output_dir.chmod(0o555)
+    try:
+        flow_ok = client.post(
         "/api/v1/flow-check",
-        json={"source": "192.0.2.10", "destination": "198.51.100.20", "service": "HTTPS", "device_id": 1},
-        headers=headers,
-    )
-    assert flow_ok.status_code == 202
+            json={"source": "192.0.2.10", "destination": "198.51.100.20", "service": "HTTPS", "device_id": 1},
+            headers=headers,
+        )
+    finally:
+        store.output_dir.chmod(0o755)
+    assert flow_ok.status_code == 202, flow_ok.text
+    assert not flow_dir.exists()
     assert runner.calls[-1]["script"] == "asa-fcr-coverage-check.py"
     assert "--proto" in runner.calls[-1]["args"]
     assert "443" in runner.calls[-1]["args"]
@@ -669,3 +677,19 @@ def test_allowlist_cannot_reach_unlisted_scripts_or_crafted_paths() -> None:
     with pytest.raises(Exception) as exc_info:
         validate_script_call("fcr-intake-plan.py", ["--input", "/var/lib/gai-jobs/output/../../etc/passwd"])
     assert exc_info.value.error_type == "ScriptArgumentError"
+    # An abbreviated path flag must not slip past the folder check.
+    for crafted in (["--fcr-id", "1", "--out=/srv/elsewhere"], ["--fcr-id", "1", "--out", "/srv/elsewhere"]):
+        with pytest.raises(Exception) as abbrev_info:
+            validate_script_call("fcr-intake-plan.py", crafted)
+        assert abbrev_info.value.error_type == "ScriptArgumentError"
+
+
+def test_evidence_zip_filename_is_ascii_safe_for_any_fcr_number(tmp_path: pathlib.Path) -> None:
+    client, store, _runner, kp, _audit = _build_env(tmp_path)
+    store.fcrs[1] = store.fcrs[1].model_copy(update={"fcr_number": 'FCR\u2013801 "ok"\r\nX: y'})
+    tok = kp.mint_token(username="auditor1", roles=["gai-auditor"])
+    resp = client.get("/api/v1/fcrs/1/evidence.zip", headers={"Authorization": f"Bearer {tok}"})
+    assert resp.status_code == 200
+    disposition = resp.headers["content-disposition"]
+    assert disposition.isascii()
+    assert disposition == 'attachment; filename="FCR_801_ok_X_y-evidence.zip"'

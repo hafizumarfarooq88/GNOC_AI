@@ -662,9 +662,8 @@ async def check_single_flow(
         )
 
     run_id = str(uuid.uuid4())
-    out_dir = pathlib.Path(settings.jobs_output_dir) / "flow-checks"
-    out_dir.mkdir(parents=True, exist_ok=True)
-    out_file = out_dir / f"{run_id}.json"
+    # The API mounts the jobs output folder read-only; the worker's script creates this folder.
+    out_file = pathlib.Path(settings.jobs_output_dir) / "flow-checks" / f"{run_id}.json"
 
     cli_args: list[str] = [
         "--input",

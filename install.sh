@@ -535,6 +535,13 @@ setup_services() {
       "$GAI_JOBS/output" "$GAI_JOBS/uploads" \
       "$GAI_JOBS/runs-spool" "$GAI_JOBS/runs-spool/done" "$GAI_JOBS/runs-spool/failed"
   chmod 2770 "$GAI_JOBS/uploads" 2>/dev/null || true
+  # The worker mounts devices.toml as a file. Create it before the worker starts, or Docker
+  # would create an empty folder with that name instead.
+  install -d -m 750 -o root -g "$GAI_JOBS_GROUP" "$GAI_JOBS_ETC"
+  if [[ ! -f "$GAI_JOBS_ETC/devices.toml" ]]; then
+    install -m 640 -o root -g "$GAI_JOBS_GROUP" "$GAI_ROOT/deploy/devices.example.toml" "$GAI_JOBS_ETC/devices.toml"
+    warn "List your devices in $GAI_JOBS_ETC/devices.toml (the example's addresses are placeholders)."
+  fi
   compose up -d api worker gai-recorder
   wait_healthy api 60
   wait_healthy worker 60

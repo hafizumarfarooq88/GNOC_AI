@@ -5,6 +5,7 @@ import datetime
 import io
 import json
 import pathlib
+import re
 import zipfile
 from collections.abc import Iterator
 from typing import Annotated, Any, Literal
@@ -379,7 +380,9 @@ async def download_fcr_evidence_zip(
                 if callable(close_fn):
                     close_fn()
 
-    safe_label = (fcr.fcr_number or fcr.jira_key or f"fcr-{fcr_id}").replace('"', "")
+    # Header values must be plain ASCII: keep only filename-safe characters from user-entered numbers.
+    raw_label = fcr.fcr_number or fcr.jira_key or ""
+    safe_label = re.sub(r"[^A-Za-z0-9._-]+", "_", raw_label).strip("._") or f"fcr-{fcr_id}"
     return StreamingResponse(
         _stream_zip(),
         media_type="application/zip",

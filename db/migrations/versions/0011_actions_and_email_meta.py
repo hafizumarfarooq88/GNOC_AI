@@ -142,10 +142,14 @@ BEGIN
     END LOOP;
   END IF;
 
+  -- Analysis never moves an FCR backwards: once approved, executing or finished, a re-run only
+  -- records coverage results and leaves the status alone.
   UPDATE gai.fcrs
      SET status = p_status,
          updated_at = now()
-   WHERE id = p_fcr_id;
+   WHERE id = p_fcr_id
+     AND status IN ('received', 'needs_clarification', 'analyzing', 'no_change_needed',
+                    'awaiting_approval', 'failed');
 END;
 $$;
 

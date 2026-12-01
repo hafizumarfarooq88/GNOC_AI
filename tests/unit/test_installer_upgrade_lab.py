@@ -201,3 +201,19 @@ def test_upgrade_and_user_reset_repair_the_mfa_step_of_an_older_realm() -> None:
     assert '[[ -n "$sub_id" ]] || return 0' in body, "must be a no-op on a repaired or new realm"
     assert body.index("/execution\"") < body.index("DELETE"), "add the factors before removing the subflow"
 
+
+
+def test_every_single_file_mount_from_etc_gai_jobs_exists_before_its_service_starts() -> None:
+    """A bind-mounted file that does not exist yet makes Docker create a folder in its place.
+
+    The worker mounts /etc/gai-jobs/devices.toml, so install.sh must create that file before the
+    first `compose up -d ... worker`, not later in setup_automation.
+    """
+    install = (ROOT / "install.sh").read_text(encoding="utf-8")
+    first_worker_start = install.index("compose up -d api worker")
+    first_devices_copy = install.index('"$GAI_JOBS_ETC/devices.toml"\n')
+    assert first_devices_copy < first_worker_start, (
+        "install.sh starts the worker before it creates $GAI_JOBS_ETC/devices.toml"
+    )
+    worker = _compose()["services"]["worker"]
+    assert any("devices.toml:/etc/gai-jobs/devices.toml" in str(v) for v in worker.get("volumes", []))

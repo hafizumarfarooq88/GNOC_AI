@@ -326,6 +326,8 @@ def validate_script_call(
     clean_args = _reject_dangerous_args(args, spec)
     parser = spec.parser_factory()
     parser.exit_on_error = False
+    # Only exact flag names: an abbreviation such as --out for --out-dir would skip the path check.
+    parser.allow_abbrev = False
 
     def _raise_parse_error(message: str) -> NoReturn:
         raise ScriptValidationError(
