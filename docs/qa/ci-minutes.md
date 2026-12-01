@@ -38,7 +38,8 @@ changed paths, and dropping redundant `push` runs on `main`.
 | Job(s) | Draft PR (code) | Docs-only PR (`docs/**`, `*.md`) | Ready PR (`draft == false`) | Weekly / Manual |
 | --- | --- | --- | --- | --- |
 | `gitleaks` | Runs | Runs (docs can leak secrets) | Runs | Runs |
-| `quality`, `openapi-client`, `web`, `database`, `lockfiles-and-licenses` | Runs | Skips | Runs | Runs |
+| `quality` | Runs | Runs (its guards read the how-to guides and AGENTS.md) | Runs | Runs |
+| `openapi-client`, `web`, `database`, `lockfiles-and-licenses` | Runs | Skips | Runs | Runs |
 | `fwexpert` | Runs only if `fwexpert/**` changed | Skips (unless `fwexpert/*.md`) | Runs only if `fwexpert/**` changed | Runs |
 | `compose-e2e-and-zap`, `worker-integration`, `openbao-acl`, `observability`, `installer` | Skips | Skips | Runs | Runs |
 | `restore-roundtrip` | Skips | Skips | Runs only if `restore` paths changed | Runs |

@@ -20,7 +20,6 @@ HEAVY_JOBS = (
 )
 
 LIGHT_JOBS = (
-    "quality",
     "openapi-client",
     "web",
     "database",
@@ -145,6 +144,10 @@ def test_ci_fwexpert_light_jobs_and_gitleaks_conditions() -> None:
             f"Light job {job_name!r} must always run on schedule/workflow_dispatch: {cond!r}"
         )
         assert "draft" not in cond, f"Light job {job_name!r} must still run on draft PRs: {cond!r}"
+
+    for always_job in ("quality", "gitleaks"):
+        always_cond = str(jobs[always_job].get("if") or "")  # type: ignore[union-attr]
+        assert not always_cond, f"{always_job} must run on every event (its guards read docs): {always_cond!r}"
 
     gitleaks_job = jobs["gitleaks"]
     assert isinstance(gitleaks_job, dict)
