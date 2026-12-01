@@ -248,6 +248,7 @@ compose() {
     install -d -m 700 "$boot_dir" 2>/dev/null || boot_dir="${TMPDIR:-/tmp}/gai-run"
     install -d -m 700 "$boot_dir" 2>/dev/null || true
     install -d -m 755 "$boot_dir/custom-tls" 2>/dev/null || true
+    clear_docker_made_dirs "$boot_dir"
     [[ -f "$boot_dir/tls-mode.caddy" ]] || printf '(gai_tls) {\n\ttls internal\n}\n' > "$boot_dir/tls-mode.caddy"
     [[ -f "$boot_dir/portal-config.json" ]] || printf '{"authHost":"%s","apiHost":"%s","clientId":"gai-portal","envLabel":"LAB","version":"0.1.0"}\n' "$GAI_AUTH_HOST" "$GAI_API_HOST" > "$boot_dir/portal-config.json"
     [[ -f "$boot_dir/bao-worker.token" ]] || touch "$boot_dir/bao-worker.token"
@@ -417,10 +418,30 @@ gen_secret() { openssl rand -base64 $(( ${1:-40} * 2 )) | tr -dc 'A-Za-z0-9' | h
 rand_chars() { LC_ALL=C tr -dc "$1" </dev/urandom 2>/dev/null | head -c "$2" || true; }
 
 # 20-character password that meets the realm gai passwordPolicy (length >= 12, upper, lower,
-# digit, special). The special set puts '-' last: inside the set it would make a reversed range.
+# digit, special). People type it from a terminal, so it leaves out look-alike characters
+# (I, l, O, o, 0, 1) and uses only '@#%-' as specials ('-' last, or it would make a range).
 gen_policy_password() {
-  printf '%s%s%s%s%s' "$(rand_chars 'A-Z' 2)" "$(rand_chars 'a-z' 2)" "$(rand_chars '0-9' 2)" \
-    "$(rand_chars '@#%_+=-' 2)" "$(rand_chars 'A-Za-z0-9' 12)"
+  printf '%s%s%s%s%s' "$(rand_chars 'A-HJ-NP-Z' 2)" "$(rand_chars 'a-km-np-z' 2)" "$(rand_chars '2-9' 2)" \
+    "$(rand_chars '@#%-' 2)" "$(rand_chars 'A-HJ-NP-Za-km-np-z2-9' 12)"
+}
+
+# Ask Keycloak whether user $1 can sign in with password $2, without a browser (direct grant
+# through realm gai's built-in admin-cli client). Prints one word:
+#   ok       the password is right (a one-time password answers "Account is not fully set up")
+#   wrong    Keycloak refuses this password
+#   unknown  the check could not run (admin-cli missing or direct sign-in turned off)
+kc_password_check() {
+  local username="$1" pw="$2" resp desc
+  resp="$(printf '%s' "$pw" | curl -sS -X POST "$(kc_admin_url)/realms/gai/protocol/openid-connect/token" \
+    --data-urlencode 'grant_type=password' --data-urlencode 'client_id=admin-cli' \
+    --data-urlencode "username=${username}" --data-urlencode 'password@-' 2>/dev/null)" || true
+  desc="$(jq -r '(.error_description // "") + "|" + (.error // "") + "|" + (if .access_token then "token" else "" end)' \
+    <<<"$resp" 2>/dev/null)" || desc=""
+  case "$desc" in
+    *"not fully set up"*|*"|token") echo ok ;;
+    *"Invalid user credentials"*) echo wrong ;;
+    *) echo unknown ;;
+  esac
 }
 
 # True when $1 meets the realm gai passwordPolicy (Keycloak refuses any other password).
@@ -449,11 +470,30 @@ migrate_netbox_url_to_loopback() {
   printf '%s\n' "$cur"
 }
 
+# Files under /run/gai that compose bind-mounts one by one. /run is emptied on reboot; if Docker
+# restarts a container before GAI renders these again, Docker creates an empty directory at each
+# missing path. Rendering then fails ("Is a directory") or `mv` drops the file inside it.
+GAI_RUN_MOUNTED_FILES=(tls-mode.caddy portal-config.json alertmanager.yml bao-worker.token
+  bao-api-secret-write.token)
+
+clear_docker_made_dirs() {
+  # Remove the empty directories Docker left where a mounted file belongs. Never removes a
+  # directory with content (rmdir refuses), so nothing real can be lost.
+  local run_dir="${1:-$GAI_RUN}" f
+  for f in "${GAI_RUN_MOUNTED_FILES[@]}"; do
+    if [[ -d "$run_dir/$f" && ! -L "$run_dir/$f" ]]; then
+      rmdir "$run_dir/$f" 2>/dev/null && warn "Removed an empty directory Docker made at $run_dir/$f"
+    fi
+  done
+  return 0
+}
+
 render_stack_env() {
   # Write the secrets compose needs to /run/gai (tmpfs: RAM only, gone on reboot).
   [[ -z "${BAO_TOKEN:-}" ]] && bao_login_token
   portal_env_defaults
   install -d -m 700 "$GAI_RUN"
+  clear_docker_made_dirs "$GAI_RUN"
   render_caddy_tls "$GAI_RUN"
   render_portal_config "$GAI_RUN"
   render_alertmanager_config "$GAI_RUN"
@@ -500,6 +540,7 @@ render_stack_env() {
 start_core() {
   # OpenBao up and unsealed, and /run/gai/stack.env rendered. Leaves BAO_TOKEN set in this shell.
   install -d -m 700 "$GAI_RUN"
+  clear_docker_made_dirs "$GAI_RUN"
   ensure_backup_dirs
   render_pgbackrest_conf
   GAI_BOOTSTRAP_OPENBAO=1 compose up -d openbao
@@ -516,6 +557,16 @@ wait_healthy() {
     sleep 1
   done
   die "$svc not healthy after ${timeout}s (state: ${state:-missing}). Check: gaictl logs $svc"
+}
+
+wait_http_ready() {
+  # For images with no shell or HTTP tool (Loki): poll URL $3 from service $2, which has wget.
+  local svc="$1" probe="$2" url="$3" timeout="${4:-120}"
+  for _ in $(seq 1 "$timeout"); do
+    compose exec -T "$probe" wget -q -O /dev/null "$url" >/dev/null 2>&1 && return 0
+    sleep 1
+  done
+  die "$svc not ready after ${timeout}s ($url). Check: gaictl logs $svc"
 }
 
 # ---------------------------------------------------------------- Keycloak Admin REST (loopback, stdin auth)
@@ -558,10 +609,45 @@ kc_api() {
   fi
 }
 
+kc_ensure_client() {
+  # Create realm 'gai' client $2 from deploy/keycloak/gai-realm.json if it does not exist yet.
+  local token="$1" client_id="$2" found def
+  found="$(kc_api "$token" GET "/admin/realms/gai/clients?clientId=${client_id}" \
+    | jq -r --arg c "$client_id" '[.[] | select(.clientId == $c)] | length')"
+  [[ "$found" != "0" ]] && return 0
+  def="$(jq -ce --arg c "$client_id" '.clients[] | select(.clientId == $c) | del(.secret, .id)' \
+    "$GAI_ROOT/deploy/keycloak/gai-realm.json")" || die "Client $client_id is not in gai-realm.json."
+  kc_api "$token" POST "/admin/realms/gai/clients" "$def" >/dev/null \
+    || die "Keycloak refused to create client $client_id (see: sudo gaictl logs keycloak)."
+  ok "Created missing Keycloak client '$client_id' (added in a release after this realm was made)"
+}
+
 kc_group_id() {
   local token="$1" name="$2"
   kc_api "$token" GET "/admin/realms/gai/groups?search=${name}&exact=true" \
     | jq -er --arg n "$name" '.[] | select(.name == $n) | .id' | head -n1
+}
+
+# Realm 'gai' made by an older install nests the optional second factor in a subflow
+# (gai-mfa-optional -> gai-mfa-factors-optional). Keycloak 26 then fails sign-in for every user
+# with no second factor (gai-admin after user-reset included) with "Invalid username or password".
+# Put OTP and WebAuthn straight into gai-mfa-optional, like Keycloak's own "Conditional 2FA".
+kc_fix_mfa_optional_flow() {
+  local token="$1" base="/admin/realms/gai/authentication/flows/gai-mfa-optional/executions"
+  local execs sub_id provider exec_json
+  execs="$(kc_api "$token" GET "$base")" || return 1
+  sub_id="$(jq -r '.[] | select(.level == 0 and .authenticationFlow == true) | .id' <<<"$execs" | head -n1)"
+  [[ -n "$sub_id" ]] || return 0
+  for provider in auth-otp-form webauthn-authenticator; do
+    jq -e --arg p "$provider" '.[] | select(.level == 0 and .providerId == $p)' <<<"$execs" >/dev/null \
+      || kc_api "$token" POST "${base}/execution" "$(jq -nc --arg p "$provider" '{provider: $p}')" >/dev/null
+  done
+  kc_api "$token" DELETE "/admin/realms/gai/authentication/executions/${sub_id}" >/dev/null
+  execs="$(kc_api "$token" GET "$base")" || return 1
+  for provider in auth-otp-form webauthn-authenticator; do
+    exec_json="$(jq -c --arg p "$provider" '.[] | select(.level == 0 and .providerId == $p)' <<<"$execs" | head -n1)"
+    kc_api "$token" PUT "$base" "$(jq -c '.requirement = "ALTERNATIVE"' <<<"$exec_json")" >/dev/null
+  done
 }
 
 kc_user_id() {

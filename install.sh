@@ -341,6 +341,17 @@ setup_keycloak() {
     fi
   done
 
+  # 4b. Create any client from gai-realm.json that the realm lacks. Keycloak imports the realm file
+  # only when the realm is first created, so clients added in later releases (gai-grafana, WP-10 T5)
+  # never reach a realm made by an earlier install. Created without the file's placeholder secret;
+  # the steps below set the real secret, hosts and scopes.
+  local want_client
+  for want_client in gai-portal gai-api gai-grafana; do
+    kc_ensure_client "$token" "$want_client"
+  done
+  # A realm made before 2026-12 refuses every user with no second factor; repair its MFA step.
+  kc_fix_mfa_optional_flow "$token" || die "Could not repair the Keycloak sign-in flow (see: sudo gaictl logs keycloak)."
+
   # 5. Sync gai-portal redirect URIs / web origins and gai-api client secret from OpenBao.
   local portal_cid portal_json portal_patch api_cid api_secret api_json api_patch
   portal_cid="$(kc_api "$token" GET "/admin/realms/gai/clients?clientId=gai-portal" \
@@ -533,9 +544,11 @@ setup_services() {
   wait_healthy prometheus 60
   wait_healthy blackbox-exporter 60
   wait_healthy alertmanager 60
-  wait_healthy loki 60
   wait_healthy alloy 60
   wait_healthy grafana 90
+  # Loki's image has no HTTP tool; ask from grafana (its busybox wget resolves service names;
+  # prometheus's does not). First start can take over a minute before /ready says "ready".
+  wait_http_ready loki grafana http://loki:3100/ready 180
   export_caddy_root_ca
   ok "Platform stack (OPA, Temporal, Keycloak, API, worker, Caddy, Observability) is up"
 }

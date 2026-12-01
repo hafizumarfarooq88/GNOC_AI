@@ -244,11 +244,8 @@ assert not down, f"targets down: {down}"
 PY
   }
   loki_ready_ok() {
-    compose --profile tools run --rm -T tools python - <<'PY'
-import urllib.request
-with urllib.request.urlopen("http://loki:3100/ready", timeout=5) as resp:
-    assert resp.status == 200
-PY
+    # Asked from grafana: the tools container is on the core network only and cannot reach Loki.
+    compose exec -T grafana wget -q -O /dev/null http://loki:3100/ready
   }
   grafana_https_ok() {
     local body code
@@ -274,9 +271,11 @@ PY
   check "OpenBao reachable"                bao_up
   check "OpenBao unsealed"                 bao_open
   check "Stack secrets rendered"           test -s "$GAI_STACK_ENV"
-  for svc in postgres valkey netbox opa temporal temporal-ui keycloak api worker gai-recorder caddy prometheus blackbox-exporter alertmanager loki alloy grafana; do
+  # Loki has no container health check (its image has no HTTP tool): running here, ready below.
+  for svc in postgres valkey netbox opa temporal temporal-ui keycloak api worker gai-recorder caddy prometheus blackbox-exporter alertmanager alloy grafana; do
     check "$svc healthy"                   is_healthy "$svc"
   done
+  check "loki running"                     is_running loki
   check "Run recorder active & spool backlog below ${GAI_RECORDER_MAX_BACKLOG:-100}" recorder_backlog_ok
   check "netbox-worker running"            is_running netbox-worker
   check "batfish running"                  is_running batfish
@@ -509,6 +508,22 @@ cmd_user_reset() {
   uid="$(kc_user_id "$token" "$username")"
   [[ -n "$uid" ]] || die "User '$username' not found in Keycloak."
 
+  # Say why sign-in may still fail, then clear a brute-force lock (5 wrong tries lock the account
+  # for up to 15 minutes, and Keycloak still answers "invalid username or password" meanwhile).
+  local user_json locked
+  user_json="$(kc_api "$token" GET "/admin/realms/gai/users/${uid}")"
+  locked="$(kc_api "$token" GET "/admin/realms/gai/attack-detection/brute-force/users/${uid}" \
+    | jq -r '.disabled // false')"
+  [[ "$(jq -r '.enabled' <<<"$user_json")" == "true" ]] || {
+    kc_api "$token" PUT "/admin/realms/gai/users/${uid}" '{"enabled": true}' >/dev/null
+    warn "User '$username' was disabled; enabled it again."
+  }
+  [[ -z "$(jq -r '.federationLink // empty' <<<"$user_json")" ]] \
+    || warn "User '$username' is linked to Active Directory: its password is checked there, not reset here."
+  kc_api "$token" DELETE "/admin/realms/gai/attack-detection/brute-force/users/${uid}" >/dev/null
+  # Older realms refuse every user with no second factor (a reset user included); repair first.
+  kc_fix_mfa_optional_flow "$token" || die "Could not repair the Keycloak sign-in flow."
+
   creds="$(kc_api "$token" GET "/admin/realms/gai/users/${uid}/credentials")"
   for cid in $(jq -r '.[] | select(.type == "otp" or .type == "webauthn" or .type == "webauthn-passwordless") | .id' <<<"$creds"); do
     kc_api "$token" DELETE "/admin/realms/gai/users/${uid}/credentials/${cid}" >/dev/null
@@ -531,7 +546,20 @@ cmd_user_reset() {
   kc_api "$token" PUT "/admin/realms/gai/users/${uid}/reset-password" "$pw_payload" >/dev/null
   kc_api "$token" POST "/admin/realms/gai/users/${uid}/logout" "{}" >/dev/null
 
+  # Prove Keycloak accepts the new password before handing it over, then clear any failure the
+  # check itself counted.
+  local pw_check
+  pw_check="$(kc_password_check "$username" "$pw")"
+  kc_api "$token" DELETE "/admin/realms/gai/attack-detection/brute-force/users/${uid}" >/dev/null
+  [[ "$pw_check" != "wrong" ]] \
+    || die "Keycloak refuses the password it was just given for '$username'. Send: sudo gaictl logs keycloak"
+
   printf 'Reset user:        %s\n' "$username"
+  printf 'Was locked out:    %s (lock cleared)\n' "$locked"
+  case "$pw_check" in
+    ok) printf 'Password check:    OK (Keycloak accepts the one-time password below)\n' ;;
+    *)  printf 'Password check:    skipped (Keycloak direct sign-in is off)\n' ;;
+  esac
   printf 'Cleared MFA creds: %s\n' "$cleared"
   printf 'Required actions:  %s\n' "$req_actions"
   printf 'One-time password: %s\n' "$pw"

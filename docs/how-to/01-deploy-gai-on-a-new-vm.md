@@ -644,6 +644,82 @@ When something fails:
    ```
    Then, on your laptop: `scp <your-user>@<vm-ip>:~/support-bundle-*.tgz .`
 
+### Upgrade stops with "Is a directory" under /run/gai
+
+- **What it means:** the VM restarted, which empties `/run/gai`. Docker restarted a container before GAI
+  wrote its small settings files back, and Docker made an empty folder where a file belongs (for
+  example `/run/gai/tls-mode.caddy`). The portal web server (`gai-caddy-1`) then stops with exit code 127.
+- **What to do:** run `sudo ./install.sh --upgrade` again. Since the 2026-12-01 fix the installer removes
+  these empty folders by itself and prints a `[WARN] Removed an empty directory Docker made at ...` line
+  for each one. That warning is expected and harmless. It only removes empty folders, never one with
+  files in it.
+- **On an older version of the installer**, remove them by hand, one line at a time, then upgrade again
+  (a "No such file or directory" or "Not a directory" answer just means that one was fine):
+  ```bash
+  sudo docker rm -f gai-caddy-1
+  sudo rmdir /run/gai/tls-mode.caddy
+  sudo rmdir /run/gai/portal-config.json
+  sudo rmdir /run/gai/alertmanager.yml
+  sudo rmdir /run/gai/bao-worker.token
+  sudo rmdir /run/gai/bao-api-secret-write.token
+  sudo ./install.sh --upgrade
+  ```
+
+### Upgrade stops with "pull access denied for gai-worker"
+
+- **What it means:** a service that reuses the locally built worker image (`gai-recorder`) was asked to
+  download it from the internet, where it does not exist. Fixed on 2026-12-01 (`pull_policy: never`).
+- **What to do:** update the code (`git pull`) and run `sudo ./install.sh --upgrade` again. Expected
+  output: the upgrade continues past "Pulling" and builds `gai-worker:local` itself.
+
+### Upgrade stops right after "Synchronizing Keycloak realm 'gai'"
+
+- **What it means:** Keycloak reads its settings file (`deploy/keycloak/gai-realm.json`) only when the
+  realm is first created. A sign-in client added in a later release (for example `gai-grafana`) was
+  missing from a realm made by an older install, and the upgrade stopped looking for it.
+- **What to do:** update the code (`git pull`) and run `sudo ./install.sh --upgrade` again. Since the
+  2026-12-01 fix the installer creates any missing client and prints
+  `[ OK ] Created missing Keycloak client 'gai-grafana' ...`. Existing clients and users are not changed
+  apart from the usual sync.
+
+### Upgrade stops with "loki not healthy after 60s"
+
+- **What it means:** Loki (the log store) was probably fine. Its image has no tool for Docker's health
+  check, so Docker could never mark it healthy, and the old installer waited only 60 seconds. Loki can
+  take about 90 seconds on its first start.
+- **What to do:** update the code (`git pull`) and run `sudo ./install.sh --upgrade` again. Since the
+  2026-12-01 fix the installer asks Loki directly whether it is ready (for up to 3 minutes) instead.
+  `docker ps` no longer shows "(healthy)" next to `gai-loki-1`; that is expected, and `gaictl doctor`
+  shows `loki running` and `Loki ready (/ready)` instead. To check Loki by hand:
+  ```bash
+  sudo docker exec gai-grafana-1 wget -q -O - http://loki:3100/ready
+  ```
+  Expected output: `ready`. If it prints `503 Service Unavailable` for more than 3 minutes, run
+  `sudo gaictl logs loki` and send the last lines.
+
+### "Invalid username or password" for gai-admin
+
+- **What it means:** the `gai-admin` password stored by GAI (`sudo gaictl secret GAI_ADMIN_PASSWORD`) is
+  only its first password. If it was changed at a sign-in, the stored one no longer works. After 5 wrong
+  tries Keycloak also locks the account for up to 15 minutes and keeps showing the same message.
+- **What to do:** run `sudo gaictl user-reset gai-admin`. It clears the lock, re-enables the account if
+  needed, and prints a one-time password. Expected output includes `Was locked out: true|false (lock
+  cleared)`, `Password check: OK (Keycloak accepts the one-time password below)` and
+  `One-time password: ...`. Sign in in a private browser window (so the browser does not fill in an old
+  password), paste the one-time password, then choose a new password. The one-time password has no
+  look-alike characters (no I, l, O, o, 0 or 1), so it can also be typed.
+- **If the password check says OK but sign-in still fails:** the password reaching Keycloak is not the
+  one printed. Type it by hand instead of pasting (some terminals add a space or line break when you
+  copy), and make sure the username is exactly `gai-admin`. Do not retry more than 4 times: run
+  `sudo gaictl user-reset gai-admin` again first, because 5 wrong tries lock the account again.
+- **If you installed GAI before December 2026:** the Keycloak sign-in steps made by that install refused
+  every account without a second factor (an authenticator app or security key) with this same message,
+  even with the right password. `sudo ./install.sh --upgrade` and `sudo gaictl user-reset <user>` both
+  repair it, and doing it again changes nothing. To check it worked: `sudo gaictl user-reset gai-admin`,
+  then sign in; you should see Keycloak's "Update password" page instead of the error.
+- **If it stops with "Keycloak refuses the password it was just given":** Keycloak itself is not
+  storing passwords. Run `sudo gaictl logs keycloak` and send the last 50 lines to the GAI team.
+
 ### Clone hangs or times out
 
 The network blocks SSH to GitHub. Use a read-only token over HTTPS instead:
