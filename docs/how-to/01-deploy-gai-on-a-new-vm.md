@@ -697,6 +697,16 @@ When something fails:
   Expected output: `ready`. If it prints `503 Service Unavailable` for more than 3 minutes, run
   `sudo gaictl logs loki` and send the last lines.
 
+### "Invalid username or password" for gai-admin
+
+- **What it means:** the `gai-admin` password stored by GAI (`sudo gaictl secret GAI_ADMIN_PASSWORD`) is
+  only its first password. If it was changed at a sign-in, the stored one no longer works. After 5 wrong
+  tries Keycloak also locks the account for up to 15 minutes and keeps showing the same message.
+- **What to do:** run `sudo gaictl user-reset gai-admin`. It clears the lock, re-enables the account if
+  needed, and prints a one-time password. Expected output includes `Was locked out: true|false (lock
+  cleared)` and `One-time password: ...`. Sign in in a private browser window (so the browser does not
+  fill in an old password), paste the one-time password, then choose a new password.
+
 ### Clone hangs or times out
 
 The network blocks SSH to GitHub. Use a read-only token over HTTPS instead:

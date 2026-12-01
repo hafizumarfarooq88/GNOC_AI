@@ -140,3 +140,15 @@ def test_doctor_checks_loki_in_ways_that_can_pass() -> None:
     nets = {n: set(s.get("networks", [])) for n, s in _compose()["services"].items()}
     probe = re.search(r"compose exec -T (\S+) wget", body.group(1))
     assert probe is not None and nets[probe.group(1)] & nets["loki"], "probe must share a network with loki"
+
+
+def test_user_reset_clears_a_brute_force_lock_and_reports_account_state() -> None:
+    """6. After 5 wrong tries Keycloak locks the account for up to 15 minutes and still says
+    "invalid username or password"; user-reset gave a new password that could not be used."""
+    gaictl = (ROOT / "bin" / "gaictl").read_text(encoding="utf-8")
+    body = re.search(r"cmd_user_reset\(\) \{(.*?)\n\}", gaictl, re.S)
+    assert body is not None
+    reset = body.group(1)
+    assert 'DELETE "/admin/realms/gai/attack-detection/brute-force/users/${uid}"' in reset
+    assert reset.index("attack-detection") < reset.index("reset-password")
+    assert "federationLink" in reset and '"enabled": true' in reset

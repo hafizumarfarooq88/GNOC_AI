@@ -508,6 +508,20 @@ cmd_user_reset() {
   uid="$(kc_user_id "$token" "$username")"
   [[ -n "$uid" ]] || die "User '$username' not found in Keycloak."
 
+  # Say why sign-in may still fail, then clear a brute-force lock (5 wrong tries lock the account
+  # for up to 15 minutes, and Keycloak still answers "invalid username or password" meanwhile).
+  local user_json locked
+  user_json="$(kc_api "$token" GET "/admin/realms/gai/users/${uid}")"
+  locked="$(kc_api "$token" GET "/admin/realms/gai/attack-detection/brute-force/users/${uid}" \
+    | jq -r '.disabled // false')"
+  [[ "$(jq -r '.enabled' <<<"$user_json")" == "true" ]] || {
+    kc_api "$token" PUT "/admin/realms/gai/users/${uid}" '{"enabled": true}' >/dev/null
+    warn "User '$username' was disabled; enabled it again."
+  }
+  [[ -z "$(jq -r '.federationLink // empty' <<<"$user_json")" ]] \
+    || warn "User '$username' is linked to Active Directory: its password is checked there, not reset here."
+  kc_api "$token" DELETE "/admin/realms/gai/attack-detection/brute-force/users/${uid}" >/dev/null
+
   creds="$(kc_api "$token" GET "/admin/realms/gai/users/${uid}/credentials")"
   for cid in $(jq -r '.[] | select(.type == "otp" or .type == "webauthn" or .type == "webauthn-passwordless") | .id' <<<"$creds"); do
     kc_api "$token" DELETE "/admin/realms/gai/users/${uid}/credentials/${cid}" >/dev/null
@@ -531,6 +545,7 @@ cmd_user_reset() {
   kc_api "$token" POST "/admin/realms/gai/users/${uid}/logout" "{}" >/dev/null
 
   printf 'Reset user:        %s\n' "$username"
+  printf 'Was locked out:    %s (lock cleared)\n' "$locked"
   printf 'Cleared MFA creds: %s\n' "$cleared"
   printf 'Required actions:  %s\n' "$req_actions"
   printf 'One-time password: %s\n' "$pw"
