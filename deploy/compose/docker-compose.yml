@@ -337,7 +337,9 @@ services:
 
   gai-recorder:
     <<: [*restart, *logging]
+    # Same image the worker service builds; never pull it (it is not on any registry).
     image: gai-worker:local
+    pull_policy: never
     command: ["python", "-m", "gai.worker.recorder"]
     depends_on:
       postgres: {condition: service_healthy}

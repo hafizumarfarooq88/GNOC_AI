@@ -644,6 +644,34 @@ When something fails:
    ```
    Then, on your laptop: `scp <your-user>@<vm-ip>:~/support-bundle-*.tgz .`
 
+### Upgrade stops with "Is a directory" under /run/gai
+
+- **What it means:** the VM restarted, which empties `/run/gai`. Docker restarted a container before GAI
+  wrote its small settings files back, and Docker made an empty folder where a file belongs (for
+  example `/run/gai/tls-mode.caddy`). The portal web server (`gai-caddy-1`) then stops with exit code 127.
+- **What to do:** run `sudo ./install.sh --upgrade` again. Since the 2026-12-01 fix the installer removes
+  these empty folders by itself and prints a `[WARN] Removed an empty directory Docker made at ...` line
+  for each one. That warning is expected and harmless. It only removes empty folders, never one with
+  files in it.
+- **On an older version of the installer**, remove them by hand, one line at a time, then upgrade again
+  (a "No such file or directory" or "Not a directory" answer just means that one was fine):
+  ```bash
+  sudo docker rm -f gai-caddy-1
+  sudo rmdir /run/gai/tls-mode.caddy
+  sudo rmdir /run/gai/portal-config.json
+  sudo rmdir /run/gai/alertmanager.yml
+  sudo rmdir /run/gai/bao-worker.token
+  sudo rmdir /run/gai/bao-api-secret-write.token
+  sudo ./install.sh --upgrade
+  ```
+
+### Upgrade stops with "pull access denied for gai-worker"
+
+- **What it means:** a service that reuses the locally built worker image (`gai-recorder`) was asked to
+  download it from the internet, where it does not exist. Fixed on 2026-12-01 (`pull_policy: never`).
+- **What to do:** update the code (`git pull`) and run `sudo ./install.sh --upgrade` again. Expected
+  output: the upgrade continues past "Pulling" and builds `gai-worker:local` itself.
+
 ### Clone hangs or times out
 
 The network blocks SSH to GitHub. Use a read-only token over HTTPS instead:

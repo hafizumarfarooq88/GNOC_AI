@@ -248,6 +248,7 @@ compose() {
     install -d -m 700 "$boot_dir" 2>/dev/null || boot_dir="${TMPDIR:-/tmp}/gai-run"
     install -d -m 700 "$boot_dir" 2>/dev/null || true
     install -d -m 755 "$boot_dir/custom-tls" 2>/dev/null || true
+    clear_docker_made_dirs "$boot_dir"
     [[ -f "$boot_dir/tls-mode.caddy" ]] || printf '(gai_tls) {\n\ttls internal\n}\n' > "$boot_dir/tls-mode.caddy"
     [[ -f "$boot_dir/portal-config.json" ]] || printf '{"authHost":"%s","apiHost":"%s","clientId":"gai-portal","envLabel":"LAB","version":"0.1.0"}\n' "$GAI_AUTH_HOST" "$GAI_API_HOST" > "$boot_dir/portal-config.json"
     [[ -f "$boot_dir/bao-worker.token" ]] || touch "$boot_dir/bao-worker.token"
@@ -449,11 +450,30 @@ migrate_netbox_url_to_loopback() {
   printf '%s\n' "$cur"
 }
 
+# Files under /run/gai that compose bind-mounts one by one. /run is emptied on reboot; if Docker
+# restarts a container before GAI renders these again, Docker creates an empty directory at each
+# missing path. Rendering then fails ("Is a directory") or `mv` drops the file inside it.
+GAI_RUN_MOUNTED_FILES=(tls-mode.caddy portal-config.json alertmanager.yml bao-worker.token
+  bao-api-secret-write.token)
+
+clear_docker_made_dirs() {
+  # Remove the empty directories Docker left where a mounted file belongs. Never removes a
+  # directory with content (rmdir refuses), so nothing real can be lost.
+  local run_dir="${1:-$GAI_RUN}" f
+  for f in "${GAI_RUN_MOUNTED_FILES[@]}"; do
+    if [[ -d "$run_dir/$f" && ! -L "$run_dir/$f" ]]; then
+      rmdir "$run_dir/$f" 2>/dev/null && warn "Removed an empty directory Docker made at $run_dir/$f"
+    fi
+  done
+  return 0
+}
+
 render_stack_env() {
   # Write the secrets compose needs to /run/gai (tmpfs: RAM only, gone on reboot).
   [[ -z "${BAO_TOKEN:-}" ]] && bao_login_token
   portal_env_defaults
   install -d -m 700 "$GAI_RUN"
+  clear_docker_made_dirs "$GAI_RUN"
   render_caddy_tls "$GAI_RUN"
   render_portal_config "$GAI_RUN"
   render_alertmanager_config "$GAI_RUN"
@@ -500,6 +520,7 @@ render_stack_env() {
 start_core() {
   # OpenBao up and unsealed, and /run/gai/stack.env rendered. Leaves BAO_TOKEN set in this shell.
   install -d -m 700 "$GAI_RUN"
+  clear_docker_made_dirs "$GAI_RUN"
   ensure_backup_dirs
   render_pgbackrest_conf
   GAI_BOOTSTRAP_OPENBAO=1 compose up -d openbao
