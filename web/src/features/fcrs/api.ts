@@ -24,6 +24,7 @@ export interface FcrListQueryParams {
   requester?: string;
   date_from?: string;
   date_to?: string;
+  open?: boolean;
   sort?: FcrSortOrder;
   limit?: number;
   offset?: number;
@@ -66,7 +67,7 @@ export async function fetchFcrList(
 ): Promise<FcrListPage> {
   const safeLimit = Math.min(200, Math.max(1, params.limit ?? 50));
   const safeOffset = Math.max(0, params.offset ?? 0);
-  const query: Record<string, string | number> = {
+  const query: Record<string, string | number | boolean> = {
     sort: params.sort ?? "received_at_desc",
     limit: safeLimit,
     offset: safeOffset,
@@ -78,6 +79,7 @@ export async function fetchFcrList(
   if (params.requester) query.requester = params.requester;
   if (params.date_from) query.date_from = params.date_from;
   if (params.date_to) query.date_to = params.date_to;
+  if (params.open) query.open = true;
 
   const { data, error, response } = await client.GET("/api/v1/fcrs", {
     params: { query },

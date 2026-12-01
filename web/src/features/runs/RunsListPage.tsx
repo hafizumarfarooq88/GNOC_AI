@@ -16,10 +16,18 @@ export interface RunsListPageProps {
   onSelectFcr?: (fcrId: number) => void;
 }
 
+const VALID_RUN_STATUSES = new Set(["running", "ok", "partial", "failed", "cancelled"]);
+
+function readInitialRunStatus(): string {
+  if (typeof window === "undefined") return "";
+  const raw = new URLSearchParams(window.location.search).get("status") ?? "";
+  return VALID_RUN_STATUSES.has(raw) ? raw : "";
+}
+
 export function RunsListPage({ onSelectRun, onSelectFcr }: RunsListPageProps) {
   const { apiClient, me } = useAuth();
   const canRead = hasPermission(me?.permissions ?? [], "fcr.read");
-  const [statusFilter, setStatusFilter] = useState("");
+  const [statusFilter, setStatusFilter] = useState(readInitialRunStatus);
 
   const runsQuery = useQuery({
     queryKey: ["runs", "list", statusFilter],

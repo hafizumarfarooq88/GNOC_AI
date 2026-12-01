@@ -19,6 +19,7 @@ def test_openapi_schema_is_3_1_with_expected_paths_and_security(client: TestClie
         "/api/v1/health",
         "/api/v1/ready",
         "/api/v1/me",
+        "/api/v1/dashboard",
         "/api/v1/fcrs",
         "/api/v1/fcrs/check-duplicate",
         "/api/v1/fcrs/preview-word",

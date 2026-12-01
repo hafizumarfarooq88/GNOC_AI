@@ -19,7 +19,15 @@ from gai.api.auth import JwksClient
 from gai.api.config import ApiSettings
 from gai.api.rbac import ROLE_PERMISSIONS, Permission, Role
 from gai.api.read_store import (
+    OPEN_FCR_EXCLUDED_STATUSES,
     ArtifactRecord,
+    DashboardActivityItem,
+    DashboardAlreadyAllowedMetrics,
+    DashboardData,
+    DashboardFailedRunsMetrics,
+    DashboardFcrMetrics,
+    DashboardIntakeToPlanMetrics,
+    DashboardNetBoxSyncMetrics,
     DeviceDetailData,
     DeviceSummary,
     FcrAttachmentMeta,
@@ -38,6 +46,7 @@ from gai.api.read_store import (
     SnapshotDiffData,
     SnapshotItem,
     StoredAttachmentRecord,
+    compute_server_week_start,
 )
 from gai.api.routes.devices import NetBoxDeviceReaderProtocol
 from gai.api.sse import RunEventPubSubProtocol, SseConnectionTracker
@@ -234,6 +243,7 @@ class InMemoryReadStore(ReadStoreProtocol):
         requester: str | None = None,
         date_from: datetime.date | None = None,
         date_to: datetime.date | None = None,
+        open_only: bool = False,
         sort: str = "received_at_desc",
         limit: int = 50,
         offset: int = 0,
@@ -242,6 +252,8 @@ class InMemoryReadStore(ReadStoreProtocol):
         items = list(self.fcrs)
         if status:
             items = [f for f in items if f.status == status]
+        if open_only:
+            items = [f for f in items if f.status not in OPEN_FCR_EXCLUDED_STATUSES]
         if source:
             items = [f for f in items if f.source == source]
         if device:
@@ -654,6 +666,74 @@ class InMemoryReadStore(ReadStoreProtocol):
                 )
             )
         return hits[:limit]
+
+    def get_dashboard(
+        self,
+        *,
+        username: str,
+        email: str | None = None,
+        netbox_sync_interval_minutes: int = 30,
+        now: datetime.datetime | None = None,
+    ) -> DashboardData:
+        week_start, tz_label = compute_server_week_start(now)
+        ref_now = now or datetime.datetime.now(datetime.UTC)
+        week_date = week_start.date().isoformat()
+        date_30d = (ref_now - datetime.timedelta(days=30)).date().isoformat()
+        my = [
+            f
+            for f in self.fcrs
+            if (f.uploaded_by and f.uploaded_by.lower() in {username.lower(), (email or "").lower()})
+            or (f.requester and f.requester.lower() in {username.lower(), (email or "").lower()})
+        ][:20]
+        return DashboardData(
+            fcrs=DashboardFcrMetrics(
+                received_this_week=len(self.fcrs),
+                week_start=week_start,
+                server_timezone=tz_label,
+                open_now=sum(1 for f in self.fcrs if f.status not in OPEN_FCR_EXCLUDED_STATUSES),
+                open_now_exact=True,
+                this_week_link=f"/changes?date_from={week_date}",
+                open_now_link="/changes?open=true",
+            ),
+            already_allowed=DashboardAlreadyAllowedMetrics(
+                numerator=0,
+                denominator=len(self.fcrs),
+                share=0.0 if self.fcrs else None,
+                window_days=30,
+                link=f"/changes?status=no_change_needed&date_from={date_30d}",
+            ),
+            median_intake_to_plan=DashboardIntakeToPlanMetrics(
+                median_seconds=None,
+                sample_count=0,
+                window_days=30,
+                link=f"/changes?date_from={date_30d}",
+            ),
+            failed_runs=DashboardFailedRunsMetrics(
+                count_24h=0,
+                window_hours=24,
+                link="/runs?status=failed",
+            ),
+            netbox_sync=DashboardNetBoxSyncMetrics(
+                status="not_yet",
+                interval_minutes=netbox_sync_interval_minutes,
+                link="/firewalls",
+            ),
+            recent_activity=[
+                DashboardActivityItem(
+                    kind="fcr_status",
+                    id=f"fcr-{f.id}",
+                    occurred_at=f.received_at,
+                    status=f.status,
+                    title=f.fcr_number or f.jira_key or f"FCR-{f.id}",
+                    subtitle=f.summary or "",
+                    fcr_id=f.id,
+                    fcr_number=f.fcr_number,
+                    link=f"/changes/{f.id}",
+                )
+                for f in self.fcrs[:20]
+            ],
+            my_fcrs=my,
+        )
 
 
 class FakePubSubQueue(RunEventPubSubProtocol):

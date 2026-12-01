@@ -3,8 +3,10 @@ from __future__ import annotations
 
 import datetime
 import json
+import os
 import pathlib
 import queue
+import zoneinfo
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
 from typing import Any, Literal, Protocol
@@ -350,6 +352,101 @@ class SearchResponse(BaseModel):
     hits: list[SearchHit]
 
 
+class DashboardFcrMetrics(BaseModel):
+    """Weekly intake and open FCR KPIs for the home dashboard."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    received_this_week: int
+    week_start: datetime.datetime
+    server_timezone: str
+    open_now: int
+    open_now_exact: bool = True
+    this_week_link: str
+    open_now_link: str
+
+
+class DashboardAlreadyAllowedMetrics(BaseModel):
+    """30-day share of analysed FCRs whose outcome was no_change_needed."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    numerator: int
+    denominator: int
+    share: float | None = None
+    window_days: int = 30
+    link: str
+
+
+class DashboardIntakeToPlanMetrics(BaseModel):
+    """30-day median time from intake (received_at) to first plan creation."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    median_seconds: float | None = None
+    sample_count: int = 0
+    window_days: int = 30
+    link: str
+
+
+class DashboardFailedRunsMetrics(BaseModel):
+    """24-hour failed execution runs count and filtered link."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    count_24h: int
+    window_hours: int = 24
+    link: str = "/runs?status=failed"
+
+
+class DashboardNetBoxSyncMetrics(BaseModel):
+    """Next NetBox sync schedule derived from the last finished netbox_sync run."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    status: Literal["scheduled", "running", "not_yet"]
+    interval_minutes: int
+    last_run_id: str | None = None
+    last_status: str | None = None
+    last_finished_at: datetime.datetime | None = None
+    next_sync_at: datetime.datetime | None = None
+    running_run_id: str | None = None
+    link: str = "/firewalls"
+
+
+class DashboardActivityItem(BaseModel):
+    """Recent execution run or FCR status change shown on the home dashboard."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    kind: Literal["run", "fcr_status"]
+    id: str
+    occurred_at: datetime.datetime
+    status: str
+    title: str
+    subtitle: str = ""
+    fcr_id: int | None = None
+    fcr_number: str | None = None
+    run_id: str | None = None
+    device_name: str | None = None
+    actor: str | None = None
+    link: str
+
+
+class DashboardData(BaseModel):
+    """Home dashboard payload returned by GET /api/v1/dashboard."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    fcrs: DashboardFcrMetrics
+    already_allowed: DashboardAlreadyAllowedMetrics
+    median_intake_to_plan: DashboardIntakeToPlanMetrics
+    failed_runs: DashboardFailedRunsMetrics
+    netbox_sync: DashboardNetBoxSyncMetrics
+    recent_activity: list[DashboardActivityItem] = Field(default_factory=list)
+    my_fcrs: list[FcrSummary] = Field(default_factory=list)
+
+
 class ReadStoreProtocol(Protocol):
     """Read-only persistence queries backing WP-11 T3 API routes."""
 
@@ -364,6 +461,7 @@ class ReadStoreProtocol(Protocol):
         requester: str | None = None,
         date_from: datetime.date | None = None,
         date_to: datetime.date | None = None,
+        open_only: bool = False,
         sort: FcrSortOrder = "received_at_desc",
         limit: int = 50,
         offset: int = 0,
@@ -422,9 +520,62 @@ class ReadStoreProtocol(Protocol):
     def get_latest_fcr_artifacts(self, fcr_id: int) -> tuple[str | None, list[ArtifactRecord]]: ...
     def get_fcr_attachments_for_zip(self, fcr_id: int) -> list[StoredAttachmentRecord]: ...
     def accept_intake(self, intake: FcrIntake) -> FcrIntakeResult: ...
+    def get_dashboard(
+        self,
+        *,
+        username: str,
+        email: str | None = None,
+        netbox_sync_interval_minutes: int = 30,
+        now: datetime.datetime | None = None,
+    ) -> DashboardData: ...
 
 
 _COUNT_CAP = 10_000
+
+OPEN_FCR_EXCLUDED_STATUSES: tuple[str, ...] = (
+    "completed",
+    "rejected",
+    "cancelled",
+    "rolled_back",
+    "no_change_needed",
+)
+
+ANALYSED_FCR_STATUSES: tuple[str, ...] = (
+    "no_change_needed",
+    "awaiting_approval",
+    "approved",
+    "rejected",
+    "executing",
+    "pending_traffic_confirmation",
+    "completed",
+    "rolled_back",
+    "escalated",
+)
+
+
+def compute_server_week_start(
+    now: datetime.datetime | None = None,
+) -> tuple[datetime.datetime, str]:
+    """Return Monday 00:00:00 in the server's time zone and a human-readable time zone label."""
+    tz_env = os.environ.get("TZ", "").strip()
+    tz_info: datetime.tzinfo | None = None
+    if tz_env:
+        with suppress(Exception):
+            tz_info = zoneinfo.ZoneInfo(tz_env)
+    now_local = (
+        now.astimezone(tz_info)
+        if now is not None
+        else datetime.datetime.now(tz=tz_info).astimezone(tz_info)
+    )
+    week_start = (now_local - datetime.timedelta(days=now_local.weekday())).replace(
+        hour=0, minute=0, second=0, microsecond=0
+    )
+    abbr = now_local.tzname() or "UTC"
+    if tz_env and tz_env != abbr and "/" in tz_env:
+        tz_label = f"{tz_env} ({abbr})"
+    else:
+        tz_label = tz_env or abbr
+    return week_start, tz_label
 
 
 def _verdicts_for_flow(fl: dict[str, Any], verdicts: list[dict[str, Any]]) -> list[dict[str, Any]]:
@@ -470,6 +621,141 @@ _FCR_ID_LOOKUP_SQL = """
         OR jira_key = ANY(%s)
         OR gnoc_cr_number = ANY(%s)
      LIMIT 200
+"""
+
+# Bounded, indexed SQL queries backing GET /api/v1/dashboard (tested with EXPLAIN enable_seqscan=off).
+_DASHBOARD_FCRS_THIS_WEEK_SQL = """
+    SELECT COUNT(*)
+      FROM gai.fcrs
+     WHERE received_at >= %s
+"""
+
+_DASHBOARD_OPEN_FCRS_SQL = """
+    SELECT COUNT(*)
+      FROM (
+        SELECT 1
+          FROM gai.fcrs
+         WHERE status NOT IN ('completed', 'rejected', 'cancelled', 'rolled_back', 'no_change_needed')
+         LIMIT %s
+      ) capped
+"""
+
+_DASHBOARD_ALREADY_ALLOWED_SQL = """
+    SELECT COUNT(*) FILTER (WHERE status = 'no_change_needed'),
+           COUNT(*)
+      FROM gai.fcrs
+     WHERE received_at >= %s
+       AND status = ANY(%s)
+"""
+
+_DASHBOARD_MEDIAN_PLAN_SQL = """
+    WITH recent_plans AS (
+      SELECT p.fcr_id, MIN(p.created_at) AS first_plan_at
+        FROM gai.plans p
+       WHERE p.created_at >= %s
+       GROUP BY p.fcr_id
+    )
+    SELECT percentile_cont(0.5) WITHIN GROUP (
+             ORDER BY EXTRACT(EPOCH FROM (rp.first_plan_at - f.received_at))
+           ),
+           COUNT(*)
+      FROM recent_plans rp
+      JOIN gai.fcrs f ON f.id = rp.fcr_id
+     WHERE f.received_at >= %s
+"""
+
+_DASHBOARD_FAILED_RUNS_SQL = """
+    SELECT COUNT(*)
+      FROM gai.runs
+     WHERE status = 'failed'
+       AND started_at >= %s
+"""
+
+# Only the systemd timer's syncs set the schedule: the timer fires 30 minutes after its own last run,
+# so a one-device "Sync now" from the portal (trigger 'portal') must not move the next-sync time.
+_DASHBOARD_NETBOX_SYNC_SQL = """
+    SELECT id::text, status, started_at, finished_at
+      FROM gai.runs
+     WHERE kind = 'netbox_sync'
+       AND trigger = 'timer'
+     ORDER BY started_at DESC
+     LIMIT 5
+"""
+
+_DASHBOARD_ACTIVITY_RUNS_SQL = """
+    SELECT r.id::text, r.kind, r.fcr_id, coalesce(f.fcr_number, f.jira_key, f.gnoc_cr_number),
+           d.name, r.started_at, r.status, r.actor
+      FROM gai.runs r
+      LEFT JOIN gai.fcrs f ON f.id = r.fcr_id
+      LEFT JOIN gai.devices d ON d.id = r.device_id
+     ORDER BY r.started_at DESC, r.id DESC
+     LIMIT 20
+"""
+
+_DASHBOARD_ACTIVITY_FCRS_SQL = """
+    SELECT f.id, coalesce(f.fcr_number, f.jira_key, f.gnoc_cr_number, 'FCR-' || f.id::text),
+           f.status, f.summary, f.updated_at, coalesce(f.uploaded_by, f.requester)
+      FROM gai.fcrs f
+     ORDER BY f.updated_at DESC, f.id DESC
+     LIMIT 20
+"""
+
+_DASHBOARD_MY_FCRS_UPLOADED_SQL = """
+    SELECT sub.id
+      FROM unnest(%s::text[]) AS u(ident)
+      CROSS JOIN LATERAL (
+        SELECT f.id, f.received_at
+          FROM gai.fcrs f
+         WHERE lower(f.uploaded_by) = u.ident
+         ORDER BY f.received_at DESC, f.id DESC
+         LIMIT 20
+      ) sub
+     ORDER BY sub.received_at DESC, sub.id DESC
+     LIMIT 20
+"""
+
+_DASHBOARD_MY_FCRS_REQUESTER_SQL = """
+    SELECT sub.id
+      FROM unnest(%s::text[]) AS u(ident)
+      CROSS JOIN LATERAL (
+        SELECT f.id, f.received_at
+          FROM gai.fcrs f
+         WHERE lower(f.requester) = u.ident
+         ORDER BY f.received_at DESC, f.id DESC
+         LIMIT 20
+      ) sub
+     ORDER BY sub.received_at DESC, sub.id DESC
+     LIMIT 20
+"""
+
+_DASHBOARD_MY_FCRS_RUNS_SQL = """
+    SELECT r.fcr_id
+      FROM gai.runs r
+     WHERE lower(r.actor) = ANY(%s)
+       AND r.fcr_id IS NOT NULL
+     GROUP BY r.fcr_id
+     ORDER BY MAX(r.started_at) DESC
+     LIMIT 20
+"""
+
+_DASHBOARD_MY_FCRS_APPROVALS_SQL = """
+    SELECT p.fcr_id
+      FROM gai.approvals a
+      JOIN gai.plans p ON p.id = a.plan_id
+     WHERE lower(a.decided_by) = ANY(%s)
+       AND a.decision = 'approved'
+     GROUP BY p.fcr_id
+     ORDER BY MAX(a.decided_at) DESC
+     LIMIT 20
+"""
+
+_DASHBOARD_MY_FCRS_ATTACHMENTS_SQL = """
+    SELECT a.fcr_id
+      FROM gai.fcr_attachments a
+     WHERE lower(a.uploaded_by) = ANY(%s)
+     GROUP BY a.fcr_id
+     ORDER BY MAX(a.uploaded_at) DESC
+     LIMIT 20
 """
 
 
@@ -577,6 +863,7 @@ class PostgresReadStore:
         requester: str | None = None,
         date_from: datetime.date | None = None,
         date_to: datetime.date | None = None,
+        open_only: bool = False,
         sort: FcrSortOrder = "received_at_desc",
         limit: int = 50,
         offset: int = 0,
@@ -587,6 +874,13 @@ class PostgresReadStore:
         if status:
             where.append(sql.SQL("f.status = %s"))
             params.append(status)
+        if open_only:
+            where.append(
+                sql.SQL(
+                    "f.status NOT IN ('completed', 'rejected', 'cancelled', "
+                    "'rolled_back', 'no_change_needed')"
+                )
+            )
         if source:
             where.append(sql.SQL("f.source = %s"))
             params.append(source)
@@ -665,56 +959,59 @@ class PostgresReadStore:
                 """
             ).format(where=where_sql, order=order_sql)
             rows = conn.execute(list_query, [*params, limit, offset]).fetchall()
+            items = self._hydrate_fcr_summaries(conn, rows)
+        return FcrListPage(items=items, total=total, total_exact=total_exact, limit=limit, offset=offset)
 
-            fcr_ids = [int(r[0]) for r in rows]
-            devs_by_fcr: dict[int, list[str]] = {fid: [] for fid in fcr_ids}
-            sites_by_fcr: dict[int, list[str]] = {fid: [] for fid in fcr_ids}
-            flows_by_fcr: dict[int, int] = {fid: 0 for fid in fcr_ids}
-            active_run_by_fcr: dict[int, str] = {}
-            if fcr_ids:
-                for (fid, dname) in conn.execute(
-                    """
-                    SELECT DISTINCT cr.fcr_id, d.name
-                      FROM gai.coverage_results cr
-                      JOIN gai.devices d ON d.id = cr.device_id
-                     WHERE cr.fcr_id = ANY(%s)
-                    UNION
-                    SELECT DISTINCT r.fcr_id, d.name
-                      FROM gai.runs r
-                      JOIN gai.devices d ON d.id = r.device_id
-                     WHERE r.fcr_id = ANY(%s)
-                    """,
-                    (fcr_ids, fcr_ids),
-                ):
-                    if dname and dname not in devs_by_fcr[int(fid)]:
-                        devs_by_fcr[int(fid)].append(str(dname))
+    def _hydrate_fcr_summaries(self, conn: Any, rows: list[tuple[Any, ...]]) -> list[FcrSummary]:
+        fcr_ids = [int(r[0]) for r in rows]
+        devs_by_fcr: dict[int, list[str]] = {fid: [] for fid in fcr_ids}
+        sites_by_fcr: dict[int, list[str]] = {fid: [] for fid in fcr_ids}
+        flows_by_fcr: dict[int, int] = {fid: 0 for fid in fcr_ids}
+        active_run_by_fcr: dict[int, str] = {}
+        if fcr_ids:
+            for (fid, dname) in conn.execute(
+                """
+                SELECT DISTINCT cr.fcr_id, d.name
+                  FROM gai.coverage_results cr
+                  JOIN gai.devices d ON d.id = cr.device_id
+                 WHERE cr.fcr_id = ANY(%s)
+                UNION
+                SELECT DISTINCT r.fcr_id, d.name
+                  FROM gai.runs r
+                  JOIN gai.devices d ON d.id = r.device_id
+                 WHERE r.fcr_id = ANY(%s)
+                """,
+                (fcr_ids, fcr_ids),
+            ):
+                if dname and dname not in devs_by_fcr[int(fid)]:
+                    devs_by_fcr[int(fid)].append(str(dname))
 
-                for fid, flow_len in conn.execute(
-                    """
-                    SELECT DISTINCT ON (fcr_id) fcr_id,
-                           coalesce(jsonb_array_length(intent->'flows'), 0)
-                      FROM gai.fcr_intents
-                     WHERE fcr_id = ANY(%s)
-                     ORDER BY fcr_id, version DESC
-                    """,
-                    (fcr_ids,),
-                ):
-                    flows_by_fcr[int(fid)] = int(flow_len or 0)
+            for fid, flow_len in conn.execute(
+                """
+                SELECT DISTINCT ON (fcr_id) fcr_id,
+                       coalesce(jsonb_array_length(intent->'flows'), 0)
+                  FROM gai.fcr_intents
+                 WHERE fcr_id = ANY(%s)
+                 ORDER BY fcr_id, version DESC
+                """,
+                (fcr_ids,),
+            ):
+                flows_by_fcr[int(fid)] = int(flow_len or 0)
 
-                for fid, rid in conn.execute(
-                    """
-                    SELECT r.fcr_id, r.id::text
-                      FROM gai.runs r
-                     WHERE r.fcr_id = ANY(%s) AND r.status = 'running'
-                     ORDER BY r.started_at DESC
-                    """,
-                    (fcr_ids,),
-                ):
-                    fid_int = int(fid)
-                    if fid_int not in active_run_by_fcr:
-                        active_run_by_fcr[fid_int] = str(rid)
+            for fid, rid in conn.execute(
+                """
+                SELECT r.fcr_id, r.id::text
+                  FROM gai.runs r
+                 WHERE r.fcr_id = ANY(%s) AND r.status = 'running'
+                 ORDER BY r.started_at DESC
+                """,
+                (fcr_ids,),
+            ):
+                fid_int = int(fid)
+                if fid_int not in active_run_by_fcr:
+                    active_run_by_fcr[fid_int] = str(rid)
 
-        items = [
+        return [
             FcrSummary(
                 id=int(r[0]),
                 source=str(r[1]),  # type: ignore[arg-type]
@@ -744,7 +1041,6 @@ class PostgresReadStore:
             )
             for r in rows
         ]
-        return FcrListPage(items=items, total=total, total_exact=total_exact, limit=limit, offset=offset)
 
     def get_fcr_detail(self, fcr_id: int) -> FcrDetailData | None:
         with self._conn() as conn:
@@ -1793,3 +2089,192 @@ class PostgresReadStore:
     def accept_intake(self, intake: FcrIntake) -> FcrIntakeResult:
         with self._conn() as conn:
             return db_accept_intake(conn, intake)
+
+    def get_dashboard(
+        self,
+        *,
+        username: str,
+        email: str | None = None,
+        netbox_sync_interval_minutes: int = 30,
+        now: datetime.datetime | None = None,
+    ) -> DashboardData:
+        week_start, tz_label = compute_server_week_start(now)
+        now_utc = (
+            now.astimezone(datetime.UTC)
+            if now is not None
+            else datetime.datetime.now(datetime.UTC)
+        )
+        win_30d = now_utc - datetime.timedelta(days=30)
+        win_24h = now_utc - datetime.timedelta(hours=24)
+        week_date = week_start.date().isoformat()
+        date_30d = win_30d.date().isoformat()
+
+        user_identities = list(
+            dict.fromkeys(
+                u.strip().lower()
+                for u in (username, email or "")
+                if u and u.strip()
+            )
+        )
+
+        with self._conn() as conn:
+            week_row = conn.execute(_DASHBOARD_FCRS_THIS_WEEK_SQL, (week_start,)).fetchone()
+            received_this_week = int(week_row[0]) if week_row else 0
+
+            open_row = conn.execute(_DASHBOARD_OPEN_FCRS_SQL, (_COUNT_CAP + 1,)).fetchone()
+            open_raw = int(open_row[0]) if open_row else 0
+            open_exact = open_raw <= _COUNT_CAP
+            open_now = open_raw if open_exact else _COUNT_CAP
+
+            allowed_row = conn.execute(
+                _DASHBOARD_ALREADY_ALLOWED_SQL,
+                (win_30d, list(ANALYSED_FCR_STATUSES)),
+            ).fetchone()
+            allowed_num = int(allowed_row[0]) if allowed_row and allowed_row[0] is not None else 0
+            allowed_den = int(allowed_row[1]) if allowed_row and allowed_row[1] is not None else 0
+            allowed_share = (allowed_num / allowed_den) if allowed_den > 0 else None
+
+            median_row = conn.execute(_DASHBOARD_MEDIAN_PLAN_SQL, (win_30d, win_30d)).fetchone()
+            median_sec = (
+                float(median_row[0]) if median_row and median_row[0] is not None else None
+            )
+            sample_count = int(median_row[1]) if median_row and median_row[1] is not None else 0
+
+            failed_row = conn.execute(_DASHBOARD_FAILED_RUNS_SQL, (win_24h,)).fetchone()
+            failed_24h = int(failed_row[0]) if failed_row else 0
+
+            nb_rows = conn.execute(_DASHBOARD_NETBOX_SYNC_SQL).fetchall()
+            act_run_rows = conn.execute(_DASHBOARD_ACTIVITY_RUNS_SQL).fetchall()
+            act_fcr_rows = conn.execute(_DASHBOARD_ACTIVITY_FCRS_SQL).fetchall()
+
+            my_fcrs: list[FcrSummary] = []
+            if user_identities:
+                candidate_ids: set[int] = set()
+                for sql_stmt in (
+                    _DASHBOARD_MY_FCRS_UPLOADED_SQL,
+                    _DASHBOARD_MY_FCRS_REQUESTER_SQL,
+                    _DASHBOARD_MY_FCRS_RUNS_SQL,
+                    _DASHBOARD_MY_FCRS_APPROVALS_SQL,
+                    _DASHBOARD_MY_FCRS_ATTACHMENTS_SQL,
+                ):
+                    for r in conn.execute(sql_stmt, (user_identities,)):
+                        if r[0] is not None:
+                            candidate_ids.add(int(r[0]))
+                if candidate_ids:
+                    my_rows = conn.execute(
+                        """
+                        SELECT f.id, f.source, f.jira_key, f.jira_url, f.sd_ticket, f.email_subject,
+                               f.gcr_number, f.gnoc_cr_number, f.uploaded_by, f.fcr_number,
+                               f.summary, f.requester, f.status, f.priority, f.business_reason,
+                               f.rule_owner, f.access_until, f.notes, f.received_at, f.closed_at
+                          FROM gai.fcrs f
+                         WHERE f.id = ANY(%s)
+                         ORDER BY f.received_at DESC, f.id DESC
+                         LIMIT 20
+                        """,
+                        (sorted(candidate_ids),),
+                    ).fetchall()
+                    my_fcrs = self._hydrate_fcr_summaries(conn, my_rows)
+
+        running_nb = next((r for r in nb_rows if str(r[1]) == "running"), None)
+        finished_nb = next((r for r in nb_rows if r[3] is not None), None)
+        if finished_nb is not None:
+            last_finished_at = finished_nb[3]
+            next_sync_at = last_finished_at + datetime.timedelta(
+                minutes=netbox_sync_interval_minutes
+            )
+            nb_metrics = DashboardNetBoxSyncMetrics(
+                status="running" if running_nb is not None else "scheduled",
+                interval_minutes=netbox_sync_interval_minutes,
+                last_run_id=str(finished_nb[0]),
+                last_status=str(finished_nb[1]),
+                last_finished_at=last_finished_at,
+                next_sync_at=next_sync_at,
+                running_run_id=str(running_nb[0]) if running_nb is not None else None,
+                link="/firewalls",
+            )
+        else:
+            nb_metrics = DashboardNetBoxSyncMetrics(
+                status="running" if running_nb is not None else "not_yet",
+                interval_minutes=netbox_sync_interval_minutes,
+                running_run_id=str(running_nb[0]) if running_nb is not None else None,
+                link="/firewalls",
+            )
+
+        activity: list[DashboardActivityItem] = []
+        for r in act_run_rows:
+            run_id = str(r[0])
+            fcr_id = int(r[2]) if r[2] is not None else None
+            fcr_num = str(r[3]) if r[3] is not None else (f"FCR-{fcr_id}" if fcr_id else None)
+            dev_name = str(r[4]) if r[4] is not None else None
+            parts = [p for p in (fcr_num, dev_name) if p]
+            activity.append(
+                DashboardActivityItem(
+                    kind="run",
+                    id=run_id,
+                    occurred_at=r[5],
+                    status=str(r[6]),
+                    title=str(r[1]),
+                    subtitle=" · ".join(parts),
+                    fcr_id=fcr_id,
+                    fcr_number=fcr_num,
+                    run_id=run_id,
+                    device_name=dev_name,
+                    actor=str(r[7]) if r[7] is not None else None,
+                    link=f"/runs/{run_id}",
+                )
+            )
+        for r in act_fcr_rows:
+            fid = int(r[0])
+            label = str(r[1])
+            activity.append(
+                DashboardActivityItem(
+                    kind="fcr_status",
+                    id=f"fcr-{fid}",
+                    occurred_at=r[4],
+                    status=str(r[2]),
+                    title=label,
+                    subtitle=str(r[3] or ""),
+                    fcr_id=fid,
+                    fcr_number=label,
+                    run_id=None,
+                    device_name=None,
+                    actor=str(r[5]) if r[5] is not None else None,
+                    link=f"/changes/{fid}",
+                )
+            )
+        activity.sort(key=lambda item: item.occurred_at, reverse=True)
+        activity = activity[:20]
+
+        return DashboardData(
+            fcrs=DashboardFcrMetrics(
+                received_this_week=received_this_week,
+                week_start=week_start,
+                server_timezone=tz_label,
+                open_now=open_now,
+                open_now_exact=open_exact,
+                this_week_link=f"/changes?date_from={week_date}",
+                open_now_link="/changes?open=true",
+            ),
+            already_allowed=DashboardAlreadyAllowedMetrics(
+                numerator=allowed_num,
+                denominator=allowed_den,
+                share=allowed_share,
+                window_days=30,
+                link=f"/changes?status=no_change_needed&date_from={date_30d}",
+            ),
+            median_intake_to_plan=DashboardIntakeToPlanMetrics(
+                median_seconds=median_sec,
+                sample_count=sample_count,
+                window_days=30,
+                link=f"/changes?date_from={date_30d}",
+            ),
+            failed_runs=DashboardFailedRunsMetrics(
+                count_24h=failed_24h,
+                window_hours=24,
+                link="/runs?status=failed",
+            ),
+            netbox_sync=nb_metrics,
+            recent_activity=activity,
+            my_fcrs=my_fcrs,
+        )

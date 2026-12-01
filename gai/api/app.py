@@ -32,6 +32,7 @@ from gai.api.read_store import PostgresReadStore, ReadStoreProtocol
 from gai.api.routes import (
     actions_router,
     artifacts_router,
+    dashboard_router,
     devices_router,
     fcrs_router,
     runs_router,
@@ -186,6 +187,7 @@ def create_app(
 
     application.include_router(health_router, prefix="/api/v1")
     application.include_router(admin_integrations_router, prefix="/api/v1")
+    application.include_router(dashboard_router, prefix="/api/v1")
     application.include_router(actions_router, prefix="/api/v1")
     application.include_router(fcrs_router, prefix="/api/v1")
     application.include_router(runs_router, prefix="/api/v1")

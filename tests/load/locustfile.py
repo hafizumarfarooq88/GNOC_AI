@@ -29,6 +29,14 @@ class PortalReadUser(HttpUser):
     def _headers(self) -> dict[str, str]:
         return {"Authorization": f"Bearer {_TOKEN}"}
 
+    @task(3)
+    def get_dashboard(self) -> None:
+        self.client.get(
+            "/api/v1/dashboard",
+            name="/api/v1/dashboard",
+            headers=self._headers(),
+        )
+
     @task(4)
     def list_fcrs(self) -> None:
         self.client.get(

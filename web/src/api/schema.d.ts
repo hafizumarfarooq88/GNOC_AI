@@ -168,6 +168,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/dashboard": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Dashboard
+         * @description Return bounded, indexed operational KPIs, recent activity, and user-linked FCRs.
+         */
+        get: operations["get_dashboard_api_v1_dashboard_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/devices": {
         parameters: {
             query?: never;
@@ -695,6 +715,171 @@ export interface components {
             steps: {
                 [key: string]: unknown;
             }[];
+        };
+        /**
+         * DashboardActivityItem
+         * @description Recent execution run or FCR status change shown on the home dashboard.
+         */
+        DashboardActivityItem: {
+            /** Actor */
+            actor?: string | null;
+            /** Device Name */
+            device_name?: string | null;
+            /** Fcr Id */
+            fcr_id?: number | null;
+            /** Fcr Number */
+            fcr_number?: string | null;
+            /** Id */
+            id: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "run" | "fcr_status";
+            /** Link */
+            link: string;
+            /**
+             * Occurred At
+             * Format: date-time
+             */
+            occurred_at: string;
+            /** Run Id */
+            run_id?: string | null;
+            /** Status */
+            status: string;
+            /**
+             * Subtitle
+             * @default
+             */
+            subtitle: string;
+            /** Title */
+            title: string;
+        };
+        /**
+         * DashboardAlreadyAllowedMetrics
+         * @description 30-day share of analysed FCRs whose outcome was no_change_needed.
+         */
+        DashboardAlreadyAllowedMetrics: {
+            /** Denominator */
+            denominator: number;
+            /** Link */
+            link: string;
+            /** Numerator */
+            numerator: number;
+            /** Share */
+            share?: number | null;
+            /**
+             * Window Days
+             * @default 30
+             */
+            window_days: number;
+        };
+        /**
+         * DashboardData
+         * @description Home dashboard payload returned by GET /api/v1/dashboard.
+         */
+        DashboardData: {
+            already_allowed: components["schemas"]["DashboardAlreadyAllowedMetrics"];
+            failed_runs: components["schemas"]["DashboardFailedRunsMetrics"];
+            fcrs: components["schemas"]["DashboardFcrMetrics"];
+            median_intake_to_plan: components["schemas"]["DashboardIntakeToPlanMetrics"];
+            /** My Fcrs */
+            my_fcrs?: components["schemas"]["FcrSummary"][];
+            netbox_sync: components["schemas"]["DashboardNetBoxSyncMetrics"];
+            /** Recent Activity */
+            recent_activity?: components["schemas"]["DashboardActivityItem"][];
+        };
+        /**
+         * DashboardFailedRunsMetrics
+         * @description 24-hour failed execution runs count and filtered link.
+         */
+        DashboardFailedRunsMetrics: {
+            /** Count 24H */
+            count_24h: number;
+            /**
+             * Link
+             * @default /runs?status=failed
+             */
+            link: string;
+            /**
+             * Window Hours
+             * @default 24
+             */
+            window_hours: number;
+        };
+        /**
+         * DashboardFcrMetrics
+         * @description Weekly intake and open FCR KPIs for the home dashboard.
+         */
+        DashboardFcrMetrics: {
+            /** Open Now */
+            open_now: number;
+            /**
+             * Open Now Exact
+             * @default true
+             */
+            open_now_exact: boolean;
+            /** Open Now Link */
+            open_now_link: string;
+            /** Received This Week */
+            received_this_week: number;
+            /** Server Timezone */
+            server_timezone: string;
+            /** This Week Link */
+            this_week_link: string;
+            /**
+             * Week Start
+             * Format: date-time
+             */
+            week_start: string;
+        };
+        /**
+         * DashboardIntakeToPlanMetrics
+         * @description 30-day median time from intake (received_at) to first plan creation.
+         */
+        DashboardIntakeToPlanMetrics: {
+            /** Link */
+            link: string;
+            /** Median Seconds */
+            median_seconds?: number | null;
+            /**
+             * Sample Count
+             * @default 0
+             */
+            sample_count: number;
+            /**
+             * Window Days
+             * @default 30
+             */
+            window_days: number;
+        };
+        /**
+         * DashboardNetBoxSyncMetrics
+         * @description Next NetBox sync schedule derived from the last finished netbox_sync run.
+         */
+        DashboardNetBoxSyncMetrics: {
+            /** Interval Minutes */
+            interval_minutes: number;
+            /** Last Finished At */
+            last_finished_at?: string | null;
+            /** Last Run Id */
+            last_run_id?: string | null;
+            /** Last Status */
+            last_status?: string | null;
+            /**
+             * Link
+             * @default /firewalls
+             */
+            link: string;
+            /** Next Sync At */
+            next_sync_at?: string | null;
+            /** Running Run Id */
+            running_run_id?: string | null;
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "scheduled" | "running" | "not_yet";
         };
         /** DeviceDetailData */
         DeviceDetailData: {
@@ -1838,6 +2023,26 @@ export interface operations {
             };
         };
     };
+    get_dashboard_api_v1_dashboard_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DashboardData"];
+                };
+            };
+        };
+    };
     list_devices_api_v1_devices_get: {
         parameters: {
             query?: {
@@ -2010,6 +2215,7 @@ export interface operations {
                 requester?: string | null;
                 date_from?: string | null;
                 date_to?: string | null;
+                open?: boolean;
                 sort?: "received_at_desc" | "received_at_asc" | "status_asc" | "status_desc" | "id_desc" | "id_asc";
                 limit?: number;
                 offset?: number;

@@ -97,6 +97,19 @@ function buildQueueCsv(items: readonly FcrSummary[]): string {
   return `${header}\n${rows.join("\n")}\n`;
 }
 
+function readInitialQueueSearch() {
+  if (typeof window === "undefined") {
+    return { status: "", dateFrom: "", openOnly: false };
+  }
+  const sp = new URLSearchParams(window.location.search);
+  const rawOpen = (sp.get("open") ?? "").toLowerCase();
+  return {
+    status: sp.get("status") ?? "",
+    dateFrom: sp.get("date_from") ?? "",
+    openOnly: rawOpen === "1" || rawOpen === "true",
+  };
+}
+
 export function FcrQueuePage({
   onSelectFcr,
   onSelectRun,
@@ -109,7 +122,10 @@ export function FcrQueuePage({
   const canReadDevices = canRead && hasPermission(me?.permissions ?? [], "device.read");
   const username = me?.username ?? "anonymous";
 
-  const [statusFilter, setStatusFilter] = useState("");
+  const initialQuery = useMemo(() => readInitialQueueSearch(), []);
+  const [statusFilter, setStatusFilter] = useState(initialQuery.status);
+  const [openOnlyFilter, setOpenOnlyFilter] = useState(initialQuery.openOnly);
+  const [dateFromFilter, setDateFromFilter] = useState(initialQuery.dateFrom);
   const [sourceFilter, setSourceFilter] = useState<"word_upload" | "inbox" | "jira" | "">("");
   const [deviceFilter, setDeviceFilter] = useState("");
   const [siteFilter, setSiteFilter] = useState("");
@@ -142,6 +158,8 @@ export function FcrQueuePage({
       "fcrs",
       "list",
       statusFilter,
+      openOnlyFilter,
+      dateFromFilter,
       sourceFilter,
       deviceFilter,
       siteFilter,
@@ -155,6 +173,8 @@ export function FcrQueuePage({
       if (!apiClient) throw new Error("API client is not ready");
       return fetchFcrList(apiClient, {
         status: statusFilter || undefined,
+        open: openOnlyFilter || undefined,
+        date_from: dateFromFilter || undefined,
         source: sourceFilter || undefined,
         device: deviceFilter.trim() || undefined,
         site: siteFilter.trim() || undefined,
@@ -666,6 +686,37 @@ export function FcrQueuePage({
               </select>
             </div>
           </div>
+
+          {openOnlyFilter || dateFromFilter ? (
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              {openOnlyFilter ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => {
+                    setOpenOnlyFilter(false);
+                    setOffset(0);
+                  }}
+                >
+                  Open FCRs only ×
+                </Button>
+              ) : null}
+              {dateFromFilter ? (
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="secondary"
+                  onClick={() => {
+                    setDateFromFilter("");
+                    setOffset(0);
+                  }}
+                >
+                  Since {dateFromFilter} ×
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
 
           <div className="flex flex-wrap items-center gap-2 border-t pt-3">
             <Label htmlFor="save-view-name" className="sr-only">

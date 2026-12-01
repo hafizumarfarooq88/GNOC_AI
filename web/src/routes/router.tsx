@@ -329,7 +329,21 @@ function ShellRoot() {
 
 function HomeRouteView() {
   const navigate = useNavigate();
-  return <HomePage onNavigate={(to) => void navigate({ to })} />;
+  const handleNavigate = (to: string) => {
+    const qIdx = to.indexOf("?");
+    if (qIdx >= 0) {
+      const pathname = to.slice(0, qIdx) || "/";
+      const pairs = Array.from(new URLSearchParams(to.slice(qIdx + 1)), ([k, v]): [string, string | boolean] => [
+        k,
+        v === "true" ? true : v,
+      ]);
+      const search = Object.fromEntries(pairs);
+      void navigate({ to: pathname, search: search as Record<string, unknown> });
+      return;
+    }
+    void navigate({ to });
+  };
+  return <HomePage onNavigate={handleNavigate} />;
 }
 
 function makeComingSoonRoute(title: string, phaseLabel: string, description: string) {

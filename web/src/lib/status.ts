@@ -66,6 +66,7 @@ export const STATUS_BADGE_MAP: Readonly<Record<string, StatusEntry>> = {
   ok: entry("OK", "healthy", CheckCircle2),
   running: entry("Running", "info", RefreshCw),
   waiting: entry("Waiting", "neutral", Clock),
+  not_yet: entry("Not yet", "neutral", Clock),
   partial: entry("Partial", "warning", AlertTriangle),
   fail: entry("Fail", "critical", XCircle),
   degraded: entry("Degraded", "warning", AlertTriangle),
