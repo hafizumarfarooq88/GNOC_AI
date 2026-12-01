@@ -59,15 +59,17 @@ def db():
 
 @contextmanager
 def _clean_rows(db: psycopg.Connection):
-    yield
-    db.execute(
-        "SET session_replication_role = replica; "
-        "DELETE FROM gai.artifacts; DELETE FROM gai.run_step_lines; DELETE FROM gai.run_steps; DELETE FROM gai.runs; "
-        "DELETE FROM gai.collector_runs; "
-        "DELETE FROM gai.fcr_attachments; DELETE FROM gai.coverage_results; DELETE FROM gai.plans; "
-        "DELETE FROM gai.fcr_intents; DELETE FROM gai.fcrs; DELETE FROM gai.snapshots; DELETE FROM gai.devices; "
-        "SET session_replication_role = DEFAULT;"
-    )
+    try:
+        yield
+    finally:
+        db.execute(
+            "SET session_replication_role = replica; "
+            "DELETE FROM gai.artifacts; DELETE FROM gai.run_step_lines; DELETE FROM gai.run_steps; DELETE FROM gai.runs; "
+            "DELETE FROM gai.collector_runs; "
+            "DELETE FROM gai.fcr_attachments; DELETE FROM gai.coverage_results; DELETE FROM gai.plans; "
+            "DELETE FROM gai.fcr_intents; DELETE FROM gai.fcrs; DELETE FROM gai.snapshots; DELETE FROM gai.devices; "
+            "SET session_replication_role = DEFAULT;"
+        )
 
 
 def test_migration_0009_up_down_up(db: psycopg.Connection) -> None:
@@ -333,6 +335,4 @@ def test_device_netbox_sync_and_snapshot_diff_attribution_as_gai_api(
 
         with pytest.raises(SnapshotTooLargeError):
             store.get_snapshot_diff(dev_id, s1_id, s2_id, snapshots_root=tmp_path, max_bytes=100)
-
-        db.execute("DELETE FROM gai.collector_runs WHERE id = %s", (cr_id,))
 
