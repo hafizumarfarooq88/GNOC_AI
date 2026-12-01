@@ -408,6 +408,17 @@ _SORT_CLAUSES: dict[str, sql.Composable] = {
 }
 
 
+# Time machine attribution: candidate FCR identifiers -> FCR rows, by exact match on indexed columns.
+_FCR_TOKEN_LOOKUP_SQL = """
+    SELECT id, fcr_number, jira_key, gnoc_cr_number
+      FROM gai.fcrs
+     WHERE fcr_number = ANY(%s)
+        OR jira_key = ANY(%s)
+        OR gnoc_cr_number = ANY(%s)
+     LIMIT 200
+"""
+
+
 def _summarize_netbox_sync_entry(
     device_name: str,
     run_status: str,
@@ -1337,25 +1348,14 @@ class PostgresReadStore:
         tokens = extract_diff_candidate_tokens(t2, added_map)
         resolved_fcrs: dict[str, tuple[int, str]] = {}
         if tokens:
-            tok_upper = sorted({t.upper() for t in tokens})
-            norm_upper = sorted({normalize_fcr_token(t) for t in tokens})
+            # Exact matches on the indexed columns only (never wrap them in a function: that
+            # reads every FCR row). Candidates cover the token as written, upper and lower case,
+            # and the sanitized form GAI uses in object names.
+            cands = sorted(
+                {v for t in tokens for v in (t, t.upper(), t.lower(), normalize_fcr_token(t)) if v}
+            )[:200]
             with self._conn() as conn:
-                fcr_rows = conn.execute(
-                    """
-                    SELECT id, fcr_number, jira_key, gnoc_cr_number
-                      FROM gai.fcrs
-                     WHERE upper(coalesce(fcr_number, '')) = ANY(%s)
-                        OR upper(coalesce(jira_key, '')) = ANY(%s)
-                        OR upper(coalesce(gnoc_cr_number, '')) = ANY(%s)
-                        OR upper(regexp_replace(
-                            coalesce(fcr_number, ''), '[^A-Za-z0-9_-]', '_', 'g'
-                        )) = ANY(%s)
-                        OR upper(regexp_replace(
-                            coalesce(jira_key, ''), '[^A-Za-z0-9_-]', '_', 'g'
-                        )) = ANY(%s)
-                    """,
-                    (tok_upper, tok_upper, tok_upper, norm_upper, norm_upper),
-                ).fetchall()
+                fcr_rows = conn.execute(_FCR_TOKEN_LOOKUP_SQL, (cands, cands, cands)).fetchall()
             for fid, fnum, jkey, gnoc_cr in fcr_rows:
                 canonical = str(fnum or jkey or gnoc_cr or f"FCR-{fid}")
                 pair = (int(fid), canonical)
