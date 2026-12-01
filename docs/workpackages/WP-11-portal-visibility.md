@@ -277,6 +277,8 @@ with the holder's name; an uploaded file survives `gaictl backup` and `gaictl re
 
 ## T9 — Documentation (Antigravity)
 
+**Files:** `docs/how-to/09-use-the-portal.md`, `docs/how-to/img/09/` (`01-sign-in.png` .. `09-time-machine.png`), `docs/how-to/08-operate-the-portal.md`, `docs/how-to/00-gai-in-plain-words.md`, `docs/how-to/README.md`, `docs/workpackages/WP-11-portal-visibility.md`, `web/e2e/docs-screenshots.mjs`, `web/package.json`, `tests/guards/test_docs_links_and_images.py`.
+
 - New `docs/how-to/09-use-the-portal.md` (engineers, approvers and auditors; requesters do not sign
   in during Release 1), screenshots from the CI compose stack with sanitized fixtures.
 - How-to 08: uploads in the backup, and the run history import.

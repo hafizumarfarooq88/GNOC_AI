@@ -7,7 +7,7 @@ every job GAI can do today. No networking or programming background is needed to
 | --- | --- |
 | **For** | Anyone who runs GAI, or wants to understand what it does |
 | **Changes firewalls** | No. Nothing in GAI changes a firewall today |
-| **Last updated** | 2026-11-30 |
+| **Last updated** | 2026-12-01 |
 | **Word copy** | `00-gai-in-plain-words.docx` in this folder. After editing this guide, rebuild it: `.venv/bin/python tools/docs/md_to_docx.py docs/how-to/00-gai-in-plain-words.md docs/how-to/00-gai-in-plain-words.docx` |
 
 ## 1. What GAI is
@@ -65,21 +65,38 @@ Three promises hold for every script:
 
 ## 3. The portal
 
-The **portal** is GAI's secure website. Instead of signing in to a Linux terminal, team members
-open `portal.<domain>` in a browser. **Keycloak** checks each person's password and **MFA**
-(6-digit phone app code), and **Caddy** keeps every page encrypted over HTTPS.
+The **portal** is GAI's secure website (`portal.<domain>`). Instead of opening Linux servers or
+reading output folders by hand, GNOC staff sign in with **Keycloak** (password and 6-digit **MFA**
+authenticator code) over HTTPS (**Caddy**).
 
-Who signs in, and what each **role** sees:
+In **Release 1**, the portal gives the team full visibility and read-only checks in one place:
 
-- **Engineers** see their queue, firewall change requests (**FCR**s), firewall devices, and **NetBox** IP pages (to review requests and check paths).
-- **Seniors, Principals, and Heads of Department (`Senior`, `Principal`, `HOD`)** see everything engineers see, plus final approval authority. Because they can approve changes, authenticator codes (**MFA**) are always mandatory for them.
-- **Change managers** see the request list, change calendar, schedules, devices, and IP pages (so they can manage maintenance windows and freeze dates, without approving technical changes).
-- **Auditors** see a read-only view of requests, devices, the tamper-evident **audit log**, settings, **External Integrations**, and **Grafana** health dashboards, with nothing editable.
-- **Admins** see system administration (**External Integrations**, such as connecting Jira Cloud and running the connection check using a **step-up confirmation** code) plus **Grafana** dashboards, while **OPA** stops an admin from approving or changing firewall rules on their own.
+- **Home dashboard:** shows FCRs received this week and open now, the share already allowed, median
+  time from request to plan, failed runs in the last 24 hours, the next NetBox sync, recent
+  activity, and your own FCRs.
+- **Unified FCR queue and FCR page:** find any FCR by number, SD ticket, GCR, GNOC CR, firewall, or
+  IP address—whether it entered from a Word upload, the inbox folder, or Jira. Open any FCR to see
+  its network path diagram, flow-by-flow verdicts (`already allowed`, `denied`, `needs a rule`) with
+  `packet-tracer` proof, generated firewall commands and rollback, and download all evidence in one
+  `.zip` bundle.
+- **Upload an approved FCR:** engineers upload an approved Word FCR and its approval emails directly
+  in the portal (with automatic duplicate and safety checks), starting analysis at once. Requesters do
+  **not** sign in during Release 1: business approval still happens by email first.
+- **Live run console:** watch an FCR check, single-flow test, or NetBox sync run step by step in
+  your browser as lines arrive.
+- **Firewalls and Time Machine:** inspect each firewall's NetBox DMZs and VLANs, trigger a NetBox
+  sync or single-flow check, and compare any two saved firewall snapshots side by side with added
+  rules linked back to the FCR that created them.
 
-Even with the portal website, GAI's core promise stays unchanged: **every firewall change is still
-reviewed and approved by an engineer.** The scripts read and check; people always make the final
-decision before anything touches a network device.
+Who signs in: **Engineers** (`gai-engineer`) and **Approvers** (`gai-senior`, `gai-principal`,
+`gai-hod` — mandatory MFA) view requests, upload approved FCRs, re-run checks, and inspect
+firewalls; **Change managers** (`gai-change-manager`) and **Auditors** (`gai-auditor`) have
+read-only visibility across requests, runs, and firewalls; **Admins** (`gai-admin`) configure
+**External Integrations** (such as Jira Cloud) with step-up MFA.
+
+GAI's core promise does not change: **nothing in the portal changes a firewall in Release 1.**
+Every portal action only reads firewalls, updates NetBox, or prepares commands for an engineer to
+review. See [09 – Use the GAI portal](09-use-the-portal.md) for the step-by-step guide.
 
 ## 4. The big picture
 

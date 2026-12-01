@@ -320,9 +320,11 @@ identity key (`gai-backup.key`) offline off the VM.
   `/etc/gai/openbao-init.json` (`openbao-init.json.age` in automatic-unseal mode only),
   pgBackRest WAL cipher passphrase (`pgbackrest-cipher.pass.age`), standalone Keycloak `gai` realm
   export with users/credentials (`keycloak-gai-realm.json.age`), `/var/lib/gai-jobs/output`
-  (`gai-jobs-output.tgz.age`), `/var/lib/gai-jobs/uploads` (`gai-jobs-uploads.tgz.age` — uploaded
-  Word FCRs and approval emails), `caddy-data` (internal Root CA and certs), `netbox-media`,
-  `netbox-reports`, `netbox-scripts`, and `/etc/gai/gai.env`.
+  (`gai-jobs-output.tgz.age`), `/var/lib/gai-jobs/uploads` (`gai-jobs-uploads.tgz.age` — every
+  uploaded Word FCR `.docx` and approval email `.msg`/`.eml`/`.pdf` stored under its generated UUID
+  filename, paired with its original filename and SHA-256 hash in PostgreSQL `gai.fcr_attachments`),
+  `caddy-data` (internal Root CA and certs), `netbox-media`, `netbox-reports`, `netbox-scripts`,
+  and `/etc/gai/gai.env`.
 - **Intentional exclusions (not backed up):**
   - `prometheus-data`, `loki-data`, `grafana-data`: telemetry storage; dashboards, datasources, and
     alert rules are provisioned automatically from the repository.
@@ -421,8 +423,8 @@ sudo gaictl restore /var/lib/gai/backups/snapshots/<timestamp> --identity /root/
   for non-interactive drills); restores PostgreSQL (`pgBackRest`), OpenBao Raft snapshot (re-installing
   `openbao-init.json` in automatic-unseal mode or prompting interactively for source unseal key + root
   token in manual-unseal mode), NetBox volumes (`netbox-media`, `netbox-reports`, `netbox-scripts`),
-  Caddy TLS CA, and `/var/lib/gai-jobs/output`; restarts the stack; and runs `gaictl audit-verify`
-  and `gaictl doctor`.
+  Caddy TLS CA, `/var/lib/gai-jobs/output`, and `/var/lib/gai-jobs/uploads` (`2770`, group `gai`);
+  restarts the stack; and runs `gaictl audit-verify` and `gaictl doctor`.
 - **Expected:** `[ OK ] Restore complete` followed by `All checks passed` and a printed list of every restored artefact. Delete `/root/gai-backup.key` from the VM immediately afterwards (`sudo shred -u /root/gai-backup.key`).
 - **If it fails:** wrong identity keys and tampered archives abort safely during pre-flight without touching running data. If `OpenBao` is in manual-unseal mode, make sure you enter the **source** VM's unseal key and root token when prompted.
 
@@ -440,13 +442,20 @@ backup or a pre-upgrade snapshot):
    ```bash
    sudo gaictl restore /var/lib/gai/backups/snapshots/<timestamp> --identity /root/gai-backup.key --yes
    ```
-   - **Purpose:** restores all databases (including Keycloak users/MFA, NetBox, Temporal, and GAI audit logs), OpenBao Raft secrets, NetBox media/reports/scripts, Caddy internal CA, and `/var/lib/gai-jobs/output`.
-   - **Expected:** `[ OK ] Restore complete` and `[ OK ] All checks passed`.
+   - **Purpose:** restores all databases (including Keycloak users/MFA, NetBox, Temporal, `gai.fcr_attachments`, and GAI audit logs), OpenBao Raft secrets, NetBox media/reports/scripts, Caddy internal CA, `/var/lib/gai-jobs/output`, and `/var/lib/gai-jobs/uploads`.
+   - **Expected:** `[ OK ] Restore complete` and `[ OK ] All checks passed` (including `gai-jobs-uploads` in the restored artefacts list).
    - **If it fails:** verify both `snapshots/<timestamp>/` and `pgbackrest/` are present under `GAI_BACKUP_DIR` and confirm `/root/gai-backup.key` matches the snapshot's recipient.
-4. **Verify after restore (all four checks must pass):**
+4. **Verify after restore (all five checks must pass):**
    - **Portal sign-in:** open `https://<GAI_PORTAL_HOST>` in a browser (update `/etc/hosts` or DNS to point to the second VM) and sign in with an existing engineer account + enrolled TOTP code (`sudo gaictl user-list` confirms users and MFA state).
    - **Audit hash-chain:** run `sudo gaictl audit-verify` and confirm `[ OK ]` / `"audit_chain_verify_ok": true` from row 1 to head.
    - **NetBox IPAM data:** run `/var/lib/gai-jobs/venv/bin/python scripts/netbox-ip-address-check.py --ip <known-subnet-ip>` or sign in at `https://<GAI_NETBOX_HOST>` to verify restored prefixes, devices, and media exist.
+   - **Uploaded FCR files and approval emails:** check the restored uploads folder on the VM and test one attachment download in the portal:
+     ```bash
+     sudo ls -la /var/lib/gai-jobs/uploads
+     ```
+     - **Purpose:** confirms `gai-jobs-uploads.tgz.age` restored `/var/lib/gai-jobs/uploads` with shared group permissions (`drwxrws---`, group `gai`) and the UUID-named upload files. Then open an uploaded FCR in the portal (`/changes/<id>`) and click **Download** on the Word FCR or approval email (or **Download all (.zip)**) to prove the restored file on disk matches its SHA-256 hash in PostgreSQL `gai.fcr_attachments`.
+     - **Expected:** `ls -la` shows `drwxrws---` (`2770`) and the restored UUID files, and the portal attachment download completes without `File not found on disk` or `HTTP 409`.
+     - **If it fails:** confirm `gai-jobs-uploads.tgz.age` existed in the backup snapshot (`sudo ls -la /var/lib/gai/backups/snapshots/<timestamp>/`). If the portal reports `File not found on disk` or `HTTP 409`, the database and `/var/lib/gai-jobs/uploads` came from different points in time — restore both from the same snapshot (`sudo gaictl restore ...`). If permissions on `/var/lib/gai-jobs/uploads` prevent the API or worker from reading files, run `sudo ./install.sh --upgrade` to restore `2770` group ownership.
    - **Platform health:** run `sudo gaictl doctor` and confirm `[ OK ] All checks passed` (all 19 services, least-privilege DB accounts, write-only OpenBao token, and Prometheus/Loki/Grafana checks).
 5. **Remove the private identity key from the second VM:**
    ```bash
@@ -639,18 +648,54 @@ ls -la /var/lib/gai-jobs/runs-spool /var/lib/gai-jobs/runs-spool/failed
 
 ### J2. Import historical `output/fcr/` folders into the database
 
-When upgrading from an earlier version (or backfilling runs that occurred while recording was unconfigured), run the history importer. `gaictl` runs it inside the worker image, so it reaches PostgreSQL on the internal network with the worker's limited account and no database password is exposed on the host. The job output folder is mounted read-only:
+**When to run it:**
+- After upgrading a server from an earlier GAI release (before WP-11 run recording) so older FCR runs on disk appear in the portal's run history and FCR pages.
+- After a database or Valkey outage during which host scripts still completed and wrote files under `/var/lib/gai-jobs/output/fcr/` without live recording (`recorded = false`).
+
+**On a GAI server installed with `install.sh`:**
 
 ```bash
-sudo gaictl run-history-import --dry-run   # first: only shows what it would import
+sudo gaictl run-history-import --dry-run
 sudo gaictl run-history-import
 ```
 
-*(When running directly on a workstation or test database with `GAI_DATABASE_URL` exported, run `scripts/gai-run-history-import.py --fcr-dir output/fcr --json`.)*
+- **Purpose (plain words):** `gaictl` starts a short-lived `worker` Docker container on the internal network, mounts `/var/lib/gai-jobs/output` read-only (so no files on disk can be changed), and runs `/app/scripts/gai-run-history-import.py --fcr-dir /var/lib/gai-jobs/output/fcr --json` using the limited `gai_worker` database account (no database password is needed on the host). Run `--dry-run` first to preview what would be imported without writing to PostgreSQL, then run without `--dry-run` to load the runs.
+- It walks each FCR folder under `output/fcr/` (skipping `_inbox` and `_intake`), reads `summary.json`, `intent.json`, `*_steps.log`, and output files, computes each artifact's SHA-256 hash and byte size, and inserts missing runs with `recorded = false`. It is safe to run again: already-imported runs are skipped with `"already_imported"` and create zero duplicates.
 
-- **Purpose:** scans each `output/fcr/<FCR>/` folder (`summary.json`, `intent.json`, `*_steps.log`, and output files), opens each missing run as `running` with `recorded = false`, backfills steps, redacted lines, and artifact SHA-256 hashes, then marks the run finished. Safe to run repeatedly: already-imported runs are skipped without duplicates.
-- **Expected:** exit code `0` and one JSON `RunResult` document on stdout with `"status": "ok"` (showing `"imported"` on the first run and `"already_imported"` on subsequent runs).
-- **If it fails:** check `exit_code` (`1` = database connection or directory failure, `2` = one or more corrupted folders failed while others succeeded). Run `sudo gaictl doctor`: the line `GAI database at latest migration` must be OK. Then read the `"error"` message in the JSON output.
+**On a workstation or lab checkout (with `GAI_DATABASE_URL` exported):**
+
+```bash
+scripts/gai-run-history-import.py --fcr-dir output/fcr --dry-run --json
+scripts/gai-run-history-import.py --fcr-dir output/fcr --json
+scripts/gai-run-history-import.py --fcr-dir output/fcr/FCR-2001 --output /tmp/import-result.json
+```
+
+- **Purpose:** runs `scripts/gai-run-history-import.py` directly against `GAI_DATABASE_URL` (or `--database-url <url>`). Pass a single FCR subdirectory to `--fcr-dir` to import just one FCR, or add `--output <file>` to save the JSON summary to disk.
+- **Expected output:** exit code `0` and one JSON `RunResult` document on stdout with `"collector": "gai-run-history-import"` and `"status": "ok"` per folder (showing `"imported"` on the first run and `"already_imported"` on subsequent runs, or `"skipped"` with `"no FCR folders found"` if the directory is empty):
+
+```json
+{
+  "collector": "gai-run-history-import",
+  "started_at": "2026-11-30T12:00:00Z",
+  "finished_at": "2026-11-30T12:00:01Z",
+  "results": [
+    {
+      "device": "FCR-2001",
+      "status": "ok",
+      "changes": [
+        "fcr_inbox 7a1c0b2e-0000-4000-8000-000000000001: imported (2 artifacts)"
+      ],
+      "error": null
+    }
+  ],
+  "cancelled": false
+}
+```
+
+- **If it fails:**
+  - **Exit code `1` (`GAI_DATABASE_URL is not set` or database connection error):** when running via `gaictl`, check `sudo gaictl status` (`postgres` and `openbao` must be healthy/unsealed) and run `sudo gaictl doctor` to confirm `GAI database at latest migration` is `[ OK ]`. When running the script directly on a lab checkout, export `GAI_DATABASE_URL` or pass `--database-url`.
+  - **Exit code `1` (`... is not a folder`):** verify `/var/lib/gai-jobs/output/fcr` (or your `--fcr-dir` path) exists.
+  - **Exit code `2` (partial failure — some folders imported, one or more failed):** read the `"error"` field for each `"status": "failed"` entry in the JSON output (for example unreadable permissions or a damaged log file), fix that folder, and re-run the same command — already-imported folders are safely skipped.
 
 ---
 
