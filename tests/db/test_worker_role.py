@@ -56,6 +56,14 @@ EXPECTED_GAI_WORKER_TABLE_PRIVILEGES: dict[str, frozenset[str]] = {
     "run_steps": frozenset({"SELECT", "INSERT", "UPDATE"}),
     "run_step_lines": frozenset({"SELECT", "INSERT"}),
     "artifacts": frozenset({"SELECT", "INSERT"}),
+    "backup_schedules": frozenset({"SELECT"}),
+    "backup_jobs": frozenset({"SELECT", "INSERT", "UPDATE"}),
+    "backup_job_devices": frozenset({"SELECT", "INSERT", "UPDATE"}),
+    "config_versions": frozenset({"SELECT", "INSERT", "DELETE"}),
+    "show_command_sets": frozenset({"SELECT"}),
+    "show_outputs": frozenset({"SELECT", "INSERT"}),
+    "retention_policy": frozenset({"SELECT"}),
+    "drift_resolutions": frozenset({"SELECT", "INSERT"}),
     "alembic_version": frozenset(),
 }
 
@@ -169,9 +177,14 @@ def test_gai_worker_exact_privileges_match_expected_table() -> None:
     assert {(str(s), str(p)) for s, p in seq_rows} == {
         ("artifacts_id_seq", "USAGE"),
         ("audit_log_id_seq", "USAGE"),
+        ("backup_job_devices_id_seq", "USAGE"),
+        ("backup_jobs_id_seq", "USAGE"),
+        ("config_versions_id_seq", "USAGE"),
+        ("drift_resolutions_id_seq", "USAGE"),
         ("integration_checks_id_seq", "USAGE"),
         ("run_step_lines_id_seq", "USAGE"),
         ("run_steps_id_seq", "USAGE"),
+        ("show_outputs_id_seq", "USAGE"),
     }
 
 
