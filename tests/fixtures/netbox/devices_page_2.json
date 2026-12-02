@@ -1,0 +1,3407 @@
+{
+  "count": 254,
+  "next": "http://netbox.example.com/api/dcim/devices/?limit=100&offset=200",
+  "previous": "http://netbox.example.com/api/dcim/devices/?limit=100",
+  "results": [
+    {
+      "id": 101,
+      "name": "dev-dc1-101",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 15,
+        "name": "Perimeter Firewall",
+        "slug": "perimeter-firewall"
+      },
+      "platform": {
+        "id": 25,
+        "name": "Cisco ASA",
+        "slug": "cisco-asa"
+      },
+      "site": {
+        "id": 1,
+        "name": "DC1",
+        "slug": "dc1"
+      },
+      "primary_ip4": {
+        "id": 1101,
+        "address": "10.100.2.1/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "asa-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 102,
+      "name": "dev-dc2-102",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 16,
+        "name": "Branch Firewall",
+        "slug": "branch-firewall"
+      },
+      "platform": {
+        "id": 26,
+        "name": "Cisco FTD",
+        "slug": "cisco-ftd"
+      },
+      "site": {
+        "id": 2,
+        "name": "DC2",
+        "slug": "dc2"
+      },
+      "primary_ip4": {
+        "id": 1102,
+        "address": "10.100.2.2/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "ftd-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 103,
+      "name": "dev-dc1-103",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 17,
+        "name": "Border Router",
+        "slug": "border-router"
+      },
+      "platform": {
+        "id": 27,
+        "name": "Cisco IOS",
+        "slug": "cisco-ios"
+      },
+      "site": {
+        "id": 1,
+        "name": "DC1",
+        "slug": "dc1"
+      },
+      "primary_ip4": {
+        "id": 1103,
+        "address": "10.100.2.3/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "ios-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 104,
+      "name": "dev-dc2-104",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 10,
+        "name": "TOR Switch",
+        "slug": "tor-switch"
+      },
+      "platform": {
+        "id": 20,
+        "name": "NVIDIA Cumulus",
+        "slug": "nvidia-cumulus"
+      },
+      "site": {
+        "id": 2,
+        "name": "DC2",
+        "slug": "dc2"
+      },
+      "primary_ip4": {
+        "id": 1104,
+        "address": "10.100.2.4/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "cumulus-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 105,
+      "name": "dev-dc1-105",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 11,
+        "name": "Access Switch",
+        "slug": "access-switch"
+      },
+      "platform": {
+        "id": 21,
+        "name": "Cisco IOS",
+        "slug": "cisco-ios"
+      },
+      "site": {
+        "id": 1,
+        "name": "DC1",
+        "slug": "dc1"
+      },
+      "primary_ip4": {
+        "id": 1105,
+        "address": "10.100.2.5/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "ios-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 106,
+      "name": "dev-dc2-106",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 12,
+        "name": "Core Switch",
+        "slug": "core-switch"
+      },
+      "platform": {
+        "id": 22,
+        "name": "Cisco IOS-XE",
+        "slug": "cisco-iosxe"
+      },
+      "site": {
+        "id": 2,
+        "name": "DC2",
+        "slug": "dc2"
+      },
+      "primary_ip4": {
+        "id": 1106,
+        "address": "10.100.2.6/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "iosxe-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 107,
+      "name": "dev-dc1-107",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 13,
+        "name": "Leaf Switch",
+        "slug": "leaf-switch"
+      },
+      "platform": {
+        "id": 23,
+        "name": "Cisco Nexus NX-OS",
+        "slug": "cisco-nxos"
+      },
+      "site": {
+        "id": 1,
+        "name": "DC1",
+        "slug": "dc1"
+      },
+      "primary_ip4": {
+        "id": 1107,
+        "address": "10.100.2.7/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "nxos-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 108,
+      "name": "dev-dc2-108",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 14,
+        "name": "Fabric Switch",
+        "slug": "fabric-switch"
+      },
+      "platform": {
+        "id": 24,
+        "name": "Mellanox Onyx",
+        "slug": "mellanox-onyx"
+      },
+      "site": {
+        "id": 2,
+        "name": "DC2",
+        "slug": "dc2"
+      },
+      "primary_ip4": {
+        "id": 1108,
+        "address": "10.100.2.8/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "onyx-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 109,
+      "name": "dev-dc1-109",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 15,
+        "name": "Perimeter Firewall",
+        "slug": "perimeter-firewall"
+      },
+      "platform": {
+        "id": 25,
+        "name": "Cisco ASA",
+        "slug": "cisco-asa"
+      },
+      "site": {
+        "id": 1,
+        "name": "DC1",
+        "slug": "dc1"
+      },
+      "primary_ip4": {
+        "id": 1109,
+        "address": "10.100.2.9/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "asa-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 110,
+      "name": "dev-dc2-110",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 16,
+        "name": "Branch Firewall",
+        "slug": "branch-firewall"
+      },
+      "platform": {
+        "id": 26,
+        "name": "Cisco FTD",
+        "slug": "cisco-ftd"
+      },
+      "site": {
+        "id": 2,
+        "name": "DC2",
+        "slug": "dc2"
+      },
+      "primary_ip4": {
+        "id": 1110,
+        "address": "10.100.2.10/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "ftd-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 111,
+      "name": "dev-dc1-111",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 17,
+        "name": "Border Router",
+        "slug": "border-router"
+      },
+      "platform": {
+        "id": 27,
+        "name": "Cisco IOS",
+        "slug": "cisco-ios"
+      },
+      "site": {
+        "id": 1,
+        "name": "DC1",
+        "slug": "dc1"
+      },
+      "primary_ip4": {
+        "id": 1111,
+        "address": "10.100.2.11/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "ios-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 112,
+      "name": "dev-dc2-112",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 10,
+        "name": "TOR Switch",
+        "slug": "tor-switch"
+      },
+      "platform": {
+        "id": 20,
+        "name": "NVIDIA Cumulus",
+        "slug": "nvidia-cumulus"
+      },
+      "site": {
+        "id": 2,
+        "name": "DC2",
+        "slug": "dc2"
+      },
+      "primary_ip4": {
+        "id": 1112,
+        "address": "10.100.2.12/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "cumulus-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 113,
+      "name": "dev-dc1-113",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 11,
+        "name": "Access Switch",
+        "slug": "access-switch"
+      },
+      "platform": {
+        "id": 21,
+        "name": "Cisco IOS",
+        "slug": "cisco-ios"
+      },
+      "site": {
+        "id": 1,
+        "name": "DC1",
+        "slug": "dc1"
+      },
+      "primary_ip4": {
+        "id": 1113,
+        "address": "10.100.2.13/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "ios-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 114,
+      "name": "dev-dc2-114",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 12,
+        "name": "Core Switch",
+        "slug": "core-switch"
+      },
+      "platform": {
+        "id": 22,
+        "name": "Cisco IOS-XE",
+        "slug": "cisco-iosxe"
+      },
+      "site": {
+        "id": 2,
+        "name": "DC2",
+        "slug": "dc2"
+      },
+      "primary_ip4": {
+        "id": 1114,
+        "address": "10.100.2.14/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "iosxe-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 115,
+      "name": "dev-dc1-115",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 13,
+        "name": "Leaf Switch",
+        "slug": "leaf-switch"
+      },
+      "platform": {
+        "id": 23,
+        "name": "Cisco Nexus NX-OS",
+        "slug": "cisco-nxos"
+      },
+      "site": {
+        "id": 1,
+        "name": "DC1",
+        "slug": "dc1"
+      },
+      "primary_ip4": {
+        "id": 1115,
+        "address": "10.100.2.15/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "nxos-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 116,
+      "name": "dev-dc2-116",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 14,
+        "name": "Fabric Switch",
+        "slug": "fabric-switch"
+      },
+      "platform": {
+        "id": 24,
+        "name": "Mellanox Onyx",
+        "slug": "mellanox-onyx"
+      },
+      "site": {
+        "id": 2,
+        "name": "DC2",
+        "slug": "dc2"
+      },
+      "primary_ip4": {
+        "id": 1116,
+        "address": "10.100.2.16/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "onyx-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 117,
+      "name": "dev-dc1-117",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 15,
+        "name": "Perimeter Firewall",
+        "slug": "perimeter-firewall"
+      },
+      "platform": {
+        "id": 25,
+        "name": "Cisco ASA",
+        "slug": "cisco-asa"
+      },
+      "site": {
+        "id": 1,
+        "name": "DC1",
+        "slug": "dc1"
+      },
+      "primary_ip4": {
+        "id": 1117,
+        "address": "10.100.2.17/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "asa-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 118,
+      "name": "dev-dc2-118",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 16,
+        "name": "Branch Firewall",
+        "slug": "branch-firewall"
+      },
+      "platform": {
+        "id": 26,
+        "name": "Cisco FTD",
+        "slug": "cisco-ftd"
+      },
+      "site": {
+        "id": 2,
+        "name": "DC2",
+        "slug": "dc2"
+      },
+      "primary_ip4": {
+        "id": 1118,
+        "address": "10.100.2.18/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "ftd-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 119,
+      "name": "dev-dc1-119",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 17,
+        "name": "Border Router",
+        "slug": "border-router"
+      },
+      "platform": {
+        "id": 27,
+        "name": "Cisco IOS",
+        "slug": "cisco-ios"
+      },
+      "site": {
+        "id": 1,
+        "name": "DC1",
+        "slug": "dc1"
+      },
+      "primary_ip4": {
+        "id": 1119,
+        "address": "10.100.2.19/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "ios-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 120,
+      "name": "dev-dc2-120",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 10,
+        "name": "TOR Switch",
+        "slug": "tor-switch"
+      },
+      "platform": {
+        "id": 20,
+        "name": "NVIDIA Cumulus",
+        "slug": "nvidia-cumulus"
+      },
+      "site": {
+        "id": 2,
+        "name": "DC2",
+        "slug": "dc2"
+      },
+      "primary_ip4": {
+        "id": 1120,
+        "address": "10.100.2.20/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "cumulus-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 121,
+      "name": "dev-dc1-121",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 11,
+        "name": "Access Switch",
+        "slug": "access-switch"
+      },
+      "platform": {
+        "id": 21,
+        "name": "Cisco IOS",
+        "slug": "cisco-ios"
+      },
+      "site": {
+        "id": 1,
+        "name": "DC1",
+        "slug": "dc1"
+      },
+      "primary_ip4": {
+        "id": 1121,
+        "address": "10.100.2.21/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "ios-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 122,
+      "name": "dev-dc2-122",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 12,
+        "name": "Core Switch",
+        "slug": "core-switch"
+      },
+      "platform": {
+        "id": 22,
+        "name": "Cisco IOS-XE",
+        "slug": "cisco-iosxe"
+      },
+      "site": {
+        "id": 2,
+        "name": "DC2",
+        "slug": "dc2"
+      },
+      "primary_ip4": {
+        "id": 1122,
+        "address": "10.100.2.22/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "iosxe-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 123,
+      "name": "dev-dc1-123",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 13,
+        "name": "Leaf Switch",
+        "slug": "leaf-switch"
+      },
+      "platform": {
+        "id": 23,
+        "name": "Cisco Nexus NX-OS",
+        "slug": "cisco-nxos"
+      },
+      "site": {
+        "id": 1,
+        "name": "DC1",
+        "slug": "dc1"
+      },
+      "primary_ip4": {
+        "id": 1123,
+        "address": "10.100.2.23/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "nxos-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 124,
+      "name": "dev-dc2-124",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 14,
+        "name": "Fabric Switch",
+        "slug": "fabric-switch"
+      },
+      "platform": {
+        "id": 24,
+        "name": "Mellanox Onyx",
+        "slug": "mellanox-onyx"
+      },
+      "site": {
+        "id": 2,
+        "name": "DC2",
+        "slug": "dc2"
+      },
+      "primary_ip4": {
+        "id": 1124,
+        "address": "10.100.2.24/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "onyx-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 125,
+      "name": "dev-dc1-125",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 15,
+        "name": "Perimeter Firewall",
+        "slug": "perimeter-firewall"
+      },
+      "platform": {
+        "id": 25,
+        "name": "Cisco ASA",
+        "slug": "cisco-asa"
+      },
+      "site": {
+        "id": 1,
+        "name": "DC1",
+        "slug": "dc1"
+      },
+      "primary_ip4": {
+        "id": 1125,
+        "address": "10.100.2.25/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "asa-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 126,
+      "name": "dev-dc2-126",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 16,
+        "name": "Branch Firewall",
+        "slug": "branch-firewall"
+      },
+      "platform": {
+        "id": 26,
+        "name": "Cisco FTD",
+        "slug": "cisco-ftd"
+      },
+      "site": {
+        "id": 2,
+        "name": "DC2",
+        "slug": "dc2"
+      },
+      "primary_ip4": {
+        "id": 1126,
+        "address": "10.100.2.26/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "ftd-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 127,
+      "name": "dev-dc1-127",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 17,
+        "name": "Border Router",
+        "slug": "border-router"
+      },
+      "platform": {
+        "id": 27,
+        "name": "Cisco IOS",
+        "slug": "cisco-ios"
+      },
+      "site": {
+        "id": 1,
+        "name": "DC1",
+        "slug": "dc1"
+      },
+      "primary_ip4": {
+        "id": 1127,
+        "address": "10.100.2.27/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "ios-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 128,
+      "name": "dev-dc2-128",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 10,
+        "name": "TOR Switch",
+        "slug": "tor-switch"
+      },
+      "platform": {
+        "id": 20,
+        "name": "NVIDIA Cumulus",
+        "slug": "nvidia-cumulus"
+      },
+      "site": {
+        "id": 2,
+        "name": "DC2",
+        "slug": "dc2"
+      },
+      "primary_ip4": {
+        "id": 1128,
+        "address": "10.100.2.28/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "cumulus-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 129,
+      "name": "dev-dc1-129",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 11,
+        "name": "Access Switch",
+        "slug": "access-switch"
+      },
+      "platform": {
+        "id": 21,
+        "name": "Cisco IOS",
+        "slug": "cisco-ios"
+      },
+      "site": {
+        "id": 1,
+        "name": "DC1",
+        "slug": "dc1"
+      },
+      "primary_ip4": {
+        "id": 1129,
+        "address": "10.100.2.29/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "ios-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 130,
+      "name": "dev-dc2-130",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 12,
+        "name": "Core Switch",
+        "slug": "core-switch"
+      },
+      "platform": {
+        "id": 22,
+        "name": "Cisco IOS-XE",
+        "slug": "cisco-iosxe"
+      },
+      "site": {
+        "id": 2,
+        "name": "DC2",
+        "slug": "dc2"
+      },
+      "primary_ip4": {
+        "id": 1130,
+        "address": "10.100.2.30/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "iosxe-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 131,
+      "name": "dev-dc1-131",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 13,
+        "name": "Leaf Switch",
+        "slug": "leaf-switch"
+      },
+      "platform": {
+        "id": 23,
+        "name": "Cisco Nexus NX-OS",
+        "slug": "cisco-nxos"
+      },
+      "site": {
+        "id": 1,
+        "name": "DC1",
+        "slug": "dc1"
+      },
+      "primary_ip4": {
+        "id": 1131,
+        "address": "10.100.2.31/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "nxos-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 132,
+      "name": "dev-dc2-132",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 14,
+        "name": "Fabric Switch",
+        "slug": "fabric-switch"
+      },
+      "platform": {
+        "id": 24,
+        "name": "Mellanox Onyx",
+        "slug": "mellanox-onyx"
+      },
+      "site": {
+        "id": 2,
+        "name": "DC2",
+        "slug": "dc2"
+      },
+      "primary_ip4": {
+        "id": 1132,
+        "address": "10.100.2.32/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "onyx-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 133,
+      "name": "dev-dc1-133",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 15,
+        "name": "Perimeter Firewall",
+        "slug": "perimeter-firewall"
+      },
+      "platform": {
+        "id": 25,
+        "name": "Cisco ASA",
+        "slug": "cisco-asa"
+      },
+      "site": {
+        "id": 1,
+        "name": "DC1",
+        "slug": "dc1"
+      },
+      "primary_ip4": {
+        "id": 1133,
+        "address": "10.100.2.33/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "asa-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 134,
+      "name": "dev-dc2-134",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 16,
+        "name": "Branch Firewall",
+        "slug": "branch-firewall"
+      },
+      "platform": {
+        "id": 26,
+        "name": "Cisco FTD",
+        "slug": "cisco-ftd"
+      },
+      "site": {
+        "id": 2,
+        "name": "DC2",
+        "slug": "dc2"
+      },
+      "primary_ip4": {
+        "id": 1134,
+        "address": "10.100.2.34/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "ftd-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 135,
+      "name": "dev-dc1-135",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 17,
+        "name": "Border Router",
+        "slug": "border-router"
+      },
+      "platform": {
+        "id": 27,
+        "name": "Cisco IOS",
+        "slug": "cisco-ios"
+      },
+      "site": {
+        "id": 1,
+        "name": "DC1",
+        "slug": "dc1"
+      },
+      "primary_ip4": {
+        "id": 1135,
+        "address": "10.100.2.35/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "ios-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 136,
+      "name": "dev-dc2-136",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 10,
+        "name": "TOR Switch",
+        "slug": "tor-switch"
+      },
+      "platform": {
+        "id": 20,
+        "name": "NVIDIA Cumulus",
+        "slug": "nvidia-cumulus"
+      },
+      "site": {
+        "id": 2,
+        "name": "DC2",
+        "slug": "dc2"
+      },
+      "primary_ip4": {
+        "id": 1136,
+        "address": "10.100.2.36/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "cumulus-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 137,
+      "name": "dev-dc1-137",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 11,
+        "name": "Access Switch",
+        "slug": "access-switch"
+      },
+      "platform": {
+        "id": 21,
+        "name": "Cisco IOS",
+        "slug": "cisco-ios"
+      },
+      "site": {
+        "id": 1,
+        "name": "DC1",
+        "slug": "dc1"
+      },
+      "primary_ip4": {
+        "id": 1137,
+        "address": "10.100.2.37/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "ios-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 138,
+      "name": "dev-dc2-138",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 12,
+        "name": "Core Switch",
+        "slug": "core-switch"
+      },
+      "platform": {
+        "id": 22,
+        "name": "Cisco IOS-XE",
+        "slug": "cisco-iosxe"
+      },
+      "site": {
+        "id": 2,
+        "name": "DC2",
+        "slug": "dc2"
+      },
+      "primary_ip4": {
+        "id": 1138,
+        "address": "10.100.2.38/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "iosxe-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 139,
+      "name": "dev-dc1-139",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 13,
+        "name": "Leaf Switch",
+        "slug": "leaf-switch"
+      },
+      "platform": {
+        "id": 23,
+        "name": "Cisco Nexus NX-OS",
+        "slug": "cisco-nxos"
+      },
+      "site": {
+        "id": 1,
+        "name": "DC1",
+        "slug": "dc1"
+      },
+      "primary_ip4": {
+        "id": 1139,
+        "address": "10.100.2.39/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "nxos-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 140,
+      "name": "dev-dc2-140",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 14,
+        "name": "Fabric Switch",
+        "slug": "fabric-switch"
+      },
+      "platform": {
+        "id": 24,
+        "name": "Mellanox Onyx",
+        "slug": "mellanox-onyx"
+      },
+      "site": {
+        "id": 2,
+        "name": "DC2",
+        "slug": "dc2"
+      },
+      "primary_ip4": {
+        "id": 1140,
+        "address": "10.100.2.40/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "onyx-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 141,
+      "name": "dev-dc1-141",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 15,
+        "name": "Perimeter Firewall",
+        "slug": "perimeter-firewall"
+      },
+      "platform": {
+        "id": 25,
+        "name": "Cisco ASA",
+        "slug": "cisco-asa"
+      },
+      "site": {
+        "id": 1,
+        "name": "DC1",
+        "slug": "dc1"
+      },
+      "primary_ip4": {
+        "id": 1141,
+        "address": "10.100.2.41/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "asa-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 142,
+      "name": "dev-dc2-142",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 16,
+        "name": "Branch Firewall",
+        "slug": "branch-firewall"
+      },
+      "platform": {
+        "id": 26,
+        "name": "Cisco FTD",
+        "slug": "cisco-ftd"
+      },
+      "site": {
+        "id": 2,
+        "name": "DC2",
+        "slug": "dc2"
+      },
+      "primary_ip4": {
+        "id": 1142,
+        "address": "10.100.2.42/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "ftd-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 143,
+      "name": "dev-dc1-143",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 17,
+        "name": "Border Router",
+        "slug": "border-router"
+      },
+      "platform": {
+        "id": 27,
+        "name": "Cisco IOS",
+        "slug": "cisco-ios"
+      },
+      "site": {
+        "id": 1,
+        "name": "DC1",
+        "slug": "dc1"
+      },
+      "primary_ip4": {
+        "id": 1143,
+        "address": "10.100.2.43/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "ios-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 144,
+      "name": "dev-dc2-144",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 10,
+        "name": "TOR Switch",
+        "slug": "tor-switch"
+      },
+      "platform": {
+        "id": 20,
+        "name": "NVIDIA Cumulus",
+        "slug": "nvidia-cumulus"
+      },
+      "site": {
+        "id": 2,
+        "name": "DC2",
+        "slug": "dc2"
+      },
+      "primary_ip4": {
+        "id": 1144,
+        "address": "10.100.2.44/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "cumulus-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 145,
+      "name": "dev-dc1-145",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 11,
+        "name": "Access Switch",
+        "slug": "access-switch"
+      },
+      "platform": {
+        "id": 21,
+        "name": "Cisco IOS",
+        "slug": "cisco-ios"
+      },
+      "site": {
+        "id": 1,
+        "name": "DC1",
+        "slug": "dc1"
+      },
+      "primary_ip4": {
+        "id": 1145,
+        "address": "10.100.2.45/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "ios-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 146,
+      "name": "dev-dc2-146",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 12,
+        "name": "Core Switch",
+        "slug": "core-switch"
+      },
+      "platform": {
+        "id": 22,
+        "name": "Cisco IOS-XE",
+        "slug": "cisco-iosxe"
+      },
+      "site": {
+        "id": 2,
+        "name": "DC2",
+        "slug": "dc2"
+      },
+      "primary_ip4": {
+        "id": 1146,
+        "address": "10.100.2.46/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "iosxe-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 147,
+      "name": "dev-dc1-147",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 13,
+        "name": "Leaf Switch",
+        "slug": "leaf-switch"
+      },
+      "platform": {
+        "id": 23,
+        "name": "Cisco Nexus NX-OS",
+        "slug": "cisco-nxos"
+      },
+      "site": {
+        "id": 1,
+        "name": "DC1",
+        "slug": "dc1"
+      },
+      "primary_ip4": {
+        "id": 1147,
+        "address": "10.100.2.47/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "nxos-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 148,
+      "name": "dev-dc2-148",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 14,
+        "name": "Fabric Switch",
+        "slug": "fabric-switch"
+      },
+      "platform": {
+        "id": 24,
+        "name": "Mellanox Onyx",
+        "slug": "mellanox-onyx"
+      },
+      "site": {
+        "id": 2,
+        "name": "DC2",
+        "slug": "dc2"
+      },
+      "primary_ip4": {
+        "id": 1148,
+        "address": "10.100.2.48/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "onyx-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 149,
+      "name": "dev-dc1-149",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 15,
+        "name": "Perimeter Firewall",
+        "slug": "perimeter-firewall"
+      },
+      "platform": {
+        "id": 25,
+        "name": "Cisco ASA",
+        "slug": "cisco-asa"
+      },
+      "site": {
+        "id": 1,
+        "name": "DC1",
+        "slug": "dc1"
+      },
+      "primary_ip4": {
+        "id": 1149,
+        "address": "10.100.2.49/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "asa-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 150,
+      "name": "dev-dc2-150",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 16,
+        "name": "Branch Firewall",
+        "slug": "branch-firewall"
+      },
+      "platform": {
+        "id": 26,
+        "name": "Cisco FTD",
+        "slug": "cisco-ftd"
+      },
+      "site": {
+        "id": 2,
+        "name": "DC2",
+        "slug": "dc2"
+      },
+      "primary_ip4": {
+        "id": 1150,
+        "address": "10.100.2.50/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "ftd-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 151,
+      "name": "dev-dc1-151",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 17,
+        "name": "Border Router",
+        "slug": "border-router"
+      },
+      "platform": {
+        "id": 27,
+        "name": "Cisco IOS",
+        "slug": "cisco-ios"
+      },
+      "site": {
+        "id": 1,
+        "name": "DC1",
+        "slug": "dc1"
+      },
+      "primary_ip4": {
+        "id": 1151,
+        "address": "10.100.2.51/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "ios-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 152,
+      "name": "dev-dc2-152",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 10,
+        "name": "TOR Switch",
+        "slug": "tor-switch"
+      },
+      "platform": {
+        "id": 20,
+        "name": "NVIDIA Cumulus",
+        "slug": "nvidia-cumulus"
+      },
+      "site": {
+        "id": 2,
+        "name": "DC2",
+        "slug": "dc2"
+      },
+      "primary_ip4": {
+        "id": 1152,
+        "address": "10.100.2.52/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "cumulus-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 153,
+      "name": "dev-dc1-153",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 11,
+        "name": "Access Switch",
+        "slug": "access-switch"
+      },
+      "platform": {
+        "id": 21,
+        "name": "Cisco IOS",
+        "slug": "cisco-ios"
+      },
+      "site": {
+        "id": 1,
+        "name": "DC1",
+        "slug": "dc1"
+      },
+      "primary_ip4": {
+        "id": 1153,
+        "address": "10.100.2.53/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "ios-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 154,
+      "name": "dev-dc2-154",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 12,
+        "name": "Core Switch",
+        "slug": "core-switch"
+      },
+      "platform": {
+        "id": 22,
+        "name": "Cisco IOS-XE",
+        "slug": "cisco-iosxe"
+      },
+      "site": {
+        "id": 2,
+        "name": "DC2",
+        "slug": "dc2"
+      },
+      "primary_ip4": {
+        "id": 1154,
+        "address": "10.100.2.54/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "iosxe-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 155,
+      "name": "dev-dc1-155",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 13,
+        "name": "Leaf Switch",
+        "slug": "leaf-switch"
+      },
+      "platform": {
+        "id": 23,
+        "name": "Cisco Nexus NX-OS",
+        "slug": "cisco-nxos"
+      },
+      "site": {
+        "id": 1,
+        "name": "DC1",
+        "slug": "dc1"
+      },
+      "primary_ip4": {
+        "id": 1155,
+        "address": "10.100.2.55/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "nxos-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 156,
+      "name": "dev-dc2-156",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 14,
+        "name": "Fabric Switch",
+        "slug": "fabric-switch"
+      },
+      "platform": {
+        "id": 24,
+        "name": "Mellanox Onyx",
+        "slug": "mellanox-onyx"
+      },
+      "site": {
+        "id": 2,
+        "name": "DC2",
+        "slug": "dc2"
+      },
+      "primary_ip4": {
+        "id": 1156,
+        "address": "10.100.2.56/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "onyx-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 157,
+      "name": "dev-dc1-157",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 15,
+        "name": "Perimeter Firewall",
+        "slug": "perimeter-firewall"
+      },
+      "platform": {
+        "id": 25,
+        "name": "Cisco ASA",
+        "slug": "cisco-asa"
+      },
+      "site": {
+        "id": 1,
+        "name": "DC1",
+        "slug": "dc1"
+      },
+      "primary_ip4": {
+        "id": 1157,
+        "address": "10.100.2.57/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "asa-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 158,
+      "name": "dev-dc2-158",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 16,
+        "name": "Branch Firewall",
+        "slug": "branch-firewall"
+      },
+      "platform": {
+        "id": 26,
+        "name": "Cisco FTD",
+        "slug": "cisco-ftd"
+      },
+      "site": {
+        "id": 2,
+        "name": "DC2",
+        "slug": "dc2"
+      },
+      "primary_ip4": {
+        "id": 1158,
+        "address": "10.100.2.58/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "ftd-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 159,
+      "name": "dev-dc1-159",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 17,
+        "name": "Border Router",
+        "slug": "border-router"
+      },
+      "platform": {
+        "id": 27,
+        "name": "Cisco IOS",
+        "slug": "cisco-ios"
+      },
+      "site": {
+        "id": 1,
+        "name": "DC1",
+        "slug": "dc1"
+      },
+      "primary_ip4": {
+        "id": 1159,
+        "address": "10.100.2.59/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "ios-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 160,
+      "name": "dev-dc2-160",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 10,
+        "name": "TOR Switch",
+        "slug": "tor-switch"
+      },
+      "platform": {
+        "id": 20,
+        "name": "NVIDIA Cumulus",
+        "slug": "nvidia-cumulus"
+      },
+      "site": {
+        "id": 2,
+        "name": "DC2",
+        "slug": "dc2"
+      },
+      "primary_ip4": {
+        "id": 1160,
+        "address": "10.100.2.60/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "cumulus-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 161,
+      "name": "dev-dc1-161",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 11,
+        "name": "Access Switch",
+        "slug": "access-switch"
+      },
+      "platform": {
+        "id": 21,
+        "name": "Cisco IOS",
+        "slug": "cisco-ios"
+      },
+      "site": {
+        "id": 1,
+        "name": "DC1",
+        "slug": "dc1"
+      },
+      "primary_ip4": {
+        "id": 1161,
+        "address": "10.100.2.61/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "ios-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 162,
+      "name": "dev-dc2-162",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 12,
+        "name": "Core Switch",
+        "slug": "core-switch"
+      },
+      "platform": {
+        "id": 22,
+        "name": "Cisco IOS-XE",
+        "slug": "cisco-iosxe"
+      },
+      "site": {
+        "id": 2,
+        "name": "DC2",
+        "slug": "dc2"
+      },
+      "primary_ip4": {
+        "id": 1162,
+        "address": "10.100.2.62/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "iosxe-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 163,
+      "name": "dev-dc1-163",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 13,
+        "name": "Leaf Switch",
+        "slug": "leaf-switch"
+      },
+      "platform": {
+        "id": 23,
+        "name": "Cisco Nexus NX-OS",
+        "slug": "cisco-nxos"
+      },
+      "site": {
+        "id": 1,
+        "name": "DC1",
+        "slug": "dc1"
+      },
+      "primary_ip4": {
+        "id": 1163,
+        "address": "10.100.2.63/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "nxos-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 164,
+      "name": "dev-dc2-164",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 14,
+        "name": "Fabric Switch",
+        "slug": "fabric-switch"
+      },
+      "platform": {
+        "id": 24,
+        "name": "Mellanox Onyx",
+        "slug": "mellanox-onyx"
+      },
+      "site": {
+        "id": 2,
+        "name": "DC2",
+        "slug": "dc2"
+      },
+      "primary_ip4": {
+        "id": 1164,
+        "address": "10.100.2.64/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "onyx-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 165,
+      "name": "dev-dc1-165",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 15,
+        "name": "Perimeter Firewall",
+        "slug": "perimeter-firewall"
+      },
+      "platform": {
+        "id": 25,
+        "name": "Cisco ASA",
+        "slug": "cisco-asa"
+      },
+      "site": {
+        "id": 1,
+        "name": "DC1",
+        "slug": "dc1"
+      },
+      "primary_ip4": {
+        "id": 1165,
+        "address": "10.100.2.65/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "asa-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 166,
+      "name": "dev-dc2-166",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 16,
+        "name": "Branch Firewall",
+        "slug": "branch-firewall"
+      },
+      "platform": {
+        "id": 26,
+        "name": "Cisco FTD",
+        "slug": "cisco-ftd"
+      },
+      "site": {
+        "id": 2,
+        "name": "DC2",
+        "slug": "dc2"
+      },
+      "primary_ip4": {
+        "id": 1166,
+        "address": "10.100.2.66/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "ftd-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 167,
+      "name": "dev-dc1-167",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 17,
+        "name": "Border Router",
+        "slug": "border-router"
+      },
+      "platform": {
+        "id": 27,
+        "name": "Cisco IOS",
+        "slug": "cisco-ios"
+      },
+      "site": {
+        "id": 1,
+        "name": "DC1",
+        "slug": "dc1"
+      },
+      "primary_ip4": {
+        "id": 1167,
+        "address": "10.100.2.67/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "ios-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 168,
+      "name": "dev-dc2-168",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 10,
+        "name": "TOR Switch",
+        "slug": "tor-switch"
+      },
+      "platform": {
+        "id": 20,
+        "name": "NVIDIA Cumulus",
+        "slug": "nvidia-cumulus"
+      },
+      "site": {
+        "id": 2,
+        "name": "DC2",
+        "slug": "dc2"
+      },
+      "primary_ip4": {
+        "id": 1168,
+        "address": "10.100.2.68/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "cumulus-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 169,
+      "name": "dev-dc1-169",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 11,
+        "name": "Access Switch",
+        "slug": "access-switch"
+      },
+      "platform": {
+        "id": 21,
+        "name": "Cisco IOS",
+        "slug": "cisco-ios"
+      },
+      "site": {
+        "id": 1,
+        "name": "DC1",
+        "slug": "dc1"
+      },
+      "primary_ip4": {
+        "id": 1169,
+        "address": "10.100.2.69/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "ios-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 170,
+      "name": "dev-dc2-170",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 12,
+        "name": "Core Switch",
+        "slug": "core-switch"
+      },
+      "platform": {
+        "id": 22,
+        "name": "Cisco IOS-XE",
+        "slug": "cisco-iosxe"
+      },
+      "site": {
+        "id": 2,
+        "name": "DC2",
+        "slug": "dc2"
+      },
+      "primary_ip4": {
+        "id": 1170,
+        "address": "10.100.2.70/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "iosxe-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 171,
+      "name": "dev-dc1-171",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 13,
+        "name": "Leaf Switch",
+        "slug": "leaf-switch"
+      },
+      "platform": {
+        "id": 23,
+        "name": "Cisco Nexus NX-OS",
+        "slug": "cisco-nxos"
+      },
+      "site": {
+        "id": 1,
+        "name": "DC1",
+        "slug": "dc1"
+      },
+      "primary_ip4": {
+        "id": 1171,
+        "address": "10.100.2.71/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "nxos-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 172,
+      "name": "dev-dc2-172",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 14,
+        "name": "Fabric Switch",
+        "slug": "fabric-switch"
+      },
+      "platform": {
+        "id": 24,
+        "name": "Mellanox Onyx",
+        "slug": "mellanox-onyx"
+      },
+      "site": {
+        "id": 2,
+        "name": "DC2",
+        "slug": "dc2"
+      },
+      "primary_ip4": {
+        "id": 1172,
+        "address": "10.100.2.72/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "onyx-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 173,
+      "name": "dev-dc1-173",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 15,
+        "name": "Perimeter Firewall",
+        "slug": "perimeter-firewall"
+      },
+      "platform": {
+        "id": 25,
+        "name": "Cisco ASA",
+        "slug": "cisco-asa"
+      },
+      "site": {
+        "id": 1,
+        "name": "DC1",
+        "slug": "dc1"
+      },
+      "primary_ip4": {
+        "id": 1173,
+        "address": "10.100.2.73/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "asa-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 174,
+      "name": "dev-dc2-174",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 16,
+        "name": "Branch Firewall",
+        "slug": "branch-firewall"
+      },
+      "platform": {
+        "id": 26,
+        "name": "Cisco FTD",
+        "slug": "cisco-ftd"
+      },
+      "site": {
+        "id": 2,
+        "name": "DC2",
+        "slug": "dc2"
+      },
+      "primary_ip4": {
+        "id": 1174,
+        "address": "10.100.2.74/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "ftd-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 175,
+      "name": "dev-dc1-175",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 17,
+        "name": "Border Router",
+        "slug": "border-router"
+      },
+      "platform": {
+        "id": 27,
+        "name": "Cisco IOS",
+        "slug": "cisco-ios"
+      },
+      "site": {
+        "id": 1,
+        "name": "DC1",
+        "slug": "dc1"
+      },
+      "primary_ip4": {
+        "id": 1175,
+        "address": "10.100.2.75/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "ios-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 176,
+      "name": "dev-dc2-176",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 10,
+        "name": "TOR Switch",
+        "slug": "tor-switch"
+      },
+      "platform": {
+        "id": 20,
+        "name": "NVIDIA Cumulus",
+        "slug": "nvidia-cumulus"
+      },
+      "site": {
+        "id": 2,
+        "name": "DC2",
+        "slug": "dc2"
+      },
+      "primary_ip4": {
+        "id": 1176,
+        "address": "10.100.2.76/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "cumulus-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 177,
+      "name": "dev-dc1-177",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 11,
+        "name": "Access Switch",
+        "slug": "access-switch"
+      },
+      "platform": {
+        "id": 21,
+        "name": "Cisco IOS",
+        "slug": "cisco-ios"
+      },
+      "site": {
+        "id": 1,
+        "name": "DC1",
+        "slug": "dc1"
+      },
+      "primary_ip4": {
+        "id": 1177,
+        "address": "10.100.2.77/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "ios-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 178,
+      "name": "dev-dc2-178",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 12,
+        "name": "Core Switch",
+        "slug": "core-switch"
+      },
+      "platform": {
+        "id": 22,
+        "name": "Cisco IOS-XE",
+        "slug": "cisco-iosxe"
+      },
+      "site": {
+        "id": 2,
+        "name": "DC2",
+        "slug": "dc2"
+      },
+      "primary_ip4": {
+        "id": 1178,
+        "address": "10.100.2.78/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "iosxe-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 179,
+      "name": "dev-dc1-179",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 13,
+        "name": "Leaf Switch",
+        "slug": "leaf-switch"
+      },
+      "platform": {
+        "id": 23,
+        "name": "Cisco Nexus NX-OS",
+        "slug": "cisco-nxos"
+      },
+      "site": {
+        "id": 1,
+        "name": "DC1",
+        "slug": "dc1"
+      },
+      "primary_ip4": {
+        "id": 1179,
+        "address": "10.100.2.79/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "nxos-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 180,
+      "name": "dev-dc2-180",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 14,
+        "name": "Fabric Switch",
+        "slug": "fabric-switch"
+      },
+      "platform": {
+        "id": 24,
+        "name": "Mellanox Onyx",
+        "slug": "mellanox-onyx"
+      },
+      "site": {
+        "id": 2,
+        "name": "DC2",
+        "slug": "dc2"
+      },
+      "primary_ip4": {
+        "id": 1180,
+        "address": "10.100.2.80/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "onyx-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 181,
+      "name": "dev-dc1-181",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 15,
+        "name": "Perimeter Firewall",
+        "slug": "perimeter-firewall"
+      },
+      "platform": {
+        "id": 25,
+        "name": "Cisco ASA",
+        "slug": "cisco-asa"
+      },
+      "site": {
+        "id": 1,
+        "name": "DC1",
+        "slug": "dc1"
+      },
+      "primary_ip4": {
+        "id": 1181,
+        "address": "10.100.2.81/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "asa-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 182,
+      "name": "dev-dc2-182",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 16,
+        "name": "Branch Firewall",
+        "slug": "branch-firewall"
+      },
+      "platform": {
+        "id": 26,
+        "name": "Cisco FTD",
+        "slug": "cisco-ftd"
+      },
+      "site": {
+        "id": 2,
+        "name": "DC2",
+        "slug": "dc2"
+      },
+      "primary_ip4": {
+        "id": 1182,
+        "address": "10.100.2.82/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "ftd-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 183,
+      "name": "dev-dc1-183",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 17,
+        "name": "Border Router",
+        "slug": "border-router"
+      },
+      "platform": {
+        "id": 27,
+        "name": "Cisco IOS",
+        "slug": "cisco-ios"
+      },
+      "site": {
+        "id": 1,
+        "name": "DC1",
+        "slug": "dc1"
+      },
+      "primary_ip4": {
+        "id": 1183,
+        "address": "10.100.2.83/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "ios-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 184,
+      "name": "dev-dc2-184",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 10,
+        "name": "TOR Switch",
+        "slug": "tor-switch"
+      },
+      "platform": {
+        "id": 20,
+        "name": "NVIDIA Cumulus",
+        "slug": "nvidia-cumulus"
+      },
+      "site": {
+        "id": 2,
+        "name": "DC2",
+        "slug": "dc2"
+      },
+      "primary_ip4": {
+        "id": 1184,
+        "address": "10.100.2.84/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "cumulus-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 185,
+      "name": "dev-dc1-185",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 11,
+        "name": "Access Switch",
+        "slug": "access-switch"
+      },
+      "platform": {
+        "id": 21,
+        "name": "Cisco IOS",
+        "slug": "cisco-ios"
+      },
+      "site": {
+        "id": 1,
+        "name": "DC1",
+        "slug": "dc1"
+      },
+      "primary_ip4": {
+        "id": 1185,
+        "address": "10.100.2.85/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "ios-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 186,
+      "name": "dev-dc2-186",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 12,
+        "name": "Core Switch",
+        "slug": "core-switch"
+      },
+      "platform": {
+        "id": 22,
+        "name": "Cisco IOS-XE",
+        "slug": "cisco-iosxe"
+      },
+      "site": {
+        "id": 2,
+        "name": "DC2",
+        "slug": "dc2"
+      },
+      "primary_ip4": {
+        "id": 1186,
+        "address": "10.100.2.86/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "iosxe-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 187,
+      "name": "dev-dc1-187",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 13,
+        "name": "Leaf Switch",
+        "slug": "leaf-switch"
+      },
+      "platform": {
+        "id": 23,
+        "name": "Cisco Nexus NX-OS",
+        "slug": "cisco-nxos"
+      },
+      "site": {
+        "id": 1,
+        "name": "DC1",
+        "slug": "dc1"
+      },
+      "primary_ip4": {
+        "id": 1187,
+        "address": "10.100.2.87/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "nxos-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 188,
+      "name": "dev-dc2-188",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 14,
+        "name": "Fabric Switch",
+        "slug": "fabric-switch"
+      },
+      "platform": {
+        "id": 24,
+        "name": "Mellanox Onyx",
+        "slug": "mellanox-onyx"
+      },
+      "site": {
+        "id": 2,
+        "name": "DC2",
+        "slug": "dc2"
+      },
+      "primary_ip4": {
+        "id": 1188,
+        "address": "10.100.2.88/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "onyx-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 189,
+      "name": "dev-dc1-189",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 15,
+        "name": "Perimeter Firewall",
+        "slug": "perimeter-firewall"
+      },
+      "platform": {
+        "id": 25,
+        "name": "Cisco ASA",
+        "slug": "cisco-asa"
+      },
+      "site": {
+        "id": 1,
+        "name": "DC1",
+        "slug": "dc1"
+      },
+      "primary_ip4": {
+        "id": 1189,
+        "address": "10.100.2.89/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "asa-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 190,
+      "name": "dev-dc2-190",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 16,
+        "name": "Branch Firewall",
+        "slug": "branch-firewall"
+      },
+      "platform": {
+        "id": 26,
+        "name": "Cisco FTD",
+        "slug": "cisco-ftd"
+      },
+      "site": {
+        "id": 2,
+        "name": "DC2",
+        "slug": "dc2"
+      },
+      "primary_ip4": {
+        "id": 1190,
+        "address": "10.100.2.90/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "ftd-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 191,
+      "name": "dev-dc1-191",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 17,
+        "name": "Border Router",
+        "slug": "border-router"
+      },
+      "platform": {
+        "id": 27,
+        "name": "Cisco IOS",
+        "slug": "cisco-ios"
+      },
+      "site": {
+        "id": 1,
+        "name": "DC1",
+        "slug": "dc1"
+      },
+      "primary_ip4": {
+        "id": 1191,
+        "address": "10.100.2.91/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "ios-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 192,
+      "name": "dev-dc2-192",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 10,
+        "name": "TOR Switch",
+        "slug": "tor-switch"
+      },
+      "platform": {
+        "id": 20,
+        "name": "NVIDIA Cumulus",
+        "slug": "nvidia-cumulus"
+      },
+      "site": {
+        "id": 2,
+        "name": "DC2",
+        "slug": "dc2"
+      },
+      "primary_ip4": {
+        "id": 1192,
+        "address": "10.100.2.92/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "cumulus-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 193,
+      "name": "dev-dc1-193",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 11,
+        "name": "Access Switch",
+        "slug": "access-switch"
+      },
+      "platform": {
+        "id": 21,
+        "name": "Cisco IOS",
+        "slug": "cisco-ios"
+      },
+      "site": {
+        "id": 1,
+        "name": "DC1",
+        "slug": "dc1"
+      },
+      "primary_ip4": {
+        "id": 1193,
+        "address": "10.100.2.93/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "ios-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 194,
+      "name": "dev-dc2-194",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 12,
+        "name": "Core Switch",
+        "slug": "core-switch"
+      },
+      "platform": {
+        "id": 22,
+        "name": "Cisco IOS-XE",
+        "slug": "cisco-iosxe"
+      },
+      "site": {
+        "id": 2,
+        "name": "DC2",
+        "slug": "dc2"
+      },
+      "primary_ip4": {
+        "id": 1194,
+        "address": "10.100.2.94/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "iosxe-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 195,
+      "name": "dev-dc1-195",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 13,
+        "name": "Leaf Switch",
+        "slug": "leaf-switch"
+      },
+      "platform": {
+        "id": 23,
+        "name": "Cisco Nexus NX-OS",
+        "slug": "cisco-nxos"
+      },
+      "site": {
+        "id": 1,
+        "name": "DC1",
+        "slug": "dc1"
+      },
+      "primary_ip4": {
+        "id": 1195,
+        "address": "10.100.2.95/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "nxos-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 196,
+      "name": "dev-dc2-196",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 14,
+        "name": "Fabric Switch",
+        "slug": "fabric-switch"
+      },
+      "platform": {
+        "id": 24,
+        "name": "Mellanox Onyx",
+        "slug": "mellanox-onyx"
+      },
+      "site": {
+        "id": 2,
+        "name": "DC2",
+        "slug": "dc2"
+      },
+      "primary_ip4": {
+        "id": 1196,
+        "address": "10.100.2.96/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "onyx-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 197,
+      "name": "dev-dc1-197",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 15,
+        "name": "Perimeter Firewall",
+        "slug": "perimeter-firewall"
+      },
+      "platform": {
+        "id": 25,
+        "name": "Cisco ASA",
+        "slug": "cisco-asa"
+      },
+      "site": {
+        "id": 1,
+        "name": "DC1",
+        "slug": "dc1"
+      },
+      "primary_ip4": {
+        "id": 1197,
+        "address": "10.100.2.97/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "asa-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 198,
+      "name": "dev-dc2-198",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 16,
+        "name": "Branch Firewall",
+        "slug": "branch-firewall"
+      },
+      "platform": {
+        "id": 26,
+        "name": "Cisco FTD",
+        "slug": "cisco-ftd"
+      },
+      "site": {
+        "id": 2,
+        "name": "DC2",
+        "slug": "dc2"
+      },
+      "primary_ip4": {
+        "id": 1198,
+        "address": "10.100.2.98/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "ftd-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 199,
+      "name": "dev-dc1-199",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 17,
+        "name": "Border Router",
+        "slug": "border-router"
+      },
+      "platform": {
+        "id": 27,
+        "name": "Cisco IOS",
+        "slug": "cisco-ios"
+      },
+      "site": {
+        "id": 1,
+        "name": "DC1",
+        "slug": "dc1"
+      },
+      "primary_ip4": {
+        "id": 1199,
+        "address": "10.100.2.99/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "ios-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    },
+    {
+      "id": 200,
+      "name": "dev-dc2-200",
+      "status": {
+        "value": "active",
+        "label": "Active"
+      },
+      "role": {
+        "id": 10,
+        "name": "TOR Switch",
+        "slug": "tor-switch"
+      },
+      "platform": {
+        "id": 20,
+        "name": "NVIDIA Cumulus",
+        "slug": "nvidia-cumulus"
+      },
+      "site": {
+        "id": 2,
+        "name": "DC2",
+        "slug": "dc2"
+      },
+      "primary_ip4": {
+        "id": 1200,
+        "address": "10.100.2.100/24"
+      },
+      "custom_fields": {
+        "gai_cred_ref": "cumulus-lab",
+        "gai_enable_ref": null,
+        "gai_backup": true,
+        "gai_port": null,
+        "gai_mgmt_host": null
+      }
+    }
+  ]
+}

@@ -14,5 +14,6 @@ and Docker. They are updated with every release that changes how GAI is installe
 | [07 – Process FCRs automatically from an inbox folder](07-process-fcrs-automatically.md) | Drop FCRs in a folder and let GAI find the right firewalls in NetBox and prepare them on each, every minute, without AI; keep NetBox up to date from every device |
 | [08 – Operate the GAI portal platform](08-operate-the-portal.md) | Check health (`doctor`), manage users & roles, reset MFA, renew/replace TLS certs, run encrypted backups/restore drills, read monitoring alerts, connect Jira Cloud, and check CI gates |
 | [09 – Use the GAI portal](09-use-the-portal.md) | Sign in, read the home dashboard, search the FCR queue, inspect flows and deliverables, watch live runs, upload approved FCRs, check one flow, sync NetBox, use the Time Machine, and download evidence ZIPs |
+| [10 – Add devices in NetBox for backup](10-add-devices-for-backup.md) | Prepare switches, routers, and firewalls in NetBox (custom fields, platform slugs, role mapping, OpenBao credential refs), run `netbox-device-inventory-export.py` (dry run and `--apply`), and fix any "not configured for backup" reason |
 
 Also see [../operations.md](../operations.md) for day-to-day operations, backups and restore.

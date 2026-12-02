@@ -100,6 +100,10 @@ def _netbox_devices_sync_parser() -> argparse.ArgumentParser:
     return _load_script_parser_factory("netbox-devices-sync.py")()
 
 
+def _netbox_device_inventory_export_parser() -> argparse.ArgumentParser:
+    return _load_script_parser_factory("netbox-device-inventory-export.py")()
+
+
 def _asa_fcr_coverage_check_parser() -> argparse.ArgumentParser:
     return _load_script_parser_factory("asa-fcr-coverage-check.py")()
 
@@ -170,6 +174,13 @@ ALLOWED_SCRIPTS: Mapping[str, AllowedScriptSpec] = MappingProxyType(
             retry_safe=True,
             blocked_flags=_NO_HELP_FLAGS,
             path_flags=frozenset({"--inventory"}),
+        ),
+        "netbox-device-inventory-export.py": AllowedScriptSpec(
+            filename="netbox-device-inventory-export.py",
+            parser_factory=_netbox_device_inventory_export_parser,
+            retry_safe=True,
+            blocked_flags=frozenset({"-h", "--help", "--database-url"}),
+            path_flags=frozenset({"--inventory", "--output"}),
         ),
         "asa-fcr-coverage-check.py": AllowedScriptSpec(
             filename="asa-fcr-coverage-check.py",

@@ -65,7 +65,12 @@ class ReadOnlyNetBoxClient:
     def _get_req(self, method: str, path: str, **kw: Any) -> Any:
         if method not in ("GET", "OPTIONS"):
             raise NetBoxError(f"ReadOnlyNetBoxClient forbids HTTP method {method}")
-        url = path if path.startswith("http") else f"{self.url}/api/{path.lstrip('/')}"
+        if path.startswith("http"):
+            url = path
+        elif path.startswith("/api/"):
+            url = f"{self.url}{path}"
+        else:
+            url = f"{self.url}/api/{path.lstrip('/')}"
         try:
             resp = self.session.request(method, url, verify=self.verify, timeout=self.timeout, **kw)
         except requests.RequestException as exc:

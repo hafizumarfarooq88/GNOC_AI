@@ -564,6 +564,58 @@ setup_services() {
 }
 
 # ---------------------------------------------------------------- 6. scheduled FCR jobs
+ensure_netbox_custom_fields() {
+  local nb_url="http://127.0.0.1:${NETBOX_PORT:-8000}" nb_token="" temp_token="" admin_pw="" cred_json=""
+  if cred_json="$(cred_get_json netbox 2>/dev/null)" && [[ -n "$cred_json" ]]; then
+    nb_token="$(jq -r '.data.data.password // empty' <<<"$cred_json" 2>/dev/null || true)"
+  fi
+  if [[ -z "$nb_token" ]]; then
+    admin_pw="$(secret_get NETBOX_ADMIN_PASSWORD 2>/dev/null || true)"
+    if [[ -n "$admin_pw" ]]; then
+      temp_token="$(
+        NETBOX_URL="$nb_url" NB_ADMIN_PW="$admin_pw" "$GAI_VENV/bin/python" - <<'PY' 2>/dev/null || true
+import os, requests
+url = os.environ["NETBOX_URL"].rstrip("/")
+resp = requests.post(
+    f"{url}/api/users/tokens/provision/",
+    json={"username": "admin", "password": os.environ["NB_ADMIN_PW"]},
+    timeout=15,
+)
+if resp.ok:
+    data = resp.json()
+    print(data.get("token") or data.get("key") or "")
+PY
+      )"
+      nb_token="$temp_token"
+    fi
+  fi
+  if [[ -z "$nb_token" ]]; then
+    warn "Could not obtain a NetBox API token yet to ensure custom fields (docs/how-to/10-add-devices-for-backup.md)."
+    return 0
+  fi
+  if PYTHONPATH="$GAI_ROOT" NETBOX_URL="$nb_url" GAI_SECRETS_BACKEND=env \
+       GAI_CRED_NETBOX_USERNAME=api GAI_CRED_NETBOX_PASSWORD="$nb_token" \
+       "$GAI_VENV/bin/python" "$GAI_ROOT/deploy/netbox/ensure_custom_fields.py" >/dev/null; then
+    ok "NetBox device custom fields ensured (gai_cred_ref, gai_enable_ref, gai_backup, gai_port, gai_mgmt_host)"
+  else
+    warn "Could not ensure NetBox custom fields automatically; run deploy/netbox/ensure_custom_fields.py once NetBox is ready."
+  fi
+  if [[ -n "$temp_token" ]]; then
+    NETBOX_URL="$nb_url" NB_TEMP_TOKEN="$temp_token" "$GAI_VENV/bin/python" - <<'PY' >/dev/null 2>&1 || true
+import os, requests
+url = os.environ["NETBOX_URL"].rstrip("/")
+tok = os.environ["NB_TEMP_TOKEN"]
+scheme = "Bearer" if tok.startswith("nbt_") else "Token"
+hdr = {"Authorization": f"{scheme} {tok}", "Accept": "application/json"}
+r = requests.get(f"{url}/api/users/tokens/", headers=hdr, timeout=10)
+if r.ok:
+    for item in r.json().get("results", []):
+        if item.get("key") and item["key"] in tok:
+            requests.delete(f"{url}/api/users/tokens/{item['id']}/", headers=hdr, timeout=10)
+PY
+  fi
+}
+
 setup_automation() {
   log "Setting up the scheduled FCR jobs (inbox every minute, NetBox sync every 30 minutes)"
   local user="${GAI_JOBS_USER:-gai}" req t
@@ -595,6 +647,7 @@ setup_automation() {
     || die "Installing the Python packages failed (internet or proxy access to pypi.org needed)."
   rm -f "$req"
   ok "Python for the scripts in $GAI_VENV"
+  ensure_netbox_custom_fields
 
   # Settings, created once and never overwritten.
   if [[ ! -f "$GAI_JOBS_ETC/devices.toml" ]]; then
