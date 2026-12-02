@@ -28,6 +28,9 @@ tested in the lab, validated in production and signed off before the next one st
 Release 1 = WP-10, WP-11, WP-12, WP-20, WP-21, WP-22. GAI covers switches and routers as well as
 firewalls (Hafiz, 2026-12-02): end-to-end network changes, planned by GAI and applied by an engineer.
 
+**Build order (Hafiz, 2026-12-02):** WP-20 → WP-22 → WP-12 → WP-21. WP-22 reads the device backups
+that WP-20 stores, so WP-20 comes first.
+
 ## The loop for each task
 
 1. Hafiz gives Antigravity the kickoff prompt at the end of the work package, for one task.
