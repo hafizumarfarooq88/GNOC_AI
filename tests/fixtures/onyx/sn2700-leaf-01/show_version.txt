@@ -1,0 +1,12 @@
+Product name:      Onyx
+Product release:   3.10.4206
+Build ID:          #1-dev
+Build date:        2023-06-14 08:15:00
+Target arch:       x86_64
+Target hw:         x86_64
+Built by:          builders@example.com
+Version summary:   X86_64 3.10.4206 2023-06-14 08:15:00 x86_64
+
+Product model:     MSN2700
+Host ID:           sn2700-leaf-01.example.com
+Uptime:            24d 7h 15m 42s

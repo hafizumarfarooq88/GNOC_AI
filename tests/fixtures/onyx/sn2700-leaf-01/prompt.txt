@@ -1,0 +1,1 @@
+sn2700-leaf-01.example.com [mlag-vip-domain: master] #

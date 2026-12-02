@@ -1,0 +1,10 @@
+-------------------------------------------------------------------------------
+Module          Type             Part Number       Serial Number      HW Rev
+-------------------------------------------------------------------------------
+CHASSIS         MSN2700          MSN2700-CB2F      MT0000X00001       A3
+MGMT            MGMT             MSN2700-MGMT      MT0000X00002       A3
+FAN1            FAN              MTEF-FANF-A       MT0000X00003       A1
+FAN2            FAN              MTEF-FANF-A       MT0000X00004       A1
+PS1             PSU              MTEF-PSF-AC-A     MT0000X00005       A2
+PS2             PSU              MTEF-PSF-AC-A     MT0000X00006       A2
+SX              ASIC             N/A               N/A                A0
