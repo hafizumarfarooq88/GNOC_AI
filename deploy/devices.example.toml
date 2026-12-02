@@ -6,12 +6,20 @@
 # GAI reads GAI_CRED_<REF>_USERNAME and GAI_CRED_<REF>_PASSWORD (ref in capitals, - becomes _),
 # e.g. cred_ref = "asa-lab" reads GAI_CRED_ASA_LAB_USERNAME / GAI_CRED_ASA_LAB_PASSWORD.
 #
-# platform: cisco-asa (GAI checks and prepares FCRs on it), or cisco-ftd, cisco-ios, cisco-nxos
-# (listed so FCRs placed on them are reported for an engineer; no GAI scripts for them yet).
+# platform: cisco-asa, cisco-ftd, cisco-ios, cisco-iosxe, cisco-nxos, mellanox-onyx,
+# nvidia-cumulus (or cisco-fmc in NetBox for FMC managers).
+# Devices in this file override NetBox entries for the same host (useful for lab replay devices).
 
 [netbox]
 # url = "http://192.0.2.50:8000"   # default: NETBOX_URL
 token_ref = "netbox"               # GAI_CRED_NETBOX_PASSWORD holds the API token
+
+[role_map]
+# Optional NetBox device-role -> GAI role overrides (target must be one of:
+# perimeter, internal, vpn, switch, router, other).
+# Defaults when not listed here: names containing "switch" -> switch, "router" -> router,
+# "firewall" -> perimeter, anything else -> other.
+# "wan-load-balancer" = "internal"
 
 [[device]]
 host = "192.0.2.10"                # management address GAI logs in to

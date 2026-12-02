@@ -564,6 +564,27 @@ setup_services() {
 }
 
 # ---------------------------------------------------------------- 6. scheduled FCR jobs
+ensure_netbox_custom_fields() {
+  # Adds GAI's device custom fields to NetBox with the API token GAI's jobs already use (credential
+  # "netbox"). It never creates or deletes NetBox tokens (QA WP-20 T2 F2). Without that credential,
+  # or if the token may not create custom fields, it warns; how-to 10 explains the manual step.
+  local nb_url="http://127.0.0.1:${NETBOX_PORT:-8000}" nb_token="" cred_json=""
+  if cred_json="$(cred_get_json netbox 2>/dev/null)" && [[ -n "$cred_json" ]]; then
+    nb_token="$(jq -r '.data.data.password // empty' <<<"$cred_json" 2>/dev/null || true)"
+  fi
+  if [[ -z "$nb_token" ]]; then
+    warn "NetBox custom fields not added yet: no 'netbox' API credential (see docs/how-to/10-add-devices-for-backup.md)."
+    return 0
+  fi
+  if PYTHONPATH="$GAI_ROOT" NETBOX_URL="$nb_url" GAI_SECRETS_BACKEND=env \
+       GAI_CRED_NETBOX_USERNAME=api GAI_CRED_NETBOX_PASSWORD="$nb_token" \
+       "$GAI_VENV/bin/python" "$GAI_ROOT/deploy/netbox/ensure_custom_fields.py" >/dev/null; then
+    ok "NetBox device custom fields ensured (gai_cred_ref, gai_enable_ref, gai_backup, gai_port, gai_mgmt_host)"
+  else
+    warn "Could not add the NetBox custom fields automatically (see docs/how-to/10-add-devices-for-backup.md)."
+  fi
+}
+
 setup_automation() {
   log "Setting up the scheduled FCR jobs (inbox every minute, NetBox sync every 30 minutes)"
   local user="${GAI_JOBS_USER:-gai}" req t
@@ -595,6 +616,7 @@ setup_automation() {
     || die "Installing the Python packages failed (internet or proxy access to pypi.org needed)."
   rm -f "$req"
   ok "Python for the scripts in $GAI_VENV"
+  ensure_netbox_custom_fields
 
   # Settings, created once and never overwritten.
   if [[ ! -f "$GAI_JOBS_ETC/devices.toml" ]]; then
