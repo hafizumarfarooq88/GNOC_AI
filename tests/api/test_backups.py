@@ -10,6 +10,7 @@ import zipfile
 from typing import Any
 
 import httpx
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -763,3 +764,52 @@ def test_backups_schedules_command_sets_diff_and_download_behaviour(tmp_path: pa
         assert len(manifest["files"]) == 1
 
         assert len(audit_spy.records) >= 5
+
+
+def test_audit_job_zip_streams_and_records_a_damaged_file_in_the_manifest(tmp_path: pathlib.Path) -> None:
+    """QA WP-20 T9 F3: files are read while streaming; a SHA mismatch is listed, not fatal."""
+    client, store, _runner, kp, _audit_spy = _build_env(tmp_path)
+    detail = store.jobs[10]
+    first = detail.devices[0]
+    detail.devices.append(first.model_copy(update={"id": first.id + 1000, "version_id": 104}))
+    tok = kp.mint_token(username="bob.senior", roles=[Role.SENIOR.value])
+    with client:
+        resp = client.post("/api/v1/backups/10/download", json={}, headers={"Authorization": f"Bearer {tok}"})
+    assert resp.status_code == 200
+    zf = zipfile.ZipFile(io.BytesIO(resp.content))
+    manifest = json.loads(zf.read("manifest.json"))
+    errors = [f for f in manifest["files"] if "error" in f]
+    ok = [f for f in manifest["files"] if "error" not in f]
+    assert len(errors) == 1 and errors[0]["version_id"] == 104
+    assert len(ok) == 1 and ok[0]["path"] in zf.namelist()
+    assert errors[0]["path"] not in zf.namelist()
+
+
+def test_audit_stored_file_cannot_expand_past_the_cap(monkeypatch: pytest.MonkeyPatch, tmp_path: pathlib.Path) -> None:
+    """QA WP-20 T9 F2: a small gzip that expands past the cap is refused with 413."""
+    import gzip
+
+    from fastapi import HTTPException
+
+    from gai.api.routes import backups as mod
+
+    monkeypatch.setattr(mod, "_MAX_CONFIG_TEXT_BYTES", 1024)
+    root = tmp_path / "configs"
+    (root / "d").mkdir(parents=True)
+    payload = b"a" * 10_000
+    (root / "d" / "big.txt.gz").write_bytes(gzip.compress(payload))
+
+    class _Req:
+        app = None
+
+    with pytest.raises(HTTPException) as exc_info:
+        mod._read_verified_gzip_text_or_raise(
+            _Req(),  # type: ignore[arg-type]
+            principal=None,  # type: ignore[arg-type]
+            configs_root=root,
+            storage_path="d/big.txt.gz",
+            expected_sha256="0" * 64,
+            object_type="config_version",
+            object_id="1",
+        )
+    assert exc_info.value.status_code == 413

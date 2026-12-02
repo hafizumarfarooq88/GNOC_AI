@@ -2761,9 +2761,12 @@ class PostgresReadStore:
             sql.SQL("WHERE ") + sql.SQL(" AND ").join(clauses) if clauses else sql.SQL("")
         )
         with self._conn() as conn:
+            # QA WP-20 T9 F1: capped count, never a whole-table COUNT.
             total_row = conn.execute(
-                sql.SQL("SELECT COUNT(*) FROM gai.backup_jobs bj {w}").format(w=where_sql),
-                params,
+                sql.SQL(
+                    "SELECT COUNT(*) FROM (SELECT 1 FROM gai.backup_jobs bj {w} LIMIT %s) capped"
+                ).format(w=where_sql),
+                [*params, _COUNT_CAP + 1],
             ).fetchone()
             rows = conn.execute(
                 sql.SQL(
@@ -2798,7 +2801,7 @@ class PostgresReadStore:
         ]
         return BackupJobListPage(
             items=items,
-            total=int(total_row[0]) if total_row else 0,
+            total=min(int(total_row[0]), _COUNT_CAP) if total_row else 0,
             limit=safe_limit,
             offset=safe_offset,
         )

@@ -3,13 +3,13 @@ from __future__ import annotations
 
 import asyncio
 import datetime
-import gzip
 import hashlib
 import json
 import os
 import pathlib
 import uuid
 import zipfile
+import zlib
 from typing import Annotated, Any, Literal, Protocol
 
 import anyio.to_thread
@@ -56,6 +56,8 @@ _REQUIRE_SCHEDULE_MANAGE = require(Permission.BACKUP_SCHEDULE_MANAGE)
 _REQUIRE_SHOW_SET_MANAGE = require(Permission.SHOW_SET_MANAGE)
 
 _MAX_CONFIG_READ_BYTES = 20 * 1024 * 1024
+# QA WP-20 T9 F2: a stored file may never expand beyond this when gunzipped.
+_MAX_CONFIG_TEXT_BYTES = 128 * 1024 * 1024
 
 
 class BackupRunnerProtocol(Protocol):
@@ -310,7 +312,13 @@ def _read_verified_gzip_text_or_raise(
             status_code=status.HTTP_413_CONTENT_TOO_LARGE,
             detail="Stored file exceeds maximum download size",
         )
-    text_bytes = gzip.decompress(compressed)
+    decomp = zlib.decompressobj(16 + zlib.MAX_WBITS)
+    text_bytes = decomp.decompress(compressed, _MAX_CONFIG_TEXT_BYTES + 1)
+    if len(text_bytes) > _MAX_CONFIG_TEXT_BYTES or decomp.unconsumed_tail:
+        raise HTTPException(
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            detail="Stored file expands beyond the maximum download size",
+        )
     actual_sha = hashlib.sha256(text_bytes).hexdigest()
     if actual_sha != expected_sha256:
         _write_audit(
@@ -553,79 +561,52 @@ async def download_backup_job_zip(
         )
     job, versions, show_items = loaded
 
-    zip_members: list[dict[str, Any]] = []
     manifest_files: list[dict[str, Any]] = []
     used_names: set[str] = {"manifest.json"}
 
-    def _prepare_zip() -> None:
-        for ver in versions:
-            raw_bytes = _read_verified_gzip_text_or_raise(
-                request,
-                principal=principal,
-                configs_root=configs_root,
-                storage_path=ver.storage_path,
-                expected_sha256=ver.normalised_sha256,
-                object_type="config_version",
-                object_id=str(ver.id),
-            )
-            dev_seg = safe_download_label(ver.device_name, fallback="device")
-            arcname = unique_arcname(f"configs/{dev_seg}/{ver.kind}-{ver.id}.txt", used_names)
-            zip_members.append({"arcname": arcname, "data": raw_bytes})
-            manifest_files.append(
-                {
-                    "path": arcname,
+    # QA WP-20 T9 F3: files are read one at a time while the ZIP streams, never all held in memory.
+    entries: list[dict[str, Any]] = []
+    for ver in versions:
+        dev_seg = safe_download_label(ver.device_name, fallback="device")
+        entries.append(
+            {
+                "arcname": unique_arcname(f"configs/{dev_seg}/{ver.kind}-{ver.id}.txt", used_names),
+                "storage_path": ver.storage_path,
+                "sha256": ver.normalised_sha256,
+                "object_type": "config_version",
+                "object_id": str(ver.id),
+                "manifest": {
                     "type": "config_version",
                     "version_id": ver.id,
                     "device": ver.device_name,
                     "platform": ver.platform,
                     "kind": ver.kind,
                     "sha256": ver.normalised_sha256,
-                    "size": len(raw_bytes),
                     "collected_at": ver.collected_at.isoformat(),
-                }
-            )
-
-        for item in show_items:
-            raw_bytes = _read_verified_gzip_text_or_raise(
-                request,
-                principal=principal,
-                configs_root=configs_root,
-                storage_path=item.storage_path,
-                expected_sha256=item.sha256,
-                object_type="show_output",
-                object_id=str(item.id),
-            )
-            dev_seg = safe_download_label(item.device_name, fallback="device")
-            cmd_seg = safe_download_label(item.command or f"show-{item.id}", fallback=f"show-{item.id}")
-            arcname = unique_arcname(f"outputs/{dev_seg}/{cmd_seg}.txt", used_names)
-            zip_members.append({"arcname": arcname, "data": raw_bytes})
-            manifest_files.append(
-                {
-                    "path": arcname,
+                },
+            }
+        )
+    for item in show_items:
+        dev_seg = safe_download_label(item.device_name, fallback="device")
+        cmd_seg = safe_download_label(item.command or f"show-{item.id}", fallback=f"show-{item.id}")
+        entries.append(
+            {
+                "arcname": unique_arcname(f"outputs/{dev_seg}/{cmd_seg}.txt", used_names),
+                "storage_path": item.storage_path,
+                "sha256": item.sha256,
+                "object_type": "show_output",
+                "object_id": str(item.id),
+                "manifest": {
                     "type": "show_output",
                     "show_output_id": item.id,
                     "device": item.device_name,
                     "platform": item.platform,
                     "command": item.command,
                     "sha256": item.sha256,
-                    "size": len(raw_bytes),
                     "collected_at": item.collected_at.isoformat(),
-                }
-            )
-
-    await anyio.to_thread.run_sync(_prepare_zip)
-
-    manifest_bytes = json.dumps(
-        {
-            "job_id": job.id,
-            "kind": job.kind,
-            "run_id": job.run_id,
-            "generated_at": datetime.datetime.now(datetime.UTC).isoformat(),
-            "files": manifest_files,
-        },
-        indent=2,
-        sort_keys=True,
-    ).encode("utf-8")
+                },
+            }
+        )
 
     await anyio.to_thread.run_sync(
         lambda: write_download_audit(
@@ -634,16 +615,45 @@ async def download_backup_job_zip(
             action="backup_job.downloaded",
             object_type="backup_job",
             object_id=str(job.id),
-            detail={"file_count": len(manifest_files), "run_id": job.run_id},
+            detail={"file_count": len(entries), "run_id": job.run_id},
         )
     )
 
     def _stream_zip() -> Any:
         buf = StreamingZipBuffer()
         with zipfile.ZipFile(buf, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
-            for member in zip_members:
-                zf.writestr(member["arcname"], member["data"])
+            for entry in entries:
+                record = {"path": entry["arcname"], **entry["manifest"]}
+                try:
+                    data = _read_verified_gzip_text_or_raise(
+                        request,
+                        principal=principal,
+                        configs_root=configs_root,
+                        storage_path=entry["storage_path"],
+                        expected_sha256=entry["sha256"],
+                        object_type=entry["object_type"],
+                        object_id=entry["object_id"],
+                    )
+                except HTTPException as exc:
+                    record["error"] = str(exc.detail)
+                    manifest_files.append(record)
+                    continue
+                zf.writestr(entry["arcname"], data)
+                record["size"] = len(data)
+                manifest_files.append(record)
+                del data
                 yield from buf.drain()
+            manifest_bytes = json.dumps(
+                {
+                    "job_id": job.id,
+                    "kind": job.kind,
+                    "run_id": job.run_id,
+                    "generated_at": datetime.datetime.now(datetime.UTC).isoformat(),
+                    "files": manifest_files,
+                },
+                indent=2,
+                sort_keys=True,
+            ).encode("utf-8")
             zf.writestr("manifest.json", manifest_bytes)
             yield from buf.drain()
         yield from buf.drain_all()
