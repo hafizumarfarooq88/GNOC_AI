@@ -205,11 +205,14 @@ def _append_tofu_key(
 ) -> None:
     if not known_hosts.parent.exists():
         known_hosts.parent.mkdir(parents=True, exist_ok=True)
-        os.chmod(known_hosts.parent, 0o700)
+        # QA F1: the worker container and the host jobs run as different users of the jobs group,
+        # so the folder and file are group-shared (public keys are not secret; integrity matters).
+        os.chmod(known_hosts.parent, 0o2770)  # noqa: S103 - group-shared by design (QA F1)
 
-    fd = os.open(known_hosts, os.O_RDWR | os.O_CREAT, 0o600)
+    fd = os.open(known_hosts, os.O_RDWR | os.O_CREAT, 0o660)
     try:
-        os.fchmod(fd, 0o600)
+        if os.fstat(fd).st_uid == os.geteuid():
+            os.fchmod(fd, 0o660)
         fcntl.flock(fd, fcntl.LOCK_EX)
         try:
             host_keys = _load_host_keys(known_hosts)

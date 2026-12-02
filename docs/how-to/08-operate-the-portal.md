@@ -972,7 +972,7 @@ whose key is not yet in `/var/lib/gai-jobs/ssh/known_hosts`:
 
 | Mode | Plain meaning | When to use |
 | --- | --- | --- |
-| `tofu` *(default)* | **Trust On First Use.** The first time GAI connects to a device, it saves the device's public host key in `/var/lib/gai-jobs/ssh/known_hosts` (`0600`) and logs a `WARNING` with the key's `SHA256:...` fingerprint. Every later connection must match that saved key; any change is refused. | Initial lab and production onboarding while devices are being added. |
+| `tofu` *(default)* | **Trust On First Use.** The first time GAI connects to a device, it saves the device's public host key in `/var/lib/gai-jobs/ssh/known_hosts` (`0660`, shared by the GAI jobs group so the worker and the scheduled jobs both read it) and logs a `WARNING` with the key's `SHA256:...` fingerprint. Every later connection must match that saved key; any change is refused. | Initial lab and production onboarding while devices are being added. |
 | `strict` | **Strict verification only.** GAI never adds a new key automatically. If a device's host key is missing or changed, GAI refuses to connect before sending any credentials. | Production operation once every device has been recorded and verified. |
 
 In **both** `tofu` and `strict` modes, if a device's key is already recorded and the server
@@ -1058,7 +1058,7 @@ sudo gaictl ssh-key-forget 192.0.2.11 2222
 
 - **Purpose:** runs `ssh-keygen -R` on `/var/lib/gai-jobs/ssh/known_hosts` for `<host>` (or
   `[<host>]:<port>` when a port other than `22` is given), removes `.old` backup leftovers, and
-  keeps file permissions at `0600`.
+  keeps file permissions at `0660` (owner and the GAI jobs group).
 - **Expected output:** `[ OK ] Removed SSH host key for 192.0.2.10 from /var/lib/gai-jobs/ssh/known_hosts.`
 - **If it fails:** check the exact hostname/IP and port listed in `sudo gaictl ssh-keys`, and
   ensure you ran the command with `sudo` (`Invalid port` means the second argument was not `1..65535`;

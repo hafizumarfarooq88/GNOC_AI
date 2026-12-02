@@ -660,7 +660,8 @@ cmd_ssh_key_forget() {
   [[ $# -ge 1 && $# -le 2 ]] || die "Usage: gaictl ssh-key-forget <host> [port]"
   load_config
   local host="$1" port="${2:-22}" kh target out
-  [[ -n "$host" && ! "$host" =~ [[:space:]] ]] || die "Invalid host: '$host'"
+  # QA F2: a host starting with '-' would be read by ssh-keygen as an option.
+  [[ "$host" =~ ^[A-Za-z0-9][A-Za-z0-9._:-]*$ ]] || die "Invalid host: '$host' (letters, digits, '.', ':', '_', '-' only)"
   if [[ ! "$port" =~ ^[0-9]+$ ]] || (( port < 1 || port > 65535 )); then
     die "Invalid port '$port' (expected 1..65535)."
   fi
@@ -677,7 +678,7 @@ cmd_ssh_key_forget() {
   command -v ssh-keygen >/dev/null 2>&1 || die "ssh-keygen is required (install openssh-client)."
   out="$(ssh-keygen -R "$target" -f "$kh" 2>&1)" || die "Failed to remove SSH host key for $target: $out"
   rm -f "${kh}.old"
-  chmod 600 "$kh"
+  chmod 660 "$kh"
   if grep -q "not found" <<<"$out"; then
     warn "No entry for $target found in $kh."
   else

@@ -193,7 +193,7 @@ def test_verify_host_key_unknown_strict_refuses_and_never_creates_file(
     assert not kh.exists()
 
 
-def test_verify_host_key_unknown_tofu_records_0600_warns_and_matches_next(
+def test_verify_host_key_unknown_tofu_records_0660_warns_and_matches_next(
     tmp_path: pathlib.Path,
     monkeypatch: pytest.MonkeyPatch,
     caplog: pytest.LogCaptureFixture,
@@ -208,8 +208,8 @@ def test_verify_host_key_unknown_tofu_records_0600_warns_and_matches_next(
 
     expected_fp = key_sha256_fingerprint(key)
     assert fp == expected_fp
-    assert (kh_dir.stat().st_mode & 0o777) == 0o700
-    assert (kh.stat().st_mode & 0o777) == 0o600
+    assert (kh_dir.stat().st_mode & 0o7777) == 0o2770
+    assert (kh.stat().st_mode & 0o777) == 0o660
     assert len(kh.read_text(encoding="utf-8").splitlines()) == 1
     assert any(rec.levelno == logging.WARNING and expected_fp in rec.message for rec in caplog.records)
 
@@ -234,7 +234,7 @@ def test_verify_host_key_preserves_existing_2770_jobs_directory_mode(
 
     verify_host_key("192.0.2.41", 22, known_hosts=kh, mode="tofu")
     assert (kh_dir.stat().st_mode & 0o7777) == 0o2770
-    assert (kh.stat().st_mode & 0o777) == 0o600
+    assert (kh.stat().st_mode & 0o777) == 0o660
 
 
 def test_verify_host_key_non_22_port_naming(

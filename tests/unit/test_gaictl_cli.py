@@ -372,7 +372,7 @@ def test_gaictl_ssh_keys_and_forget_roundtrip(tmp_path: pathlib.Path) -> None:
     res_forget_port = _call_fn("cmd_ssh_key_forget 192.0.2.11 2222")
     assert res_forget_port.returncode == 0, res_forget_port.stderr
     assert not pathlib.Path(f"{kh}.old").exists()
-    assert (kh.stat().st_mode & 0o777) == 0o600
+    assert (kh.stat().st_mode & 0o777) == 0o660
     assert "192.0.2.11" not in kh.read_text(encoding="utf-8")
     assert "192.0.2.10" in kh.read_text(encoding="utf-8")
 
@@ -382,6 +382,12 @@ def test_gaictl_ssh_keys_and_forget_roundtrip(tmp_path: pathlib.Path) -> None:
 
     res_bad_port = _call_fn("cmd_ssh_key_forget 192.0.2.10 notaport")
     assert res_bad_port.returncode != 0
+
+    # QA F2: a host that ssh-keygen would read as an option is refused.
+    for bad_host in ("-f/etc/passwd", "-R", "'bad host'"):
+        res_bad_host = _call_fn(f"cmd_ssh_key_forget {bad_host}")
+        assert res_bad_host.returncode != 0
+        assert "Invalid host" in (res_bad_host.stdout + res_bad_host.stderr)
 
     for sub in ("ssh-keys)", "ssh-key-forget)"):
         line = next(ln for ln in gaictl_src.splitlines() if sub in ln)
