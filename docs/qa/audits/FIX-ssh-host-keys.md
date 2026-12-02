@@ -27,3 +27,9 @@
   Public keys are not secret; what matters is that only GAI's group can change them.
 - **F2** `ssh-key-forget` accepts only `[A-Za-z0-9][A-Za-z0-9._:-]*`; tests for `-f/etc/passwd`, `-R` and a
   name with a space.
+
+## CI follow-up
+
+- Trivy failed on the Caddy image: CVE-2026-140044 (HIGH) in busybox 1.37.0-r31, published today, fixed in
+  1.37.0-r32. Not caused by this PR. `deploy/caddy/Dockerfile` now also upgrades `busybox`, `busybox-binsh`
+  and `ssl_client` (same temporary pattern as the OpenSSL fix); remove when a newer Caddy image ships.
