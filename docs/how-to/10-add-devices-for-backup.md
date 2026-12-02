@@ -34,7 +34,11 @@ and **GAI's working device list** in PostgreSQL (`gai.devices` and `gai.managers
 
 When `install.sh` finishes setting up the scheduled jobs directory, it runs
 `deploy/netbox/ensure_custom_fields.py` to add these five custom fields to **DCIM → Devices** in
-NetBox (if they already exist, it leaves them untouched):
+NetBox (if they already exist, it leaves them untouched). It uses the NetBox API token GAI's jobs
+already use (the `netbox` credential in OpenBao) and never creates or deletes NetBox tokens. If that
+credential isn't stored yet, the installer prints
+`[WARN] NetBox custom fields not added yet: no 'netbox' API credential` and carries on; run the
+commands below once the credential is stored.
 
 | Custom field | Type | Purpose | Example |
 | --- | --- | --- | --- |
@@ -288,6 +292,8 @@ reasons in `not_configured_reason`:
 | `invalid_port` | `gai_port` is not an integer between `1` and `65535`. | Set `gai_port` to a valid TCP port (e.g. `22` or `2222`), or leave it blank to use the default. |
 | `backup_disabled` | `gai_backup` is explicitly set to `false` in NetBox. | Intentional if you do not want backups for this device. To enable backups, set `gai_backup` to `true` in NetBox and re-run `--apply`. |
 | `missing_from_netbox` | The device was previously in `gai.devices` (`enabled = true`), but is now missing or inactive (`staged`, `offline`, deleted) in NetBox. GAI sets `enabled = false` without deleting historical backups. | If the device was retired, no action is needed. If it was renamed or deactivated by mistake, set its NetBox status back to `Active` and re-run `--apply`. |
+| `refusing to mark N of M enabled devices missing (limit L)` (the `inventory` line of `--apply`, status `failed`) | One run would switch off more than 20% of the enabled devices (at least 5). That usually means NetBox answered with too few devices (a wrong filter, a NetBox restore, a token that can't see some sites), not that the devices were really retired. Nothing was switched off. | Open NetBox and check that the devices are there and `Active`. Only if they really were all retired, run the same command again with `--allow-mass-disable`. |
+| `no device came from NetBox in this run, so no device was marked missing` (status `skipped`) | You used `--skip-netbox`, or NetBox returned no devices. GAI never switches devices off unless NetBox itself said they are gone. | Nothing to do with `--skip-netbox`. Otherwise check NetBox and the token, then re-run. |
 
 ---
 

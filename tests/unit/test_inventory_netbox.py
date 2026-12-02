@@ -272,22 +272,7 @@ def test_cli_export_json_dry_run_and_apply(
     monkeypatch.setenv("GAI_CRED_NETBOX_PASSWORD", "nb-token-dummy")
 
     out_file = tmp_path / "export.json"
-    proc = subprocess.run(
-        [
-            sys.executable,
-            str(ROOT / "scripts" / "netbox-device-inventory-export.py"),
-            "--output",
-            str(out_file),
-            "--json",
-        ],
-        cwd=ROOT,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-    # Wait: subprocess uses its own process, so responses mock inside pytest doesn't intercept it;
-    # test script main() directly for mocked HTTP and mocked DB, plus --help via subprocess!
-    assert proc.returncode in (0, 1)  # subprocess cannot reach http://netbox.example.com
+    # (QA WP-20 T2: no subprocess run against a real hostname; the export is tested in-process below.)
 
     help_proc = subprocess.run(
         [sys.executable, str(ROOT / "scripts" / "netbox-device-inventory-export.py"), "--help"],
@@ -334,11 +319,31 @@ def test_cli_export_json_dry_run_and_apply(
         devices_upserted=250,
         devices_disabled=0,
         failed_devices=[],
+        mark_missing_refused=None,
+        mark_missing_skipped=None,
     )
     args_apply = mod.make_parser().parse_args(["--apply", "--json"])
     res_apply = mod.main(args_apply)
     assert res_apply.exit_code() == 0
     called_db.assert_called_once()
+    assert called_db.call_args.kwargs["mark_missing"] is True
+    assert called_db.call_args.kwargs["allow_mass_disable"] is False
+
+    # 4. QA F1: --skip-netbox never marks devices missing.
+    called_db.reset_mock()
+    args_skip = mod.make_parser().parse_args(["--apply", "--skip-netbox", "--json"])
+    mod.main(args_skip)
+    if called_db.called:
+        assert called_db.call_args.kwargs["mark_missing"] is False
+
+    # 5. QA F1: a refusal from the database is reported as a failed "inventory" line.
+    _register_three_pages(responses)
+    called_db.reset_mock()
+    called_db.return_value.mark_missing_refused = "refusing to mark 60 of 250 enabled devices missing (limit 50)"
+    res_ref = mod.main(mod.make_parser().parse_args(["--apply", "--json"]))
+    assert res_ref.exit_code() != 0
+    inv = [r for r in res_ref.results if r.device == "inventory"]
+    assert inv and inv[0].status == "failed" and "refusing to mark 60" in (inv[0].error or "")
 
 
 def test_netbox_devices_sync_still_works_for_asa(tmp_path: pathlib.Path) -> None:

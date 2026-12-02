@@ -96,7 +96,8 @@ def main(args: argparse.Namespace) -> InventoryExportRunResult:
             apply_rep = apply_inventory_export(
                 export,
                 database_url=args.database_url,
-                mark_missing=not bool(args.devices),
+                mark_missing=not bool(args.devices) and not args.skip_netbox,
+                allow_mass_disable=args.allow_mass_disable,
                 actor=NAME,
             )
             for item in apply_rep.failed_devices:
@@ -106,6 +107,17 @@ def main(args: argparse.Namespace) -> InventoryExportRunResult:
             return fail(f"Database apply failed: {type(exc).__name__}: {exc}")
 
     results: list[DeviceResult] = []
+    if args.apply and not args.dry_run:
+        if apply_rep.mark_missing_refused:
+            results.append(DeviceResult(device="inventory", status="failed",
+                                        error=apply_rep.mark_missing_refused))
+        elif apply_rep.mark_missing_skipped:
+            results.append(DeviceResult(device="inventory", status="skipped",
+                                        changes=[apply_rep.mark_missing_skipped]))
+        elif apply_rep.devices_disabled:
+            results.append(DeviceResult(device="inventory", status="ok",
+                                        changes=[f"{apply_rep.devices_disabled} device(s) marked missing "
+                                                 "from NetBox (enabled=false, rows kept)"]))
     for mgr in export.managers:
         if mgr.name in apply_errors:
             results.append(DeviceResult(device=mgr.name, status="failed", error=apply_errors[mgr.name]))
@@ -187,6 +199,15 @@ def make_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--database-url",
         help="PostgreSQL connection string for --apply (default GAI_DATABASE_URL)",
+    )
+    parser.add_argument(
+        "--allow-mass-disable",
+        action="store_true",
+        default=False,
+        help=(
+            "With --apply: allow marking more than 20%% of the enabled devices as missing from NetBox "
+            "(only after checking that NetBox really lost them)"
+        ),
     )
     parser.add_argument(
         "--skip-netbox",

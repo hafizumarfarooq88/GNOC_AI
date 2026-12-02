@@ -265,6 +265,8 @@ class InventoryApplyReport(BaseModel):
     devices_upserted: int = 0
     devices_disabled: int = 0
     failed_devices: list[str] = Field(default_factory=list)
+    mark_missing_skipped: str | None = None
+    mark_missing_refused: str | None = None
 
 
 def _validate_target_role(role: str, source: str) -> str:
@@ -714,6 +716,7 @@ def apply_inventory_export(
     *,
     database_url: str | None = None,
     mark_missing: bool = True,
+    allow_mass_disable: bool = False,
     actor: str = "netbox-device-inventory-export",
 ) -> InventoryApplyReport:
     """Upsert managers and devices in PostgreSQL via SECURITY DEFINER worker functions."""
@@ -783,15 +786,35 @@ def apply_inventory_export(
             except (psycopg.Error, InventoryError, ValueError) as exc:
                 report.failed_devices.append(f"{dev.name}: {type(exc).__name__}: {exc}")
 
-        if mark_missing:
+        # QA WP-20 T2 F1: only a real NetBox read may switch devices off. Without NetBox
+        # (--skip-netbox) or with an empty NetBox answer, nothing is marked missing; a read that
+        # would disable more than 20% of the enabled devices is refused by the database.
+        netbox_seen = [d for d in export.devices if d.source != "devices.toml"]
+        if mark_missing and not netbox_seen:
+            report.mark_missing_skipped = (
+                "no device came from NetBox in this run, so no device was marked missing"
+            )
+        elif mark_missing:
             seen_nb_ids = [d.netbox_id for d in export.devices if d.netbox_id is not None]
             seen_names = [d.name for d in export.devices if d.netbox_id is None]
-            row = conn.execute(
-                "SELECT gai.worker_mark_missing_devices(%s::integer[], %s::text[], %s, %s)",
-                (seen_nb_ids, seen_names, MISSING_NETBOX_REASON, applied_at),
-            ).fetchone()
-            if row is not None:
-                report.devices_disabled = int(row[0])
+            try:
+                with conn.transaction():
+                    row = conn.execute(
+                        "SELECT gai.worker_mark_missing_devices("
+                        "%s::integer[], %s::text[], %s, %s, %s::numeric, %s)",
+                        (
+                            seen_nb_ids,
+                            seen_names,
+                            MISSING_NETBOX_REASON,
+                            applied_at,
+                            None if allow_mass_disable else "0.2",
+                            5,
+                        ),
+                    ).fetchone()
+                    if row is not None:
+                        report.devices_disabled = int(row[0])
+            except psycopg.errors.RaiseException as exc:
+                report.mark_missing_refused = str(exc.diag.message_primary or exc)
 
         audit(
             conn,
@@ -803,6 +826,7 @@ def apply_inventory_export(
                 "managers_upserted": report.managers_upserted,
                 "devices_upserted": report.devices_upserted,
                 "devices_disabled": report.devices_disabled,
+                "mark_missing_refused": report.mark_missing_refused,
                 "failed_count": len(report.failed_devices),
                 "total_exported": export.summary.total_devices,
             },

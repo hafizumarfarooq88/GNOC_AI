@@ -281,7 +281,9 @@ CREATE OR REPLACE FUNCTION gai.worker_mark_missing_devices(
   p_seen_netbox_ids integer[] DEFAULT '{}'::integer[],
   p_seen_names text[] DEFAULT '{}'::text[],
   p_reason text DEFAULT 'missing_from_netbox: removed or inactive in NetBox',
-  p_at timestamptz DEFAULT now()
+  p_at timestamptz DEFAULT now(),
+  p_max_fraction numeric DEFAULT 0.2,
+  p_min_allowed integer DEFAULT 5
 ) RETURNS integer
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -289,7 +291,32 @@ SET search_path = pg_catalog, gai
 AS $$
 DECLARE
   v_count integer;
+  v_enabled integer;
+  v_would integer;
+  v_limit integer;
 BEGIN
+  -- Safety (QA WP-20 T2 F1): an empty or failed NetBox read must never switch off the estate.
+  IF COALESCE(cardinality(p_seen_netbox_ids), 0) = 0 AND COALESCE(cardinality(p_seen_names), 0) = 0 THEN
+    RAISE EXCEPTION 'refusing to mark devices missing: the inventory is empty (check NetBox and the filter)';
+  END IF;
+
+  SELECT count(*) INTO v_enabled FROM gai.devices WHERE enabled = true;
+  SELECT count(*) INTO v_would
+    FROM gai.devices
+   WHERE enabled = true
+     AND (
+       (netbox_id IS NOT NULL AND NOT (netbox_id = ANY(COALESCE(p_seen_netbox_ids, '{}'::integer[]))))
+       OR
+       (netbox_id IS NULL AND NOT (name = ANY(COALESCE(p_seen_names, '{}'::text[]))))
+     );
+  IF p_max_fraction IS NOT NULL THEN
+    v_limit := GREATEST(COALESCE(p_min_allowed, 5), ceil(v_enabled * p_max_fraction)::integer);
+    IF v_would > v_limit THEN
+      RAISE EXCEPTION 'refusing to mark % of % enabled devices missing (limit %): check NetBox, then re-run with --allow-mass-disable',
+        v_would, v_enabled, v_limit;
+    END IF;
+  END IF;
+
   UPDATE gai.devices
      SET enabled               = false,
          backup_enabled        = false,
@@ -309,24 +336,24 @@ $$;
 -- Least-privilege grants: gai_worker executes the SECURITY DEFINER helpers; gai_api stays read-only.
 REVOKE ALL ON FUNCTION gai.worker_upsert_manager(text, text, text, text, boolean, integer, text, text, timestamptz, integer, text) FROM PUBLIC;
 REVOKE ALL ON FUNCTION gai.worker_upsert_device(text, text, text, text, integer, text, boolean, text, boolean, text, integer, text, text, bigint, timestamptz) FROM PUBLIC;
-REVOKE ALL ON FUNCTION gai.worker_mark_missing_devices(integer[], text[], text, timestamptz) FROM PUBLIC;
+REVOKE ALL ON FUNCTION gai.worker_mark_missing_devices(integer[], text[], text, timestamptz, numeric, integer) FROM PUBLIC;
 
 GRANT EXECUTE ON FUNCTION gai.worker_upsert_manager(text, text, text, text, boolean, integer, text, text, timestamptz, integer, text) TO gai_worker;
 GRANT EXECUTE ON FUNCTION gai.worker_upsert_device(text, text, text, text, integer, text, boolean, text, boolean, text, integer, text, text, bigint, timestamptz) TO gai_worker;
-GRANT EXECUTE ON FUNCTION gai.worker_mark_missing_devices(integer[], text[], text, timestamptz) TO gai_worker;
+GRANT EXECUTE ON FUNCTION gai.worker_mark_missing_devices(integer[], text[], text, timestamptz, numeric, integer) TO gai_worker;
 """
 
 DOWNGRADE_SQL = r"""
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'gai_worker') THEN
-    REVOKE EXECUTE ON FUNCTION gai.worker_mark_missing_devices(integer[], text[], text, timestamptz) FROM gai_worker;
+    REVOKE EXECUTE ON FUNCTION gai.worker_mark_missing_devices(integer[], text[], text, timestamptz, numeric, integer) FROM gai_worker;
     REVOKE EXECUTE ON FUNCTION gai.worker_upsert_device(text, text, text, text, integer, text, boolean, text, boolean, text, integer, text, text, bigint, timestamptz) FROM gai_worker;
     REVOKE EXECUTE ON FUNCTION gai.worker_upsert_manager(text, text, text, text, boolean, integer, text, text, timestamptz, integer, text) FROM gai_worker;
   END IF;
 END $$;
 
-DROP FUNCTION IF EXISTS gai.worker_mark_missing_devices(integer[], text[], text, timestamptz);
+DROP FUNCTION IF EXISTS gai.worker_mark_missing_devices(integer[], text[], text, timestamptz, numeric, integer);
 DROP FUNCTION IF EXISTS gai.worker_upsert_device(text, text, text, text, integer, text, boolean, text, boolean, text, integer, text, text, bigint, timestamptz);
 DROP FUNCTION IF EXISTS gai.worker_upsert_manager(text, text, text, text, boolean, integer, text, text, timestamptz, integer, text);
 

@@ -565,32 +565,15 @@ setup_services() {
 
 # ---------------------------------------------------------------- 6. scheduled FCR jobs
 ensure_netbox_custom_fields() {
-  local nb_url="http://127.0.0.1:${NETBOX_PORT:-8000}" nb_token="" temp_token="" admin_pw="" cred_json=""
+  # Adds GAI's device custom fields to NetBox with the API token GAI's jobs already use (credential
+  # "netbox"). It never creates or deletes NetBox tokens (QA WP-20 T2 F2). Without that credential,
+  # or if the token may not create custom fields, it warns; how-to 10 explains the manual step.
+  local nb_url="http://127.0.0.1:${NETBOX_PORT:-8000}" nb_token="" cred_json=""
   if cred_json="$(cred_get_json netbox 2>/dev/null)" && [[ -n "$cred_json" ]]; then
     nb_token="$(jq -r '.data.data.password // empty' <<<"$cred_json" 2>/dev/null || true)"
   fi
   if [[ -z "$nb_token" ]]; then
-    admin_pw="$(secret_get NETBOX_ADMIN_PASSWORD 2>/dev/null || true)"
-    if [[ -n "$admin_pw" ]]; then
-      temp_token="$(
-        NETBOX_URL="$nb_url" NB_ADMIN_PW="$admin_pw" "$GAI_VENV/bin/python" - <<'PY' 2>/dev/null || true
-import os, requests
-url = os.environ["NETBOX_URL"].rstrip("/")
-resp = requests.post(
-    f"{url}/api/users/tokens/provision/",
-    json={"username": "admin", "password": os.environ["NB_ADMIN_PW"]},
-    timeout=15,
-)
-if resp.ok:
-    data = resp.json()
-    print(data.get("token") or data.get("key") or "")
-PY
-      )"
-      nb_token="$temp_token"
-    fi
-  fi
-  if [[ -z "$nb_token" ]]; then
-    warn "Could not obtain a NetBox API token yet to ensure custom fields (docs/how-to/10-add-devices-for-backup.md)."
+    warn "NetBox custom fields not added yet: no 'netbox' API credential (see docs/how-to/10-add-devices-for-backup.md)."
     return 0
   fi
   if PYTHONPATH="$GAI_ROOT" NETBOX_URL="$nb_url" GAI_SECRETS_BACKEND=env \
@@ -598,21 +581,7 @@ PY
        "$GAI_VENV/bin/python" "$GAI_ROOT/deploy/netbox/ensure_custom_fields.py" >/dev/null; then
     ok "NetBox device custom fields ensured (gai_cred_ref, gai_enable_ref, gai_backup, gai_port, gai_mgmt_host)"
   else
-    warn "Could not ensure NetBox custom fields automatically; run deploy/netbox/ensure_custom_fields.py once NetBox is ready."
-  fi
-  if [[ -n "$temp_token" ]]; then
-    NETBOX_URL="$nb_url" NB_TEMP_TOKEN="$temp_token" "$GAI_VENV/bin/python" - <<'PY' >/dev/null 2>&1 || true
-import os, requests
-url = os.environ["NETBOX_URL"].rstrip("/")
-tok = os.environ["NB_TEMP_TOKEN"]
-scheme = "Bearer" if tok.startswith("nbt_") else "Token"
-hdr = {"Authorization": f"{scheme} {tok}", "Accept": "application/json"}
-r = requests.get(f"{url}/api/users/tokens/", headers=hdr, timeout=10)
-if r.ok:
-    for item in r.json().get("results", []):
-        if item.get("key") and item["key"] in tok:
-            requests.delete(f"{url}/api/users/tokens/{item['id']}/", headers=hdr, timeout=10)
-PY
+    warn "Could not add the NetBox custom fields automatically (see docs/how-to/10-add-devices-for-backup.md)."
   fi
 }
 

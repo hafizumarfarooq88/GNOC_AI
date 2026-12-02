@@ -355,3 +355,49 @@ def test_role_isolation_and_cred_ref_validation(db: psycopg.Connection[tuple[Any
                     "'DC1', true, 'cisco-ios', false, 'bad', 22, 'Secret Password!', NULL, NULL, now())"
                 )
             wconn.rollback()
+
+
+def test_mark_missing_refuses_empty_inventory_and_mass_disable(
+    db: psycopg.Connection[tuple[Any, ...]],
+) -> None:
+    """QA WP-20 T2 F1: an empty or short NetBox answer must never switch the estate off."""
+    with _clean_rows(db):
+        with psycopg.connect(_role_url("gai_worker", _GAI_WORKER_TEST_PW)) as wconn:
+            for i in range(10):
+                wconn.execute(
+                    "SELECT gai.worker_upsert_device(%s, 'ios', 'switch', %s, %s)",
+                    (f"sw-{i:02d}", f"192.0.2.{50 + i}", 500 + i),
+                )
+            wconn.commit()
+
+            with pytest.raises(errors.RaiseException, match="inventory is empty"):
+                wconn.execute(
+                    "SELECT gai.worker_mark_missing_devices(%s::integer[], %s::text[], %s, now())",
+                    ([], [], "missing_from_netbox: removed or inactive in NetBox"),
+                )
+            wconn.rollback()
+
+            # 6 of 10 missing > limit max(5, ceil(10 * 0.2)) = 5: refused, nothing changes.
+            with pytest.raises(errors.RaiseException, match="refusing to mark 6 of 10"):
+                wconn.execute(
+                    "SELECT gai.worker_mark_missing_devices(%s::integer[], %s::text[], %s, now())",
+                    ([500, 501, 502, 503], [], "missing_from_netbox: removed or inactive in NetBox"),
+                )
+            wconn.rollback()
+            assert db.execute("SELECT count(*) FROM gai.devices WHERE enabled").fetchone()[0] == 10
+
+            # 5 of 10 is within the limit.
+            n = wconn.execute(
+                "SELECT gai.worker_mark_missing_devices(%s::integer[], %s::text[], %s, now())",
+                ([500, 501, 502, 503, 504], [], "missing_from_netbox: removed or inactive in NetBox"),
+            ).fetchone()[0]
+            assert n == 5
+            wconn.rollback()
+
+            # --allow-mass-disable passes a NULL fraction: no limit.
+            n = wconn.execute(
+                "SELECT gai.worker_mark_missing_devices(%s::integer[], %s::text[], %s, now(), NULL, 5)",
+                ([500], [], "missing_from_netbox: removed or inactive in NetBox"),
+            ).fetchone()[0]
+            assert n == 9
+            wconn.rollback()
