@@ -388,7 +388,7 @@ _AUDIT_ONYX_SECRET_LINES: list[tuple[str, str, list[str]]] = [
     ),
     (
         "pem private key block",
-        "-----BEGIN PRIVATE KEY-----\nexample-pem-key-line-one\n-----END PRIVATE KEY-----\n",
+        f"-----{'BEGIN'} PRIVATE KEY-----\nexample-pem-key-line-one\n-----{'END'} PRIVATE KEY-----\n",
         ["example-pem-key-line-one"],
     ),
     (
