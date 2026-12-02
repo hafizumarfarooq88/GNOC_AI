@@ -14,6 +14,7 @@ from gai.drivers.base import (
     UnsupportedPlatformError,
 )
 from gai.drivers.ios import IosDriver, IosXeDriver
+from gai.drivers.nxos import NxosDriver
 from gai.drivers.readonly import PAGING_COMMANDS
 from gai.drivers.replay import ReplayDriver
 from gai.drivers.ssh import BaseSshDriver
@@ -62,7 +63,7 @@ def ensure_builtin_drivers_registered() -> None:
     global _INITIALIZED
     if _INITIALIZED:
         return
-    for plat, cls in (("ios", IosDriver), ("iosxe", IosXeDriver)):
+    for plat, cls in (("ios", IosDriver), ("iosxe", IosXeDriver), ("nxos", NxosDriver)):
         register_driver(
             DriverRegistration(
                 platform=plat,
@@ -73,7 +74,7 @@ def ensure_builtin_drivers_registered() -> None:
                 paging_commands=PAGING_COMMANDS[plat],
             )
         )
-    for plat in ("nxos", "ftd", "onyx"):
+    for plat in ("ftd", "onyx"):
         register_driver(
             DriverRegistration(
                 platform=plat,

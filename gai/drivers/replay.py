@@ -51,7 +51,7 @@ class ReplayDriver:
         self._lock_wait_s = lock_wait_s
         self._lock_cm: AbstractContextManager[int] | None = None
         self._connected = False
-        if self.platform in ("ios", "iosxe"):
+        if self.platform in ("ios", "iosxe", "nxos"):
             self.capabilities = frozenset({"show", "backup"})
             self.pending_capabilities = frozenset()
 
@@ -145,15 +145,23 @@ class ReplayDriver:
             expected_platform=self.platform,
         )
 
+    def _read_prompt(self) -> str:
+        if self._prompt:
+            return self._prompt
+        prompt_file = self.directory / "prompt.txt"
+        if prompt_file.is_file():
+            return prompt_file.read_text(encoding="utf-8")
+        return ""
+
     def backup(self) -> list[ConfigArtifact]:
         if self.platform in ("ios", "iosxe"):
             from gai.drivers.ios import collect_ios_backup
 
-            prompt = self._prompt
-            prompt_file = self.directory / "prompt.txt"
-            if not prompt and prompt_file.is_file():
-                prompt = prompt_file.read_text(encoding="utf-8")
-            return collect_ios_backup(self, prompt=prompt)
+            return collect_ios_backup(self, prompt=self._read_prompt())
+        if self.platform == "nxos":
+            from gai.drivers.nxos import collect_nxos_backup
+
+            return collect_nxos_backup(self, prompt=self._read_prompt())
         raise NotImplementedError(
             f"backup() for platform {self.platform!r} is implemented in WP-20 T4-T7"
         )
