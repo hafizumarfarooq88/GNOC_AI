@@ -65,19 +65,34 @@ class AsaSession:
     def __enter__(self) -> AsaSession:
         import netmiko  # imported here so offline (replay) use doesn't need an SSH stack
 
-        params: dict[str, Any] = {
-            "device_type": "cisco_asa",
-            "host": self.host,
-            "port": self._port,
-            "username": self._credential.username,
-            "password": self._credential.password,
-            "timeout": self._timeout,
-            "conn_timeout": self._timeout,
-            "fast_cli": False,
-        }
-        if self._enable is not None:
-            params["secret"] = self._enable.password
+        from gai.sshkeys import get_ssh_host_key_mode, get_ssh_known_hosts, verify_host_key
+
         try:
+            known_hosts = get_ssh_known_hosts()
+            mode = get_ssh_host_key_mode()
+            verify_host_key(
+                self.host,
+                self._port,
+                known_hosts=known_hosts,
+                mode=mode,
+                timeout=self._timeout,
+            )
+            params: dict[str, Any] = {
+                "device_type": "cisco_asa",
+                "host": self.host,
+                "port": self._port,
+                "username": self._credential.username,
+                "password": self._credential.password,
+                "timeout": self._timeout,
+                "conn_timeout": self._timeout,
+                "fast_cli": False,
+                "ssh_strict": True,
+                "system_host_keys": False,
+                "alt_host_keys": True,
+                "alt_key_file": str(known_hosts),
+            }
+            if self._enable is not None:
+                params["secret"] = self._enable.password
             self._conn = netmiko.ConnectHandler(**params)
             if self._enable is not None:
                 self._conn.enable()

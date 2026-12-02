@@ -83,6 +83,8 @@ portal_env_defaults() {
   GAI_BACKUP_DIR="${GAI_BACKUP_DIR:-/var/lib/gai/backups}"
   GAI_BACKUP_RETENTION_DAYS="${GAI_BACKUP_RETENTION_DAYS:-14}"
   GAI_BACKUP_AGE_RECIPIENT="${GAI_BACKUP_AGE_RECIPIENT:-}"
+  GAI_SSH_HOST_KEY_MODE="${GAI_SSH_HOST_KEY_MODE:-tofu}"
+  GAI_SSH_KNOWN_HOSTS="${GAI_SSH_KNOWN_HOSTS:-/var/lib/gai-jobs/ssh/known_hosts}"
 }
 
 c_red=$'\e[31m'; c_grn=$'\e[32m'; c_ylw=$'\e[33m'; c_off=$'\e[0m'
@@ -281,6 +283,8 @@ compose() {
       echo "GAI_ACME_CA=${GAI_ACME_CA}"
       echo "GAI_BACKUP_DIR=${GAI_BACKUP_DIR}"
       echo "GAI_JOBS_GID=${GAI_JOBS_GID:-1000}"
+      echo "GAI_SSH_HOST_KEY_MODE=${GAI_SSH_HOST_KEY_MODE}"
+      echo "GAI_SSH_KNOWN_HOSTS=${GAI_SSH_KNOWN_HOSTS}"
       echo "BATFISH_HEAP=${BATFISH_HEAP:-6g}"
       local s
       for s in "${GAI_SECRETS[@]}"; do
@@ -502,6 +506,7 @@ render_stack_env() {
   render_pgbackrest_conf
   install -d -m 755 "$GAI_JOBS/metrics" 2>/dev/null || true
   install -d -m 2770 "$GAI_JOBS/uploads" 2>/dev/null || mkdir -p "$GAI_JOBS/uploads"
+  install -d -m 2770 "$GAI_JOBS/ssh" 2>/dev/null || mkdir -p "$GAI_JOBS/ssh"
   local jobs_gid="1000"
   jobs_gid="$(getent group "${GAI_JOBS_GROUP:-gai}" | cut -d: -f3 2>/dev/null || true)"
   [[ -n "$jobs_gid" ]] || jobs_gid="1000"
@@ -532,6 +537,8 @@ render_stack_env() {
     echo "GAI_JIRA_CA_BUNDLE=${GAI_JIRA_CA_BUNDLE:-}"
     echo "GAI_BACKUP_DIR=${GAI_BACKUP_DIR}"
     echo "GAI_JOBS_GID=${jobs_gid}"
+    echo "GAI_SSH_HOST_KEY_MODE=${GAI_SSH_HOST_KEY_MODE}"
+    echo "GAI_SSH_KNOWN_HOSTS=${GAI_SSH_KNOWN_HOSTS}"
     echo "BATFISH_HEAP=${BATFISH_HEAP:-6g}"
     local name val
     for name in "${GAI_SECRETS[@]}"; do

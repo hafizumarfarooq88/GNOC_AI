@@ -237,6 +237,8 @@ Every setting in `gai.env` (defaults match `gai.env.example` and `deploy/lib.sh`
 | `BATFISH_HEAP` | `6g` | Java heap size for Batfish (`6g` for 32 GB RAM, lower to `3g` on a 16 GB lab VM) |
 | `GAI_REACH_CHECK` | `"10.0.0.10:443 10.0.0.20:22"` | Space-separated `host:port` list test-connected during preflight (warnings only); set to your real lab FMC/ASA management ports |
 | `GAI_JOBS_USER` | `gai` | Linux user running the scheduled FCR timers; keep `gai` under `/opt/gai`, or set your username if cloned in a home directory |
+| `GAI_SSH_HOST_KEY_MODE` | `tofu` | Device SSH host-key check mode (`tofu` records the first key seen and refuses changes; `strict` refuses unknown or changed keys — recommended for production once devices are recorded; see [08 – Operate the GAI portal platform](08-operate-the-portal.md#part-r-device-ssh-host-keys)) |
+| `GAI_SSH_KNOWN_HOSTS` | `/var/lib/gai-jobs/ssh/known_hosts` | OpenSSH `known_hosts` file storing verified device SSH host keys (`$GAI_JOBS/ssh` is mounted read-write into `worker`) |
 
 #### Certificate setup per `GAI_TLS_MODE`
 

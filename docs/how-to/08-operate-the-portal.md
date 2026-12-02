@@ -956,3 +956,119 @@ scripts/fmc-system-backup-check.py --fmc fmc-dc1 --output /tmp/fmc-backup-check.
 | `stale` | Newest backup exists on SFTP storage, but its age in hours exceeds `_MAX_AGE_H` (triggers `GaiFmcBackupStale` after 30 minutes). | Sign in to the FMC web UI (**System -> Tools -> Backup/Restore** / **Scheduler**), check why the scheduled FMC backup missed or failed, and verify the FMC can still push to the SFTP server. |
 | `missing` | SFTP directory `_PATH` is reachable, but contains no `*.tar` or `*.tar.gz` file (triggers `GaiFmcBackupStale` after 30 minutes). | Verify `GAI_FMC_BACKUP_<FMCREF>_PATH` matches the directory configured in the FMC backup profile, and confirm at least one scheduled backup has run on the FMC. |
 | `failed` | GAI could not complete the check (missing or mismatched host key in `/etc/gai/known_hosts`, wrong credentials, unreachable SFTP host, archive exceeds `GAI_FMC_BACKUP_MAX_GB`, insufficient free disk space, or `age` encryption failure). | Read `"error"` in the JSON output: add/re-verify the host key (**Q2**), check the OpenBao credential (`sudo gaictl cred-put <cred_ref>`), check free disk space (`df -h /var/lib/gai/backups/fmc`), or raise `GAI_FMC_BACKUP_MAX_GB` if legitimate FMC backups exceed 20 GiB. |
+
+---
+
+## Part R: Device SSH host keys
+
+Before GAI sends any device username or password over SSH, it checks the device's SSH host key
+against `/var/lib/gai-jobs/ssh/known_hosts` (and passes Netmiko `ssh_strict=True` against that
+same file) so a spoofed management IP can never collect GAI's device credentials.
+
+### R1. What `tofu` and `strict` mean
+
+`GAI_SSH_HOST_KEY_MODE` in `/etc/gai/gai.env` controls what happens when GAI connects to a device
+whose key is not yet in `/var/lib/gai-jobs/ssh/known_hosts`:
+
+| Mode | Plain meaning | When to use |
+| --- | --- | --- |
+| `tofu` *(default)* | **Trust On First Use.** The first time GAI connects to a device, it saves the device's public host key in `/var/lib/gai-jobs/ssh/known_hosts` (`0600`) and logs a `WARNING` with the key's `SHA256:...` fingerprint. Every later connection must match that saved key; any change is refused. | Initial lab and production onboarding while devices are being added. |
+| `strict` | **Strict verification only.** GAI never adds a new key automatically. If a device's host key is missing or changed, GAI refuses to connect before sending any credentials. | Production operation once every device has been recorded and verified. |
+
+In **both** `tofu` and `strict` modes, if a device's key is already recorded and the server
+presents a different key (even of a different key type), GAI immediately refuses to connect.
+
+### R2. List recorded keys and compare with the device console
+
+1. List all recorded device SSH host keys and their `SHA256:...` fingerprints on the GAI VM:
+
+```bash
+sudo gaictl ssh-keys
+```
+
+- **Purpose:** runs `ssh-keygen -l -f` on `/var/lib/gai-jobs/ssh/known_hosts` (no secrets are
+  stored or printed) and displays one line per recorded device (`<bits> SHA256:<fingerprint> <host> (<type>)`).
+- **Expected output:**
+  ```text
+  2048 SHA256:9xExampleFingerprintValueForDisplayOnly012345 192.0.2.10 (RSA)
+  256 SHA256:AnotherExampleFingerprintValueForDisplay6789 [192.0.2.11]:2222 (ECDSA)
+  ```
+  (If no device SSH connection has happened yet, it prints `No SSH host keys recorded yet (/var/lib/gai-jobs/ssh/known_hosts).`)
+- **If it fails:** check that `openssh-client` (`ssh-keygen`) is installed and `/etc/gai/gai.env` exists (`sudo ls -la /var/lib/gai-jobs/ssh`).
+
+2. Compare the recorded fingerprint out of band against the device's own console (logged in over
+   out-of-band console or a trusted jump host, not via GAI):
+   - **Cisco ASA / IOS / IOS-XE:** run `show crypto key mypubkey rsa` on the device console and
+     verify the RSA public key / fingerprint matches the key GAI recorded. (If an older ASA or IOS
+     displays an MD5 fingerprint instead of SHA256, you can also view MD5 hashes on the GAI VM with
+     `sudo ssh-keygen -l -E md5 -f /var/lib/gai-jobs/ssh/known_hosts`.)
+   - **Cisco NX-OS:** run `show ssh key` on the switch console and verify the host key fingerprint
+     matches `sudo gaictl ssh-keys`.
+
+### R3. Switch to `strict` mode for production
+
+Once every device shows up in `sudo gaictl ssh-keys` and its fingerprint matches the device console:
+
+1. Edit `/etc/gai/gai.env` and change `GAI_SSH_HOST_KEY_MODE`:
+
+```ini
+GAI_SSH_HOST_KEY_MODE=strict
+```
+
+*(If scheduled host systemd timers run separately using `/etc/gai-jobs/jobs.env`, add `GAI_SSH_HOST_KEY_MODE=strict` there as well.)*
+
+2. Apply the updated setting to the worker container:
+
+```bash
+sudo ./install.sh --upgrade
+```
+
+- **Purpose:** re-renders `/run/gai/stack.env` and restarts `worker` with `GAI_SSH_HOST_KEY_MODE=strict`.
+- **Expected output:** ends with `[ OK ] All checks passed` and `[ OK ] Upgrade complete`.
+- **If it fails:** check `/var/log/gai/install-*.log` or run `sudo gaictl doctor`. If a newly added
+  device later fails with `UnknownHostKeyError`, verify its fingerprint on the device console, onboard
+  it in `tofu` mode (or add its OpenSSH public key line to `/var/lib/gai-jobs/ssh/known_hosts`), then
+  switch back to `strict`.
+
+### R4. What "host key changed" means and steps after a device replacement
+
+If a device fails with `HostKeyChangedError` (`SSH host key changed for <host>:<port> ...`), it means
+the IP/hostname answered SSH with a **different** host key than the one saved in
+`/var/lib/gai-jobs/ssh/known_hosts`. GAI stopped before sending any username or password.
+
+This happens for only two reasons:
+- **Unexpected (possible spoofing or IP conflict):** another host or attacker is answering on that
+  management IP. **Do not remove the old key** — escalate to NOC / Security first.
+- **Planned (hardware replacement, RMA, rebuild, or `crypto key generate`):** the device was
+  replaced or re-keyed on purpose.
+
+When a device was genuinely replaced or re-keyed:
+
+1. **Verify the new fingerprint first:** read the new `SHA256:...` fingerprint printed in GAI's
+   `HostKeyChangedError` message and confirm it matches the replacement device's console
+   (`show crypto key mypubkey rsa` on ASA/IOS, `show ssh key` on NX-OS).
+2. **Remove the old host key from `/var/lib/gai-jobs/ssh/known_hosts`:**
+
+```bash
+# Default SSH port 22:
+sudo gaictl ssh-key-forget 192.0.2.10
+# Custom SSH port (for example 2222):
+sudo gaictl ssh-key-forget 192.0.2.11 2222
+```
+
+- **Purpose:** runs `ssh-keygen -R` on `/var/lib/gai-jobs/ssh/known_hosts` for `<host>` (or
+  `[<host>]:<port>` when a port other than `22` is given), removes `.old` backup leftovers, and
+  keeps file permissions at `0600`.
+- **Expected output:** `[ OK ] Removed SSH host key for 192.0.2.10 from /var/lib/gai-jobs/ssh/known_hosts.`
+- **If it fails:** check the exact hostname/IP and port listed in `sudo gaictl ssh-keys`, and
+  ensure you ran the command with `sudo` (`Invalid port` means the second argument was not `1..65535`;
+  `[WARN] No entry for ... found` means that host/port was not in `known_hosts`).
+
+3. **Record and verify the replacement key:**
+   - In `tofu` mode, the next sync/check records the replacement key and logs a `WARNING` with its
+     `SHA256:...` fingerprint. Run `sudo gaictl ssh-keys` to confirm it matches the device console.
+   - In `strict` mode, temporarily set `GAI_SSH_HOST_KEY_MODE=tofu` in `/etc/gai/gai.env` (and run
+     `sudo ./install.sh --upgrade`), run one check so the verified replacement key is recorded,
+     confirm it with `sudo gaictl ssh-keys`, then set `GAI_SSH_HOST_KEY_MODE=strict` and run
+     `sudo ./install.sh --upgrade` again.
+
