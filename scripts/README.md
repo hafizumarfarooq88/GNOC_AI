@@ -10,3 +10,5 @@ The full index, with the order to run them in, is in [docs/scripts/README.md](..
 
 - `ios-config-backup.py`: read-only IOS / IOS-XE configuration and state backup (`show running-config`, `show startup-config`, `show version`, `show inventory`) with secret masking before disk write.
 - `ios-show-commands-run.py`: read-only IOS / IOS-XE show-command runner accepting commands only from `--command-set` or `--command` validated via `gai.drivers.readonly.check()`.
+- `nxos-config-backup.py`: read-only Cisco Nexus (NX-OS) configuration and state backup (`show running-config`, `show startup-config`, `show version`, `show inventory`; one device per VDC) with secret masking before disk write.
+- `nxos-show-commands-run.py`: read-only Cisco Nexus (NX-OS) show-command runner accepting commands only from `--command-set` or `--command` validated via `gai.drivers.readonly.check()`.

@@ -1,0 +1,8 @@
+NAME: "Chassis",  DESCR: "Nexus9000 C93108TC-FX Chassis"
+PID: N9K-C93108TC-FX     ,  VID: V02 ,  SN: REDACTED
+
+NAME: "Slot 1",  DESCR: "48x10G-T + 6x40/100G Ethernet Module"
+PID: N9K-C93108TC-FX     ,  VID: V02 ,  SN: REDACTED
+
+NAME: "Power Supply 1",  DESCR: "Nexus9000 500W AC PS, Port-side Exhaust"
+PID: NXA-PAC-500W-PE     ,  VID: V01 ,  SN: REDACTED

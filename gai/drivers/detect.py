@@ -20,7 +20,9 @@ _FTD_MODEL_RE = re.compile(r"(?im)^\s*Model\s*:\s*(.+?)\s+Version\b")
 _ASA_VER_RE = re.compile(r"(?im)Adaptive Security Appliance Software Version\s+([^\s,]+)")
 _ASA_MODEL_RE = re.compile(r"(?im)^\s*(?:Model Id|Hardware):\s*([^,\n]+)")
 _NXOS_VER_RE = re.compile(r"(?im)(?:NXOS:\s*version|system:\s*version)\s+([^\s,\[]+)")
-_NXOS_MODEL_RE = re.compile(r"(?im)^\s*cisco\s+(Nexus[^\n]+?)(?:\s+Chassis)?\s*$")
+_NXOS_MODEL_RE = re.compile(
+    r"(?im)^\s*cisco\s+(?!Nexus\s+Operating\s+System\b)(Nexus[^\n]+?)(?:\s+Chassis)?\s*$"
+)
 _IOSXE_VER_RE = re.compile(r"(?im)IOS[- ]XE Software,.*?\bVersion\s+([0-9][^\s,]+)")
 _IOS_VER_RE = re.compile(r"(?im)\bVersion\s+([0-9][^\s,]+)")
 _IOS_MODEL_RE = re.compile(

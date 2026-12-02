@@ -40,6 +40,13 @@ from gai.drivers.ios import (
     normalise_ios_output,
     normalise_ios_version,
 )
+from gai.drivers.nxos import (
+    NxosDriver,
+    mask_nxos_secrets,
+    normalise_nxos_config,
+    normalise_nxos_output,
+    normalise_nxos_version,
+)
 from gai.drivers.readonly import (
     ALL_PAGING_COMMANDS,
     PAGING_COMMANDS,
@@ -84,6 +91,7 @@ __all__ = [
     "IosDriver",
     "IosXeDriver",
     "NetmikoTransport",
+    "NxosDriver",
     "OsInfo",
     "PlatformId",
     "PlatformMismatchError",
@@ -100,9 +108,13 @@ __all__ = [
     "list_platforms",
     "list_registrations",
     "mask_ios_secrets",
+    "mask_nxos_secrets",
     "normalise_ios_config",
     "normalise_ios_output",
     "normalise_ios_version",
+    "normalise_nxos_config",
+    "normalise_nxos_output",
+    "normalise_nxos_version",
     "register_driver",
     "unregister_driver",
     "unsupported_reason",
