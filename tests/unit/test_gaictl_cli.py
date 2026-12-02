@@ -14,7 +14,7 @@ LIB_SH = ROOT / "deploy" / "lib.sh"
 
 def test_gaictl_help_lists_portal_services_and_user_ldap_commands() -> None:
     res = subprocess.run(["bash", str(GAICTL), "--help"], capture_output=True, text=True, check=True)
-    for cmd in ("user-add", "user-list", "user-disable", "user-reset", "ldap-test"):
+    for cmd in ("user-add", "user-list", "user-disable", "user-reset", "ldap-test", "ssh-keys", "ssh-key-forget"):
         assert cmd in res.stdout
 
     gaictl_text = GAICTL.read_text(encoding="utf-8")
@@ -311,4 +311,80 @@ def test_caddy_only_restore_does_not_touch_openbao() -> None:
     text = (ROOT / "docs/how-to/08-operate-the-portal.md").read_text(encoding="utf-8")
     section = text.split("### F2.", 1)[1].split("\n### ", 1)[0]
     assert "gai_openbao-data" not in section, "F2 restores only Caddy; OpenBao needs the full procedure"
+
+
+def test_gaictl_ssh_keys_and_forget_roundtrip(tmp_path: pathlib.Path) -> None:
+    """gaictl ssh-keys lists SHA256 fingerprints and ssh-key-forget removes host / [host]:port entries."""
+    import paramiko
+
+    etc_dir = tmp_path / "etc"
+    etc_dir.mkdir()
+    kh = tmp_path / "ssh" / "known_hosts"
+    kh.parent.mkdir(mode=0o770)
+    (etc_dir / "gai.env").write_text(
+        f"GAI_DOMAIN=gai.internal\nGAI_SSH_KNOWN_HOSTS={kh}\n",
+        encoding="utf-8",
+    )
+
+    gaictl_src = GAICTL.read_text(encoding="utf-8")
+    assert "cmd_ssh_keys" in gaictl_src
+    assert "cmd_ssh_key_forget" in gaictl_src
+
+    header_and_fns = gaictl_src.split("\n[[ $# -ge 1 ]]", 1)[0]
+    fn_only = "\n".join(
+        line
+        for line in header_and_fns.splitlines()
+        if not line.startswith(". ") and not line.startswith("#!/") and not line.startswith("set -")
+    )
+
+    def _call_fn(call_expr: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [
+                "bash",
+                "-c",
+                f'set -Eeuo pipefail; source "{LIB_SH}"; GAI_ETC="{etc_dir}"; GAI_JOBS="{tmp_path}"; {fn_only}\n{call_expr}',
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    res_missing = _call_fn("cmd_ssh_keys")
+    assert res_missing.returncode == 0, res_missing.stderr
+    assert "No SSH host keys" in res_missing.stdout
+
+    k1 = paramiko.ECDSAKey.generate()
+    k2 = paramiko.ECDSAKey.generate()
+    kh.write_text(
+        f"192.0.2.10 {k1.get_name()} {k1.get_base64()}\n"
+        f"[192.0.2.11]:2222 {k2.get_name()} {k2.get_base64()}\n",
+        encoding="utf-8",
+    )
+    os.chmod(kh, 0o600)
+
+    res_list = _call_fn("cmd_ssh_keys")
+    assert res_list.returncode == 0, res_list.stderr
+    assert "192.0.2.10" in res_list.stdout
+    assert "[192.0.2.11]:2222" in res_list.stdout
+    assert k1.fingerprint in res_list.stdout
+    assert k2.fingerprint in res_list.stdout
+
+    res_forget_port = _call_fn("cmd_ssh_key_forget 192.0.2.11 2222")
+    assert res_forget_port.returncode == 0, res_forget_port.stderr
+    assert not pathlib.Path(f"{kh}.old").exists()
+    assert (kh.stat().st_mode & 0o777) == 0o600
+    assert "192.0.2.11" not in kh.read_text(encoding="utf-8")
+    assert "192.0.2.10" in kh.read_text(encoding="utf-8")
+
+    res_forget_22 = _call_fn("cmd_ssh_key_forget 192.0.2.10")
+    assert res_forget_22.returncode == 0, res_forget_22.stderr
+    assert "192.0.2.10" not in kh.read_text(encoding="utf-8")
+
+    res_bad_port = _call_fn("cmd_ssh_key_forget 192.0.2.10 notaport")
+    assert res_bad_port.returncode != 0
+
+    for sub in ("ssh-keys)", "ssh-key-forget)"):
+        line = next(ln for ln in gaictl_src.splitlines() if sub in ln)
+        assert "require_root" in line
+
 

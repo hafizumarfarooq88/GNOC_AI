@@ -537,22 +537,24 @@ def test_credentials_resolved_at_connect_only_and_never_in_logs_repr_or_errors(
                 side_effect=RuntimeError(f"auth failed with password={secret_pw} and {enable_pw}")
             )
             drv_fail = BaseSshDriver(target, timeouts=timeouts)
-            with patch("netmiko.ConnectHandler", mock_connect):
-                with pytest.raises(DriverConnectionError) as conn_exc:
-                    drv_fail.connect()
+            with patch("gai.drivers.ssh.verify_host_key", return_value="SHA256:fake"):
+                with patch("netmiko.ConnectHandler", mock_connect):
+                    with pytest.raises(DriverConnectionError) as conn_exc:
+                        drv_fail.connect()
 
             # Now test successful connect + run + close via mocked Netmiko.
             mock_conn = MagicMock()
             mock_conn.base_prompt = "sw-sec-01#"
             mock_conn.send_command.return_value = "Cisco IOS XE Software, Version 17.09.04a"
             drv_ok = BaseSshDriver(target, timeouts=timeouts)
-            with patch("netmiko.ConnectHandler", return_value=mock_conn):
-                with drv_ok:
-                    info = drv_ok.detect()
-                    res = drv_ok.run("show version")
-                    mock_conn.enable.assert_called_once()
-                    mock_conn.disconnect.assert_not_called()
-                mock_conn.disconnect.assert_called_once()
+            with patch("gai.drivers.ssh.verify_host_key", return_value="SHA256:fake"):
+                with patch("netmiko.ConnectHandler", return_value=mock_conn):
+                    with drv_ok:
+                        info = drv_ok.detect()
+                        res = drv_ok.run("show version")
+                        mock_conn.enable.assert_called_once()
+                        mock_conn.disconnect.assert_not_called()
+                    mock_conn.disconnect.assert_called_once()
 
             artifact = ConfigArtifact(
                 kind="running",
@@ -614,13 +616,15 @@ def test_ftd_never_calls_enable_even_if_enable_ref_set(monkeypatch: pytest.Monke
     drv = BaseSshDriver(
         DeviceTarget(host="192.0.2.62", platform="ftd", cred_ref="ftd-user", enable_ref="ftd-en")
     )
-    with patch("netmiko.ConnectHandler", return_value=mock_conn) as ch:
-        with drv:
-            info = drv.detect()
-            assert info.platform == "ftd"
-            assert info.status == "ok"
+    with patch("gai.drivers.ssh.verify_host_key", return_value="SHA256:fake"):
+        with patch("netmiko.ConnectHandler", return_value=mock_conn) as ch:
+            with drv:
+                info = drv.detect()
+                assert info.platform == "ftd"
+                assert info.status == "ok"
     mock_conn.enable.assert_not_called()
     assert ch.call_args.kwargs["device_type"] == "cisco_ftd"
+    assert ch.call_args.kwargs["ssh_strict"] is True
     assert "secret" not in ch.call_args.kwargs
 
 
