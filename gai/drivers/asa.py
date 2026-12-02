@@ -233,15 +233,15 @@ _RE_LDAP_LOGIN_PW = re.compile(
     re.IGNORECASE,
 )
 _RE_IKEV1_PSK = re.compile(
-    r'^(\s*ikev1\s+pre-shared-key\s+)("[^"]+"|\S+)(.*)$',
+    r'^(\s*ikev1\s+pre-shared-key(?:\s+[0-9])?\s+)("[^"]+"|\S+)(.*)$',
     re.IGNORECASE,
 )
 _RE_IKEV2_AUTH_PSK = re.compile(
-    r'^(\s*ikev2\s+(?:local|remote)-authentication\s+pre-shared-key\s+)("[^"]+"|\S+)(.*)$',
+    r'^(\s*ikev2\s+(?:local|remote)-authentication\s+pre-shared-key(?:\s+[0-9])?\s+)("[^"]+"|\S+)(.*)$',
     re.IGNORECASE,
 )
 _RE_FAILOVER_IPSEC_PSK = re.compile(
-    r'^(\s*failover\s+ipsec\s+pre-shared-key\s+)("[^"]+"|\S+)(.*)$',
+    r'^(\s*failover\s+ipsec\s+pre-shared-key(?:\s+[0-9])?\s+)("[^"]+"|\S+)(.*)$',
     re.IGNORECASE,
 )
 _RE_FAILOVER_KEY = re.compile(
@@ -249,7 +249,7 @@ _RE_FAILOVER_KEY = re.compile(
     re.IGNORECASE,
 )
 _RE_PRE_SHARED_KEY = re.compile(
-    r'^(\s*(?:.*\s+)?pre-shared-key\s+)("[^"]+"|\S+)(.*)$',
+    r'^(\s*(?:.*[\s-])?pre-shared-key(?:\s+[0-9])?\s+)("[^"]+"|\S+)(.*)$',
     re.IGNORECASE,
 )
 _RE_SNMP_COMMUNITY = re.compile(
@@ -310,6 +310,16 @@ _RE_TACACS_RADIUS_KEY = re.compile(
     re.IGNORECASE,
 )
 
+# QA WP-20 T6 F2: inline aaa-server host key and radius-common-pw leaked in the audit probe.
+_RE_AAA_HOST_INLINE_KEY = re.compile(
+    r'^(\s*aaa-server\s+\S+\s+(?:\(\S+\)\s+)?host\s+\S+(?:\s+.*?)?\s+key\s+)("[^"]+"|\S+)(.*)$',
+    re.IGNORECASE,
+)
+_RE_RADIUS_COMMON_PW = re.compile(
+    r'^(\s*radius-common-pw\s+)("[^"]+"|\S+)(.*)$',
+    re.IGNORECASE,
+)
+
 # Non-secret ASA lines that must never be touched by the fallback safety nets.
 _RE_NON_SECRET_ASA_LINE = re.compile(
     r"^\s*(?:password\s+encryption\b|no\s+failover\b|crypto\s+ikev2\s+enable\b|"
@@ -339,6 +349,8 @@ _SINGLE_SECRET_LINE_RULES: tuple[re.Pattern[str], ...] = (
     _RE_KEY_STRING,
     _RE_CRYPTO_ISAKMP_KEY,
     _RE_TACACS_RADIUS_KEY,
+    _RE_AAA_HOST_INLINE_KEY,
+    _RE_RADIUS_COMMON_PW,
 )
 
 _SAFETY_NET_RULES: tuple[re.Pattern[str], ...] = (
@@ -403,6 +415,12 @@ def mask_asa_secrets(text: str) -> str:
 def check_asa_command(command: str) -> str:
     """Enforce both ``gai.drivers.readonly.check('asa', cmd)`` and ``gai.asa.session.check_read_only``."""
     norm_cmd = readonly_check("asa", command)
+    # QA WP-20 T6 F1: the FCR-path guard (gai.asa.session) stays show/packet-tracer only. The backup-only
+    # forms it doesn't know (the exact "more system:running-config" and read-only "dir ...") were already
+    # checked by readonly.check above, so only those skip the second guard here.
+    low = norm_cmd.lower()
+    if low == "more system:running-config" or low.startswith("dir "):
+        return norm_cmd
     try:
         asa_session.check_read_only(command)
     except asa_session.ReadOnlyViolation as exc:

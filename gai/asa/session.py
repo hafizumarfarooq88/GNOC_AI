@@ -15,8 +15,7 @@ from gai.secrets import Credential
 
 logger = get_logger("gai.asa.session")
 
-ALLOWED_PREFIXES = ("show ", "packet-tracer ", "dir ")
-ALLOWED_EXACT = ("more system:running-config",)
+ALLOWED_PREFIXES = ("show ", "packet-tracer ")
 _REDIRECT_RE = re.compile(r"\|\s*(redirect|append|tee)\b", re.I)
 
 
@@ -30,12 +29,7 @@ class AsaError(Exception):
 
 def check_read_only(command: str) -> str:
     cmd = " ".join(command.split())
-    low = cmd.lower()
-    if (
-        not (low.startswith(ALLOWED_PREFIXES) or low in ALLOWED_EXACT)
-        or _REDIRECT_RE.search(cmd)
-        or "\n" in command
-    ):
+    if not cmd.lower().startswith(ALLOWED_PREFIXES) or _REDIRECT_RE.search(cmd) or "\n" in command:
         raise ReadOnlyViolation(f"Refused: {cmd!r} is not a read-only show or packet-tracer command")
     return cmd
 

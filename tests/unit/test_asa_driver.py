@@ -1102,3 +1102,39 @@ def test_worker_allowlist_registers_asa_scripts_with_path_and_ref_validation(
             ["--device", "fw1", "--cred-ref", "../bad-ref"],
         )
     assert exc_ref.value.error_type == "ScriptArgumentError"
+
+
+def test_audit_fcr_path_guard_stays_show_and_packet_tracer_only() -> None:
+    """QA WP-20 T6 F1: the FCR-path ASA guard is not widened by the backup driver."""
+    from gai.asa import session as asa_session
+    from gai.drivers.asa import check_asa_command
+    from gai.drivers.readonly import ReadOnlyViolation
+
+    for cmd in ("more system:running-config", "dir disk0:"):
+        with pytest.raises(asa_session.ReadOnlyViolation):
+            asa_session.check_read_only(cmd)
+    assert check_asa_command("more system:running-config") == "more system:running-config"
+    assert check_asa_command("dir disk0:") == "dir disk0:"
+    for cmd in ("more system:running-config | include key", "more disk0:/startup.cfg", "dir disk0: > x"):
+        with pytest.raises(ReadOnlyViolation):
+            check_asa_command(cmd)
+
+
+# QA WP-20 T6 F2: each of these leaked before the fix (type digits masked instead of the key, etc.).
+@pytest.mark.parametrize(
+    ("line", "secret"),
+    [
+        (" ikev2 remote-authentication pre-shared-key 8 example-ikev2-psk", "example-ikev2-psk"),
+        (" ikev1 pre-shared-key 0 example-ikev1-psk", "example-ikev1-psk"),
+        ("failover ipsec pre-shared-key 0 example-fo-psk", "example-fo-psk"),
+        (" secondary-pre-shared-key example-secondary-psk", "example-secondary-psk"),
+        ("aaa-server RAD (inside) host 192.0.2.30 key example-aaa-key", "example-aaa-key"),
+        (" radius-common-pw example-radius-common", "example-radius-common"),
+    ],
+)
+def test_audit_asa_secret_forms_are_masked(line: str, secret: str) -> None:
+    from gai.drivers.asa import mask_asa_secrets
+
+    out = mask_asa_secrets(line + "\n")
+    assert secret not in out
+    assert "<masked sha256:" in out
