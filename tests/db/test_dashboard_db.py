@@ -460,3 +460,28 @@ def test_dashboard_empty_database_returns_null_median_zero_share_and_not_yet(db:
         assert dash.netbox_sync.next_sync_at is None
         assert dash.recent_activity == []
         assert dash.my_fcrs == []
+
+
+def test_dashboard_shared_tiles_cached_briefly_but_my_fcrs_always_fresh(
+    db: psycopg.Connection, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Load fix 2026-12-02: shared tiles are cached per process for a few seconds; "my FCRs" never is."""
+    now = datetime.datetime.now(datetime.UTC)
+    with _clean_rows(db):
+        monkeypatch.setenv("GAI_API_DASHBOARD_CACHE_SECONDS", "60")
+        store = PostgresReadStore(_api_url())
+        first = store.get_dashboard(username="alice.engineer", email="alice@example.com")
+        assert first.fcrs.open_now == 0 and first.my_fcrs == []
+
+        _insert_fcr(db, 1, status="received", received_at=now, uploaded_by="alice.engineer")
+        second = store.get_dashboard(username="alice.engineer", email="alice@example.com")
+        assert second.fcrs.open_now == 0  # shared tile served from the cache
+        assert [f.fcr_number for f in second.my_fcrs] == ["FCR-8001"]  # per-user list is fresh
+
+        monkeypatch.setenv("GAI_API_DASHBOARD_CACHE_SECONDS", "0")
+        third = store.get_dashboard(username="alice.engineer", email="alice@example.com")
+        assert third.fcrs.open_now == 1  # cache disabled
+
+        monkeypatch.setenv("GAI_API_DASHBOARD_CACHE_SECONDS", "60")
+        pinned = store.get_dashboard(username="alice.engineer", email="alice@example.com", now=now)
+        assert pinned.fcrs.open_now == 1  # an explicit `now` never uses the cache
