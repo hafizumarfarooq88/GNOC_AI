@@ -144,6 +144,18 @@ def _onyx_show_commands_run_parser() -> argparse.ArgumentParser:
     return _load_script_parser_factory("onyx-show-commands-run.py")()
 
 
+def _ftd_config_backup_parser() -> argparse.ArgumentParser:
+    return _load_script_parser_factory("ftd-config-backup.py")()
+
+
+def _ftd_show_commands_run_parser() -> argparse.ArgumentParser:
+    return _load_script_parser_factory("ftd-show-commands-run.py")()
+
+
+def _fmc_policy_config_backup_parser() -> argparse.ArgumentParser:
+    return _load_script_parser_factory("fmc-policy-config-backup.py")()
+
+
 _NO_HELP_FLAGS = frozenset({"-h", "--help"})
 
 
@@ -291,6 +303,30 @@ ALLOWED_SCRIPTS: Mapping[str, AllowedScriptSpec] = MappingProxyType(
             blocked_flags=_NO_HELP_FLAGS,
             ref_flags=frozenset({"--token-ref", "--credential-ref", "--cred-ref", "--enable-ref"}),
             path_flags=frozenset({"--output", "--replay", "--inventory", "--command-set"}),
+        ),
+        "ftd-config-backup.py": AllowedScriptSpec(
+            filename="ftd-config-backup.py",
+            parser_factory=_ftd_config_backup_parser,
+            retry_safe=True,
+            blocked_flags=_NO_HELP_FLAGS,
+            ref_flags=frozenset({"--token-ref", "--credential-ref", "--cred-ref", "--enable-ref"}),
+            path_flags=frozenset({"--output", "--replay", "--inventory"}),
+        ),
+        "ftd-show-commands-run.py": AllowedScriptSpec(
+            filename="ftd-show-commands-run.py",
+            parser_factory=_ftd_show_commands_run_parser,
+            retry_safe=True,
+            blocked_flags=_NO_HELP_FLAGS,
+            ref_flags=frozenset({"--token-ref", "--credential-ref", "--cred-ref", "--enable-ref"}),
+            path_flags=frozenset({"--output", "--replay", "--inventory", "--command-set"}),
+        ),
+        "fmc-policy-config-backup.py": AllowedScriptSpec(
+            filename="fmc-policy-config-backup.py",
+            parser_factory=_fmc_policy_config_backup_parser,
+            retry_safe=True,
+            blocked_flags=_NO_HELP_FLAGS,
+            ref_flags=frozenset({"--token-ref", "--credential-ref", "--cred-ref"}),
+            path_flags=frozenset({"--output", "--replay", "--inventory"}),
         ),
     }
 )
