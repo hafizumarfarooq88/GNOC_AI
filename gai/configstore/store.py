@@ -19,6 +19,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from gai.configstore.diff import diff_configs
 from gai.configstore.drift import RemarkMatcherFn, detect_drift_for_device, refresh_drift_metrics
 from gai.db import audit
+from gai.device_names import normalise_platform_name, sanitise_dir_segment, sha256_hex
 from gai.drivers.asa import (
     mask_asa_secrets,
     normalise_asa_config,
@@ -27,7 +28,6 @@ from gai.drivers.asa import (
     normalise_asa_version,
 )
 from gai.drivers.base import ConfigArtifact
-from gai.drivers.common import normalise_platform_name, sanitise_dir_segment, sha256_hex
 from gai.drivers.ftd import (
     mask_ftd_secrets,
     normalise_ftd_config,
