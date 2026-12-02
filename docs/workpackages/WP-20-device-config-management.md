@@ -302,6 +302,11 @@ scrolls smoothly (virtualised) and the select-all applies to the filtered set.
   config by hand from a version, FMC backup storage settings, every alert and what to do.
 - `docs/scripts/README.md`: every new script with an example.
 
+**Added 2026-12-02 for WP-22:** T9 seeds one more named command set, `l2-l3-state`, for IOS/IOS-XE,
+NX-OS, Onyx and ASA (VLANs, VTP, trunks, spanning tree summary, CDP/LLDP neighbours, MAC and ARP
+tables, routing tables per VRF). The exact list is in WP-22 T3; every command goes through the same
+read-only allowlist.
+
 ## T12 — Lab gate (Hafiz; Claude prepares and audits)
 
 1. In PNETLab: at least one device of each platform (IOS-XE, NX-OS, ASA, Onyx if available in

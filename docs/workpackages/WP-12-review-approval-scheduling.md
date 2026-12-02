@@ -301,6 +301,9 @@ of the worker while a change waits keeps its timer; the DST cases give the corre
   lines are in the running config (`show running-config` section match). The result is stored as
   a run with artifacts; a failure shows which flow failed and suggests "Failed / Rolled back" or a fix.
 - The queue has a filter: "Pending implementation, window passed".
+- **Added 2026-12-02 (WP-22):** the pack and the post-check also cover switch and router items:
+  per device the WP-22 commands, back-out and checks; the post-check re-runs the switch path check
+  and the route walk on a fresh `l2-l3-state` collection instead of packet-tracer.
 
 **Acceptance criteria**
 1. The pack built by the script by hand equals the one the portal offers (same hashes).

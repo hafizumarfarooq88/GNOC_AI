@@ -22,9 +22,11 @@ tested in the lab, validated in production and signed off before the next one st
 | [WP-12 Review, approval, scheduling, implementation status](WP-12-review-approval-scheduling.md) | 2 | Plan for review |
 | [WP-20 Device configuration management](WP-20-device-config-management.md) | 3 | Plan for review |
 | [WP-21 IPAM planner and public IP tracker](WP-21-ipam-planner-and-public-ip.md) | 3b | Plan for review |
+| [WP-22 Switch and router changes (plan only)](WP-22-switch-and-router-changes.md) | 3c | Plan for review (added 2026-12-02) |
 | WP-13 to WP-18 | 4 to 8 | Phase plans in PORTAL-PLAN.md; task packages written when Release 1 closes |
 
-Release 1 = WP-10, WP-11, WP-12, WP-20, WP-21.
+Release 1 = WP-10, WP-11, WP-12, WP-20, WP-21, WP-22. GAI covers switches and routers as well as
+firewalls (Hafiz, 2026-12-02): end-to-end network changes, planned by GAI and applied by an engineer.
 
 ## The loop for each task
 
