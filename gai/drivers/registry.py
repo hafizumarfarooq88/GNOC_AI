@@ -16,6 +16,7 @@ from gai.drivers.base import (
 )
 from gai.drivers.ios import IosDriver, IosXeDriver
 from gai.drivers.nxos import NxosDriver
+from gai.drivers.onyx import OnyxDriver
 from gai.drivers.readonly import PAGING_COMMANDS
 from gai.drivers.replay import ReplayDriver
 from gai.drivers.ssh import BaseSshDriver
@@ -62,6 +63,7 @@ def ensure_builtin_drivers_registered() -> None:
         ("iosxe", IosXeDriver),
         ("nxos", NxosDriver),
         ("asa", AsaDriver),
+        ("onyx", OnyxDriver),
     ):
         register_driver(
             DriverRegistration(
@@ -73,7 +75,7 @@ def ensure_builtin_drivers_registered() -> None:
                 paging_commands=PAGING_COMMANDS[plat],
             )
         )
-    for plat in ("ftd", "onyx"):
+    for plat in ("ftd",):
         register_driver(
             DriverRegistration(
                 platform=plat,

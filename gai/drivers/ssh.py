@@ -98,7 +98,9 @@ class NetmikoTransport:
 
         try:
             self._conn = netmiko.ConnectHandler(**params)
-            if enable is not None and device_type != "cisco_ftd":
+            if device_type != "cisco_ftd" and (
+                enable is not None or device_type == "mellanox_mlnxos"
+            ):
                 self._conn.enable()
             self._prompt = str(getattr(self._conn, "base_prompt", "") or "")
             raw_banner = getattr(self._conn, "banner", "") or ""

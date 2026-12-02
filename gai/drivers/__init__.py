@@ -57,6 +57,13 @@ from gai.drivers.nxos import (
     normalise_nxos_output,
     normalise_nxos_version,
 )
+from gai.drivers.onyx import (
+    OnyxDriver,
+    mask_onyx_secrets,
+    normalise_onyx_config,
+    normalise_onyx_output,
+    normalise_onyx_version,
+)
 from gai.drivers.readonly import (
     ALL_PAGING_COMMANDS,
     PAGING_COMMANDS,
@@ -104,6 +111,7 @@ __all__ = [
     "IosXeDriver",
     "NetmikoTransport",
     "NxosDriver",
+    "OnyxDriver",
     "OsInfo",
     "PlatformId",
     "PlatformMismatchError",
@@ -122,6 +130,7 @@ __all__ = [
     "mask_asa_secrets",
     "mask_ios_secrets",
     "mask_nxos_secrets",
+    "mask_onyx_secrets",
     "normalise_asa_config",
     "normalise_asa_failover",
     "normalise_asa_output",
@@ -132,6 +141,9 @@ __all__ = [
     "normalise_nxos_config",
     "normalise_nxos_output",
     "normalise_nxos_version",
+    "normalise_onyx_config",
+    "normalise_onyx_output",
+    "normalise_onyx_version",
     "parse_asa_failover",
     "register_driver",
     "unregister_driver",
