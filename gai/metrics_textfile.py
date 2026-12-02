@@ -3,10 +3,28 @@ from __future__ import annotations
 
 import argparse
 import os
+import re
 import sys
 import tempfile
 import time
+from collections.abc import Mapping, Sequence
 from pathlib import Path
+from typing import Any
+
+FMC_BACKUP_STATUSES: tuple[str, ...] = ("ok", "stale", "missing", "failed")
+_FMC_AGE_LINE_RE = re.compile(r'^gai_fmc_backup_age_hours\{fmc="([^"]+)"\}\s+(\S+)$')
+_FMC_MAX_AGE_LINE_RE = re.compile(r'^gai_fmc_backup_max_age_hours\{fmc="([^"]+)"\}\s+(\S+)$')
+_FMC_STATUS_LINE_RE = re.compile(
+    r'^gai_fmc_backup_status\{fmc="([^"]+)",status="([^"]+)"\}\s+(\S+)$'
+)
+
+
+def _escape_label(value: str) -> str:
+    return value.replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n")
+
+
+def _unescape_label(value: str) -> str:
+    return value.replace('\\"', '"').replace("\\n", "\n").replace("\\\\", "\\")
 
 
 def _atomic_write_lines(metrics_path: str | Path, lines: list[str]) -> Path:
@@ -109,6 +127,93 @@ def write_wal_metrics(
         "",
     ]
     return _atomic_write_lines(metrics_path, lines)
+
+
+def _parse_existing_fmc_backup_metrics(metrics_path: Path) -> dict[str, dict[str, Any]]:
+    """Read existing ``fmc_backup.prom`` entries keyed by FMC ref for partial-run merges."""
+    if not metrics_path.is_file():
+        return {}
+    try:
+        text = metrics_path.read_text(encoding="utf-8")
+    except OSError:
+        return {}
+
+    parsed: dict[str, dict[str, Any]] = {}
+    for raw_line in text.splitlines():
+        line = raw_line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if m := _FMC_AGE_LINE_RE.match(line):
+            fmc = _unescape_label(m.group(1))
+            try:
+                parsed.setdefault(fmc, {})["age_hours"] = float(m.group(2))
+            except ValueError:
+                pass
+        elif m := _FMC_MAX_AGE_LINE_RE.match(line):
+            fmc = _unescape_label(m.group(1))
+            try:
+                parsed.setdefault(fmc, {})["max_age_hours"] = float(m.group(2))
+            except ValueError:
+                pass
+        elif m := _FMC_STATUS_LINE_RE.match(line):
+            fmc = _unescape_label(m.group(1))
+            st = _unescape_label(m.group(2))
+            if m.group(3) in ("1", "1.0") and st in FMC_BACKUP_STATUSES:
+                parsed.setdefault(fmc, {})["status"] = st
+    return {k: v for k, v in parsed.items() if "status" in v}
+
+
+def write_fmc_backup_metrics(
+    metrics_path: str | Path,
+    entries: Sequence[Mapping[str, Any]],
+    *,
+    merge_existing: bool = False,
+) -> Path:
+    """Atomically write ``fmc_backup.prom`` textfile metrics for FMC system backup checks."""
+    dest = Path(metrics_path)
+    by_fmc: dict[str, dict[str, Any]] = (
+        _parse_existing_fmc_backup_metrics(dest) if merge_existing else {}
+    )
+    for item in entries:
+        fmc = str(item["fmc"])
+        status = str(item["status"])
+        if status not in FMC_BACKUP_STATUSES:
+            raise ValueError(f"Unsupported FMC backup status {status!r}")
+        by_fmc[fmc] = {
+            "status": status,
+            "age_hours": item.get("age_hours"),
+            "max_age_hours": item.get("max_age_hours"),
+        }
+
+    age_lines: list[str] = [
+        "# HELP gai_fmc_backup_age_hours Age in hours of the newest FMC system backup.",
+        "# TYPE gai_fmc_backup_age_hours gauge",
+    ]
+    max_age_lines: list[str] = [
+        "# HELP gai_fmc_backup_max_age_hours Configured maximum backup age threshold in hours per FMC.",
+        "# TYPE gai_fmc_backup_max_age_hours gauge",
+    ]
+    status_lines: list[str] = [
+        "# HELP gai_fmc_backup_status Latest FMC system backup check status (1=current, 0=other).",
+        "# TYPE gai_fmc_backup_status gauge",
+    ]
+
+    for fmc in sorted(by_fmc):
+        data = by_fmc[fmc]
+        lbl = _escape_label(fmc)
+        age_val = data.get("age_hours")
+        if age_val is not None:
+            age_lines.append(f'gai_fmc_backup_age_hours{{fmc="{lbl}"}} {float(age_val):.3f}')
+        max_age_val = data.get("max_age_hours")
+        if max_age_val is not None:
+            max_age_lines.append(f'gai_fmc_backup_max_age_hours{{fmc="{lbl}"}} {float(max_age_val):.3f}')
+        cur_status = str(data["status"])
+        for st in FMC_BACKUP_STATUSES:
+            val = 1 if st == cur_status else 0
+            status_lines.append(f'gai_fmc_backup_status{{fmc="{lbl}",status="{st}"}} {val}')
+
+    lines = [*age_lines, *max_age_lines, *status_lines, ""]
+    return _atomic_write_lines(dest, lines)
 
 
 def main_cli(argv: list[str] | None = None) -> int:

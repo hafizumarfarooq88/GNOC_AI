@@ -271,6 +271,7 @@ def test_prometheus_alerts_and_test_rules_cover_all_seven_alerts_and_t8_absence(
         "GaiBackupStale",
         "GaiCertificateExpiringSoon",
         "GaiWalArchivingBroken",
+        "GaiFmcBackupStale",
     }
 
     tests_doc = yaml.safe_load((ROOT / "deploy" / "prometheus" / "alerts_test.yml").read_text(encoding="utf-8"))
@@ -286,6 +287,7 @@ def test_prometheus_alerts_and_test_rules_cover_all_seven_alerts_and_t8_absence(
     assert "What this does not catch" in ops_doc
     assert "reset-admin-password" in ops_doc
     assert "GaiWalArchivingBroken" in ops_doc
+    assert "GaiFmcBackupStale" in ops_doc
 
 
 def test_prometheus_accepts_no_pushed_samples_and_scrapes_textfiles() -> None:

@@ -498,7 +498,7 @@ sudo docker compose -f deploy/compose/docker-compose.yml exec grafana grafana cl
 - To enable email notifications, set `GAI_SMTP_HOST`, `GAI_SMTP_PORT` (`587`), `GAI_SMTP_FROM`, `GAI_SMTP_TO`, and `GAI_SMTP_USER` in `/etc/gai/gai.env`, store the SMTP password in OpenBao via `sudo gaictl cred-put alertmanager-smtp`, and run `sudo ./install.sh --upgrade` or `sudo gaictl unseal`.
 - Both fresh installation and `--upgrade` run `gai-audit-chain-verify.service` immediately so `/var/lib/gai-jobs/metrics/audit_chain.prom` is populated right away before the daily `03:15` timer fires.
 
-### G4. Alert runbooks (all 7 alerts)
+### G4. Alert runbooks (all 8 alerts)
 
 | Alert | Severity | Cause | First response |
 | --- | --- | --- | --- |
@@ -508,6 +508,7 @@ sudo docker compose -f deploy/compose/docker-compose.yml exec grafana grafana cl
 | `GaiAuditChainBroken` | `critical` | Audit chain verification failed (`0`), last verification > 26h old, or the metric is missing (job never ran or `audit_chain.prom` was deleted) | Run `sudo gaictl audit-verify --json` and inspect `journalctl -u gai-audit-chain-verify.service` |
 | `GaiBackupStale` | `warning` | Backup enabled (`gai_backup_enabled == 1`) and the last success is > 26h old, the last run failed, or no success was ever recorded | Check `journalctl -u gai-backup.service` and disk space under `/var/lib/gai/backups` |
 | `GaiWalArchivingBroken` | `warning` | Backups enabled (`gai_backup_enabled == 1`) and PostgreSQL WAL archiving stopped for > 45 minutes or `pg_stat_archiver` recorded an error (15-min RPO at risk) | Run `sudo gaictl backup-wal-check`, check `journalctl -u gai-backup-wal.service`, inspect `sudo gaictl logs postgres`, and verify disk space under `${GAI_BACKUP_DIR}/pgbackrest` |
+| `GaiFmcBackupStale` | `warning` | An FMC's newest scheduled backup is older than its threshold (`GAI_FMC_BACKUP_<FMCREF>_MAX_AGE_H`, default 26h), missing on remote SFTP storage, or the check failed for 30m | Follow **Part Q** below: run `scripts/fmc-system-backup-check.py --fmc <ref> --json` and inspect the FMC backup schedule or SFTP target |
 | `GaiCertificateExpiringSoon` | `warning` | The HTTPS certificate Caddy serves expires within 14 days | With ACME, check `sudo gaictl logs caddy` for renewal errors (DNS, port 80/443 reachability). With a custom certificate, install the renewed one (Part D2) and run `sudo ./install.sh --upgrade` |
 
 ### G5. What this does not catch
@@ -830,3 +831,128 @@ When you sign in to the portal (`/`), the Home Dashboard summarises current FCR 
 | **Next NetBox sync** | Expected time of the next scheduled NetBox sync (`Running now` while active, or `Not yet` if no sync has finished). | Last finished `gai.runs` row with `kind = 'netbox_sync'` plus `GAI_API_NETBOX_SYNC_INTERVAL_MIN` minutes (default `30`, matching `gai-netbox-sync.timer`). | Firewalls list (`/firewalls`). |
 | **Recent Activity** | Newest 20 execution runs and FCR status updates (live runs carry a pulsing `Live` badge). | Top 20 rows from `gai.runs` (`started_at DESC`) merged with the newest 20 rows from `gai.fcrs` (`updated_at DESC`), sorted newest first. | Run console (`/runs/<id>`) or FCR page (`/changes/<id>`). |
 | **My FCRs** | Up to 20 recent FCRs you uploaded, requested, approved, or ran a job on. | Distinct `gai.fcrs` matched by your Keycloak username/email across `fcrs.uploaded_by`, `fcrs.requester`, `fcr_attachments.uploaded_by`, `approvals.decided_by`, and `runs.actor`. | FCR page (`/changes/<id>`). |
+
+---
+
+## Part Q: FMC system backup check (WP-20 T7c)
+
+GAI **never starts** a Cisco FMC system backup. Instead, `scripts/fmc-system-backup-check.py` connects read-only over SFTP to the remote storage directory where each FMC already writes its scheduled backup, picks the newest `*.tar` (or `*.tar.gz`) archive by modification time (with filename as tie-break), checks its age against `_MAX_AGE_H` (default `26` hours), streams a copy directly through `age` to `GAI_BACKUP_AGE_RECIPIENT` under `GAI_FMC_BACKUP_STORE` while computing SHA-256 (never writing an unencrypted `.tar` to disk and never opening or parsing the `.tar`), and updates `/var/lib/gai-jobs/metrics/fmc_backup.prom` for the `GaiFmcBackupStale` alert.
+
+### Q1. Settings in `/etc/gai/gai.env`
+
+Add one block per FMC reference (replace `FMC_DC1` with your own uppercase reference; `--fmc fmc-dc1` matches `FMC_DC1`):
+
+```ini
+# Global FMC system backup check defaults
+GAI_FMC_BACKUP_KNOWN_HOSTS=/etc/gai/known_hosts
+GAI_FMC_BACKUP_STORE=/var/lib/gai/backups/fmc
+GAI_FMC_BACKUP_MAX_GB=20
+
+# Per-FMC SFTP target (FMC_DC1 -> --fmc fmc-dc1)
+GAI_FMC_BACKUP_FMC_DC1_HOST=sftp.example.com
+GAI_FMC_BACKUP_FMC_DC1_PORT=22
+GAI_FMC_BACKUP_FMC_DC1_PATH=/backups/fmc-dc1
+GAI_FMC_BACKUP_FMC_DC1_CRED_REF=fmc-sftp-dc1
+GAI_FMC_BACKUP_FMC_DC1_MAX_AGE_H=26
+```
+
+- **Credential storage:** `GAI_FMC_BACKUP_<FMCREF>_CRED_REF` holds only the `gai.secrets` reference name (store the SFTP username and password in OpenBao with `sudo gaictl cred-put fmc-sftp-dc1`; never put passwords in `gai.env`).
+- **Encryption recipient:** uses the same public `age1...` key as GAI's own backups (`GAI_BACKUP_AGE_RECIPIENT` in Part F1). If `GAI_BACKUP_AGE_RECIPIENT` is unset, GAI still checks freshness and records `name`, `size`, and `mtime`, and reports `not copied: GAI_BACKUP_AGE_RECIPIENT is not set`.
+- **Idempotency & caps:** a file with the same `name` and `size` already stored under `${GAI_FMC_BACKUP_STORE}/<fmc>/` is not copied again. Files larger than `GAI_FMC_BACKUP_MAX_GB` (default `20` GiB) or larger than available free disk space are refused before downloading.
+
+### Q2. Add the FMC SFTP server's host key to `/etc/gai/known_hosts`
+
+GAI enforces strict SSH host-key checking and **refuses unknown or changed host keys** (it never auto-trusts on first connect). Before the first check:
+
+1. Scan the SFTP server's public SSH host key and verify its fingerprint out of band against the SFTP server or FMC console:
+
+```bash
+ssh-keyscan -p 22 sftp.example.com > /tmp/sftp-hostkey.pub
+ssh-keygen -lf /tmp/sftp-hostkey.pub
+```
+
+- **Purpose:** `ssh-keyscan` fetches the server's public host key without logging in, and `ssh-keygen -lf` prints its `SHA256:...` fingerprint so you can compare it with the fingerprint shown on the SFTP server (`ssh-keygen -lf /etc/ssh/ssh_host_*_key.pub`) or FMC administration page before trusting it.
+- **Expected:** one or more lines showing key size, `SHA256:...` fingerprint, host, and algorithm (for example `256 SHA256:... sftp.example.com (ED25519)`).
+- **If it fails:** verify TCP `22` (or your `_PORT`) is reachable from the GAI VM (`nc -zv sftp.example.com 22`).
+
+2. Only after the fingerprint matches out of band, append the verified key to `/etc/gai/known_hosts` and remove the temporary file:
+
+```bash
+sudo install -d -m 755 /etc/gai
+sudo sh -c 'cat /tmp/sftp-hostkey.pub >> /etc/gai/known_hosts'
+sudo chmod 644 /etc/gai/known_hosts
+rm -f /tmp/sftp-hostkey.pub
+```
+
+- **Purpose:** installs the verified host key into `/etc/gai/known_hosts` with world-readable (`0644`) permissions so non-root job accounts (`gai`) can verify the SFTP server.
+- **Expected:** exits `0` and `grep sftp.example.com /etc/gai/known_hosts` shows the trusted key.
+- **If it fails:** check `sudo ls -l /etc/gai/known_hosts` and re-run with `sudo`.
+
+### Q3. Run the check by hand
+
+Preview what is on the remote SFTP folder without copying files or writing metrics (`--dry-run`):
+
+```bash
+scripts/fmc-system-backup-check.py --fmc fmc-dc1 --dry-run --json
+```
+
+Run the live check (copies and `age`-encrypts the newest archive if not already stored, and updates `fmc_backup.prom`):
+
+```bash
+scripts/fmc-system-backup-check.py --json
+# Or limit to one FMC and save the result JSON:
+scripts/fmc-system-backup-check.py --fmc fmc-dc1 --output /tmp/fmc-backup-check.json --json
+```
+
+- **Purpose:** checks all configured `GAI_FMC_BACKUP_*` targets (or only `--fmc <ref>`) and prints a single `RunResult` JSON document on stdout. On an installed server, run with `/var/lib/gai-jobs/venv/bin/python` after sourcing `/etc/gai/gai.env`.
+- **Expected output:** exit code `0` and JSON containing `"collector": "fmc-system-backup-check"`, per-FMC `"results"`, and `"backups"` details:
+
+```json
+{
+  "collector": "fmc-system-backup-check",
+  "started_at": "2026-12-02T12:00:00Z",
+  "finished_at": "2026-12-02T12:00:03Z",
+  "results": [
+    {
+      "device": "fmc-dc1",
+      "status": "ok",
+      "changes": [
+        "name=FMC-Backup-2026-12-02.tar",
+        "size=1048576",
+        "mtime=2026-12-02T02:00:00Z",
+        "age_hours=10.00",
+        "sha256=e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+        "stored_path=/var/lib/gai/backups/fmc/fmc-dc1/FMC-Backup-2026-12-02.tar.age",
+        "copied and age-encrypted"
+      ],
+      "error": null
+    }
+  ],
+  "cancelled": false,
+  "backups": [
+    {
+      "fmc": "fmc-dc1",
+      "status": "ok",
+      "name": "FMC-Backup-2026-12-02.tar",
+      "size": 1048576,
+      "mtime": "2026-12-02T02:00:00Z",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+      "stored_path": "/var/lib/gai/backups/fmc/fmc-dc1/FMC-Backup-2026-12-02.tar.age",
+      "age_hours": 10.0,
+      "max_age_hours": 26.0,
+      "copied": true,
+      "note": "copied and age-encrypted",
+      "error": null
+    }
+  ]
+}
+```
+
+### Q4. What each status means and what to do
+
+| Status | Meaning | What to do |
+| --- | --- | --- |
+| `ok` | Newest `*.tar` / `*.tar.gz` backup is within `GAI_FMC_BACKUP_<FMCREF>_MAX_AGE_H` (default `26` h). If `note` says `not copied: GAI_BACKUP_AGE_RECIPIENT is not set`, metadata was checked without copying. | No action needed (or set `GAI_BACKUP_AGE_RECIPIENT` in `/etc/gai/gai.env` if you want encrypted local copies). |
+| `stale` | Newest backup exists on SFTP storage, but its age in hours exceeds `_MAX_AGE_H` (triggers `GaiFmcBackupStale` after 30 minutes). | Sign in to the FMC web UI (**System -> Tools -> Backup/Restore** / **Scheduler**), check why the scheduled FMC backup missed or failed, and verify the FMC can still push to the SFTP server. |
+| `missing` | SFTP directory `_PATH` is reachable, but contains no `*.tar` or `*.tar.gz` file (triggers `GaiFmcBackupStale` after 30 minutes). | Verify `GAI_FMC_BACKUP_<FMCREF>_PATH` matches the directory configured in the FMC backup profile, and confirm at least one scheduled backup has run on the FMC. |
+| `failed` | GAI could not complete the check (missing or mismatched host key in `/etc/gai/known_hosts`, wrong credentials, unreachable SFTP host, archive exceeds `GAI_FMC_BACKUP_MAX_GB`, insufficient free disk space, or `age` encryption failure). | Read `"error"` in the JSON output: add/re-verify the host key (**Q2**), check the OpenBao credential (`sudo gaictl cred-put <cred_ref>`), check free disk space (`df -h /var/lib/gai/backups/fmc`), or raise `GAI_FMC_BACKUP_MAX_GB` if legitimate FMC backups exceed 20 GiB. |
