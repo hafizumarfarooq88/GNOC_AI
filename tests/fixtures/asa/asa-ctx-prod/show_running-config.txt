@@ -1,0 +1,39 @@
+: Saved
+:
+: Serial Number: REDACTED
+: Written by gai-ro at 09:00:00.000 UTC Tue Dec 1 2026
+ASA Version 9.16(4)
+!
+hostname fw-ctx-prod.example.com
+domain-name example.com
+password encryption aes
+!
+interface GigabitEthernet0/1.310
+ description Production app segment
+ vlan 310
+ nameif app-prod
+ security-level 50
+ ip address 10.30.10.1 255.255.255.0 standby 10.30.10.2
+!
+interface GigabitEthernet0/1.300
+ description Production transit
+ vlan 300
+ nameif transit
+ security-level 0
+ ip address 10.30.0.1 255.255.255.252 standby 10.30.0.2
+!
+interface Management0/0.399
+ management-only
+ vlan 399
+ nameif mgmt
+ security-level 100
+ ip address 192.0.2.20 255.255.255.0 standby 192.0.2.21
+!
+object network APP_PROD_NET
+ subnet 10.30.10.0 255.255.255.0
+access-list transit_access_in extended permit tcp any object APP_PROD_NET eq https
+access-group transit_access_in in interface transit
+route transit 0.0.0.0 0.0.0.0 10.30.0.254 1
+username gai-ro password ***** pbkdf2 privilege 15
+Cryptochecksum:11223344556677889900aabbccddeeff
+: end

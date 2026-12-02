@@ -1,0 +1,11 @@
+Failover On
+Failover unit Primary
+failover cluster up 19 days 7 hours
+        This host: Primary - Active
+                Active time: 1666800 (sec)
+                  Interface app-prod (10.30.10.1): Normal (Monitored)
+                  Interface transit (10.30.0.1): Normal (Monitored)
+        Other host: Secondary - Standby Ready
+                Active time: 0 (sec)
+                  Interface app-prod (10.30.10.2): Normal (Monitored)
+                  Interface transit (10.30.0.2): Normal (Monitored)

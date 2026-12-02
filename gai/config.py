@@ -58,6 +58,7 @@ class Settings(BaseModel):
     gai_driver_running_config_timeout_s: float = Field(default=300.0)
     gai_driver_device_timeout_s: float = Field(default=600.0)
     gai_driver_connect_retries: int = Field(default=1)
+    gai_asa_backup_unmasked: bool = Field(default=False)
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -107,6 +108,10 @@ class Settings(BaseModel):
                 1,
                 "GAI_DRIVER_CONNECT_RETRIES",
             ),
+            gai_asa_backup_unmasked=os.environ.get("GAI_ASA_BACKUP_UNMASKED", "0")
+            .strip()
+            .lower()
+            in ("1", "true", "yes", "on"),
         )
 
 

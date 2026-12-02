@@ -51,7 +51,7 @@ class ReplayDriver:
         self._lock_wait_s = lock_wait_s
         self._lock_cm: AbstractContextManager[int] | None = None
         self._connected = False
-        if self.platform in ("ios", "iosxe", "nxos"):
+        if self.platform in ("ios", "iosxe", "nxos", "asa"):
             self.capabilities = frozenset({"show", "backup"})
             self.pending_capabilities = frozenset()
 
@@ -121,7 +121,12 @@ class ReplayDriver:
 
     def run(self, command: str) -> str:
         # Enforce the read-only guard first, identically to live drivers.
-        norm_cmd = check(self.platform, command)
+        if self.platform == "asa":
+            from gai.drivers.asa import check_asa_command
+
+            norm_cmd = check_asa_command(command)
+        else:
+            norm_cmd = check(self.platform, command)
         if not self._connected:
             raise DriverConnectionError(f"ReplayDriver for {self.host} is not connected")
         path = self._resolve_output_path(norm_cmd)
@@ -162,6 +167,10 @@ class ReplayDriver:
             from gai.drivers.nxos import collect_nxos_backup
 
             return collect_nxos_backup(self, prompt=self._read_prompt())
+        if self.platform == "asa":
+            from gai.drivers.asa import collect_asa_backup
+
+            return collect_asa_backup(self, prompt=self._read_prompt())
         raise NotImplementedError(
             f"backup() for platform {self.platform!r} is implemented in WP-20 T4-T7"
         )

@@ -1,0 +1,26 @@
+Failover On
+Failover unit Primary
+Failover LAN Interface: failover GigabitEthernet0/3 (up)
+Reconnect time 0:00:00
+Unit Poll frequency 1 seconds, holdtime 15 seconds
+Interface Poll frequency 5 seconds, holdtime 25 seconds
+Interface Policy 1
+Monitored Interfaces 4 of 60 maximum
+failover cluster up 41 days 3 hours
+Version: Ours 9.16(4), Mate 9.16(4)
+Serial Number: Ours REDACTED, Mate REDACTED
+Last Failover at: 08:15:22 UTC Mon Oct 19 2026
+        This host: Primary - Active
+                Active time: 3542400 (sec)
+                slot 0: ASAv hw/sw rev (2.0/9.16(4)) status (Up Sys)
+                  Interface outside (198.51.100.2): Normal (Monitored)
+                  Interface inside (10.10.0.1): Normal (Monitored)
+                  Interface dmz-web (10.20.10.1): Normal (Monitored)
+                  Interface dmz-app (10.20.20.1): Normal (Monitored)
+        Other host: Secondary - Standby Ready
+                Active time: 0 (sec)
+                slot 0: ASAv hw/sw rev (2.0/9.16(4)) status (Up Sys)
+                  Interface outside (198.51.100.3): Normal (Monitored)
+                  Interface inside (10.10.0.2): Normal (Monitored)
+                  Interface dmz-web (10.20.10.2): Normal (Monitored)
+                  Interface dmz-app (10.20.20.2): Normal (Monitored)

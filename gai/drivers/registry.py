@@ -4,6 +4,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import Any
 
+from gai.drivers.asa import AsaDriver
 from gai.drivers.base import (
     NETMIKO_DEVICE_TYPES,
     ChannelTransport,
@@ -18,13 +19,6 @@ from gai.drivers.nxos import NxosDriver
 from gai.drivers.readonly import PAGING_COMMANDS
 from gai.drivers.replay import ReplayDriver
 from gai.drivers.ssh import BaseSshDriver
-
-
-class _AsaPendingDriver(BaseSshDriver):
-    """T3 registry placeholder for ASA; T6 replaces with full wrapper around ``gai.asa.session``."""
-
-    capabilities: frozenset[DriverCapability] = frozenset()
-    pending_capabilities: frozenset[DriverCapability] = frozenset({"show", "backup"})
 
 
 @dataclass(frozen=True)
@@ -63,7 +57,12 @@ def ensure_builtin_drivers_registered() -> None:
     global _INITIALIZED
     if _INITIALIZED:
         return
-    for plat, cls in (("ios", IosDriver), ("iosxe", IosXeDriver), ("nxos", NxosDriver)):
+    for plat, cls in (
+        ("ios", IosDriver),
+        ("iosxe", IosXeDriver),
+        ("nxos", NxosDriver),
+        ("asa", AsaDriver),
+    ):
         register_driver(
             DriverRegistration(
                 platform=plat,
@@ -85,17 +84,6 @@ def ensure_builtin_drivers_registered() -> None:
                 paging_commands=PAGING_COMMANDS[plat],
             )
         )
-    # T3 registers asa with show and backup capabilities declared as pending (T6 lands the driver).
-    register_driver(
-        DriverRegistration(
-            platform="asa",
-            netmiko_device_type=NETMIKO_DEVICE_TYPES["asa"],
-            driver_cls=_AsaPendingDriver,
-            capabilities=frozenset(),
-            pending_capabilities=frozenset({"show", "backup"}),
-            paging_commands=PAGING_COMMANDS["asa"],
-        )
-    )
     _INITIALIZED = True
 
 
