@@ -216,6 +216,22 @@ def write_fmc_backup_metrics(
     return _atomic_write_lines(dest, lines)
 
 
+def write_config_drift_metrics(
+    metrics_path: str | Path,
+    unresolved_counts: Mapping[str, int],
+) -> Path:
+    """Atomically write ``config_drift.prom`` textfile metrics for unresolved config drift."""
+    lines = [
+        "# HELP gai_config_drift_unresolved Number of unresolved drifted config versions per device.",
+        "# TYPE gai_config_drift_unresolved gauge",
+    ]
+    for device in sorted(unresolved_counts):
+        lbl = _escape_label(device)
+        lines.append(f'gai_config_drift_unresolved{{device="{lbl}"}} {int(unresolved_counts[device])}')
+    lines.append("")
+    return _atomic_write_lines(metrics_path, lines)
+
+
 def main_cli(argv: list[str] | None = None) -> int:
     """Host-runnable stdlib CLI (no venv needed) used by ``gaictl`` and ``install.sh``."""
     parser = argparse.ArgumentParser(description="Write atomic GAI Prometheus textfile metrics.")

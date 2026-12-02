@@ -160,6 +160,22 @@ def _fmc_system_backup_check_parser() -> argparse.ArgumentParser:
     return _load_script_parser_factory("fmc-system-backup-check.py")()
 
 
+def _device_config_diff_parser() -> argparse.ArgumentParser:
+    return _load_script_parser_factory("device-config-diff.py")()
+
+
+def _device_drift_resolve_parser() -> argparse.ArgumentParser:
+    return _load_script_parser_factory("device-drift-resolve.py")()
+
+
+def _device_config_retention_apply_parser() -> argparse.ArgumentParser:
+    return _load_script_parser_factory("device-config-retention-apply.py")()
+
+
+def _device_drift_evidence_report_parser() -> argparse.ArgumentParser:
+    return _load_script_parser_factory("device-drift-evidence-report.py")()
+
+
 _NO_HELP_FLAGS = frozenset({"-h", "--help"})
 
 
@@ -338,6 +354,34 @@ ALLOWED_SCRIPTS: Mapping[str, AllowedScriptSpec] = MappingProxyType(
             retry_safe=True,
             blocked_flags=_NO_HELP_FLAGS,
             path_flags=frozenset({"--output", "--metrics-file", "--known-hosts", "--store"}),
+        ),
+        "device-config-diff.py": AllowedScriptSpec(
+            filename="device-config-diff.py",
+            parser_factory=_device_config_diff_parser,
+            retry_safe=True,
+            blocked_flags=frozenset({"-h", "--help", "--database-url"}),
+            path_flags=frozenset({"--configs-dir", "--output"}),
+        ),
+        "device-drift-resolve.py": AllowedScriptSpec(
+            filename="device-drift-resolve.py",
+            parser_factory=_device_drift_resolve_parser,
+            retry_safe=True,
+            blocked_flags=frozenset({"-h", "--help", "--database-url"}),
+            path_flags=frozenset({"--metrics-file", "--output"}),
+        ),
+        "device-config-retention-apply.py": AllowedScriptSpec(
+            filename="device-config-retention-apply.py",
+            parser_factory=_device_config_retention_apply_parser,
+            retry_safe=True,
+            blocked_flags=frozenset({"-h", "--help", "--database-url"}),
+            path_flags=frozenset({"--configs-dir", "--output"}),
+        ),
+        "device-drift-evidence-report.py": AllowedScriptSpec(
+            filename="device-drift-evidence-report.py",
+            parser_factory=_device_drift_evidence_report_parser,
+            retry_safe=True,
+            blocked_flags=frozenset({"-h", "--help", "--database-url"}),
+            path_flags=frozenset({"--output"}),
         ),
     }
 )
