@@ -42,7 +42,7 @@ def _lookup_advisory_lock_holder(conn: Any, lock_id: int) -> str | None:
             FROM pg_locks l
             JOIN pg_stat_activity a ON a.pid = l.pid
             WHERE l.locktype = 'advisory'
-              AND l.objsubid = 2
+              AND l.objsubid = 1  -- bigint key: high half in classid, low half in objid
               AND ((l.classid::bigint << 32) | l.objid::bigint) = %s
               AND l.granted = true
             LIMIT 1
