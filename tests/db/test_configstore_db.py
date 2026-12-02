@@ -421,6 +421,17 @@ def test_explain_no_seq_scan_for_configstore_queries(db: psycopg.Connection[tupl
                 (dev_id,),
                 ("runs", "artifacts"),
             ),
+            # QA WP-20 T8 F1: retention's "still referenced?" checks.
+            (
+                "EXPLAIN SELECT EXISTS (SELECT 1 FROM gai.config_versions WHERE storage_path = %s)",
+                ("sw/running/2026/x.txt.gz",),
+                ("config_versions",),
+            ),
+            (
+                "EXPLAIN SELECT EXISTS (SELECT 1 FROM gai.show_outputs WHERE storage_path = %s)",
+                ("sw/show/2026/x.txt.gz",),
+                ("show_outputs",),
+            ),
         ]
 
         with psycopg.connect(_role_url("gai_worker", _GAI_WORKER_TEST_PW)) as wconn:

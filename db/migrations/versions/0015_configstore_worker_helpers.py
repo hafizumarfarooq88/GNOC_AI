@@ -45,6 +45,11 @@ CREATE INDEX IF NOT EXISTS runs_device_fcr_started_idx
   WHERE fcr_id IS NOT NULL;
 CREATE INDEX IF NOT EXISTS plan_changes_device_idx
   ON gai.plan_changes(device_id, plan_id, seq);
+-- QA WP-20 T8 F1: retention checks "is this file still referenced?" per deleted file.
+CREATE INDEX IF NOT EXISTS config_versions_storage_path_idx
+  ON gai.config_versions(storage_path);
+CREATE INDEX IF NOT EXISTS show_outputs_storage_path_idx
+  ON gai.show_outputs(storage_path);
 
 -- ---------------------------------------------------------------- show_outputs retention path (T1 note N2)
 -- Allow retention pruning to clear previous_id pointers on surviving newer rows and delete
@@ -635,6 +640,8 @@ ALTER TABLE gai.show_outputs
   ADD CONSTRAINT show_outputs_previous_id_fkey
     FOREIGN KEY (previous_id) REFERENCES gai.show_outputs(id);
 
+DROP INDEX IF EXISTS gai.show_outputs_storage_path_idx;
+DROP INDEX IF EXISTS gai.config_versions_storage_path_idx;
 DROP INDEX IF EXISTS gai.plan_changes_device_idx;
 DROP INDEX IF EXISTS gai.runs_device_fcr_started_idx;
 DROP INDEX IF EXISTS gai.backup_job_devices_manager_finished_idx;
