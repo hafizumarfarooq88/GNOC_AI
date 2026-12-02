@@ -326,11 +326,14 @@ services:
       GAI_JIRA_ALLOWED_HOSTS: ${GAI_JIRA_ALLOWED_HOSTS:-}
       GAI_JIRA_CA_BUNDLE: ${GAI_JIRA_CA_BUNDLE:-}
       GAI_DEVICES: /etc/gai-jobs/devices.toml
+      GAI_SSH_KNOWN_HOSTS: ${GAI_SSH_KNOWN_HOSTS:-/var/lib/gai-jobs/ssh/known_hosts}
+      GAI_SSH_HOST_KEY_MODE: ${GAI_SSH_HOST_KEY_MODE:-tofu}
       GAI_WORKER_METRICS_PORT: "9102"
     volumes:
       - /run/gai/bao-worker.token:/run/gai/bao-worker.token:ro
       - ${GAI_JOBS:-/var/lib/gai-jobs}/uploads:/var/lib/gai-jobs/uploads:ro
       - ${GAI_JOBS:-/var/lib/gai-jobs}/output:/var/lib/gai-jobs/output
+      - ${GAI_JOBS:-/var/lib/gai-jobs}/ssh:/var/lib/gai-jobs/ssh
       - ${GAI_JOBS_ETC:-/etc/gai-jobs}/devices.toml:/etc/gai-jobs/devices.toml:ro
     group_add:
       - "${GAI_JOBS_GID:-1000}"

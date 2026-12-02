@@ -529,12 +529,12 @@ setup_services() {
   bao_api_secret_write_token "$GAI_RUN/bao-api-secret-write.token" "1000:1000"
   getent group "$GAI_JOBS_GROUP" >/dev/null || groupadd --system "$GAI_JOBS_GROUP"
   install -d -m 2770 -o "${GAI_JOBS_USER:-root}" -g "$GAI_JOBS_GROUP" "$GAI_JOBS" \
-    "$GAI_JOBS/output" "$GAI_JOBS/uploads" \
+    "$GAI_JOBS/output" "$GAI_JOBS/uploads" "$GAI_JOBS/ssh" \
     "$GAI_JOBS/runs-spool" "$GAI_JOBS/runs-spool/done" "$GAI_JOBS/runs-spool/failed" 2>/dev/null || \
     install -d -m 2770 -g "$GAI_JOBS_GROUP" "$GAI_JOBS" \
-      "$GAI_JOBS/output" "$GAI_JOBS/uploads" \
+      "$GAI_JOBS/output" "$GAI_JOBS/uploads" "$GAI_JOBS/ssh" \
       "$GAI_JOBS/runs-spool" "$GAI_JOBS/runs-spool/done" "$GAI_JOBS/runs-spool/failed"
-  chmod 2770 "$GAI_JOBS/uploads" 2>/dev/null || true
+  chmod 2770 "$GAI_JOBS/uploads" "$GAI_JOBS/ssh" 2>/dev/null || true
   # The worker mounts devices.toml as a file. Create it before the worker starts, or Docker
   # would create an empty folder with that name instead.
   install -d -m 750 -o root -g "$GAI_JOBS_GROUP" "$GAI_JOBS_ETC"
@@ -601,7 +601,9 @@ setup_automation() {
     || die "User $user cannot read $GAI_ROOT. Make $GAI_ROOT readable by gai, or set GAI_JOBS_USER=<your user> in /etc/gai/gai.env (see docs/how-to/01-deploy-gai-on-a-new-vm.md)."
 
   install -d -m 2770 -o "$user" -g "$GAI_JOBS_GROUP" "$GAI_JOBS" "$GAI_JOBS/input" "$GAI_JOBS/input/fcr" \
-    "$GAI_JOBS/output" "$GAI_JOBS/uploads" "$GAI_JOBS/runs-spool" "$GAI_JOBS/runs-spool/done" "$GAI_JOBS/runs-spool/failed"
+    "$GAI_JOBS/output" "$GAI_JOBS/uploads" "$GAI_JOBS/ssh" "$GAI_JOBS/runs-spool" "$GAI_JOBS/runs-spool/done" "$GAI_JOBS/runs-spool/failed"
+  chown "$user:$GAI_JOBS_GROUP" "$GAI_JOBS/ssh"
+  chmod 2770 "$GAI_JOBS/ssh"
   chown -R "$user:$GAI_JOBS_GROUP" "$GAI_JOBS/runs-spool"
   chmod 2770 "$GAI_JOBS/runs-spool" "$GAI_JOBS/runs-spool/done" "$GAI_JOBS/runs-spool/failed"
   install -d -m 755 -o root -g "$GAI_JOBS_GROUP" "$GAI_JOBS/metrics"

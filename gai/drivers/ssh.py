@@ -27,6 +27,7 @@ from gai.locks import DeviceBusyError, device_lock
 from gai.logging import get_logger, redact_text
 from gai.secrets import Credential
 from gai.secrets import get as get_credential
+from gai.sshkeys import get_ssh_host_key_mode, get_ssh_known_hosts, verify_host_key
 
 logger = get_logger("gai.drivers.ssh")
 
@@ -81,22 +82,36 @@ class NetmikoTransport:
     ) -> None:
         import netmiko
 
-        # Build Netmiko params locally so credentials are never stored on self.
-        params: dict[str, Any] = {
-            "device_type": device_type,
-            "host": host,
-            "port": port,
-            "username": credential.username,
-            "password": credential.password,
-            "conn_timeout": conn_timeout,
-            "timeout": timeout,
-            "fast_cli": False,
-        }
-        # FTD CLISH must never enter enable/diagnostic-cli mode.
-        if enable is not None and device_type != "cisco_ftd":
-            params["secret"] = enable.password
-
         try:
+            known_hosts = get_ssh_known_hosts()
+            mode = get_ssh_host_key_mode()
+            verify_host_key(
+                host,
+                port,
+                known_hosts=known_hosts,
+                mode=mode,
+                timeout=conn_timeout,
+            )
+
+            # Build Netmiko params locally so credentials are never stored on self.
+            params: dict[str, Any] = {
+                "device_type": device_type,
+                "host": host,
+                "port": port,
+                "username": credential.username,
+                "password": credential.password,
+                "conn_timeout": conn_timeout,
+                "timeout": timeout,
+                "fast_cli": False,
+                "ssh_strict": True,
+                "system_host_keys": False,
+                "alt_host_keys": True,
+                "alt_key_file": str(known_hosts),
+            }
+            # FTD CLISH must never enter enable/diagnostic-cli mode.
+            if enable is not None and device_type != "cisco_ftd":
+                params["secret"] = enable.password
+
             self._conn = netmiko.ConnectHandler(**params)
             if device_type != "cisco_ftd" and (
                 enable is not None or device_type == "mellanox_mlnxos"

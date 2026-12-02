@@ -10,7 +10,8 @@ COPY web/ ./
 RUN npm run build
 
 FROM ${CADDY_IMAGE}
-# Take Alpine's OpenSSL security fixes that are newer than the pinned Caddy image
-# (CVE-2026-124709 in libcrypto3 3.5.9-r0, fixed in 3.5.9-r2 and later). Remove once the base image includes them.
-RUN apk upgrade --no-cache libcrypto3 libssl3
+# Take Alpine's security fixes that are newer than the pinned Caddy image. Remove once the base image includes them:
+# - CVE-2026-124709 in libcrypto3 3.5.9-r0 (fixed in 3.5.9-r2 and later)
+# - CVE-2026-140044 in busybox 1.37.0-r31 (fixed in 1.37.0-r32)
+RUN apk upgrade --no-cache libcrypto3 libssl3 busybox busybox-binsh ssl_client
 COPY --from=web-build /app/web/dist /srv/portal

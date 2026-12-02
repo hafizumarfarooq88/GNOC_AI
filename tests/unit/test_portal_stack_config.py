@@ -535,4 +535,42 @@ def test_external_integrations_openbao_policy_worker_allowlist_and_api_sse_netwo
     assert "bao-api-secret-write.token" in (ROOT / "install.sh").read_text(encoding="utf-8")
 
 
+def test_ssh_host_key_deploy_wiring_and_docs() -> None:
+    """SSH host-key folder, worker mount/env, gai.env.example, and how-to docs stay wired."""
+    compose = _load_compose()
+    worker = compose["services"]["worker"]  # type: ignore[index]
+    env = worker["environment"]
+    assert env["GAI_SSH_KNOWN_HOSTS"] == "${GAI_SSH_KNOWN_HOSTS:-/var/lib/gai-jobs/ssh/known_hosts}"
+    assert env["GAI_SSH_HOST_KEY_MODE"] == "${GAI_SSH_HOST_KEY_MODE:-tofu}"
+    vols = [str(v) for v in worker["volumes"]]
+    assert any(
+        "${GAI_JOBS:-/var/lib/gai-jobs}/ssh:/var/lib/gai-jobs/ssh" in v and not v.endswith(":ro")
+        for v in vols
+    ), vols
+
+    inst_text = (ROOT / "install.sh").read_text(encoding="utf-8")
+    assert "$GAI_JOBS/ssh" in inst_text
+    assert 'chmod 2770 "$GAI_JOBS/ssh"' in inst_text or '2770' in inst_text
+
+    lib_text = (ROOT / "deploy" / "lib.sh").read_text(encoding="utf-8")
+    assert "GAI_SSH_HOST_KEY_MODE" in lib_text
+    assert "GAI_SSH_KNOWN_HOSTS" in lib_text
+
+    env_ex = (ROOT / "gai.env.example").read_text(encoding="utf-8")
+    assert "GAI_SSH_HOST_KEY_MODE=tofu" in env_ex
+    assert "GAI_SSH_KNOWN_HOSTS=/var/lib/gai-jobs/ssh/known_hosts" in env_ex
+
+    doc08 = (ROOT / "docs" / "how-to" / "08-operate-the-portal.md").read_text(encoding="utf-8")
+    assert "Device SSH host keys" in doc08
+    assert "show crypto key mypubkey rsa" in doc08
+    assert "show ssh key" in doc08
+    assert "ssh-key-forget" in doc08
+    assert "ssh-keys" in doc08
+
+    doc01 = (ROOT / "docs" / "how-to" / "01-deploy-gai-on-a-new-vm.md").read_text(encoding="utf-8")
+    assert "GAI_SSH_HOST_KEY_MODE" in doc01
+    assert "GAI_SSH_KNOWN_HOSTS" in doc01
+
+
+
 

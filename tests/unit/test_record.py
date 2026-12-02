@@ -91,15 +91,16 @@ def test_record_asa_outputs_mocked(tmp_path):
                "show nameif": "GigabitEthernet0/0   CORP_DMZ   50\n"}
     mock_conn.send_command.side_effect = lambda cmd, **kw: outputs[cmd]
 
-    with patch("netmiko.ConnectHandler", return_value=mock_conn):
-        res = record_asa_outputs(
-            host="198.51.100.20",
-            credential=cred,
-            out_dir=out_dir,
-            commands=["show version", "show nameif"],
-            dry_run=False,
-        )
-        assert res.exit_code() == 0
+    with patch("gai.sshkeys.verify_host_key", return_value="SHA256:fake"):
+        with patch("netmiko.ConnectHandler", return_value=mock_conn):
+            res = record_asa_outputs(
+                host="198.51.100.20",
+                credential=cred,
+                out_dir=out_dir,
+                commands=["show version", "show nameif"],
+                dry_run=False,
+            )
+            assert res.exit_code() == 0
 
     show_ver_file = out_dir / "show_version.txt"
     assert show_ver_file.exists()

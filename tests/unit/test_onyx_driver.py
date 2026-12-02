@@ -126,20 +126,22 @@ def test_onyx_login_calls_netmiko_enable_and_fixed_paging_without_configure(
     drv = create_driver(
         DeviceTarget(host="192.0.2.10", platform="onyx", cred_ref="lab-onyx", name="sn2700-leaf-01")
     )
-    with patch("netmiko.ConnectHandler", return_value=mock_conn) as ch:
-        with drv:
-            mock_conn.enable.assert_called_once()
-            mock_conn.config_mode.assert_not_called()
-            mock_conn.send_config_set.assert_not_called()
-            mock_conn.send_command.assert_called_once_with(
-                "no cli session paging enable",
-                read_timeout=120.0,
-            )
-            assert ch.call_args.kwargs["device_type"] == "mellanox_mlnxos"
-            assert "secret" not in ch.call_args.kwargs
-            info = drv.detect()
-            assert info.platform == "onyx"
-            assert info.status == "ok"
+    with patch("gai.drivers.ssh.verify_host_key", return_value="SHA256:fake"):
+        with patch("netmiko.ConnectHandler", return_value=mock_conn) as ch:
+            with drv:
+                mock_conn.enable.assert_called_once()
+                mock_conn.config_mode.assert_not_called()
+                mock_conn.send_config_set.assert_not_called()
+                mock_conn.send_command.assert_called_once_with(
+                    "no cli session paging enable",
+                    read_timeout=120.0,
+                )
+                assert ch.call_args.kwargs["device_type"] == "mellanox_mlnxos"
+                assert ch.call_args.kwargs["ssh_strict"] is True
+                assert "secret" not in ch.call_args.kwargs
+                info = drv.detect()
+                assert info.platform == "onyx"
+                assert info.status == "ok"
     mock_conn.disconnect.assert_called_once()
     assert PAGING_COMMANDS["onyx"] == ("no cli session paging enable",)
 
