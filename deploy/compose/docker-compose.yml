@@ -333,6 +333,7 @@ services:
       - /run/gai/bao-worker.token:/run/gai/bao-worker.token:ro
       - ${GAI_JOBS:-/var/lib/gai-jobs}/uploads:/var/lib/gai-jobs/uploads:ro
       - ${GAI_JOBS:-/var/lib/gai-jobs}/output:/var/lib/gai-jobs/output
+      - ${GAI_JOBS:-/var/lib/gai-jobs}/configs:/var/lib/gai-jobs/configs
       - ${GAI_JOBS:-/var/lib/gai-jobs}/ssh:/var/lib/gai-jobs/ssh
       - ${GAI_JOBS_ETC:-/etc/gai-jobs}/devices.toml:/etc/gai-jobs/devices.toml:ro
     group_add:

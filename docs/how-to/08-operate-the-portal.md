@@ -1072,3 +1072,120 @@ sudo gaictl ssh-key-forget 192.0.2.11 2222
      confirm it with `sudo gaictl ssh-keys`, then set `GAI_SSH_HOST_KEY_MODE=strict` and run
      `sudo ./install.sh --upgrade` again.
 
+---
+
+## Part S: Device configuration backups, diff, drift resolution, and evidence reports
+
+GAI stores normalised and masked raw configuration backups on disk and tracks every changed version
+and unexpected configuration drift in PostgreSQL (`gai.config_versions`, `gai.drift_resolutions`).
+
+### S1. Where backups are stored and how retention works
+
+- **Storage path:** `/var/lib/gai-jobs/configs/<device>/<kind>/<yyyy>/<normalised-sha256>.txt.gz`
+  for the normalised configuration, alongside `<normalised-sha256>.raw.txt.gz` for the secret-masked
+  raw output (standard `gzip`, files `0640`, directories `2750`, group `gai`). FMC policy exports use
+  kind `fmc_policy_export` (canonical JSON).
+- **Deduplication:** a new `gai.config_versions` row is recorded only when the normalised SHA-256
+  changes from the latest stored version for that device and kind; timestamp-only changes are marked
+  `unchanged`.
+- **Retention policy (`gai.retention_policy`, `default`):**
+  - Keep **all** versions for **90 days** (`keep_every_days = 90`).
+  - Keep **one version per ISO week** from 91 to **365 days** (`keep_weekly_days = 365`).
+  - Keep **one version per calendar month** after 365 days (`keep_monthly = true`).
+  - **Protected floor (never deleted):** the latest **10** versions per `(device, kind)` or
+    `(manager, kind)`, any version matched to an FCR (`matched_fcr_ids`), and any version with a
+    row in `gai.drift_resolutions`.
+  - **Show outputs (`gai.show_outputs`):** follow the same 90-day / weekly / monthly retention via
+    `gai.worker_delete_show_outputs`, always keeping the latest row per `(device, command)`.
+
+### S2. Compare two versions (`device-config-diff.py`)
+
+```bash
+# Unified diff between two dates (or pass version IDs like --from 12 --to 15):
+/var/lib/gai-jobs/venv/bin/python scripts/device-config-diff.py \
+  --device sw-core-01 --from 2026-11-01 --to 2026-11-30
+
+# Side-by-side comparison:
+/var/lib/gai-jobs/venv/bin/python scripts/device-config-diff.py \
+  --device sw-core-01 --from 12 --to 15 --side-by-side
+```
+
+- **Purpose:** compares two stored normalised versions for a device or FMC manager (`--from` and
+  `--to` accept a version ID or a `YYYY-MM-DD` / ISO-8601 UTC date) with section-aware context
+  (parent block header for CLI configs; rule/object ID for FMC canonical JSON).
+- **Expected output:** prints a unified diff (`---` / `+++` / `@@ ... @@ <section>`) or a two-column
+  side-by-side table (or `# No differences between ...` if identical). With `--json`, prints one
+  JSON object containing `diff.changed_lines`, `diff.hunks`, `diff.unified`, and `diff.side_by_side`.
+- **If it fails:**
+  - `Target '...' not found`: check the exact device or manager name in `gai.devices` / `gai.managers`.
+  - `No running config version found ... at or before ...`: pass `--kind startup` or `--kind fmc_policy_export` if comparing a startup or FMC export, or use an earlier/later date.
+  - `No such file or directory`: confirm `$GAI_JOBS/configs` (or `--configs-dir`) matches where backups are stored.
+
+### S3. Resolve unexpected drift (`device-drift-resolve.py`)
+
+Whenever a new config version has changed lines that do not match an FCR artifact or `plan_changes`
+from the preceding 24 hours, `gai.config_versions.drift` is set to `true` and
+`gai_config_drift_unresolved{device}` is written to `/var/lib/gai-jobs/metrics/config_drift.prom`.
+
+```bash
+# Option 1 — Link drift to an FCR (for example a retrospective FCR):
+/var/lib/gai-jobs/venv/bin/python scripts/device-drift-resolve.py \
+  --version 42 --linked-fcr 17 --reason "Retrospective FCR approved" --json
+
+# Option 2 — Mark as expected without an FCR (--reason is mandatory):
+/var/lib/gai-jobs/venv/bin/python scripts/device-drift-resolve.py \
+  --version 43 --expected --reason "Scheduled SNMP key rotation" --json
+
+# Option 3 — Mark as reverted by a newer config version:
+/var/lib/gai-jobs/venv/bin/python scripts/device-drift-resolve.py \
+  --version 44 --reverted-by 45 --json
+```
+
+- **Purpose:** appends an immutable resolution row to `gai.drift_resolutions`, writes an
+  `audit_log` entry, and updates `/var/lib/gai-jobs/metrics/config_drift.prom`.
+- **Expected output:** `"status": "ok"` with `resolution_id=<N>`, `type=<resolution>`, and
+  `unresolved_total=<M>` (returns `0` when all drift for that device is resolved).
+- **If it fails:**
+  - `--expected` without `--reason`: refused by both the script and database; provide a non-empty `--reason`.
+  - `config_versions row ... does not exist`: verify the `--version` ID from the evidence report.
+  - Permission errors writing `config_drift.prom`: pass `--metrics-file` or run as the `gai` jobs user.
+
+### S4. Preview or apply retention (`device-config-retention-apply.py`)
+
+```bash
+# Dry run (default — makes no changes):
+/var/lib/gai-jobs/venv/bin/python scripts/device-config-retention-apply.py --json
+
+# Apply retention deletions (removes expired DB rows first, then unreferenced .txt.gz files):
+/var/lib/gai-jobs/venv/bin/python scripts/device-config-retention-apply.py --execute --json
+```
+
+- **Purpose:** prunes expired `config_versions` and `show_outputs` rows outside the retention policy
+  and removes unreferenced gzip files after the database commit succeeds.
+- **Expected output:** `"status": "ok"` with `mode=dry-run` (or `executed`),
+  `config_versions=<deleted>/<evaluated>`, `show_outputs=<deleted>/<evaluated>`, and `files_deleted=<N>`.
+- **If it fails:** check `GAI_DATABASE_URL` points to GAI Postgres as `gai_worker` (or schema owner)
+  and the user running the script has write access to `/var/lib/gai-jobs/configs`.
+
+### S5. Generate the config-integrity evidence report (`device-drift-evidence-report.py`)
+
+```bash
+# CSV report for all sites:
+/var/lib/gai-jobs/venv/bin/python scripts/device-drift-evidence-report.py \
+  --from 2026-11-01 --to 2026-11-30 --format csv --output /tmp/evidence.csv
+
+# Printable HTML report filtered to one site:
+/var/lib/gai-jobs/venv/bin/python scripts/device-drift-evidence-report.py \
+  --from 2026-11-01 --to 2026-11-30 --site dc1 --format html --output /tmp/evidence.html
+```
+
+- **Purpose:** produces per-device audit evidence showing every changed config version, matched
+  `FCR` / `GCR` / `GNOC CR` numbers or drift resolution (`unresolved` if still open), backup
+  coverage (`backup_days / total_days`), and `startup` vs `running` parity for IOS, IOS-XE, NX-OS,
+  and ASA. Open the HTML file in a browser and print to PDF when needed.
+- **Expected output:** writes the CSV or self-contained HTML file (or prints to stdout if `--output`
+  is omitted), printing `Wrote CSV/HTML evidence report (<N> device(s)) to <FILE>` on stderr.
+- **If it fails:** check `--from` <= `--to` (`YYYY-MM-DD` UTC), verify `GAI_DATABASE_URL`, and ensure
+  the output directory is writable.
+
+
