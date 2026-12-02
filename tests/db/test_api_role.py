@@ -54,6 +54,14 @@ EXPECTED_GAI_API_TABLE_PRIVILEGES: dict[str, frozenset[str]] = {
     "run_steps": frozenset({"SELECT"}),
     "run_step_lines": frozenset({"SELECT"}),
     "artifacts": frozenset({"SELECT"}),
+    "backup_schedules": frozenset({"SELECT"}),
+    "backup_jobs": frozenset({"SELECT"}),
+    "backup_job_devices": frozenset({"SELECT"}),
+    "config_versions": frozenset({"SELECT"}),
+    "show_command_sets": frozenset({"SELECT"}),
+    "show_outputs": frozenset({"SELECT"}),
+    "retention_policy": frozenset({"SELECT"}),
+    "drift_resolutions": frozenset({"SELECT"}),
     "alembic_version": frozenset(),
 }
 
