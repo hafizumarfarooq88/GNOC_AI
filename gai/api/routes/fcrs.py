@@ -2,10 +2,8 @@
 from __future__ import annotations
 
 import datetime
-import io
 import json
 import pathlib
-import re
 import zipfile
 from collections.abc import Iterator
 from typing import Annotated, Any, Literal
@@ -18,7 +16,14 @@ from gai.api.config import ApiSettings
 from gai.api.models import Principal
 from gai.api.rbac import Permission, require
 from gai.api.read_store import FcrDetailData, FcrListPage, FcrSortOrder, ReadStoreProtocol, resolve_safe_path
-from gai.api.routes._download import serve_verified_file, stream_verified_chunks, write_download_audit
+from gai.api.routes._download import (
+    StreamingZipBuffer,
+    safe_download_label,
+    serve_verified_file,
+    stream_verified_chunks,
+    unique_arcname,
+    write_download_audit,
+)
 from gai.logging import redact_text
 
 router = APIRouter(prefix="/fcrs", tags=["fcrs"])
@@ -136,59 +141,6 @@ async def download_fcr_attachment(
     )
 
 
-class _StreamingZipBuffer(io.RawIOBase):
-    """Non-seekable writable stream letting zipfile emit data descriptors in fixed chunks."""
-
-    def __init__(self) -> None:
-        super().__init__()
-        self._buf = bytearray()
-        self._pos = 0
-
-    def writable(self) -> bool:
-        return True
-
-    def seekable(self) -> bool:
-        return False
-
-    def tell(self) -> int:
-        return self._pos
-
-    def write(self, b: Any) -> int:
-        view = memoryview(b)
-        self._buf.extend(view)
-        n = len(view)
-        self._pos += n
-        return n
-
-    def drain(self, chunk_size: int = 65536) -> Iterator[bytes]:
-        while len(self._buf) >= chunk_size:
-            out = bytes(self._buf[:chunk_size])
-            del self._buf[:chunk_size]
-            yield out
-
-    def drain_all(self, chunk_size: int = 65536) -> Iterator[bytes]:
-        yield from self.drain(chunk_size)
-        if self._buf:
-            yield bytes(self._buf)
-            self._buf.clear()
-
-
-def _unique_arcname(candidate: str, used: set[str]) -> str:
-    clean = candidate.lstrip("/") or "file"
-    if clean not in used:
-        used.add(clean)
-        return clean
-    stem, dot, ext = clean.rpartition(".")
-    base = stem if dot else clean
-    suffix = f".{ext}" if dot else ""
-    idx = 2
-    while f"{base}_{idx}{suffix}" in used:
-        idx += 1
-    unique = f"{base}_{idx}{suffix}"
-    used.add(unique)
-    return unique
-
-
 @router.get("/{fcr_id}/evidence.zip")
 async def download_fcr_evidence_zip(
     fcr_id: int,
@@ -244,7 +196,7 @@ async def download_fcr_evidence_zip(
                     status_code=status.HTTP_409_CONFLICT,
                     detail="Artifact file changed since it was recorded (SHA-256 mismatch)",
                 )
-            arcname = _unique_arcname(f"artifacts/{safe_path.name}", used_names)
+            arcname = unique_arcname(f"artifacts/{safe_path.name}", used_names)
             verified_entries.append({"arcname": arcname, "chunks": chunk_iter})
             manifest_entries.append(
                 {
@@ -287,7 +239,7 @@ async def download_fcr_evidence_zip(
                     detail="Attachment file changed since it was recorded (SHA-256 mismatch)",
                 )
             safe_orig = pathlib.Path(att.original_name).name or str(att.stored_name)
-            arcname = _unique_arcname(f"attachments/{safe_orig}", used_names)
+            arcname = unique_arcname(f"attachments/{safe_orig}", used_names)
             verified_entries.append({"arcname": arcname, "chunks": chunk_iter})
             manifest_entries.append(
                 {
@@ -362,7 +314,7 @@ async def download_fcr_evidence_zip(
     )
 
     def _stream_zip() -> Iterator[bytes]:
-        buf = _StreamingZipBuffer()
+        buf = StreamingZipBuffer()
         try:
             with zipfile.ZipFile(buf, mode="w", compression=zipfile.ZIP_DEFLATED) as zf:
                 for ent in verified_entries:
@@ -384,7 +336,7 @@ async def download_fcr_evidence_zip(
 
     # Header values must be plain ASCII: keep only filename-safe characters from user-entered numbers.
     raw_label = fcr.fcr_number or fcr.jira_key or ""
-    safe_label = re.sub(r"[^A-Za-z0-9._-]+", "_", raw_label).strip("._") or f"fcr-{fcr_id}"
+    safe_label = safe_download_label(raw_label, fallback=f"fcr-{fcr_id}")
     return StreamingResponse(
         _stream_zip(),
         media_type="application/zip",

@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import datetime
+import gzip
+import hashlib
 import json
 import os
 import pathlib
@@ -20,6 +22,9 @@ from pydantic import BaseModel, ConfigDict, Field
 from gai.api._paths import resolve_safe_path as resolve_safe_path
 from gai.api.snapshot_diff import (
     DiffLineAttribution,
+    SnapshotIntegrityError,
+    SnapshotMissingError,
+    SnapshotTooLargeError,
     attribute_diff_lines,
     compute_unified_diff_and_added_lines,
     extract_diff_candidate_tokens,
@@ -27,6 +32,8 @@ from gai.api.snapshot_diff import (
     read_verified_snapshot_text,
 )
 from gai.config import get_settings
+from gai.configstore.diff import DiffHunk, SideBySideRow, diff_configs
+from gai.configstore.store import resolve_stored_path
 from gai.fcr.intake import FcrIntake, FcrIntakeResult
 from gai.fcr.intake import accept_intake as db_accept_intake
 
@@ -323,6 +330,27 @@ class DeviceDetailData(BaseModel):
     last_netbox_sync: NetBoxSyncSummary | None = None
 
 
+class ConfigDiffData(BaseModel):
+    """Structured config version diff returned under ``SnapshotDiffData.config_diff``."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    device: str | None = None
+    kind: str | None = None
+    from_label: str
+    to_label: str
+    from_version_id: int | None = None
+    to_version_id: int | None = None
+    identical: bool
+    changed_lines: int
+    added_lines: list[str] = Field(default_factory=list)
+    removed_lines: list[str] = Field(default_factory=list)
+    hunks: list[DiffHunk] = Field(default_factory=list)
+    unified: str
+    side_by_side: str
+    side_by_side_rows: list[SideBySideRow] = Field(default_factory=list)
+
+
 class SnapshotDiffData(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -335,6 +363,171 @@ class SnapshotDiffData(BaseModel):
     from_content: str = ""
     to_content: str = ""
     attributions: list[DiffLineAttribution] = Field(default_factory=list)
+    config_diff: ConfigDiffData | None = None
+
+
+class ConfigVersionItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: int
+    device_id: int | None = None
+    manager_id: int | None = None
+    kind: str
+    collected_at: datetime.datetime
+    normalised_sha256: str
+    raw_sha256: str
+    size: int
+    os_version: str | None = None
+    previous_version_id: int | None = None
+    changed_lines: int = 0
+    matched_fcr_ids: list[int] = Field(default_factory=list)
+    drift: bool = False
+
+
+class ConfigVersionListPage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[ConfigVersionItem]
+    total: int
+    limit: int
+    offset: int
+
+
+class VersionDownloadRecord(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: int
+    device_id: int | None = None
+    manager_id: int | None = None
+    device_name: str
+    platform: str
+    kind: str
+    collected_at: datetime.datetime
+    normalised_sha256: str
+    raw_sha256: str
+    size: int
+    storage_path: str
+    os_version: str | None = None
+    previous_version_id: int | None = None
+    changed_lines: int = 0
+    matched_fcr_ids: list[int] = Field(default_factory=list)
+    drift: bool = False
+
+
+class ShowOutputDownloadItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: int
+    device_id: int
+    device_name: str
+    platform: str
+    command_set_id: int | None = None
+    command: str = ""
+    collected_at: datetime.datetime
+    sha256: str
+    size: int = 0
+    storage_path: str
+
+
+class ShowCommandSetItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: int
+    name: str
+    platform: str
+    commands: list[str]
+    created_by: str
+    version: int
+    active: bool
+    created_at: datetime.datetime
+    updated_at: datetime.datetime
+
+
+class ShowCommandSetListPage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[ShowCommandSetItem]
+    total: int
+    limit: int
+    offset: int
+
+
+class BackupScheduleItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: int
+    name: str
+    kind: Literal["config", "show"]
+    command_set_id: int | None = None
+    selector: dict[str, Any] = Field(default_factory=dict)
+    rrule: str
+    tz: str = "site"
+    retention_override: dict[str, Any] | None = None
+    enabled: bool = True
+    version: int = 1
+    active: bool = True
+    created_by: str
+    created_at: datetime.datetime
+    updated_at: datetime.datetime
+
+
+class BackupScheduleListPage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[BackupScheduleItem]
+    total: int
+    limit: int
+    offset: int
+
+
+class BackupJobSummary(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: int
+    kind: Literal["config", "show"]
+    trigger: Literal["timer", "portal", "cli"]
+    actor: str
+    schedule_id: int | None = None
+    command_set_id: int | None = None
+    requested_device_count: int = 0
+    started_at: datetime.datetime
+    finished_at: datetime.datetime | None = None
+    status: str
+    run_id: str | None = None
+    channel: str | None = None
+
+
+class BackupJobDeviceItem(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: int
+    device_id: int | None = None
+    manager_id: int | None = None
+    device_name: str
+    platform: str | None = None
+    site: str | None = None
+    status: str
+    error_class: str | None = None
+    error_message: str | None = None
+    started_at: datetime.datetime | None = None
+    finished_at: datetime.datetime | None = None
+    version_id: int | None = None
+
+
+class BackupJobDetailData(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    job: BackupJobSummary
+    devices: list[BackupJobDeviceItem] = Field(default_factory=list)
+
+
+class BackupJobListPage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[BackupJobSummary]
+    total: int
+    limit: int
+    offset: int
 
 
 class SearchHit(BaseModel):
@@ -507,6 +700,94 @@ class ReadStoreProtocol(Protocol):
         snapshots_root: pathlib.Path,
         max_bytes: int = 5 * 1024 * 1024,
     ) -> SnapshotDiffData | None: ...
+
+    def resolve_backup_targets(
+        self,
+        *,
+        device_ids: list[int] | None = None,
+        selector: dict[str, Any] | None = None,
+        all_devices: bool = False,
+    ) -> list[DeviceSummary]: ...
+
+    def list_backup_jobs(
+        self,
+        *,
+        status: str | None = None,
+        kind: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> BackupJobListPage: ...
+
+    def get_backup_job(self, job_ref: str) -> BackupJobDetailData | None: ...
+
+    def get_backup_job_download_items(
+        self,
+        job_ref: str,
+        *,
+        version_ids: list[int] | None = None,
+    ) -> tuple[BackupJobSummary, list[VersionDownloadRecord], list[ShowOutputDownloadItem]] | None: ...
+
+    def list_device_config_versions(
+        self,
+        device_id: int,
+        *,
+        kind: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> ConfigVersionListPage | None: ...
+
+    def get_config_version_download(self, version_id: int) -> VersionDownloadRecord | None: ...
+
+    def get_config_version_diff(
+        self,
+        device_id: int,
+        from_selector: str,
+        to_selector: str,
+        *,
+        kind: str | None = None,
+        configs_root: pathlib.Path,
+        max_bytes: int = 5 * 1024 * 1024,
+    ) -> SnapshotDiffData | None: ...
+
+    def list_command_sets(
+        self,
+        *,
+        platform: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> ShowCommandSetListPage: ...
+
+    def get_command_set(self, set_id: int) -> ShowCommandSetItem | None: ...
+
+    def create_command_set(
+        self,
+        *,
+        name: str,
+        platform: str,
+        commands: list[str],
+        actor: str,
+    ) -> ShowCommandSetItem: ...
+
+    def update_command_set(
+        self,
+        set_id: int,
+        *,
+        commands: list[str],
+        actor: str,
+    ) -> ShowCommandSetItem | None: ...
+
+    def disable_command_set(self, set_id: int, *, actor: str) -> ShowCommandSetItem | None: ...
+
+    def list_backup_schedules(self, *, limit: int = 50, offset: int = 0) -> BackupScheduleListPage: ...
+    def get_backup_schedule(self, schedule_id: int) -> BackupScheduleItem | None: ...
+    def create_backup_schedule(self, *, actor: str, **fields: Any) -> BackupScheduleItem: ...
+    def update_backup_schedule(
+        self, schedule_id: int, *, actor: str, **fields: Any
+    ) -> BackupScheduleItem | None: ...
+    def set_backup_schedule_enabled(
+        self, schedule_id: int, *, enabled: bool, actor: str
+    ) -> BackupScheduleItem | None: ...
+    def delete_backup_schedule(self, schedule_id: int, *, actor: str) -> BackupScheduleItem | None: ...
 
     def search(self, query: str, *, limit: int = 25) -> list[SearchHit]: ...
     def check_duplicate_gnoc_cr(self, gnoc_cr_number: str) -> DuplicateCheckResult: ...
@@ -2337,3 +2618,872 @@ class PostgresReadStore:
             recent_activity=activity,
             my_fcrs=my_fcrs,
         )
+
+    # ------------------------------------------------------------------
+    # WP-20 T9: Backups, schedules, command sets, config versions & diff
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _read_verified_config_text(
+        configs_root: pathlib.Path,
+        storage_path: str,
+        expected_sha256: str,
+        *,
+        max_bytes: int = 5 * 1024 * 1024,
+    ) -> str:
+        safe_path = resolve_stored_path(configs_root, storage_path)
+        if not safe_path.is_file():
+            raise SnapshotMissingError(f"Stored config file missing: {storage_path}")
+        fd = os.open(safe_path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+        with os.fdopen(fd, "rb") as fh:
+            compressed = fh.read(max_bytes + 1)
+        if len(compressed) > max_bytes:
+            raise SnapshotTooLargeError("Stored config exceeds maximum read size")
+        raw = gzip.decompress(compressed)
+        if len(raw) > max_bytes:
+            raise SnapshotTooLargeError("Decompressed config exceeds maximum diff size")
+        text = raw.decode("utf-8")
+        actual_sha = hashlib.sha256(text.encode("utf-8")).hexdigest()
+        if actual_sha != expected_sha256:
+            raise SnapshotIntegrityError(
+                f"SHA-256 mismatch for {storage_path}: expected {expected_sha256}, got {actual_sha}"
+            )
+        return text
+
+    @staticmethod
+    def _row_to_command_set(row: tuple[Any, ...]) -> ShowCommandSetItem:
+        return ShowCommandSetItem(
+            id=int(row[0]),
+            name=str(row[1]),
+            platform=str(row[2]),
+            commands=list(row[3] or []),
+            created_by=str(row[4]),
+            version=int(row[5]),
+            active=bool(row[6]),
+            created_at=row[7],
+            updated_at=row[8],
+        )
+
+    @staticmethod
+    def _row_to_schedule(row: tuple[Any, ...]) -> BackupScheduleItem:
+        return BackupScheduleItem(
+            id=int(row[0]),
+            name=str(row[1]),
+            kind="show" if str(row[2]) == "show" else "config",
+            command_set_id=int(row[3]) if row[3] is not None else None,
+            selector=dict(row[4] or {}),
+            rrule=str(row[5]),
+            tz=str(row[6]),
+            retention_override=dict(row[7]) if isinstance(row[7], dict) else None,
+            enabled=bool(row[8]),
+            version=int(row[9]),
+            active=bool(row[10]),
+            created_by=str(row[11]),
+            created_at=row[12],
+            updated_at=row[13],
+        )
+
+    @staticmethod
+    def _row_to_version_record(row: tuple[Any, ...]) -> VersionDownloadRecord:
+        return VersionDownloadRecord(
+            id=int(row[0]),
+            device_id=int(row[1]) if row[1] is not None else None,
+            manager_id=int(row[2]) if row[2] is not None else None,
+            device_name=str(row[3]),
+            platform=str(row[4]),
+            kind=str(row[5]),
+            collected_at=row[6],
+            normalised_sha256=str(row[7]),
+            raw_sha256=str(row[8]),
+            size=int(row[9]),
+            storage_path=str(row[10]),
+            os_version=str(row[11]) if row[11] is not None else None,
+            previous_version_id=int(row[12]) if row[12] is not None else None,
+            changed_lines=int(row[13] or 0),
+            matched_fcr_ids=[int(x) for x in (row[14] or [])],
+            drift=bool(row[15]),
+        )
+
+    def resolve_backup_targets(
+        self,
+        *,
+        device_ids: list[int] | None = None,
+        selector: dict[str, Any] | None = None,
+        all_devices: bool = False,
+    ) -> list[DeviceSummary]:
+        if all_devices:
+            return [d for d in self.list_devices(limit=10_000) if d.enabled]
+        if device_ids:
+            out: list[DeviceSummary] = []
+            seen: set[int] = set()
+            for did in device_ids:
+                if did in seen:
+                    continue
+                seen.add(did)
+                d = self.get_device_by_id(did)
+                if d is not None and d.enabled:
+                    out.append(d)
+            return out
+        if selector:
+            site = str(selector["site"]).strip() if selector.get("site") else None
+            sites = [str(s).strip() for s in (selector.get("sites") or []) if str(s).strip()]
+            platform = str(selector["platform"]).strip() if selector.get("platform") else None
+            role = str(selector["role"]).strip() if selector.get("role") else None
+            candidates = self.list_devices(site=site, platform=platform, limit=10_000)
+            out = [d for d in candidates if d.enabled]
+            if sites:
+                wanted_sites = {s.lower() for s in sites}
+                out = [d for d in out if (d.site or "").lower() in wanted_sites]
+            if role:
+                out = [d for d in out if (d.role or "").lower() == role.lower()]
+            return out
+        return []
+
+    def list_backup_jobs(
+        self,
+        *,
+        status: str | None = None,
+        kind: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> BackupJobListPage:
+        safe_limit = max(1, min(int(limit), 200))
+        safe_offset = max(0, int(offset))
+        clauses: list[sql.Composable] = []
+        params: list[Any] = []
+        if status:
+            clauses.append(sql.SQL("bj.status = %s"))
+            params.append(status)
+        if kind:
+            clauses.append(sql.SQL("bj.kind = %s"))
+            params.append(kind)
+        where_sql = (
+            sql.SQL("WHERE ") + sql.SQL(" AND ").join(clauses) if clauses else sql.SQL("")
+        )
+        with self._conn() as conn:
+            total_row = conn.execute(
+                sql.SQL("SELECT COUNT(*) FROM gai.backup_jobs bj {w}").format(w=where_sql),
+                params,
+            ).fetchone()
+            rows = conn.execute(
+                sql.SQL(
+                    """
+                    SELECT bj.id, bj.kind, bj.trigger, bj.actor, bj.schedule_id,
+                           bj.command_set_id, bj.requested_device_count, bj.started_at,
+                           bj.finished_at, bj.status, bj.run_id::text
+                      FROM gai.backup_jobs bj
+                      {w}
+                     ORDER BY bj.started_at DESC, bj.id DESC
+                     LIMIT %s OFFSET %s
+                    """
+                ).format(w=where_sql),
+                [*params, safe_limit, safe_offset],
+            ).fetchall()
+        items = [
+            BackupJobSummary(
+                id=int(r[0]),
+                kind="show" if str(r[1]) == "show" else "config",
+                trigger=str(r[2]),  # type: ignore[arg-type]
+                actor=str(r[3]),
+                schedule_id=int(r[4]) if r[4] is not None else None,
+                command_set_id=int(r[5]) if r[5] is not None else None,
+                requested_device_count=int(r[6]),
+                started_at=r[7],
+                finished_at=r[8],
+                status=str(r[9]),
+                run_id=str(r[10]) if r[10] is not None else None,
+                channel=f"gai:run:{r[10]}" if r[10] is not None else None,
+            )
+            for r in rows
+        ]
+        return BackupJobListPage(
+            items=items,
+            total=int(total_row[0]) if total_row else 0,
+            limit=safe_limit,
+            offset=safe_offset,
+        )
+
+    def get_backup_job(self, job_ref: str) -> BackupJobDetailData | None:
+        clean = job_ref.strip()
+        if not clean:
+            return None
+        with self._conn() as conn:
+            if clean.isdigit():
+                job_row = conn.execute(
+                    """
+                    SELECT id, kind, trigger, actor, schedule_id, command_set_id,
+                           requested_device_count, started_at, finished_at, status, run_id::text
+                      FROM gai.backup_jobs
+                     WHERE id = %s
+                    """,
+                    (int(clean),),
+                ).fetchone()
+            else:
+                try:
+                    import uuid as _uuid
+
+                    parsed_uuid = str(_uuid.UUID(clean))
+                except ValueError:
+                    return None
+                job_row = conn.execute(
+                    """
+                    SELECT id, kind, trigger, actor, schedule_id, command_set_id,
+                           requested_device_count, started_at, finished_at, status, run_id::text
+                      FROM gai.backup_jobs
+                     WHERE run_id = %s::uuid
+                     ORDER BY id DESC
+                     LIMIT 1
+                    """,
+                    (parsed_uuid,),
+                ).fetchone()
+            if job_row is None:
+                return None
+            jid = int(job_row[0])
+            dev_rows = conn.execute(
+                """
+                SELECT bjd.id, bjd.device_id, bjd.manager_id,
+                       COALESCE(d.name, m.name, 'unknown'),
+                       COALESCE(d.platform, 'fmc'),
+                       NULL::text,
+                       bjd.status, bjd.error_class, bjd.error_message,
+                       bjd.started_at, bjd.finished_at, bjd.version_id
+                  FROM gai.backup_job_devices bjd
+                  LEFT JOIN gai.devices d ON d.id = bjd.device_id
+                  LEFT JOIN gai.managers m ON m.id = bjd.manager_id
+                 WHERE bjd.job_id = %s
+                 ORDER BY bjd.id ASC
+                """,
+                (jid,),
+            ).fetchall()
+
+        job = BackupJobSummary(
+            id=jid,
+            kind="show" if str(job_row[1]) == "show" else "config",
+            trigger=str(job_row[2]),  # type: ignore[arg-type]
+            actor=str(job_row[3]),
+            schedule_id=int(job_row[4]) if job_row[4] is not None else None,
+            command_set_id=int(job_row[5]) if job_row[5] is not None else None,
+            requested_device_count=int(job_row[6]),
+            started_at=job_row[7],
+            finished_at=job_row[8],
+            status=str(job_row[9]),
+            run_id=str(job_row[10]) if job_row[10] is not None else None,
+            channel=f"gai:run:{job_row[10]}" if job_row[10] is not None else None,
+        )
+        devices = [
+            BackupJobDeviceItem(
+                id=int(r[0]),
+                device_id=int(r[1]) if r[1] is not None else None,
+                manager_id=int(r[2]) if r[2] is not None else None,
+                device_name=str(r[3]),
+                platform=str(r[4]) if r[4] is not None else None,
+                site=str(r[5]) if r[5] is not None else None,
+                status=str(r[6]),
+                error_class=str(r[7]) if r[7] is not None else None,
+                error_message=str(r[8]) if r[8] is not None else None,
+                started_at=r[9],
+                finished_at=r[10],
+                version_id=int(r[11]) if r[11] is not None else None,
+            )
+            for r in dev_rows
+        ]
+        return BackupJobDetailData(job=job, devices=devices)
+
+    def get_backup_job_download_items(
+        self,
+        job_ref: str,
+        *,
+        version_ids: list[int] | None = None,
+    ) -> tuple[BackupJobSummary, list[VersionDownloadRecord], list[ShowOutputDownloadItem]] | None:
+        detail = self.get_backup_job(job_ref)
+        if detail is None:
+            return None
+        vids = [d.version_id for d in detail.devices if d.version_id is not None]
+        if version_ids:
+            wanted = set(version_ids)
+            vids = [v for v in vids if v in wanted]
+
+        versions: list[VersionDownloadRecord] = []
+        show_items: list[ShowOutputDownloadItem] = []
+        with self._conn() as conn:
+            if vids:
+                v_rows = conn.execute(
+                    """
+                    SELECT cv.id, cv.device_id, cv.manager_id,
+                           COALESCE(d.name, m.name, 'unknown'),
+                           COALESCE(d.platform, 'fmc'),
+                           cv.kind, cv.collected_at, cv.normalised_sha256,
+                           cv.raw_sha256, cv.size, cv.storage_path, cv.os_version,
+                           cv.previous_version_id, cv.changed_lines, cv.matched_fcr_ids, cv.drift
+                      FROM gai.config_versions cv
+                      LEFT JOIN gai.devices d ON d.id = cv.device_id
+                      LEFT JOIN gai.managers m ON m.id = cv.manager_id
+                     WHERE cv.id = ANY(%s)
+                     ORDER BY cv.id ASC
+                    """,
+                    (vids,),
+                ).fetchall()
+                versions = [self._row_to_version_record(r) for r in v_rows]
+
+            so_rows = conn.execute(
+                """
+                SELECT so.id, so.device_id, d.name, d.platform, so.command_set_id,
+                       so.command, so.collected_at, so.sha256, so.storage_path
+                  FROM gai.show_outputs so
+                  JOIN gai.devices d ON d.id = so.device_id
+                 WHERE so.job_id = %s
+                 ORDER BY so.id ASC
+                """,
+                (detail.job.id,),
+            ).fetchall()
+            show_items = [
+                ShowOutputDownloadItem(
+                    id=int(r[0]),
+                    device_id=int(r[1]),
+                    device_name=str(r[2]),
+                    platform=str(r[3]),
+                    command_set_id=int(r[4]) if r[4] is not None else None,
+                    command=str(r[5]),
+                    collected_at=r[6],
+                    sha256=str(r[7]),
+                    size=0,
+                    storage_path=str(r[8]),
+                )
+                for r in so_rows
+            ]
+        return detail.job, versions, show_items
+
+    def list_device_config_versions(
+        self,
+        device_id: int,
+        *,
+        kind: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> ConfigVersionListPage | None:
+        safe_limit = max(1, min(int(limit), 200))
+        safe_offset = max(0, int(offset))
+        with self._conn() as conn:
+            dev_exists = conn.execute(
+                "SELECT 1 FROM gai.devices WHERE id = %s",
+                (device_id,),
+            ).fetchone()
+            if dev_exists is None:
+                return None
+            if kind:
+                total_row = conn.execute(
+                    """
+                    SELECT COUNT(*) FROM gai.config_versions
+                     WHERE device_id = %s AND kind = %s
+                    """,
+                    (device_id, kind),
+                ).fetchone()
+                rows = conn.execute(
+                    """
+                    SELECT id, device_id, manager_id, kind, collected_at,
+                           normalised_sha256, raw_sha256, size, os_version,
+                           previous_version_id, changed_lines, matched_fcr_ids, drift
+                      FROM gai.config_versions
+                     WHERE device_id = %s AND kind = %s
+                     ORDER BY collected_at DESC, id DESC
+                     LIMIT %s OFFSET %s
+                    """,
+                    (device_id, kind, safe_limit, safe_offset),
+                ).fetchall()
+            else:
+                total_row = conn.execute(
+                    "SELECT COUNT(*) FROM gai.config_versions WHERE device_id = %s",
+                    (device_id,),
+                ).fetchone()
+                rows = conn.execute(
+                    """
+                    SELECT id, device_id, manager_id, kind, collected_at,
+                           normalised_sha256, raw_sha256, size, os_version,
+                           previous_version_id, changed_lines, matched_fcr_ids, drift
+                      FROM gai.config_versions
+                     WHERE device_id = %s
+                     ORDER BY collected_at DESC, id DESC
+                     LIMIT %s OFFSET %s
+                    """,
+                    (device_id, safe_limit, safe_offset),
+                ).fetchall()
+        items = [
+            ConfigVersionItem(
+                id=int(r[0]),
+                device_id=int(r[1]) if r[1] is not None else None,
+                manager_id=int(r[2]) if r[2] is not None else None,
+                kind=str(r[3]),
+                collected_at=r[4],
+                normalised_sha256=str(r[5]),
+                raw_sha256=str(r[6]),
+                size=int(r[7]),
+                os_version=str(r[8]) if r[8] is not None else None,
+                previous_version_id=int(r[9]) if r[9] is not None else None,
+                changed_lines=int(r[10] or 0),
+                matched_fcr_ids=[int(x) for x in (r[11] or [])],
+                drift=bool(r[12]),
+            )
+            for r in rows
+        ]
+        return ConfigVersionListPage(
+            items=items,
+            total=int(total_row[0]) if total_row else 0,
+            limit=safe_limit,
+            offset=safe_offset,
+        )
+
+    def get_config_version_download(self, version_id: int) -> VersionDownloadRecord | None:
+        with self._conn() as conn:
+            row = conn.execute(
+                """
+                SELECT cv.id, cv.device_id, cv.manager_id,
+                       COALESCE(d.name, m.name, 'unknown'),
+                       COALESCE(d.platform, 'fmc'),
+                       cv.kind, cv.collected_at, cv.normalised_sha256,
+                       cv.raw_sha256, cv.size, cv.storage_path, cv.os_version,
+                       cv.previous_version_id, cv.changed_lines, cv.matched_fcr_ids, cv.drift
+                  FROM gai.config_versions cv
+                  LEFT JOIN gai.devices d ON d.id = cv.device_id
+                  LEFT JOIN gai.managers m ON m.id = cv.manager_id
+                 WHERE cv.id = %s
+                """,
+                (version_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        return self._row_to_version_record(row)
+
+    def get_config_version_diff(
+        self,
+        device_id: int,
+        from_selector: str,
+        to_selector: str,
+        *,
+        kind: str | None = None,
+        configs_root: pathlib.Path,
+        max_bytes: int = 5 * 1024 * 1024,
+    ) -> SnapshotDiffData | None:
+        with self._conn() as conn:
+            dev_exists = conn.execute(
+                "SELECT 1 FROM gai.devices WHERE id = %s",
+                (device_id,),
+            ).fetchone()
+            if dev_exists is None:
+                return None
+
+            def _fetch_one_by_id(vid: int) -> VersionDownloadRecord | None:
+                row = conn.execute(
+                    """
+                    SELECT cv.id, cv.device_id, cv.manager_id,
+                           COALESCE(d.name, m.name, 'unknown'),
+                           COALESCE(d.platform, 'fmc'),
+                           cv.kind, cv.collected_at, cv.normalised_sha256,
+                           cv.raw_sha256, cv.size, cv.storage_path, cv.os_version,
+                           cv.previous_version_id, cv.changed_lines, cv.matched_fcr_ids, cv.drift
+                      FROM gai.config_versions cv
+                      LEFT JOIN gai.devices d ON d.id = cv.device_id
+                      LEFT JOIN gai.managers m ON m.id = cv.manager_id
+                     WHERE cv.id = %s AND cv.device_id = %s
+                    """,
+                    (vid, device_id),
+                ).fetchone()
+                return self._row_to_version_record(row) if row is not None else None
+
+            def _fetch_latest(target_kind: str | None) -> VersionDownloadRecord | None:
+                if target_kind:
+                    row = conn.execute(
+                        """
+                        SELECT cv.id, cv.device_id, cv.manager_id,
+                               COALESCE(d.name, m.name, 'unknown'),
+                               COALESCE(d.platform, 'fmc'),
+                               cv.kind, cv.collected_at, cv.normalised_sha256,
+                               cv.raw_sha256, cv.size, cv.storage_path, cv.os_version,
+                               cv.previous_version_id, cv.changed_lines, cv.matched_fcr_ids, cv.drift
+                          FROM gai.config_versions cv
+                          LEFT JOIN gai.devices d ON d.id = cv.device_id
+                          LEFT JOIN gai.managers m ON m.id = cv.manager_id
+                         WHERE cv.device_id = %s AND cv.kind = %s
+                         ORDER BY cv.collected_at DESC, cv.id DESC
+                         LIMIT 1
+                        """,
+                        (device_id, target_kind),
+                    ).fetchone()
+                else:
+                    row = conn.execute(
+                        """
+                        SELECT cv.id, cv.device_id, cv.manager_id,
+                               COALESCE(d.name, m.name, 'unknown'),
+                               COALESCE(d.platform, 'fmc'),
+                               cv.kind, cv.collected_at, cv.normalised_sha256,
+                               cv.raw_sha256, cv.size, cv.storage_path, cv.os_version,
+                               cv.previous_version_id, cv.changed_lines, cv.matched_fcr_ids, cv.drift
+                          FROM gai.config_versions cv
+                          LEFT JOIN gai.devices d ON d.id = cv.device_id
+                          LEFT JOIN gai.managers m ON m.id = cv.manager_id
+                         WHERE cv.device_id = %s
+                         ORDER BY cv.collected_at DESC, cv.id DESC
+                         LIMIT 1
+                        """,
+                        (device_id,),
+                    ).fetchone()
+                return self._row_to_version_record(row) if row is not None else None
+
+            if to_selector == "latest":
+                v_to = _fetch_latest(kind)
+            elif to_selector.isdigit():
+                v_to = _fetch_one_by_id(int(to_selector))
+            else:
+                v_to = None
+            if v_to is None:
+                return None
+
+            if from_selector == "previous":
+                if v_to.previous_version_id is not None:
+                    v_from = _fetch_one_by_id(v_to.previous_version_id)
+                else:
+                    prev_row = conn.execute(
+                        """
+                        SELECT cv.id, cv.device_id, cv.manager_id,
+                               COALESCE(d.name, m.name, 'unknown'),
+                               COALESCE(d.platform, 'fmc'),
+                               cv.kind, cv.collected_at, cv.normalised_sha256,
+                               cv.raw_sha256, cv.size, cv.storage_path, cv.os_version,
+                               cv.previous_version_id, cv.changed_lines, cv.matched_fcr_ids, cv.drift
+                          FROM gai.config_versions cv
+                          LEFT JOIN gai.devices d ON d.id = cv.device_id
+                          LEFT JOIN gai.managers m ON m.id = cv.manager_id
+                         WHERE cv.device_id = %s AND cv.kind = %s AND cv.id < %s
+                         ORDER BY cv.collected_at DESC, cv.id DESC
+                         LIMIT 1
+                        """,
+                        (device_id, v_to.kind, v_to.id),
+                    ).fetchone()
+                    v_from = self._row_to_version_record(prev_row) if prev_row is not None else None
+            elif from_selector.isdigit():
+                v_from = _fetch_one_by_id(int(from_selector))
+            else:
+                v_from = None
+            if v_from is None:
+                return None
+
+        text_from = self._read_verified_config_text(
+            configs_root, v_from.storage_path, v_from.normalised_sha256, max_bytes=max_bytes
+        )
+        text_to = self._read_verified_config_text(
+            configs_root, v_to.storage_path, v_to.normalised_sha256, max_bytes=max_bytes
+        )
+        res = diff_configs(
+            text_from,
+            text_to,
+            device=v_to.device_name,
+            platform=v_to.platform,
+            kind=v_to.kind,
+            from_version_id=v_from.id,
+            to_version_id=v_to.id,
+        )
+        return SnapshotDiffData(
+            device_id=device_id,
+            from_snapshot=SnapshotItem(
+                id=v_from.id,
+                device_id=device_id,
+                source=v_from.kind,
+                taken_at=v_from.collected_at,
+                storage_path=v_from.storage_path,
+                sha256=v_from.normalised_sha256,
+                size_bytes=v_from.size,
+                versions={},
+                created_at=v_from.collected_at,
+            ),
+            to_snapshot=SnapshotItem(
+                id=v_to.id,
+                device_id=device_id,
+                source=v_to.kind,
+                taken_at=v_to.collected_at,
+                storage_path=v_to.storage_path,
+                sha256=v_to.normalised_sha256,
+                size_bytes=v_to.size,
+                versions={},
+                created_at=v_to.collected_at,
+            ),
+            added_lines=len(res.added_lines),
+            removed_lines=len(res.removed_lines),
+            diff=res.unified,
+            from_content=text_from,
+            to_content=text_to,
+            attributions=[],
+            config_diff=ConfigDiffData.model_validate(res.model_dump()),
+        )
+
+    def list_command_sets(
+        self,
+        *,
+        platform: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> ShowCommandSetListPage:
+        safe_limit = max(1, min(int(limit), 200))
+        safe_offset = max(0, int(offset))
+        with self._conn() as conn:
+            if platform:
+                total_row = conn.execute(
+                    """
+                    SELECT COUNT(*) FROM gai.show_command_sets
+                     WHERE active = true AND platform = %s
+                    """,
+                    (platform,),
+                ).fetchone()
+                rows = conn.execute(
+                    """
+                    SELECT id, name, platform, commands, created_by, version, active, created_at, updated_at
+                      FROM gai.show_command_sets
+                     WHERE active = true AND platform = %s
+                     ORDER BY name ASC, platform ASC, id ASC
+                     LIMIT %s OFFSET %s
+                    """,
+                    (platform, safe_limit, safe_offset),
+                ).fetchall()
+            else:
+                total_row = conn.execute(
+                    "SELECT COUNT(*) FROM gai.show_command_sets WHERE active = true",
+                ).fetchone()
+                rows = conn.execute(
+                    """
+                    SELECT id, name, platform, commands, created_by, version, active, created_at, updated_at
+                      FROM gai.show_command_sets
+                     WHERE active = true
+                     ORDER BY name ASC, platform ASC, id ASC
+                     LIMIT %s OFFSET %s
+                    """,
+                    (safe_limit, safe_offset),
+                ).fetchall()
+        return ShowCommandSetListPage(
+            items=[self._row_to_command_set(r) for r in rows],
+            total=int(total_row[0]) if total_row else 0,
+            limit=safe_limit,
+            offset=safe_offset,
+        )
+
+    def get_command_set(self, set_id: int) -> ShowCommandSetItem | None:
+        with self._conn() as conn:
+            row = conn.execute(
+                """
+                SELECT id, name, platform, commands, created_by, version, active, created_at, updated_at
+                  FROM gai.show_command_sets
+                 WHERE id = %s
+                """,
+                (set_id,),
+            ).fetchone()
+        return self._row_to_command_set(row) if row is not None else None
+
+    def create_command_set(
+        self,
+        *,
+        name: str,
+        platform: str,
+        commands: list[str],
+        actor: str,
+    ) -> ShowCommandSetItem:
+        with self._conn() as conn:
+            try:
+                new_id_row = conn.execute(
+                    "SELECT gai.api_create_show_command_set(%s, %s, %s::text[], %s)",
+                    (name, platform, commands, actor),
+                ).fetchone()
+                conn.commit()
+            except psycopg.errors.Error as exc:
+                conn.rollback()
+                raise ValueError(str(exc)) from exc
+        if new_id_row is None:
+            raise RuntimeError("api_create_show_command_set returned no id")
+        created = self.get_command_set(int(new_id_row[0]))
+        if created is None:
+            raise RuntimeError("Created command set vanished")
+        return created
+
+    def update_command_set(
+        self,
+        set_id: int,
+        *,
+        commands: list[str],
+        actor: str,
+    ) -> ShowCommandSetItem | None:
+        with self._conn() as conn:
+            try:
+                new_id_row = conn.execute(
+                    "SELECT gai.api_update_show_command_set(%s, %s::text[], %s)",
+                    (set_id, commands, actor),
+                ).fetchone()
+                conn.commit()
+            except psycopg.errors.Error as exc:
+                conn.rollback()
+                msg = str(exc)
+                if "does not exist" in msg:
+                    return None
+                raise ValueError(msg) from exc
+        if new_id_row is None:
+            return None
+        return self.get_command_set(int(new_id_row[0]))
+
+    def disable_command_set(self, set_id: int, *, actor: str) -> ShowCommandSetItem | None:
+        with self._conn() as conn:
+            try:
+                row = conn.execute(
+                    "SELECT gai.api_disable_show_command_set(%s, %s)",
+                    (set_id, actor),
+                ).fetchone()
+                conn.commit()
+            except psycopg.errors.Error as exc:
+                conn.rollback()
+                msg = str(exc)
+                if "does not exist" in msg:
+                    return None
+                raise ValueError(msg) from exc
+        if row is None:
+            return None
+        return self.get_command_set(int(row[0]))
+
+    def list_backup_schedules(self, *, limit: int = 50, offset: int = 0) -> BackupScheduleListPage:
+        safe_limit = max(1, min(int(limit), 200))
+        safe_offset = max(0, int(offset))
+        with self._conn() as conn:
+            total_row = conn.execute(
+                "SELECT COUNT(*) FROM gai.backup_schedules WHERE active = true",
+            ).fetchone()
+            rows = conn.execute(
+                """
+                SELECT id, name, kind, command_set_id, selector, rrule, tz,
+                       retention_override, enabled, version, active, created_by, created_at, updated_at
+                  FROM gai.backup_schedules
+                 WHERE active = true
+                 ORDER BY name ASC, id ASC
+                 LIMIT %s OFFSET %s
+                """,
+                (safe_limit, safe_offset),
+            ).fetchall()
+        return BackupScheduleListPage(
+            items=[self._row_to_schedule(r) for r in rows],
+            total=int(total_row[0]) if total_row else 0,
+            limit=safe_limit,
+            offset=safe_offset,
+        )
+
+    def get_backup_schedule(self, schedule_id: int) -> BackupScheduleItem | None:
+        with self._conn() as conn:
+            row = conn.execute(
+                """
+                SELECT id, name, kind, command_set_id, selector, rrule, tz,
+                       retention_override, enabled, version, active, created_by, created_at, updated_at
+                  FROM gai.backup_schedules
+                 WHERE id = %s
+                """,
+                (schedule_id,),
+            ).fetchone()
+        return self._row_to_schedule(row) if row is not None else None
+
+    def create_backup_schedule(self, *, actor: str, **fields: Any) -> BackupScheduleItem:
+        with self._conn() as conn:
+            try:
+                row = conn.execute(
+                    """
+                    SELECT gai.api_create_backup_schedule(
+                        %s, %s, %s, %s::jsonb, %s, %s, %s::jsonb, %s, %s
+                    )
+                    """,
+                    (
+                        fields["name"],
+                        fields["kind"],
+                        fields.get("command_set_id"),
+                        json.dumps(fields.get("selector") or {}),
+                        fields["rrule"],
+                        fields.get("tz", "site"),
+                        json.dumps(fields["retention_override"])
+                        if fields.get("retention_override") is not None
+                        else None,
+                        bool(fields.get("enabled", True)),
+                        actor,
+                    ),
+                ).fetchone()
+                conn.commit()
+            except psycopg.errors.Error as exc:
+                conn.rollback()
+                raise ValueError(str(exc)) from exc
+        if row is None:
+            raise RuntimeError("api_create_backup_schedule returned no id")
+        created = self.get_backup_schedule(int(row[0]))
+        if created is None:
+            raise RuntimeError("Created backup schedule vanished")
+        return created
+
+    def update_backup_schedule(
+        self, schedule_id: int, *, actor: str, **fields: Any
+    ) -> BackupScheduleItem | None:
+        with self._conn() as conn:
+            try:
+                row = conn.execute(
+                    """
+                    SELECT gai.api_update_backup_schedule(
+                        %s, %s, %s, %s::jsonb, %s, %s, %s::jsonb, %s, %s
+                    )
+                    """,
+                    (
+                        schedule_id,
+                        fields["kind"],
+                        fields.get("command_set_id"),
+                        json.dumps(fields.get("selector") or {}),
+                        fields["rrule"],
+                        fields.get("tz", "site"),
+                        json.dumps(fields["retention_override"])
+                        if fields.get("retention_override") is not None
+                        else None,
+                        bool(fields.get("enabled", True)),
+                        actor,
+                    ),
+                ).fetchone()
+                conn.commit()
+            except psycopg.errors.Error as exc:
+                conn.rollback()
+                msg = str(exc)
+                if "does not exist" in msg:
+                    return None
+                raise ValueError(msg) from exc
+        if row is None:
+            return None
+        return self.get_backup_schedule(int(row[0]))
+
+    def set_backup_schedule_enabled(
+        self, schedule_id: int, *, enabled: bool, actor: str
+    ) -> BackupScheduleItem | None:
+        with self._conn() as conn:
+            try:
+                row = conn.execute(
+                    "SELECT gai.api_set_backup_schedule_enabled(%s, %s, %s)",
+                    (schedule_id, enabled, actor),
+                ).fetchone()
+                conn.commit()
+            except psycopg.errors.Error as exc:
+                conn.rollback()
+                msg = str(exc)
+                if "does not exist" in msg:
+                    return None
+                raise ValueError(msg) from exc
+        if row is None:
+            return None
+        return self.get_backup_schedule(int(row[0]))
+
+    def delete_backup_schedule(self, schedule_id: int, *, actor: str) -> BackupScheduleItem | None:
+        with self._conn() as conn:
+            try:
+                row = conn.execute(
+                    "SELECT gai.api_delete_backup_schedule(%s, %s)",
+                    (schedule_id, actor),
+                ).fetchone()
+                conn.commit()
+            except psycopg.errors.Error as exc:
+                conn.rollback()
+                msg = str(exc)
+                if "does not exist" in msg:
+                    return None
+                raise ValueError(msg) from exc
+        if row is None:
+            return None
+        return self.get_backup_schedule(int(row[0]))

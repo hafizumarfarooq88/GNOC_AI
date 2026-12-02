@@ -60,6 +60,7 @@ class ApiSettings(BaseModel):
     metrics_port: int = 0
     jobs_output_dir: str = "/var/lib/gai-jobs/output"
     jobs_uploads_dir: str = "/var/lib/gai-jobs/uploads"
+    configs_dir: str = "/var/lib/gai-jobs/configs"
     snapshots_dir: str = "/var/lib/gai/snapshots"
     snapshot_diff_max_bytes: int = 5 * 1024 * 1024
     netbox_url: str = ""
@@ -121,6 +122,14 @@ class ApiSettings(BaseModel):
             jobs_uploads_dir=(
                 os.environ.get("GAI_API_JOBS_UPLOADS_DIR", "/var/lib/gai-jobs/uploads").strip()
                 or "/var/lib/gai-jobs/uploads"
+            ),
+            configs_dir=(
+                os.environ.get("GAI_API_CONFIGS_DIR", "").strip()
+                or (
+                    os.path.join(os.environ["GAI_JOBS"].strip(), "configs")
+                    if os.environ.get("GAI_JOBS", "").strip()
+                    else "/var/lib/gai-jobs/configs"
+                )
             ),
             snapshots_dir=(
                 os.environ.get("GAI_API_SNAPSHOTS_DIR", "/var/lib/gai/snapshots").strip()

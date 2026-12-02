@@ -168,6 +168,234 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/backup-schedules": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Backup Schedules
+         * @description List active backup and show-command schedules.
+         */
+        get: operations["list_backup_schedules_api_v1_backup_schedules_get"];
+        put?: never;
+        /**
+         * Create Backup Schedule
+         * @description Create a new backup schedule via narrow SQL ``SECURITY DEFINER`` and reconcile Temporal.
+         */
+        post: operations["create_backup_schedule_api_v1_backup_schedules_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backup-schedules/{schedule_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Backup Schedule
+         * @description Return one backup schedule by ID.
+         */
+        get: operations["get_backup_schedule_api_v1_backup_schedules__schedule_id__get"];
+        /**
+         * Update Backup Schedule
+         * @description Create a new active version of an existing backup schedule and reconcile Temporal.
+         */
+        put: operations["update_backup_schedule_api_v1_backup_schedules__schedule_id__put"];
+        post?: never;
+        /**
+         * Delete Backup Schedule
+         * @description Deactivate a backup schedule (append-only version with ``active=false``) and reconcile Temporal.
+         */
+        delete: operations["delete_backup_schedule_api_v1_backup_schedules__schedule_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backup-schedules/{schedule_id}/pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Pause Backup Schedule
+         * @description Pause a backup schedule (new version with ``enabled=false``) and reconcile Temporal.
+         */
+        post: operations["pause_backup_schedule_api_v1_backup_schedules__schedule_id__pause_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backup-schedules/{schedule_id}/resume": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resume Backup Schedule
+         * @description Resume a backup schedule (new version with ``enabled=true``) and reconcile Temporal.
+         */
+        post: operations["resume_backup_schedule_api_v1_backup_schedules__schedule_id__resume_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Backups
+         * @description List paged backup and show-command jobs.
+         */
+        get: operations["list_backups_api_v1_backups_get"];
+        put?: never;
+        /**
+         * Start Backup Job
+         * @description Start a bounded device config backup or show-command fan-out workflow.
+         */
+        post: operations["start_backup_job_api_v1_backups_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/{job_ref}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Backup Job
+         * @description Return a backup/show job summary, run SSE channel, and per-device statuses.
+         */
+        get: operations["get_backup_job_api_v1_backups__job_ref__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/{job_ref}/cancel": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Cancel Backup Job
+         * @description Request cooperative cancellation of an in-flight Temporal ``BackupJob`` workflow.
+         */
+        post: operations["cancel_backup_job_api_v1_backups__job_ref__cancel_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/backups/{job_ref}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Download Backup Job Zip
+         * @description Download a backup/show job's stored configs and show outputs as a ZIP with ``manifest.json``.
+         */
+        post: operations["download_backup_job_zip_api_v1_backups__job_ref__download_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/command-sets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Command Sets
+         * @description List active read-only show command sets.
+         */
+        get: operations["list_command_sets_api_v1_command_sets_get"];
+        put?: never;
+        /**
+         * Create Command Set
+         * @description Create a show command set after validating every command against the read-only allowlist.
+         */
+        post: operations["create_command_set_api_v1_command_sets_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/command-sets/{set_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Command Set
+         * @description Return one show command set by ID.
+         */
+        get: operations["get_command_set_api_v1_command_sets__set_id__get"];
+        /**
+         * Update Command Set
+         * @description Publish a new active version of an existing show command set.
+         */
+        put: operations["update_command_set_api_v1_command_sets__set_id__put"];
+        post?: never;
+        /**
+         * Disable Command Set
+         * @description Disable an active show command set unless an active enabled schedule depends on it.
+         */
+        delete: operations["disable_command_set_api_v1_command_sets__set_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/dashboard": {
         parameters: {
             query?: never;
@@ -237,7 +465,7 @@ export interface paths {
         };
         /**
          * Get Device Snapshot Diff
-         * @description Compute a unified configuration diff between two snapshots belonging to one device.
+         * @description Compute a configuration diff between two snapshots or stored config versions.
          */
         get: operations["get_device_snapshot_diff_api_v1_devices__device_id__diff_get"];
         put?: never;
@@ -282,6 +510,26 @@ export interface paths {
          * @description Trigger a read-only firewall config collection + NetBox sync via the Temporal worker.
          */
         post: operations["sync_device_now_api_v1_devices__device_id__sync_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/devices/{device_id}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Device Config Versions
+         * @description List paged stored configuration versions for one device.
+         */
+        get: operations["list_device_config_versions_api_v1_devices__device_id__versions_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -608,6 +856,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/versions/{version_id}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download Config Version
+         * @description Download one stored config version after path-containment and SHA-256 verification.
+         */
+        get: operations["download_config_version_api_v1_versions__version_id__download_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -658,6 +926,276 @@ export interface components {
             sent_at?: string | null;
             /** Subject */
             subject?: string | null;
+        };
+        /** BackupCancelResponse */
+        BackupCancelResponse: {
+            /** Job Id */
+            job_id: number;
+            /** Run Id */
+            run_id?: string | null;
+            /**
+             * Status
+             * @default cancelling
+             */
+            status: string;
+            /** Workflow Id */
+            workflow_id: string;
+        };
+        /** BackupDownloadRequest */
+        BackupDownloadRequest: {
+            /** Version Ids */
+            version_ids?: number[] | null;
+        };
+        /** BackupJobDetailData */
+        BackupJobDetailData: {
+            /** Devices */
+            devices?: components["schemas"]["BackupJobDeviceItem"][];
+            job: components["schemas"]["BackupJobSummary"];
+        };
+        /** BackupJobDeviceItem */
+        BackupJobDeviceItem: {
+            /** Device Id */
+            device_id?: number | null;
+            /** Device Name */
+            device_name: string;
+            /** Error Class */
+            error_class?: string | null;
+            /** Error Message */
+            error_message?: string | null;
+            /** Finished At */
+            finished_at?: string | null;
+            /** Id */
+            id: number;
+            /** Manager Id */
+            manager_id?: number | null;
+            /** Platform */
+            platform?: string | null;
+            /** Site */
+            site?: string | null;
+            /** Started At */
+            started_at?: string | null;
+            /** Status */
+            status: string;
+            /** Version Id */
+            version_id?: number | null;
+        };
+        /** BackupJobListPage */
+        BackupJobListPage: {
+            /** Items */
+            items: components["schemas"]["BackupJobSummary"][];
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /** Total */
+            total: number;
+        };
+        /** BackupJobSummary */
+        BackupJobSummary: {
+            /** Actor */
+            actor: string;
+            /** Channel */
+            channel?: string | null;
+            /** Command Set Id */
+            command_set_id?: number | null;
+            /** Finished At */
+            finished_at?: string | null;
+            /** Id */
+            id: number;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "config" | "show";
+            /**
+             * Requested Device Count
+             * @default 0
+             */
+            requested_device_count: number;
+            /** Run Id */
+            run_id?: string | null;
+            /** Schedule Id */
+            schedule_id?: number | null;
+            /**
+             * Started At
+             * Format: date-time
+             */
+            started_at: string;
+            /** Status */
+            status: string;
+            /**
+             * Trigger
+             * @enum {string}
+             */
+            trigger: "timer" | "portal" | "cli";
+        };
+        /** BackupScheduleCreateRequest */
+        BackupScheduleCreateRequest: {
+            /** Command Set Id */
+            command_set_id?: number | null;
+            /**
+             * Enabled
+             * @default true
+             */
+            enabled: boolean;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "config" | "show";
+            /** Name */
+            name: string;
+            /** Retention Override */
+            retention_override?: {
+                [key: string]: unknown;
+            } | null;
+            /** Rrule */
+            rrule: string;
+            /** Selector */
+            selector?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Tz
+             * @default site
+             */
+            tz: string;
+        };
+        /** BackupScheduleItem */
+        BackupScheduleItem: {
+            /**
+             * Active
+             * @default true
+             */
+            active: boolean;
+            /** Command Set Id */
+            command_set_id?: number | null;
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Created By */
+            created_by: string;
+            /**
+             * Enabled
+             * @default true
+             */
+            enabled: boolean;
+            /** Id */
+            id: number;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "config" | "show";
+            /** Name */
+            name: string;
+            /** Retention Override */
+            retention_override?: {
+                [key: string]: unknown;
+            } | null;
+            /** Rrule */
+            rrule: string;
+            /** Selector */
+            selector?: {
+                [key: string]: unknown;
+            };
+            /**
+             * Tz
+             * @default site
+             */
+            tz: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /**
+             * Version
+             * @default 1
+             */
+            version: number;
+        };
+        /** BackupScheduleListPage */
+        BackupScheduleListPage: {
+            /** Items */
+            items: components["schemas"]["BackupScheduleItem"][];
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /** Total */
+            total: number;
+        };
+        /** BackupScheduleUpdateRequest */
+        BackupScheduleUpdateRequest: {
+            /** Command Set Id */
+            command_set_id?: number | null;
+            /** Enabled */
+            enabled?: boolean | null;
+            /** Kind */
+            kind?: ("config" | "show") | null;
+            /** Retention Override */
+            retention_override?: {
+                [key: string]: unknown;
+            } | null;
+            /** Rrule */
+            rrule?: string | null;
+            /** Selector */
+            selector?: {
+                [key: string]: unknown;
+            } | null;
+            /** Tz */
+            tz?: string | null;
+        };
+        /** BackupStartRequest */
+        BackupStartRequest: {
+            /**
+             * All
+             * @default false
+             */
+            all: boolean;
+            /**
+             * Backup Kind
+             * @default all
+             * @enum {string}
+             */
+            backup_kind: "running" | "startup" | "all";
+            /** Command Set Id */
+            command_set_id?: number | null;
+            /** Device Ids */
+            device_ids?: number[] | null;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "config" | "show";
+            /**
+             * Parallel
+             * @default 20
+             */
+            parallel: number;
+            /** Selector */
+            selector?: {
+                [key: string]: unknown;
+            };
+        };
+        /** BackupStartedResponse */
+        BackupStartedResponse: {
+            /** Channel */
+            channel: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "config" | "show";
+            /** Requested Device Count */
+            requested_device_count: number;
+            /** Run Id */
+            run_id: string;
+            /** Workflow Id */
+            workflow_id: string;
         };
         /** Body_preview_word_upload_api_v1_fcrs_preview_word_post */
         Body_preview_word_upload_api_v1_fcrs_preview_word_post: {
@@ -715,6 +1253,89 @@ export interface components {
             steps: {
                 [key: string]: unknown;
             }[];
+        };
+        /**
+         * ConfigDiffData
+         * @description Structured config version diff returned under ``SnapshotDiffData.config_diff``.
+         */
+        ConfigDiffData: {
+            /** Added Lines */
+            added_lines?: string[];
+            /** Changed Lines */
+            changed_lines: number;
+            /** Device */
+            device?: string | null;
+            /** From Label */
+            from_label: string;
+            /** From Version Id */
+            from_version_id?: number | null;
+            /** Hunks */
+            hunks?: components["schemas"]["DiffHunk"][];
+            /** Identical */
+            identical: boolean;
+            /** Kind */
+            kind?: string | null;
+            /** Removed Lines */
+            removed_lines?: string[];
+            /** Side By Side */
+            side_by_side: string;
+            /** Side By Side Rows */
+            side_by_side_rows?: components["schemas"]["SideBySideRow"][];
+            /** To Label */
+            to_label: string;
+            /** To Version Id */
+            to_version_id?: number | null;
+            /** Unified */
+            unified: string;
+        };
+        /** ConfigVersionItem */
+        ConfigVersionItem: {
+            /**
+             * Changed Lines
+             * @default 0
+             */
+            changed_lines: number;
+            /**
+             * Collected At
+             * Format: date-time
+             */
+            collected_at: string;
+            /** Device Id */
+            device_id?: number | null;
+            /**
+             * Drift
+             * @default false
+             */
+            drift: boolean;
+            /** Id */
+            id: number;
+            /** Kind */
+            kind: string;
+            /** Manager Id */
+            manager_id?: number | null;
+            /** Matched Fcr Ids */
+            matched_fcr_ids?: number[];
+            /** Normalised Sha256 */
+            normalised_sha256: string;
+            /** Os Version */
+            os_version?: string | null;
+            /** Previous Version Id */
+            previous_version_id?: number | null;
+            /** Raw Sha256 */
+            raw_sha256: string;
+            /** Size */
+            size: number;
+        };
+        /** ConfigVersionListPage */
+        ConfigVersionListPage: {
+            /** Items */
+            items: components["schemas"]["ConfigVersionItem"][];
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /** Total */
+            total: number;
         };
         /**
          * DashboardActivityItem
@@ -922,6 +1543,43 @@ export interface components {
             site?: string | null;
             /** Smart Status */
             smart_status?: string | null;
+        };
+        /**
+         * DiffHunk
+         * @description Section-annotated unified diff hunk.
+         */
+        DiffHunk: {
+            /** Lines */
+            lines?: components["schemas"]["DiffLine"][];
+            /** New Count */
+            new_count: number;
+            /** New Start */
+            new_start: number;
+            /** Old Count */
+            old_count: number;
+            /** Old Start */
+            old_start: number;
+            /** Section */
+            section?: string | null;
+        };
+        /**
+         * DiffLine
+         * @description Single line inside a diff hunk.
+         */
+        DiffLine: {
+            /** New Line No */
+            new_line_no?: number | null;
+            /** Old Line No */
+            old_line_no?: number | null;
+            /**
+             * Op
+             * @enum {string}
+             */
+            op: "equal" | "delete" | "insert";
+            /** Section */
+            section?: string | null;
+            /** Text */
+            text: string;
         };
         /**
          * DiffLineAttribution
@@ -1562,12 +2220,95 @@ export interface components {
             /** Enabled */
             enabled: boolean;
         };
+        /** ShowCommandSetCreateRequest */
+        ShowCommandSetCreateRequest: {
+            /** Commands */
+            commands: string[];
+            /** Name */
+            name: string;
+            /**
+             * Platform
+             * @enum {string}
+             */
+            platform: "asa" | "ftd" | "ios" | "iosxe" | "nxos" | "onyx";
+        };
+        /** ShowCommandSetItem */
+        ShowCommandSetItem: {
+            /** Active */
+            active: boolean;
+            /** Commands */
+            commands: string[];
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Created By */
+            created_by: string;
+            /** Id */
+            id: number;
+            /** Name */
+            name: string;
+            /** Platform */
+            platform: string;
+            /**
+             * Updated At
+             * Format: date-time
+             */
+            updated_at: string;
+            /** Version */
+            version: number;
+        };
+        /** ShowCommandSetListPage */
+        ShowCommandSetListPage: {
+            /** Items */
+            items: components["schemas"]["ShowCommandSetItem"][];
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /** Total */
+            total: number;
+        };
+        /** ShowCommandSetUpdateRequest */
+        ShowCommandSetUpdateRequest: {
+            /** Commands */
+            commands: string[];
+        };
+        /**
+         * SideBySideRow
+         * @description Single aligned row for side-by-side configuration comparison.
+         */
+        SideBySideRow: {
+            /** New Line No */
+            new_line_no?: number | null;
+            /**
+             * New Text
+             * @default
+             */
+            new_text: string;
+            /** Old Line No */
+            old_line_no?: number | null;
+            /**
+             * Old Text
+             * @default
+             */
+            old_text: string;
+            /**
+             * Op
+             * @enum {string}
+             */
+            op: "equal" | "delete" | "insert" | "replace";
+            /** Section */
+            section?: string | null;
+        };
         /** SnapshotDiffData */
         SnapshotDiffData: {
             /** Added Lines */
             added_lines: number;
             /** Attributions */
             attributions?: components["schemas"]["DiffLineAttribution"][];
+            config_diff?: components["schemas"]["ConfigDiffData"] | null;
             /** Device Id */
             device_id: number;
             /** Diff */
@@ -2023,6 +2764,557 @@ export interface operations {
             };
         };
     };
+    list_backup_schedules_api_v1_backup_schedules_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupScheduleListPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_backup_schedule_api_v1_backup_schedules_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackupScheduleCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupScheduleItem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_backup_schedule_api_v1_backup_schedules__schedule_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                schedule_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupScheduleItem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_backup_schedule_api_v1_backup_schedules__schedule_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                schedule_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackupScheduleUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupScheduleItem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_backup_schedule_api_v1_backup_schedules__schedule_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                schedule_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupScheduleItem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    pause_backup_schedule_api_v1_backup_schedules__schedule_id__pause_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                schedule_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupScheduleItem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    resume_backup_schedule_api_v1_backup_schedules__schedule_id__resume_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                schedule_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupScheduleItem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_backups_api_v1_backups_get: {
+        parameters: {
+            query?: {
+                status?: string | null;
+                kind?: ("config" | "show") | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupJobListPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    start_backup_job_api_v1_backups_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["BackupStartRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupStartedResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_backup_job_api_v1_backups__job_ref__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupJobDetailData"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    cancel_backup_job_api_v1_backups__job_ref__cancel_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupCancelResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    download_backup_job_zip_api_v1_backups__job_ref__download_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_ref: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["BackupDownloadRequest"] | null;
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_command_sets_api_v1_command_sets_get: {
+        parameters: {
+            query?: {
+                platform?: ("asa" | "ftd" | "ios" | "iosxe" | "nxos" | "onyx") | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShowCommandSetListPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_command_set_api_v1_command_sets_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShowCommandSetCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShowCommandSetItem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_command_set_api_v1_command_sets__set_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                set_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShowCommandSetItem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_command_set_api_v1_command_sets__set_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                set_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShowCommandSetUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShowCommandSetItem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    disable_command_set_api_v1_command_sets__set_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                set_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShowCommandSetItem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_dashboard_api_v1_dashboard_get: {
         parameters: {
             query?: never;
@@ -2110,8 +3402,10 @@ export interface operations {
     get_device_snapshot_diff_api_v1_devices__device_id__diff_get: {
         parameters: {
             query: {
-                from: number;
-                to: number;
+                from: number | string;
+                to: number | string;
+                kind?: ("running" | "startup" | "fmc_policy_export" | "fmc_system_backup") | null;
+                source?: "auto" | "snapshots" | "versions";
             };
             header?: never;
             path: {
@@ -2192,6 +3486,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ActionStartedResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_device_config_versions_api_v1_devices__device_id__versions_get: {
+        parameters: {
+            query?: {
+                kind?: ("running" | "startup" | "fmc_policy_export" | "fmc_system_backup") | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                device_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ConfigVersionListPage"];
                 };
             };
             /** @description Validation Error */
@@ -2687,6 +4016,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SearchResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    download_config_version_api_v1_versions__version_id__download_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                version_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
                 };
             };
             /** @description Validation Error */
