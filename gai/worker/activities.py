@@ -10,7 +10,7 @@ import tempfile
 import threading
 import time
 import uuid
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, Literal
@@ -478,3 +478,440 @@ async def run_script_with_runtime(
 async def run_script(params: ScriptRunInput) -> ScriptRunOutput:
     """Temporal activity entrypoint delegating to the configured ``WorkerRuntime``."""
     return await run_script_with_runtime(params, get_default_runtime())
+
+
+# ---------------------------------------------------------------------------
+# WP-20 T9: Fan-out backup/show device activities & schedule reconciliation
+# ---------------------------------------------------------------------------
+
+
+@dataclass
+class BackupWorkerRuntime:
+    """Injected runtime dependencies for ``BackupJob`` activities."""
+
+    store: Any  # BackupJobStoreProtocol
+    publisher: StepPublisher = field(default_factory=NullStepPublisher)
+    run_recorder: DbRecorder | None = None
+    configs_root: Path | None = None
+    heartbeat_interval_seconds: float = 5.0
+    lock_provider: Callable[[Any], Any] | None = None
+    transport_factory: Callable[[Any], Any] | None = None
+    temporal_address: str = "127.0.0.1:7233"
+    temporal_namespace: str = "gai"
+    database_url: str | None = None
+    gai_tz: str = "UTC"
+    netbox_url: str | None = None
+    netbox_token_ref: str = "netbox"  # noqa: S105
+
+
+_default_backup_runtime: BackupWorkerRuntime | None = None
+
+
+def configure_default_backup_runtime(runtime: BackupWorkerRuntime) -> None:
+    """Set the module-level runtime used when Temporal invokes backup activities."""
+    global _default_backup_runtime
+    _default_backup_runtime = runtime
+
+
+def get_default_backup_runtime() -> BackupWorkerRuntime:
+    """Return configured ``BackupWorkerRuntime`` or construct from environment settings."""
+    if _default_backup_runtime is not None:
+        return _default_backup_runtime
+    from gai.backups.runner import PostgresBackupJobStore
+    from gai.worker.models import WorkerSettings
+
+    cfg = WorkerSettings.from_env()
+    if not cfg.database_url:
+        raise RuntimeError("BackupWorkerRuntime is not configured and GAI_DATABASE_URL is unset.")
+    from gai.runs import DbRecorder
+
+    return BackupWorkerRuntime(
+        store=PostgresBackupJobStore(cfg.database_url),
+        publisher=NullStepPublisher(),
+        run_recorder=DbRecorder(cfg.database_url, publisher=NullStepPublisher()),
+        heartbeat_interval_seconds=cfg.heartbeat_interval_seconds,
+        temporal_address=cfg.temporal_address,
+        temporal_namespace=cfg.temporal_namespace,
+        database_url=cfg.database_url,
+        gai_tz=cfg.gai_tz,
+        netbox_url=cfg.netbox_url,
+        netbox_token_ref=cfg.netbox_token_ref,
+    )
+
+
+def _record_run_progress_line(
+    runtime: BackupWorkerRuntime,
+    run_id: str,
+    *,
+    text: str,
+    script: str,
+) -> None:
+    rec = runtime.run_recorder
+    if rec is None:
+        return
+    if hasattr(rec, "append_line"):
+        rec.append_line(run_id, step_no=1, text=text, script=script)
+    else:
+        rec.record_line(run_id, step_no=1, seq=1, text=text, script=script)
+
+
+async def prepare_backup_job_with_runtime(
+    params: Any,
+    runtime: BackupWorkerRuntime,
+) -> Any:
+    """Resolve targets, open ``gai.runs``, and create ``backup_jobs`` + ``queued`` device rows."""
+    from gai.backups.runner import resolve_targets
+    from gai.drivers.common import normalise_platform_name
+    from gai.worker.models import BackupJobPrepared
+
+    info = activity.info()
+    workflow_id = info.workflow_id or ""
+    run_id = params.run_id or str(uuid.uuid4())
+    replay_root = Path(params.replay_dir) if params.replay_dir else None
+
+    def _prepare_sync() -> BackupJobPrepared:
+        targets = resolve_targets(
+            store=runtime.store,
+            selector={k: str(v) for k, v in (params.selector or {}).items()} if params.selector else None,
+            device_names=params.device_names,
+            device_ids=params.device_ids,
+            all_targets=bool(
+                params.all_targets
+                or (not params.selector and not params.device_names and not params.device_ids)
+            ),
+            replay_root=replay_root,
+        )
+        cmd_set_id = params.command_set_id
+        cmd_set_name = params.command_set_name
+        if params.kind == "show" and cmd_set_name is None and cmd_set_id is not None:
+            for t in targets:
+                cs = runtime.store.resolve_command_set(cmd_set_id, normalise_platform_name(t.platform))
+                if cs is not None:
+                    cmd_set_name = cs.name
+                    break
+
+        if runtime.run_recorder is not None:
+            runtime.run_recorder.open_run(
+                run_id=run_id,
+                workflow_id=workflow_id or None,
+                kind="script",
+                trigger=params.trigger,
+                actor=params.actor,
+            )
+            runtime.run_recorder.start_step(
+                run_id,
+                step_no=1,
+                title=f"Backup job ({params.kind}) across {len(targets)} target(s)",
+                script="device-backups-run.py" if params.kind == "config" else "device-show-commands-run.py",
+                command_line=f"BackupJob kind={params.kind} trigger={params.trigger} targets={len(targets)}",
+            )
+
+        job_id, jd_ids = runtime.store.create_job(
+            kind=params.kind,
+            trigger=params.trigger,
+            actor=params.actor,
+            requested_device_count=len(targets),
+            schedule_id=params.schedule_id,
+            command_set_id=cmd_set_id,
+            run_id=run_id,
+            targets=targets,
+        )
+        _record_run_progress_line(
+            runtime,
+            run_id,
+            text=f"Queued backup job #{job_id} ({params.kind}) for {len(targets)} target(s)",
+            script="BackupJob",
+        )
+        return BackupJobPrepared(
+            job_id=job_id,
+            run_id=run_id,
+            kind=params.kind,
+            backup_kind=params.backup_kind,
+            command_set_id=cmd_set_id,
+            command_set_name=cmd_set_name,
+            targets=targets,
+            job_device_ids=jd_ids,
+        )
+
+    return await asyncio.to_thread(_prepare_sync)
+
+
+async def run_backup_device_with_runtime(
+    params: Any,
+    runtime: BackupWorkerRuntime,
+) -> Any:
+    """Execute one device backup/show activity with heartbeats and clean session close on cancel."""
+    from gai.backups.runner import run_single_device_backup, run_single_device_show
+    from gai.configstore import default_configs_root
+    from gai.worker.models import BackupDeviceActivityOutput
+
+    info = activity.info()
+    root = runtime.configs_root or default_configs_root()
+    cancel_event = threading.Event()
+    driver_lock = threading.Lock()
+    active_driver_box: list[Any] = [None]
+
+    def _on_driver(drv: Any) -> None:
+        with driver_lock:
+            active_driver_box[0] = drv
+
+    def _close_active_driver() -> None:
+        with driver_lock:
+            drv = active_driver_box[0]
+        if drv is not None:
+            with contextlib.suppress(Exception):
+                drv.close()
+
+    def _execute_device() -> BackupDeviceActivityOutput:
+        runtime.store.mark_device_running(params.job_device_id)
+        cmd_lookup: str | int | None = params.command_set_name or params.command_set_id
+        if params.kind == "config":
+            out = run_single_device_backup(
+                params.target,
+                store=runtime.store,
+                backup_kind=params.backup_kind,
+                configs_root=root,
+                actor=params.actor,
+                dry_run=params.dry_run,
+                cancel_event=cancel_event,
+                lock_provider=runtime.lock_provider,
+                transport_factory=runtime.transport_factory,
+                on_driver_created=_on_driver,
+            )
+        else:
+            out = run_single_device_show(
+                params.target,
+                job_id=params.job_id,
+                store=runtime.store,
+                command_set_name=cmd_lookup,
+                configs_root=root,
+                dry_run=params.dry_run,
+                cancel_event=cancel_event,
+                lock_provider=runtime.lock_provider,
+                transport_factory=runtime.transport_factory,
+                on_driver_created=_on_driver,
+            )
+        runtime.store.finish_device(
+            params.job_device_id,
+            status=out.status,
+            error_class=out.error_class,
+            error_message=out.error_message,
+            version_id=out.version_id,
+        )
+        line = f"{params.target.name} [{params.target.platform}] {out.status}: {out.summary}"
+        _record_run_progress_line(runtime, params.run_id, text=line, script="BackupJob")
+        return BackupDeviceActivityOutput(
+            device_name=out.device_name,
+            site=out.site,
+            status=out.status,
+            error_class=out.error_class,
+            error_message=out.error_message,
+            version_id=out.version_id,
+            summary=out.summary,
+        )
+
+    stop_hb = asyncio.Event()
+
+    async def _hb_loop() -> None:
+        while not stop_hb.is_set():
+            activity.heartbeat({"device": params.target.name, "attempt": info.attempt})
+            try:
+                await asyncio.wait_for(stop_hb.wait(), timeout=runtime.heartbeat_interval_seconds)
+            except TimeoutError:
+                continue
+
+    hb_task = asyncio.create_task(_hb_loop())
+    exec_task = asyncio.create_task(asyncio.to_thread(_execute_device))
+    try:
+        return await exec_task
+    except asyncio.CancelledError:
+        cancel_event.set()
+        _close_active_driver()
+        with contextlib.suppress(TimeoutError, asyncio.CancelledError, OSError):
+            await asyncio.wait_for(exec_task, timeout=3.0)
+        _close_active_driver()
+        await asyncio.to_thread(
+            runtime.store.finish_device,
+            params.job_device_id,
+            status="failed",
+            error_class="cancelled",
+            error_message="Cancelled",
+        )
+        await asyncio.to_thread(
+            _record_run_progress_line,
+            runtime,
+            params.run_id,
+            text=f"{params.target.name} [{params.target.platform}] failed: cancelled",
+            script="BackupJob",
+        )
+        return BackupDeviceActivityOutput(
+            device_name=params.target.name,
+            site=params.target.site,
+            status="failed",
+            error_class="cancelled",
+            error_message="Cancelled",
+            summary="failed (cancelled)",
+        )
+    finally:
+        stop_hb.set()
+        with contextlib.suppress(asyncio.CancelledError):
+            await hb_task
+
+
+async def finalize_backup_job_with_runtime(
+    params: Any,
+    runtime: BackupWorkerRuntime,
+) -> Any:
+    """Close remaining queued device rows on cancel, finalize ``backup_jobs``, and finish ``gai.runs``."""
+    from gai.worker.models import BackupJobOutput
+
+    def _finalize_sync() -> BackupJobOutput:
+        outcomes_by_name = {o.device_name: o for o in params.outcomes}
+        if params.cancelled:
+            for t in params.all_targets:
+                if t.name not in outcomes_by_name and t.name in params.job_device_ids:
+                    runtime.store.finish_device(
+                        params.job_device_ids[t.name],
+                        status="failed",
+                        error_class="cancelled",
+                        error_message="Cancelled",
+                    )
+
+        stored = sum(1 for o in params.outcomes if o.status == "stored")
+        unchanged = sum(1 for o in params.outcomes if o.status == "unchanged")
+        failed = sum(1 for o in params.outcomes if o.status == "failed")
+        skipped_busy = sum(1 for o in params.outcomes if o.status == "skipped_busy")
+        unsupported = sum(1 for o in params.outcomes if o.status == "unsupported")
+        total = max(len(params.all_targets), len(params.outcomes))
+        if params.cancelled:
+            failed = max(failed, total - stored - unchanged - skipped_busy - unsupported)
+
+        if params.cancelled:
+            job_status: Literal["succeeded", "partial", "failed", "cancelled"] = "cancelled"
+            run_status: Literal["ok", "partial", "failed", "cancelled"] = "cancelled"
+            exit_code = 1
+        elif failed == 0:
+            job_status = "succeeded"
+            run_status = "ok"
+            exit_code = 0
+        elif failed == total and total > 0:
+            job_status = "failed"
+            run_status = "failed"
+            exit_code = 1
+        else:
+            job_status = "partial"
+            run_status = "partial"
+            exit_code = 2
+
+        runtime.store.finish_job(params.job_id, status=job_status)
+        if runtime.run_recorder is not None:
+            runtime.run_recorder.finish_step(
+                params.run_id,
+                step_no=1,
+                status=run_status,
+                result={
+                    "job_id": params.job_id,
+                    "status": job_status,
+                    "stored": stored,
+                    "unchanged": unchanged,
+                    "failed": failed,
+                    "skipped_busy": skipped_busy,
+                    "unsupported": unsupported,
+                },
+            )
+            runtime.run_recorder.finish_run(
+                params.run_id,
+                status=run_status,
+                summary={
+                    "job_id": params.job_id,
+                    "status": job_status,
+                    "total_devices": total,
+                    "stored": stored,
+                    "unchanged": unchanged,
+                    "failed": failed,
+                },
+            )
+        return BackupJobOutput(
+            job_id=params.job_id,
+            run_id=params.run_id,
+            status=job_status,
+            exit_code=exit_code,
+            total_devices=total,
+            stored=stored,
+            unchanged=unchanged,
+            failed=failed,
+            skipped_busy=skipped_busy,
+            unsupported=unsupported,
+        )
+
+    return await asyncio.to_thread(_finalize_sync)
+
+
+async def reconcile_schedules_with_runtime(
+    runtime: BackupWorkerRuntime,
+    *,
+    client: Any | None = None,
+) -> dict[str, int]:
+    """Connect to Temporal and Postgres and reconcile ``gai.backup_schedules``."""
+    from temporalio.client import Client
+    from temporalio.contrib.pydantic import pydantic_data_converter
+
+    from gai.worker.schedules import reconcile_backup_schedules
+
+    if not runtime.database_url:
+        raise RuntimeError("GAI_DATABASE_URL is required for schedule reconciliation")
+    temporal_client = client
+    if temporal_client is None:
+        temporal_client = await Client.connect(
+            runtime.temporal_address,
+            namespace=runtime.temporal_namespace,
+            data_converter=pydantic_data_converter,
+        )
+    clean_dsn = runtime.database_url.replace("postgresql+psycopg://", "postgresql://")
+
+    def _load_and_reconcile_prep() -> tuple[list[Any], dict[str, str]]:
+        from gai.worker.schedules import (
+            _fetch_netbox_site_timezones,
+            _load_sites_from_db,
+            load_active_schedules,
+            resolve_site_timezones,
+        )
+
+        with psycopg.connect(clean_dsn, autocommit=True) as conn:
+            rows = load_active_schedules(conn)
+            sites = _load_sites_from_db(conn)
+        nb_tzs = _fetch_netbox_site_timezones(runtime.netbox_url, runtime.netbox_token_ref)
+        site_tz_map = resolve_site_timezones(sites, nb_tzs, default_tz=runtime.gai_tz)
+        return rows, site_tz_map
+
+    rows, site_tz_map = await asyncio.to_thread(_load_and_reconcile_prep)
+    return await reconcile_backup_schedules(
+        temporal_client,
+        rows,
+        site_tz_map=site_tz_map,
+        default_tz=runtime.gai_tz,
+    )
+
+
+@activity.defn(name="prepare_backup_job")
+async def prepare_backup_job(params: Any) -> Any:
+    """Temporal activity preparing a backup/show job."""
+    return await prepare_backup_job_with_runtime(params, get_default_backup_runtime())
+
+
+@activity.defn(name="run_backup_device")
+async def run_backup_device(params: Any) -> Any:
+    """Temporal activity backing up or running show commands on one device."""
+    return await run_backup_device_with_runtime(params, get_default_backup_runtime())
+
+
+@activity.defn(name="finalize_backup_job")
+async def finalize_backup_job(params: Any) -> Any:
+    """Temporal activity finalizing a backup/show job."""
+    return await finalize_backup_job_with_runtime(params, get_default_backup_runtime())
+
+
+@activity.defn(name="reconcile_schedules_activity")
+async def reconcile_schedules_activity(_inp: Any) -> dict[str, int]:
+    """Temporal activity reconciling ``gai.backup_schedules`` with Temporal schedules."""
+    return await reconcile_schedules_with_runtime(get_default_backup_runtime())

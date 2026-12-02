@@ -705,6 +705,67 @@ class DbRecorder:
                 ),
             )
 
+    def append_line(
+        self,
+        run_id: str | uuid.UUID,
+        *,
+        step_no: int | None,
+        text: str,
+        script: str = "",
+        logged_at: datetime.datetime | None = None,
+    ) -> int | None:
+        """Atomically append a redacted line using DB trigger gap-free ``seq`` assignment."""
+        run_uuid = _parse_uuid(run_id)
+        ts = logged_at or _utc_now()
+        safe_text = redact_text(text)[:16384]
+        assigned_seq: int | None = None
+        try:
+            with self._tx() as conn:
+                row = conn.execute(
+                    "SELECT status FROM gai.runs WHERE id = %s",
+                    (run_uuid,),
+                ).fetchone()
+                if row is None or row[0] != "running":
+                    return None
+
+                step_id: int | None = None
+                if step_no is not None:
+                    step_row = conn.execute(
+                        "SELECT id FROM gai.run_steps WHERE run_id = %s AND step_no = %s",
+                        (run_uuid, step_no),
+                    ).fetchone()
+                    if step_row is not None:
+                        step_id = int(step_row[0])
+
+                ins = conn.execute(
+                    """
+                    INSERT INTO gai.run_step_lines (run_id, step_id, seq, logged_at, text)
+                    VALUES (%s, %s, NULL, %s, %s)
+                    RETURNING seq
+                    """,
+                    (run_uuid, step_id, ts, safe_text),
+                ).fetchone()
+                if ins is not None:
+                    assigned_seq = int(ins[0])
+        except Exception as exc:  # noqa: BLE001
+            self._handle_db_error("DbRecorder.append_line failed", exc)
+            return None
+
+        if assigned_seq is not None:
+            self._safe_publish(
+                run_uuid,
+                ValkeyStepEvent(
+                    seq=assigned_seq,
+                    type="line",
+                    run_id=str(run_uuid),
+                    attempt=1,
+                    script=script[:128],
+                    ts=_utc_iso(ts),
+                    text=safe_text,
+                ),
+            )
+        return assigned_seq
+
     def finish_step(
         self,
         run_id: str | uuid.UUID,

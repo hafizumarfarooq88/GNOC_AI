@@ -193,3 +193,13 @@ class ReadOnlyNetBoxClient:
             if isinstance(name, str) and name and isinstance(site_name, str) and site_name:
                 sites[name] = site_name
         return sites
+
+    def get_site_timezones(self) -> builtins.dict[str, str]:
+        """Return ``{site_name: time_zone}`` from NetBox DCIM sites (read-only)."""
+        tzs: builtins.dict[str, str] = {}
+        for site in self.list("dcim/sites/"):
+            name = site.get("name")
+            tz = site.get("time_zone")
+            if isinstance(name, str) and name.strip() and isinstance(tz, str) and tz.strip():
+                tzs[name.strip()] = tz.strip()
+        return tzs
