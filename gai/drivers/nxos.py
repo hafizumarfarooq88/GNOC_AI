@@ -164,6 +164,16 @@ _RE_AUTH_KEY_ANY = re.compile(
     re.IGNORECASE,
 )
 
+# QA WP-20 T5 F1: PIM hello authentication and BFD keys leaked in the audit probe.
+_RE_PIM_HELLO_AUTH = re.compile(
+    r'^(\s*ip\s+pim\s+hello-authentication\s+ah-md5(?:\s+[0367])?\s+)("[^"]+"|\S+)(.*)$',
+    re.IGNORECASE,
+)
+_RE_BFD_KEY = re.compile(
+    r'^(\s*(?:.*\s+)?bfd\s+authentication\s+\S+\s+key-id\s+\d+\s+(?:hex-)?key\s+)("[^"]+"|\S+)(.*)$',
+    re.IGNORECASE,
+)
+
 _SINGLE_SECRET_LINE_RULES: tuple[re.Pattern[str], ...] = (
     _RE_USERNAME,
     _RE_SNMP_COMMUNITY,
@@ -181,6 +191,8 @@ _SINGLE_SECRET_LINE_RULES: tuple[re.Pattern[str], ...] = (
     _RE_CONFIG_KEY,
     _RE_NTP_AUTH_KEY,
     _RE_AUTH_KEY_ANY,
+    _RE_PIM_HELLO_AUTH,
+    _RE_BFD_KEY,
     RE_ANY_PASSWORD,
     RE_ANY_TYPED_KEY,
 )

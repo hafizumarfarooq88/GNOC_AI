@@ -881,3 +881,20 @@ def test_worker_allowlist_registers_nxos_scripts_with_path_and_ref_validation(
             ["--device", "sw1", "--cred-ref", "../bad-ref"],
         )
     assert exc_ref.value.error_type == "ScriptArgumentError"
+
+
+# QA WP-20 T5 F1: these leaked before the fix.
+@pytest.mark.parametrize(
+    ("line", "secret"),
+    [
+        ("  ip pim hello-authentication ah-md5 3 example-pim-key", "example-pim-key"),
+        ("  bfd authentication keyed-sha1 key-id 1 key example-bfd-key", "example-bfd-key"),
+        ("  bfd authentication keyed-sha1 key-id 2 hex-key example-bfd-hex", "example-bfd-hex"),
+    ],
+)
+def test_audit_pim_and_bfd_keys_are_masked(line: str, secret: str) -> None:
+    from gai.drivers.nxos import mask_nxos_secrets
+
+    out = mask_nxos_secrets(line + "\n")
+    assert secret not in out
+    assert "<masked sha256:" in out
