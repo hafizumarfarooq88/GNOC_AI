@@ -1,0 +1,6 @@
+--------------------- [ fw-branch-01.example.com ] ---------------------
+Model                     : Cisco Firepower 2130 Threat Defense (77) Version 7.0.5 (Build 72)
+UUID                      : 000009a1-1111-2222-3333-444444444444
+Rules update version      : 2026-11-01-001-vrt
+LINA Version              : 9.16(4)10
+LINA Serial Number        : REDACTED
