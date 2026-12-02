@@ -74,3 +74,17 @@ work package, for example `asa-to-fmc-network-objects-migrate.py`,
 `asa-to-fmc-network-object-groups-migrate.py`, `asa-to-fmc-static-nat-migrate.py`. The original
 `fwexpert/scripts/standalone/step*.py` files stay unchanged underneath, so their tests keep
 passing.
+
+## Adding a platform driver
+
+Per-platform backup and show-command scripts call into `gai/drivers/`. To add a new CLI platform:
+
+1. Create `gai/drivers/<platform>.py` subclassing `gai.drivers.BaseSshDriver` (or wrapping a
+   platform session while keeping `gai.drivers.readonly.check` on every command).
+2. Add the platform key, Netmiko `device_type` (`gai/drivers/base.py`), and fixed paging tuple
+   (`gai/drivers/readonly.py`), keeping `readonly.check` aligned with `gai.show_command_allowed`.
+3. Declare `capabilities` / `pending_capabilities` and register the class in
+   `gai/drivers/registry.py`.
+4. Add sanitized OS-detection fixtures under `tests/fixtures/detect/<platform>/` and update
+   `gai/drivers/detect.py`.
+5. Keep `tests/guards/test_drivers_readonly.py` passing without weakening any check.
