@@ -56,6 +56,7 @@ FMC_SECRET_KEY_SUBSTRINGS: Final[tuple[str, ...]] = (
     "community",
     "communities",
     "psk",
+    "token",  # QA WP-20 T7b F1: token / apiToken fields leaked in the audit probe
 )
 
 _ALREADY_MASKED_RE = re.compile(r"^<masked sha256:[0-9a-f]{8}>$")

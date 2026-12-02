@@ -654,3 +654,14 @@ def test_fmc_policy_config_backup_script_and_worker_allowlist(
         validate_script_call("fmc-policy-config-backup.py", ["--fmc", "fmc-dc1", "--output", "/etc/passwd"])
     with pytest.raises(ScriptValidationError):
         validate_script_call("fmc-policy-config-backup.py", ["--fmc", "fmc-dc1", "--cred-ref", "../bad"])
+
+
+def test_audit_token_fields_are_masked() -> None:
+    """QA WP-20 T7b F1: token / apiToken fields leaked before the fix."""
+    import json
+
+    from gai.fmc.export import mask_fmc_secrets
+
+    out = json.dumps(mask_fmc_secrets({"token": "example-token-one", "integration": {"apiToken": "example-token-two"}}))
+    assert "example-token-one" not in out
+    assert "example-token-two" not in out
