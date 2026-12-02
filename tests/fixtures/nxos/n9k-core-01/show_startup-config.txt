@@ -1,0 +1,122 @@
+!Command: show startup-config
+!Startup config saved at: Mon Dec  1 10:15:30 2026
+!Time: Mon Dec  1 10:16:05 2026
+
+version 10.2(6) Bios:version 05.47
+hostname n9k-core-01.example.com
+vdc n9k-core-01.example.com id 1
+  limit-resource vlan minimum 16 maximum 4094
+
+feature tacacs+
+feature ospf
+feature bgp
+feature interface-vlan
+feature hsrp
+feature lacp
+feature vpc
+feature password encryption aes
+
+username REDACTED password REDACTED role network-admin
+snmp-server user monuser network-operator auth md5 example-core-snmp-auth priv aes-128 example-core-snmp-priv localizedkey
+snmp-server community REDACTED group network-operator
+snmp-server host 192.0.2.50 traps version 2c example-core-host-comm udp-port 162
+tacacs-server key 7 example-core-tac-key
+tacacs-server host 192.0.2.50 key 7 example-core-tac-host
+
+vlan 1,10,20,99
+vlan 10
+  name SERVERS
+vlan 20
+  name USERS
+vlan 99
+  name MGMT
+
+vpc domain 10
+  peer-switch
+  role priority 10
+  peer-keepalive destination 198.51.100.2 source 198.51.100.1 vrf management
+  peer-gateway
+  auto-recovery
+
+interface port-channel1
+  switchport
+  switchport mode trunk
+  switchport trunk native vlan 99
+  switchport trunk allowed vlan 10,20,99
+  spanning-tree port type network
+  vpc peer-link
+
+interface port-channel101
+  switchport
+  switchport mode trunk
+  switchport trunk native vlan 99
+  switchport trunk allowed vlan 10,20,99
+  vpc 101
+
+interface Ethernet1/1
+  switchport
+  switchport mode trunk
+  switchport trunk native vlan 99
+  switchport trunk allowed vlan 10,20,99
+  channel-group 1 mode active
+
+interface Ethernet1/2
+  switchport
+  switchport mode trunk
+  switchport trunk native vlan 99
+  switchport trunk allowed vlan 10,20,99
+  channel-group 1 mode active
+
+interface Ethernet1/10
+  switchport
+  switchport mode trunk
+  switchport trunk native vlan 99
+  switchport trunk allowed vlan 10,20,99
+  channel-group 101 mode active
+
+interface Ethernet1/48
+  no switchport
+  ip address 198.51.100.5/30
+  ip ospf authentication-key 3 example-ospf-if-key
+  ip ospf message-digest-key 1 md5 3 example-ospf-md5-key
+  ip router ospf UNDERLAY area 0.0.0.0
+  no shutdown
+
+interface Vlan10
+  no shutdown
+  ip address 10.244.10.2/24
+  ip router ospf UNDERLAY area 0.0.0.0
+  hsrp 10
+    preempt
+    priority 110
+    authentication md5 key-string 7 example-hsrp-v10-key
+    ip 10.244.10.1
+
+interface Vlan20
+  no shutdown
+  ip address 10.244.20.2/24
+  ip router ospf UNDERLAY area 0.0.0.0
+  hsrp 20
+    preempt
+    priority 110
+    authentication text example-hsrp-v20-text
+    ip 10.244.20.1
+
+interface Vlan99
+  no shutdown
+  ip address 10.244.99.2/24
+
+interface mgmt0
+  vrf member management
+  ip address 192.0.2.11/24
+
+router ospf UNDERLAY
+  router-id 192.0.2.1
+  passive-interface default
+
+router bgp 65010
+  router-id 192.0.2.1
+  neighbor 203.0.113.2
+    remote-as 65020
+    password 3 example-bgp-nbr-pw
+    address-family ipv4 unicast
