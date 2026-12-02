@@ -1,0 +1,11 @@
+{
+  "items": [
+    {
+      "id": "00000000-0000-0000-0000-000000000202",
+      "type": "PolicyAssignment",
+      "policy": {"id": "00000000-0000-0000-0000-000000000202", "name": "ACP-DC2-70", "type": "AccessPolicy"},
+      "targets": [{"id": "00000000-0000-0000-0000-000000000102", "name": "ftd-core-70.example.com", "type": "Device"}]
+    }
+  ],
+  "paging": {"offset": 0, "limit": 1000, "count": 1, "pages": 1}
+}

@@ -1,0 +1,24 @@
+{
+  "items": [
+    {
+      "id": "00000000-0000-0000-0000-000000000102",
+      "name": "ftd-core-70.example.com",
+      "type": "Device",
+      "hostName": "ftd-core-70.example.com",
+      "sw_version": "7.0.5",
+      "model": "Cisco Firepower 4115 Threat Defense",
+      "modelId": "82",
+      "modelType": "Device",
+      "healthStatus": "green",
+      "license_caps": ["BASE", "THREAT", "MALWARE"],
+      "metadata": {
+        "timestamp": 1700000020000,
+        "lastUser": {"name": "netops", "type": "User"}
+      },
+      "links": {
+        "self": "https://fmc70.example.com/api/fmc_config/v1/domain/00000000-0000-0000-0000-000000000000/devices/devicerecords/00000000-0000-0000-0000-000000000102"
+      }
+    }
+  ],
+  "paging": {"offset": 0, "limit": 1000, "count": 1, "pages": 1}
+}

@@ -1,0 +1,60 @@
+: Saved
+:
+: Serial Number: REDACTED
+: Hardware:   FPR-2130
+: Written by admin at 02:15:10.100 UTC Mon Nov 30 2026
+ASA Version 9.16(4)10
+!
+hostname ftd-dc1-pri.example.com
+enable password ***** encrypted
+passwd ***** encrypted
+!
+interface GigabitEthernet1/1
+ nameif outside
+ security-level 0
+ ip address 198.51.100.1 255.255.255.0 standby 198.51.100.2
+!
+interface GigabitEthernet1/2
+ no nameif
+ no security-level
+ no ip address
+!
+interface GigabitEthernet1/2.210
+ vlan 210
+ nameif dmz-app
+ security-level 50
+ ip address 10.20.210.1 255.255.255.0 standby 10.20.210.2
+!
+interface Port-channel1
+ nameif inside
+ security-level 100
+ ip address 10.10.10.1 255.255.255.0 standby 10.10.10.2
+!
+object network NET_CORP
+ subnet 10.30.0.0 255.255.0.0
+object network HOST_WEB_01
+ host 10.20.210.20
+!
+access-list CSM_FW_ACL_ extended permit tcp object NET_CORP object HOST_WEB_01 eq https
+!
+nat (inside,outside) source dynamic NET_CORP interface
+route outside 0.0.0.0 0.0.0.0 198.51.100.254 1
+route inside 10.30.0.0 255.255.0.0 10.10.10.254 1
+!
+aaa-server TACACS_CORP protocol tacacs+
+aaa-server TACACS_CORP (inside) host 10.10.10.50
+ key *****
+!
+snmp-server host inside 10.10.10.60 community ***** version 2c
+!
+username admin password ***** privilege 15
+!
+failover
+failover lan unit primary
+failover lan interface failover GigabitEthernet1/8
+failover key *****
+failover link state GigabitEthernet1/8
+failover interface ip failover 192.0.2.1 255.255.255.252 standby 192.0.2.2
+!
+Cryptochecksum:1234567890abcdef1234567890abcdef
+: end

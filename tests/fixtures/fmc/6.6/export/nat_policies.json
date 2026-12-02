@@ -1,0 +1,12 @@
+{
+  "items": [
+    {
+      "id": "00000000-0000-0000-0000-000000000301",
+      "name": "NAT-DC1-66",
+      "type": "FTDNatPolicy",
+      "metadata": {"timestamp": 1700000006000, "lastUser": {"name": "admin", "type": "User"}},
+      "links": {"self": "https://fmc66.example.com/api/fmc_config/v1/domain/00000000-0000-0000-0000-000000000000/policy/ftdnatpolicies/00000000-0000-0000-0000-000000000301"}
+    }
+  ],
+  "paging": {"offset": 0, "limit": 1000, "count": 1, "pages": 1}
+}

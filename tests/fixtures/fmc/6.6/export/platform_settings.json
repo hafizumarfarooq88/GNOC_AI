@@ -1,0 +1,14 @@
+{
+  "items": [
+    {
+      "id": "00000000-0000-0000-0000-000000000703",
+      "name": "FTD-Platform-Settings-66",
+      "type": "FTDPlatformSettingsPolicy",
+      "snmpCommunity": "example-fmc-community",
+      "ntpAuthKey": "example-fmc-ntp-key",
+      "sharedSecret": "example-fmc-secret",
+      "links": {"self": "https://fmc66.example.com/api/fmc_config/v1/domain/00000000-0000-0000-0000-000000000000/policy/ftdplatformsettingspolicies/00000000-0000-0000-0000-000000000703"}
+    }
+  ],
+  "paging": {"offset": 0, "limit": 1000, "count": 1, "pages": 1}
+}

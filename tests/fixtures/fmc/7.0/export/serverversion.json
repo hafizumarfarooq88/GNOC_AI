@@ -1,0 +1,16 @@
+{
+  "items": [
+    {
+      "serverVersion": "7.0.5 (build 72)",
+      "major": "7",
+      "minor": "0",
+      "patch": "5",
+      "build": "72",
+      "vdb": "363",
+      "sru": "2022-09-08-001"
+    }
+  ],
+  "links": {
+    "self": "https://fmc70.example.com/api/fmc_platform/v1/info/serverversion"
+  }
+}

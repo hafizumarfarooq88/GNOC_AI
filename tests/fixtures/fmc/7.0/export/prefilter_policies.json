@@ -1,0 +1,11 @@
+{
+  "items": [
+    {
+      "id": "00000000-0000-0000-0000-000000000402",
+      "name": "PF-DC2-70",
+      "type": "PrefilterPolicy",
+      "defaultAction": {"action": "ANALYZE"}
+    }
+  ],
+  "paging": {"offset": 0, "limit": 1000, "count": 1, "pages": 1}
+}

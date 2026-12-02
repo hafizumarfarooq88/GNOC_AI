@@ -1,0 +1,17 @@
+{
+  "items": [
+    {
+      "id": "00000000-0000-0000-0000-000000000411",
+      "name": "Fastpath-Storage-VLAN",
+      "type": "PrefilterRule",
+      "ruleType": "PREFILTER",
+      "action": "FASTPATH",
+      "enabled": true,
+      "vlanTags": {"objects": [{"id": "00000000-0000-0000-0000-000000000809", "name": "VLAN_210", "type": "VlanTag"}]},
+      "sourcePorts": {"objects": [{"id": "00000000-0000-0000-0000-000000000810", "name": "SVC_APP", "type": "PortObjectGroup"}]},
+      "metadata": {"ruleIndex": 1, "timestamp": 1700000010000},
+      "links": {"self": "https://fmc66.example.com/api/fmc_config/v1/domain/00000000-0000-0000-0000-000000000000/policy/prefilterpolicies/00000000-0000-0000-0000-000000000401/prefilterrules/00000000-0000-0000-0000-000000000411"}
+    }
+  ],
+  "paging": {"offset": 0, "limit": 1000, "count": 1, "pages": 1}
+}

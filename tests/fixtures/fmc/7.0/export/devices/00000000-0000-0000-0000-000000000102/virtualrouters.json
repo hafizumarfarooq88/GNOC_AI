@@ -1,0 +1,15 @@
+{
+  "items": [
+    {
+      "id": "00000000-0000-0000-0000-000000000951",
+      "name": "Global",
+      "type": "VirtualRouter"
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000000952",
+      "name": "VRF-CORP",
+      "type": "VirtualRouter"
+    }
+  ],
+  "paging": {"offset": 0, "limit": 1000, "count": 2, "pages": 1}
+}

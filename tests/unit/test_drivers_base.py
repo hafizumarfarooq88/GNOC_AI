@@ -113,19 +113,11 @@ def test_registry_platforms_netmiko_types_and_capabilities() -> None:
     regs = {r.platform: r for r in list_registrations()}
     assert set(regs) == {"ios", "iosxe", "nxos", "asa", "ftd", "onyx"}
 
-    for plat in ("ios", "iosxe", "nxos", "asa", "onyx"):
+    for plat in ("ios", "iosxe", "nxos", "asa", "onyx", "ftd"):
         assert is_supported_platform(plat) is True
         reg = get_registration(plat)
         assert {"show", "backup"} <= reg.capabilities
         assert "backup" not in reg.pending_capabilities
-        assert reg.netmiko_device_type == NETMIKO_DEVICE_TYPES[plat]
-        assert reg.paging_commands == PAGING_COMMANDS[plat]
-
-    for plat in ("ftd",):
-        assert is_supported_platform(plat) is True
-        reg = get_registration(plat)
-        assert "show" in reg.capabilities
-        assert "backup" in reg.pending_capabilities
         assert reg.netmiko_device_type == NETMIKO_DEVICE_TYPES[plat]
         assert reg.paging_commands == PAGING_COMMANDS[plat]
 
@@ -160,15 +152,16 @@ def test_backup_raises_not_implemented_in_t3(monkeypatch: pytest.MonkeyPatch) ->
         def close(self) -> None:
             return None
 
-    for plat in ("ftd",):
-        drv = create_driver(
-            DeviceTarget(host="192.0.2.20", platform=plat, cred_ref="lab-sw"),
-            transport=DummyTransport(),
-        )
-        assert isinstance(drv, Driver)
-        with drv:
-            with pytest.raises(NotImplementedError):
-                drv.backup()
+    from gai.drivers.ssh import BaseSshDriver
+
+    drv = BaseSshDriver(
+        DeviceTarget(host="192.0.2.20", platform="ftd", cred_ref="lab-sw"),
+        transport=DummyTransport(),
+    )
+    assert isinstance(drv, Driver)
+    with drv:
+        with pytest.raises(NotImplementedError):
+            drv.backup()
 
 
 # ---------------------------------------------------------------------------
@@ -661,14 +654,17 @@ def test_replay_driver_reads_by_command_filename_and_detects(tmp_path: pathlib.P
         with pytest.raises(DriverError, match="No recorded output"):
             drv.run("show inventory")
 
-    # Pending backup platform raises NotImplementedError on ReplayDriver.backup()
+    # FTD ReplayDriver now implements backup() across show running-config, show version, show failover.
+    ftd_dir = tmp_path / "ftd_replay"
+    ftd_dir.mkdir()
     ftd_ver = (DETECT_FIXTURES / "ftd" / "show_version.txt").read_text(encoding="utf-8")
-    (tmp_path / command_filename("show version")).write_text(ftd_ver, encoding="utf-8")
-    drv_pending = ReplayDriver(platform="ftd", directory=tmp_path, host="fw-branch-01")
-    with drv_pending:
-        with pytest.raises(NotImplementedError):
-            drv_pending.backup()
-    (tmp_path / command_filename("show version")).write_text(nxos_ver, encoding="utf-8")
+    (ftd_dir / command_filename("show version")).write_text(ftd_ver, encoding="utf-8")
+    (ftd_dir / command_filename("show running-config")).write_text("hostname ftd-branch-01\n", encoding="utf-8")
+    (ftd_dir / command_filename("show failover")).write_text("Failover Off\n", encoding="utf-8")
+    drv_ftd = ReplayDriver(platform="ftd", directory=ftd_dir, host="fw-branch-01")
+    with drv_ftd:
+        arts = drv_ftd.backup()
+        assert [a.kind for a in arts] == ["running", "version", "failover"]
 
     # Mismatch via ReplayDriver when recorded output belongs to another OS
     drv_mismatch = create_driver(

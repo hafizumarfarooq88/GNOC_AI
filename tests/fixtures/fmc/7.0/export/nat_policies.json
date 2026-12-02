@@ -1,0 +1,10 @@
+{
+  "items": [
+    {
+      "id": "00000000-0000-0000-0000-000000000302",
+      "name": "NAT-DC2-70",
+      "type": "FTDNatPolicy"
+    }
+  ],
+  "paging": {"offset": 0, "limit": 1000, "count": 1, "pages": 1}
+}

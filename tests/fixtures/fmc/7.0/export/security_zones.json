@@ -1,0 +1,17 @@
+{
+  "items": [
+    {
+      "id": "00000000-0000-0000-0000-000000000504",
+      "name": "outside-70",
+      "type": "SecurityZone",
+      "interfaceMode": "ROUTED"
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000000505",
+      "name": "inside-70",
+      "type": "SecurityZone",
+      "interfaceMode": "ROUTED"
+    }
+  ],
+  "paging": {"offset": 0, "limit": 1000, "count": 2, "pages": 1}
+}

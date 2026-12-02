@@ -1,0 +1,13 @@
+{
+  "items": [
+    {
+      "id": "00000000-0000-0000-0000-000000000903",
+      "type": "IPv6StaticRoute",
+      "interfaceName": "inside",
+      "selectedNetworks": [{"literal": {"type": "Network", "value": "2001:db8:30::/48"}}],
+      "gateway": {"literal": {"type": "Host", "value": "2001:db8:10::254"}},
+      "metricValue": 1
+    }
+  ],
+  "paging": {"offset": 0, "limit": 1000, "count": 1, "pages": 1}
+}

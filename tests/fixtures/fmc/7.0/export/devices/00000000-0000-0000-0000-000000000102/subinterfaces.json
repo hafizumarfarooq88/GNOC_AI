@@ -1,0 +1,16 @@
+{
+  "items": [
+    {
+      "id": "00000000-0000-0000-0000-000000000612",
+      "name": "Port-channel1",
+      "ifname": "inside",
+      "type": "SubInterface",
+      "subIntfId": 100,
+      "vlanId": 100,
+      "enabled": true,
+      "securityZone": {"id": "00000000-0000-0000-0000-000000000505", "name": "inside-70", "type": "SecurityZone"},
+      "ipv4": {"static": {"address": "10.40.0.1", "netmask": "255.255.255.0"}}
+    }
+  ],
+  "paging": {"offset": 0, "limit": 1000, "count": 1, "pages": 1}
+}

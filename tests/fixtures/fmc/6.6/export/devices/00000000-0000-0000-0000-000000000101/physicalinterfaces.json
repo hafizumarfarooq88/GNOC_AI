@@ -1,0 +1,16 @@
+{
+  "items": [
+    {
+      "id": "00000000-0000-0000-0000-000000000601",
+      "name": "GigabitEthernet0/0",
+      "ifname": "outside",
+      "type": "PhysicalInterface",
+      "enabled": true,
+      "mode": "NONE",
+      "securityZone": {"id": "00000000-0000-0000-0000-000000000501", "name": "outside-zone", "type": "SecurityZone"},
+      "ipv4": {"static": {"address": "198.51.100.10", "netmask": "255.255.255.0"}},
+      "links": {"self": "https://fmc66.example.com/api/fmc_config/v1/domain/00000000-0000-0000-0000-000000000000/devices/devicerecords/00000000-0000-0000-0000-000000000101/physicalinterfaces/00000000-0000-0000-0000-000000000601"}
+    }
+  ],
+  "paging": {"offset": 0, "limit": 1000, "count": 1, "pages": 1}
+}
