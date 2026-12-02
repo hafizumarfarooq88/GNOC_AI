@@ -18,6 +18,30 @@ def _parse_verify_tls(raw: str | None) -> bool | str:
     return raw.strip()
 
 
+def _parse_positive_float(raw: str | None, default: float, name: str) -> float:
+    if raw is None or raw.strip() == "":
+        return default
+    try:
+        val = float(raw.strip())
+    except ValueError as exc:
+        raise ValueError(f"{name} must be a positive number, got {raw!r}") from exc
+    if val <= 0:
+        raise ValueError(f"{name} must be > 0, got {val}")
+    return val
+
+
+def _parse_nonneg_int(raw: str | None, default: int, name: str) -> int:
+    if raw is None or raw.strip() == "":
+        return default
+    try:
+        val = int(raw.strip())
+    except ValueError as exc:
+        raise ValueError(f"{name} must be a non-negative integer, got {raw!r}") from exc
+    if val < 0:
+        raise ValueError(f"{name} must be >= 0, got {val}")
+    return val
+
+
 class Settings(BaseModel):
     """GAI runtime settings populated from environment variables."""
 
@@ -29,6 +53,11 @@ class Settings(BaseModel):
     bao_addr: str = Field(default="http://127.0.0.1:8200")
     bao_token_file: Path | None = Field(default=None)
     gai_verify_tls: bool | str = Field(default=True)
+    gai_driver_connect_timeout_s: float = Field(default=15.0)
+    gai_driver_command_timeout_s: float = Field(default=120.0)
+    gai_driver_running_config_timeout_s: float = Field(default=300.0)
+    gai_driver_device_timeout_s: float = Field(default=600.0)
+    gai_driver_connect_retries: int = Field(default=1)
 
     @classmethod
     def from_env(cls) -> "Settings":
@@ -53,6 +82,31 @@ class Settings(BaseModel):
             bao_addr=os.environ.get("BAO_ADDR", "http://127.0.0.1:8200"),
             bao_token_file=bao_token_file,
             gai_verify_tls=_parse_verify_tls(os.environ.get("GAI_VERIFY_TLS")),
+            gai_driver_connect_timeout_s=_parse_positive_float(
+                os.environ.get("GAI_DRIVER_CONNECT_TIMEOUT_S"),
+                15.0,
+                "GAI_DRIVER_CONNECT_TIMEOUT_S",
+            ),
+            gai_driver_command_timeout_s=_parse_positive_float(
+                os.environ.get("GAI_DRIVER_COMMAND_TIMEOUT_S"),
+                120.0,
+                "GAI_DRIVER_COMMAND_TIMEOUT_S",
+            ),
+            gai_driver_running_config_timeout_s=_parse_positive_float(
+                os.environ.get("GAI_DRIVER_RUNNING_CONFIG_TIMEOUT_S"),
+                300.0,
+                "GAI_DRIVER_RUNNING_CONFIG_TIMEOUT_S",
+            ),
+            gai_driver_device_timeout_s=_parse_positive_float(
+                os.environ.get("GAI_DRIVER_DEVICE_TIMEOUT_S"),
+                600.0,
+                "GAI_DRIVER_DEVICE_TIMEOUT_S",
+            ),
+            gai_driver_connect_retries=_parse_nonneg_int(
+                os.environ.get("GAI_DRIVER_CONNECT_RETRIES"),
+                1,
+                "GAI_DRIVER_CONNECT_RETRIES",
+            ),
         )
 
 

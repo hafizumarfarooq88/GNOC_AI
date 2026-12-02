@@ -1,0 +1,15 @@
+Cisco IOS Software, C2960X Software (C2960X-UNIVERSALK9-M), Version 15.2(7)E8, RELEASE SOFTWARE (fc2)
+Technical Support: http://www.cisco.com/techsupport
+Compiled Mon 15-May-23 11:12 by prod_rel_team
+
+ROM: Bootstrap program is C2960X boot loader
+BOOTLDR: C2960X Boot Loader (C2960X-HBOOT-M) Version 15.2(4r)E5, RELEASE SOFTWARE (fc4)
+
+sw-access-01.example.com uptime is 12 weeks, 3 days, 4 hours, 18 minutes
+System returned to ROM by power-on
+System image file is "flash:/c2960x-universalk9-mz.152-7.E8/c2960x-universalk9-mz.152-7.E8.bin"
+
+cisco WS-C2960X-48FPS-L (APM86XXX) processor (revision M0) with 524288K bytes of memory.
+Processor board ID REDACTED
+Model number                    : WS-C2960X-48FPS-L
+System serial number            : REDACTED

@@ -1,0 +1,7 @@
+Cumulus Linux 5.6.0
+DISTRIB_ID=Cumulus Linux
+DISTRIB_RELEASE=5.6.0
+DISTRIB_DESCRIPTION="Cumulus Linux 5.6.0"
+Model: NVIDIA MSN3700
+Hostname: sw-spine-01.example.com
+Kernel: 5.10.0-cl-1-amd64

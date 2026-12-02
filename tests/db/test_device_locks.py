@@ -83,3 +83,20 @@ with connect(url) as conn:
     finally:
         if proc.poll() is None:
             proc.kill()
+
+
+def test_device_busy_error_names_the_holder_for_positive_and_negative_keys():
+    """QA WP-20 T3 F1: the holder lookup must match how pg_locks shows a bigint advisory key."""
+    from gai.locks import hash_lock_key
+
+    keys = [f"sw-{i:02d}.example.com" for i in range(20)]
+    signs = {hash_lock_key("device", k) < 0 for k in keys}
+    assert signs == {True, False}  # both signs covered
+    with connect(URL) as conn1, connect(URL) as conn2:
+        conn1.execute("SET application_name = 'backup-job-7'")
+        for key in keys:
+            with device_lock(conn1, "device", key, wait_s=1):
+                with pytest.raises(DeviceBusyError) as exc_info:
+                    with device_lock(conn2, "device", key, wait_s=0.1):
+                        pass
+                assert exc_info.value.holder == "backup-job-7", key

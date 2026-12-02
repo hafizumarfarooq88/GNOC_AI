@@ -14,11 +14,47 @@ logger = get_logger("gai.locks")
 class DeviceBusyError(Exception):
     """Raised when a device advisory lock cannot be acquired within wait_s."""
 
-    def __init__(self, kind: str, key: str, wait_s: float) -> None:
+    def __init__(
+        self,
+        kind: str,
+        key: str,
+        wait_s: float,
+        *,
+        holder: str | None = None,
+    ) -> None:
         self.kind = kind
         self.key = key
         self.wait_s = wait_s
-        super().__init__(f"Device {kind}:{key} is busy (lock not acquired within {wait_s}s)")
+        self.holder = holder
+        holder_part = f" (held by {holder})" if holder else ""
+        super().__init__(f"Device {kind}:{key} is busy{holder_part} (lock not acquired within {wait_s}s)")
+
+
+def _lookup_advisory_lock_holder(conn: Any, lock_id: int) -> str | None:
+    """Best-effort lookup of the PostgreSQL session holding an advisory lock."""
+    try:
+        cur = conn.execute(
+            """
+            SELECT COALESCE(
+                NULLIF(a.application_name, ''),
+                a.usename || ' (pid ' || a.pid::text || ')'
+            )
+            FROM pg_locks l
+            JOIN pg_stat_activity a ON a.pid = l.pid
+            WHERE l.locktype = 'advisory'
+              AND l.objsubid = 1  -- bigint key: high half in classid, low half in objid
+              AND ((l.classid::bigint << 32) | l.objid::bigint) = %s
+              AND l.granted = true
+            LIMIT 1
+            """,
+            (lock_id,),
+        )
+        row = cur.fetchone()
+        if row and isinstance(row[0], str) and row[0].strip():
+            return row[0].strip()
+    except Exception as exc:  # noqa: BLE001 - holder lookup must never mask DeviceBusyError
+        logger.debug("Failed to look up advisory lock holder for %s: %s", lock_id, exc)
+    return None
 
 
 def hash_lock_key(kind: str, key: str) -> int:
@@ -51,7 +87,8 @@ def device_lock(conn: Any, kind: str, key: str, wait_s: float = 300) -> Iterator
         time.sleep(min(1.0, max(0.05, remaining)))
 
     if not acquired:
-        raise DeviceBusyError(kind, key, wait_s)
+        holder = _lookup_advisory_lock_holder(conn, lock_id)
+        raise DeviceBusyError(kind, key, wait_s, holder=holder)
 
     try:
         yield lock_id
