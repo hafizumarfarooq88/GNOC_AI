@@ -229,3 +229,77 @@ tests:
             exp_annotations:
               summary: "GAI PostgreSQL WAL archiving stalled or failing (15-min RPO at risk)"
               description: "Backups are enabled but no WAL segment was archived in the last 45 minutes or pg_stat_archiver reported an error."
+
+  # 8. GaiFmcBackupStale: fresh stays silent; stale > threshold for < 30m stays silent; >= 30m fires
+  - interval: 1m
+    input_series:
+      - series: 'gai_fmc_backup_age_hours{fmc="fmc-ok"}'
+        values: "2x45"
+      - series: 'gai_fmc_backup_max_age_hours{fmc="fmc-ok"}'
+        values: "26x45"
+      - series: 'gai_fmc_backup_status{fmc="fmc-ok",status="ok"}'
+        values: "1x45"
+      - series: 'gai_fmc_backup_age_hours{fmc="fmc-dc1"}'
+        values: "27x45"
+      - series: 'gai_fmc_backup_status{fmc="fmc-dc1",status="ok"}'
+        values: "1x45"
+    alert_rule_test:
+      - eval_time: 20m
+        alertname: GaiFmcBackupStale
+        exp_alerts: []
+      - eval_time: 35m
+        alertname: GaiFmcBackupStale
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              fmc: fmc-dc1
+            exp_annotations:
+              summary: "FMC system backup stale, missing, or check failed (fmc-dc1)"
+              description: >-
+                FMC fmc-dc1 newest system backup is older than its max-age threshold
+                (default 26 hours), missing from remote storage, or the backup check failed for 30 minutes.
+
+  # 8b. GaiFmcBackupStale: custom max_age_hours respected; failed and missing fire after 30m; recovery clears
+  - interval: 1m
+    input_series:
+      - series: 'gai_fmc_backup_age_hours{fmc="fmc-custom"}'
+        values: "30x45"
+      - series: 'gai_fmc_backup_max_age_hours{fmc="fmc-custom"}'
+        values: "48x45"
+      - series: 'gai_fmc_backup_status{fmc="fmc-custom",status="ok"}'
+        values: "1x45"
+      - series: 'gai_fmc_backup_status{fmc="fmc-failed",status="failed"}'
+        values: "1x36 0x9"
+      - series: 'gai_fmc_backup_status{fmc="fmc-missing",status="missing"}'
+        values: "1x45"
+    alert_rule_test:
+      - eval_time: 35m
+        alertname: GaiFmcBackupStale
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              fmc: fmc-failed
+            exp_annotations:
+              summary: "FMC system backup stale, missing, or check failed (fmc-failed)"
+              description: >-
+                FMC fmc-failed newest system backup is older than its max-age threshold
+                (default 26 hours), missing from remote storage, or the backup check failed for 30 minutes.
+          - exp_labels:
+              severity: warning
+              fmc: fmc-missing
+            exp_annotations:
+              summary: "FMC system backup stale, missing, or check failed (fmc-missing)"
+              description: >-
+                FMC fmc-missing newest system backup is older than its max-age threshold
+                (default 26 hours), missing from remote storage, or the backup check failed for 30 minutes.
+      - eval_time: 40m
+        alertname: GaiFmcBackupStale
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              fmc: fmc-missing
+            exp_annotations:
+              summary: "FMC system backup stale, missing, or check failed (fmc-missing)"
+              description: >-
+                FMC fmc-missing newest system backup is older than its max-age threshold
+                (default 26 hours), missing from remote storage, or the backup check failed for 30 minutes.

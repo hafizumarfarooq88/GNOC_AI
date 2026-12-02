@@ -1,5 +1,14 @@
 """GAI FMC client package."""
 
+from gai.fmc.backup_check import (
+    FmcBackupCheckResult,
+    FmcBackupCheckRunResult,
+    FmcBackupError,
+    FmcBackupTarget,
+    check_one_fmc_backup,
+    resolve_fmc_backup_targets,
+    run_fmc_backup_check_batch,
+)
 from gai.fmc.client import (
     FmcClient,
     FmcError,
@@ -35,6 +44,10 @@ from gai.fmc.models import (
 __all__ = [
     "VERSION_ENDPOINT_DIFFERENCES",
     "VOLATILE_FIELDS",
+    "FmcBackupCheckResult",
+    "FmcBackupCheckRunResult",
+    "FmcBackupError",
+    "FmcBackupTarget",
     "FmcClient",
     "FmcDevice",
     "FmcError",
@@ -53,9 +66,12 @@ __all__ = [
     "SecurityZone",
     "canonical_json_dumps",
     "canonicalise_fmc_value",
+    "check_one_fmc_backup",
     "export_fmc_policy",
     "mask_fmc_secrets",
+    "resolve_fmc_backup_targets",
     "resolve_fmc_targets",
+    "run_fmc_backup_check_batch",
     "run_fmc_export_batch",
     "write_fmc_export_files",
 ]

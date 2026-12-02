@@ -82,3 +82,17 @@ groups:
         annotations:
           summary: "GAI PostgreSQL WAL archiving stalled or failing (15-min RPO at risk)"
           description: "Backups are enabled but no WAL segment was archived in the last 45 minutes or pg_stat_archiver reported an error."
+
+      - alert: GaiFmcBackupStale
+        expr: >-
+          (gai_fmc_backup_age_hours > on(fmc) gai_fmc_backup_max_age_hours)
+          or (gai_fmc_backup_age_hours > 26 unless on(fmc) gai_fmc_backup_max_age_hours)
+          or max by (fmc) (gai_fmc_backup_status{status=~"stale|missing|failed"} == 1)
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: "FMC system backup stale, missing, or check failed ({{ $labels.fmc }})"
+          description: >-
+            FMC {{ $labels.fmc }} newest system backup is older than its max-age threshold
+            (default 26 hours), missing from remote storage, or the backup check failed for 30 minutes.

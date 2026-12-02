@@ -156,6 +156,10 @@ def _fmc_policy_config_backup_parser() -> argparse.ArgumentParser:
     return _load_script_parser_factory("fmc-policy-config-backup.py")()
 
 
+def _fmc_system_backup_check_parser() -> argparse.ArgumentParser:
+    return _load_script_parser_factory("fmc-system-backup-check.py")()
+
+
 _NO_HELP_FLAGS = frozenset({"-h", "--help"})
 
 
@@ -327,6 +331,13 @@ ALLOWED_SCRIPTS: Mapping[str, AllowedScriptSpec] = MappingProxyType(
             blocked_flags=_NO_HELP_FLAGS,
             ref_flags=frozenset({"--token-ref", "--credential-ref", "--cred-ref"}),
             path_flags=frozenset({"--output", "--replay", "--inventory"}),
+        ),
+        "fmc-system-backup-check.py": AllowedScriptSpec(
+            filename="fmc-system-backup-check.py",
+            parser_factory=_fmc_system_backup_check_parser,
+            retry_safe=True,
+            blocked_flags=_NO_HELP_FLAGS,
+            path_flags=frozenset({"--output", "--metrics-file", "--known-hosts", "--store"}),
         ),
     }
 )
