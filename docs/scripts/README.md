@@ -50,6 +50,8 @@ or 2 (some devices failed).
 | `gai-run-history-import.py` | No | Scans `output/fcr/` folders and idempotently backfills historical runs, steps, redacted log lines, and SHA-256 artifact records into `gai.runs` (`recorded=false`) | Backfilling runs created before WP-11 or recovering unrecorded runs after a DB outage |
 | `jira-connection-check.py` | No | Verifies Jira Cloud connectivity, credentials (`gai.secrets`), project, request type, mapped fields, JQL, sample ticket preview (stream-only), and WP-13 permissions; records non-secret check steps in `gai.integration_checks` | On demand from Admin -> External Integrations or manually by an engineer |
 | `jira-fields-collect.py` | No | Lists Jira Cloud custom/standard fields, project issue types, and workflow statuses for admin field-mapping pickers | When clicking Refresh fields in Admin -> External Integrations or manually by an engineer |
+| `ios-config-backup.py` | No | Backs up Cisco IOS / IOS-XE `show running-config`, `show startup-config`, `show version`, and `show inventory` through the read-only driver layer, masks secrets before writing, and saves masked raw + normalised artifacts and `manifest.json` under `--output` | Backing up an IOS / IOS-XE switch or router by hand or from the worker |
+| `ios-show-commands-run.py` | No | Runs allowlisted read-only `show`/`dir` commands from `--command-set` or `--command` on Cisco IOS / IOS-XE devices (each validated by `gai.drivers.readonly.check`), masks secrets, and saves outputs under `--output` | Collecting show-command outputs from IOS / IOS-XE devices by hand or from the worker |
 
 ## Manual FCR runbook without AI (target, filled in as scripts are built)
 

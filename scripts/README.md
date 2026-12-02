@@ -5,3 +5,8 @@ every one can be run by hand without any AI. Run any script with `--help` for wh
 whether it changes firewalls, what it needs first, and examples.
 
 The full index, with the order to run them in, is in [docs/scripts/README.md](../docs/scripts/README.md).
+
+## Platform backup & show scripts
+
+- `ios-config-backup.py`: read-only IOS / IOS-XE configuration and state backup (`show running-config`, `show startup-config`, `show version`, `show inventory`) with secret masking before disk write.
+- `ios-show-commands-run.py`: read-only IOS / IOS-XE show-command runner accepting commands only from `--command-set` or `--command` validated via `gai.drivers.readonly.check()`.

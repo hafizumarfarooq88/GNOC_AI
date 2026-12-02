@@ -1,0 +1,82 @@
+#!/usr/bin/env python3
+"""Back up Cisco IOS / IOS-XE configurations and device state into masked local artifacts.
+
+Collects ``show running-config``, ``show startup-config``, ``show version``, and
+``show inventory`` through the read-only driver layer, masks secrets before anything is written,
+and saves masked raw artifacts, normalised copies, and ``manifest.json`` under ``--output``.
+
+Changes firewalls: no (read-only show commands only; writes files under --output only)
+Database locks: optional per-device advisory lock via gai.locks.device_lock when GAI_DATABASE_URL is set
+
+Before running:
+- Either pass ``--host H --platform ios|iosxe`` (with ``--cred-ref`` or ``--replay DIR``), or pass
+  one or more ``--device NAME`` flags configured in ``devices.toml`` (``GAI_DEVICES``).
+- Ensure credentials exist in the configured secret backend (``gai.secrets``) when using SSH.
+
+Examples:
+    scripts/ios-config-backup.py --host sw-acc-01.example.com --platform iosxe \\
+        --cred-ref ios-ro --output output/ios-backups
+    scripts/ios-config-backup.py --host sw-acc-01.example.com --platform iosxe \\
+        --replay tests/fixtures/ios/cat9300-access --output output/ios-backups --json
+    scripts/ios-config-backup.py --device sw-acc-01 --device sw-core-01 --dry-run --json
+"""
+from __future__ import annotations
+
+import argparse
+import datetime
+import sys
+from pathlib import Path
+
+_REPO_ROOT = Path(__file__).resolve().parents[1]
+if str(_REPO_ROOT) not in sys.path:
+    sys.path.insert(0, str(_REPO_ROOT))
+
+from gai.drivers.ios import (  # noqa: E402
+    add_ios_target_options,
+    resolve_ios_targets,
+    run_ios_backup_batch,
+)
+from gai.inventory import InventoryError  # noqa: E402
+from gai.results import DeviceResult, RunResult  # noqa: E402
+from gai.script_common import build_parser, run  # noqa: E402
+
+NAME = "ios-config-backup"
+
+
+def main(args: argparse.Namespace) -> RunResult:
+    started = datetime.datetime.now(datetime.UTC)
+    try:
+        targets, pre_results = resolve_ios_targets(
+            host=args.host,
+            platform=args.platform,
+            devices=args.devices,
+            port=args.port,
+            cred_ref=args.cred_ref,
+            enable_ref=args.enable_ref,
+            replay=args.replay,
+            inventory_path=args.inventory,
+        )
+    except (InventoryError, ValueError) as exc:
+        return RunResult(
+            collector=NAME,
+            started_at=started,
+            finished_at=datetime.datetime.now(datetime.UTC),
+            results=[DeviceResult(device="target", status="failed", error=str(exc))],
+        )
+
+    return run_ios_backup_batch(
+        targets,
+        pre_results=pre_results,
+        output_dir=args.output,
+        dry_run=args.dry_run,
+    )
+
+
+def make_parser() -> argparse.ArgumentParser:
+    parser = build_parser(description=__doc__ or "")
+    add_ios_target_options(parser)
+    return parser
+
+
+if __name__ == "__main__":
+    sys.exit(run(main, parser=make_parser()))
