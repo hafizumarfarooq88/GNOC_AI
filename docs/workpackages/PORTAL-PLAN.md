@@ -192,7 +192,9 @@ its **capabilities**: `backup`, `show`, `discover`, `coverage`, `plan`, `trace`,
 `rollback`. The portal shows only what a platform declares. Adding Catalyst, Nexus, ISR/ASR or
 Mellanox FCR modules later means a new package and its scripts, with no portal change. Release 1
 platforms for `backup` and `show`: IOS/IOS-XE, NX-OS, ASA, Onyx, FTD, FMC (WP-20). For the FCR
-capabilities: ASA (today), with FMC/FTD in Phase 6 and the others in Phase 7.
+capabilities: ASA (today), with FMC/FTD in Phase 6. **Changed 2026-12-02:** `coverage`, `plan` and
+`trace` for switches and routers (VLANs, trunks, access/trunk ports, static routes) move into
+Release 1 as Phase 3c (WP-22), plan only; `apply`, `verify` and `rollback` for them stay in Phase 7.
 
 ### Data model additions (new migrations; the existing rules in `docs/database.md` stay)
 
@@ -336,10 +338,11 @@ and database migrations have working downgrades).
 | 2 | Review, re-work, final approval, change windows, scheduling, implementation pack, implementation status, post-check, notifications (portal, email, Teams) | No (manual apply) | [WP-12](WP-12-review-approval-scheduling.md) | 1 |
 | 3 | Device configuration management: backups and show commands for IOS/IOS-XE, NX-OS, ASA, Onyx, FTD, FMC; schedules, run-now, select-all; compare; drift | No | [WP-20](WP-20-device-config-management.md) | 1 |
 | 3b | IPAM planner (free VLANs, free subnets with VLANs, NetBox reservation) and public IP tracker | NetBox only | [WP-21](WP-21-ipam-planner-and-public-ip.md) | 1 |
+| 3c | Switch and router changes, plan only: L2 path check for every flow (VLAN exists, allowed on trunks, port mode), VLAN/trunk/port plans, static routes on the required devices only; requests from email body, Word, Excel or the portal form | No (manual apply) | [WP-22](WP-22-switch-and-router-changes.md) | 1 |
 | 4 | AD over LDAPS; Jira Service Management integration (read the SD ticket, post status and evidence); SIEM | No | WP-13 | 2 |
 | 5 | Automated execution: ASA | **Yes** | WP-14 | 2 |
 | 6 | Automated execution: FMC / FTD | **Yes** | WP-16 | 3 |
-| 7 | FCR modules for Catalyst, Nexus, ISR/ASR, Mellanox (every hop of a flow) | **Yes** | WP-17 | 3 |
+| 7 | Automated execution for Catalyst, Nexus, ISR/ASR, Mellanox (planning moved to Phase 3c, 2026-12-02) | **Yes** | WP-17 | 3 |
 | 8 | Lifecycle and intelligence, approval policy builder, read-only AI copilot, scale and HA | Yes (removals) | WP-18 | later |
 | backlog | Web request form for requesters, self-service "is my flow open?" (the old Phase 2) | No | — | — |
 
