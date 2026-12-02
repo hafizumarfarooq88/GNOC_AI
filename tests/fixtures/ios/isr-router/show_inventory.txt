@@ -1,0 +1,5 @@
+NAME: "Chassis", DESCR: "Cisco ISR4331 Chassis"
+PID: ISR4331/K9        , VID: V03  , SN: REDACTED
+
+NAME: "module 0", DESCR: "Cisco ISR4331 Built-In NIM controller"
+PID: ISR4331/K9        , VID: V03  , SN: REDACTED

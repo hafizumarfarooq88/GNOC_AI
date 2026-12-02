@@ -4,3 +4,5 @@
 #   # Commit <sha>: <why synthetic / false positive>
 #   <commit>:<file>:<rule-id>:<line>
 # Path-wide or wildcard allowlists are forbidden (enforced by tests/guards/test_ci_gates.py).
+# Commit 173c784: synthetic SNMPv3 priv value "SnmpPrivVal05" in the IOS masking test (WP-20 T4), not a real secret
+173c784513da06586d6261b96bf692182d052231:tests/unit/test_ios_driver.py:generic-api-key:267

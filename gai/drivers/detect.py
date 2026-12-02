@@ -23,7 +23,9 @@ _NXOS_VER_RE = re.compile(r"(?im)(?:NXOS:\s*version|system:\s*version)\s+([^\s,\
 _NXOS_MODEL_RE = re.compile(r"(?im)^\s*cisco\s+(Nexus[^\n]+?)(?:\s+Chassis)?\s*$")
 _IOSXE_VER_RE = re.compile(r"(?im)IOS[- ]XE Software,.*?\bVersion\s+([0-9][^\s,]+)")
 _IOS_VER_RE = re.compile(r"(?im)\bVersion\s+([0-9][^\s,]+)")
-_IOS_MODEL_RE = re.compile(r"(?im)^\s*(?:Model [Nn]umber\s*:\s*|cisco\s+)(\S+)")
+_IOS_MODEL_RE = re.compile(
+    r"(?im)^\s*(?:Model [Nn]umber\s*:\s*|cisco\s+(?!IOS\b|Internetwork\b))(\S+)"
+)
 
 
 def _classify_os(combined: str, prompt: str) -> DetectedOsId:

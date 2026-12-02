@@ -13,6 +13,7 @@ from gai.drivers.base import (
     DriverTimeouts,
     UnsupportedPlatformError,
 )
+from gai.drivers.ios import IosDriver, IosXeDriver
 from gai.drivers.readonly import PAGING_COMMANDS
 from gai.drivers.replay import ReplayDriver
 from gai.drivers.ssh import BaseSshDriver
@@ -57,11 +58,22 @@ def unregister_driver(platform: str) -> None:
 
 
 def ensure_builtin_drivers_registered() -> None:
-    """Register built-in WP-20 T3 platform drivers once."""
+    """Register built-in platform drivers once."""
     global _INITIALIZED
     if _INITIALIZED:
         return
-    for plat in ("ios", "iosxe", "nxos", "ftd", "onyx"):
+    for plat, cls in (("ios", IosDriver), ("iosxe", IosXeDriver)):
+        register_driver(
+            DriverRegistration(
+                platform=plat,
+                netmiko_device_type=NETMIKO_DEVICE_TYPES[plat],
+                driver_cls=cls,
+                capabilities=frozenset({"show", "backup"}),
+                pending_capabilities=frozenset(),
+                paging_commands=PAGING_COMMANDS[plat],
+            )
+        )
+    for plat in ("nxos", "ftd", "onyx"):
         register_driver(
             DriverRegistration(
                 platform=plat,

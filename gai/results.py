@@ -10,7 +10,7 @@ class DeviceResult(BaseModel):
     """Result of an operation on a single firewall or managed device."""
 
     device: str
-    status: Literal["ok", "failed", "skipped", "missing", "cancelled"] = "ok"
+    status: Literal["ok", "failed", "skipped", "skipped_busy", "missing", "cancelled"] = "ok"
     changes: list[str] = Field(default_factory=list)
     error: str | None = None
 

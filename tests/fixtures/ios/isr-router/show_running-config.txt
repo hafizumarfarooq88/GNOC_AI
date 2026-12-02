@@ -1,0 +1,51 @@
+Building configuration...
+
+Current configuration : 2190 bytes
+!
+! Last configuration change at 16:40:00 UTC Mon Dec 1 2026 by NAME_6f5fcc
+! NVRAM config last updated at 16:40:30 UTC Mon Dec 1 2026 by NAME_6f5fcc
+!
+version 17.6
+service password-encryption
+!
+hostname rtr-edge-01.example.com
+!
+enable secret 9 $9$exampleplaceholderhash00003
+!
+username NAME_6f5fcc privilege 15 secret 9 $9$exampleplaceholderhash00004
+!
+ntp clock-period 36029001
+!
+interface GigabitEthernet0/0/0
+ ip address 203.0.113.2 255.255.255.252
+ ip nat outside
+ no shutdown
+!
+interface GigabitEthernet0/0/1
+ ip address 198.51.100.2 255.255.255.252
+ ip nat inside
+ no shutdown
+!
+router bgp 65010
+ bgp log-neighbor-changes
+ neighbor 203.0.113.1 remote-as 65000
+ neighbor 203.0.113.1 password 7 REDACTED
+ !
+ address-family ipv4
+  network 198.51.100.0 mask 255.255.255.0
+  neighbor 203.0.113.1 activate
+ exit-address-family
+!
+ip nat inside source route-map RM_0ba1c7 interface GigabitEthernet0/0/0 overload
+ip route 0.0.0.0 0.0.0.0 203.0.113.1
+ip route 10.242.0.0 255.255.0.0 198.51.100.1
+!
+ip prefix-list NAT_PREFIX seq 5 permit 10.242.0.0/16
+!
+route-map RM_0ba1c7 permit 10
+ match ip address prefix-list NAT_PREFIX
+!
+line vty 0 4
+ transport input ssh
+!
+end

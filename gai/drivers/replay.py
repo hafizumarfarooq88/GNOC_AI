@@ -51,6 +51,9 @@ class ReplayDriver:
         self._lock_wait_s = lock_wait_s
         self._lock_cm: AbstractContextManager[int] | None = None
         self._connected = False
+        if self.platform in ("ios", "iosxe"):
+            self.capabilities = frozenset({"show", "backup"})
+            self.pending_capabilities = frozenset()
 
     @classmethod
     def from_target(
@@ -143,6 +146,14 @@ class ReplayDriver:
         )
 
     def backup(self) -> list[ConfigArtifact]:
+        if self.platform in ("ios", "iosxe"):
+            from gai.drivers.ios import collect_ios_backup
+
+            prompt = self._prompt
+            prompt_file = self.directory / "prompt.txt"
+            if not prompt and prompt_file.is_file():
+                prompt = prompt_file.read_text(encoding="utf-8")
+            return collect_ios_backup(self, prompt=prompt)
         raise NotImplementedError(
             f"backup() for platform {self.platform!r} is implemented in WP-20 T4-T7"
         )

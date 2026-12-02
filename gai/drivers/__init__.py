@@ -32,6 +32,14 @@ from gai.drivers.base import (
     UnsupportedPlatformError,
 )
 from gai.drivers.detect import detect_os
+from gai.drivers.ios import (
+    IosDriver,
+    IosXeDriver,
+    mask_ios_secrets,
+    normalise_ios_config,
+    normalise_ios_output,
+    normalise_ios_version,
+)
 from gai.drivers.readonly import (
     ALL_PAGING_COMMANDS,
     PAGING_COMMANDS,
@@ -73,6 +81,8 @@ __all__ = [
     "DriverRegistration",
     "DriverTimeoutError",
     "DriverTimeouts",
+    "IosDriver",
+    "IosXeDriver",
     "NetmikoTransport",
     "OsInfo",
     "PlatformId",
@@ -89,6 +99,10 @@ __all__ = [
     "is_supported_platform",
     "list_platforms",
     "list_registrations",
+    "mask_ios_secrets",
+    "normalise_ios_config",
+    "normalise_ios_output",
+    "normalise_ios_version",
     "register_driver",
     "unregister_driver",
     "unsupported_reason",
