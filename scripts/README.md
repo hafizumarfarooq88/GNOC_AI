@@ -12,3 +12,5 @@ The full index, with the order to run them in, is in [docs/scripts/README.md](..
 - `ios-show-commands-run.py`: read-only IOS / IOS-XE show-command runner accepting commands only from `--command-set` or `--command` validated via `gai.drivers.readonly.check()`.
 - `nxos-config-backup.py`: read-only Cisco Nexus (NX-OS) configuration and state backup (`show running-config`, `show startup-config`, `show version`, `show inventory`; one device per VDC) with secret masking before disk write.
 - `nxos-show-commands-run.py`: read-only Cisco Nexus (NX-OS) show-command runner accepting commands only from `--command-set` or `--command` validated via `gai.drivers.readonly.check()`.
+- `asa-config-backup.py`: read-only Cisco ASA configuration, version, and failover backup (`show running-config` or `more system:running-config`, `show version`, `show failover`; one device per context; never `changeto`) with secret masking before disk write.
+- `asa-show-commands-run.py`: read-only Cisco ASA show-command runner accepting commands only from `--command-set` or `--command` validated via both `gai.drivers.readonly.check('asa', ...)` and `gai.asa.session.check_read_only(...)`.

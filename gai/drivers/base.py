@@ -222,7 +222,15 @@ class ConfigArtifact(BaseModel):
 
     model_config = ConfigDict(extra="forbid")
 
-    kind: Literal["running", "startup", "version", "inventory", "fmc_policy_export", "fmc_system_backup"]
+    kind: Literal[
+        "running",
+        "startup",
+        "version",
+        "inventory",
+        "failover",
+        "fmc_policy_export",
+        "fmc_system_backup",
+    ]
     content: str
     os_version: str | None = None
     collected_at: datetime.datetime

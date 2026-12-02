@@ -40,10 +40,12 @@ STANDARD_BACKUP_COMMANDS: tuple[tuple[str, str], ...] = (
 )
 
 _LEADING_PROMPT_RE = re.compile(
-    r"^[A-Za-z0-9._-]+(?:\([^)]+\))?[>#]\s*(?:(?:show|dir)\b.*)?$",
+    r"^[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*(?:\([^)]+\))?[>#]\s*(?:(?:show|dir|more)\b.*)?$",
     re.IGNORECASE,
 )
-_TRAILING_PROMPT_RE = re.compile(r"^[A-Za-z0-9._-]+(?:\([^)]+\))?[>#]\s*$")
+_TRAILING_PROMPT_RE = re.compile(
+    r"^[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*(?:\([^)]+\))?[>#]\s*$"
+)
 
 MASKED_PREFIX = "<masked sha256:"
 ALREADY_MASKED_RE = re.compile(r"^<masked sha256:[0-9a-f]{8}>")
@@ -89,12 +91,16 @@ def matches_explicit_prompt(line: str, prompt: str | None, *, allow_command: boo
         return False
     escaped = re.escape(base)
     if base.endswith(("#", ">")):
-        pattern = rf"^\s*{escaped}\s*(?:(?:show|dir)\b.*)?$" if allow_command else rf"^\s*{escaped}\s*$"
+        pattern = (
+            rf"^\s*{escaped}\s*(?:(?:show|dir|more)\b.*)?$"
+            if allow_command
+            else rf"^\s*{escaped}\s*$"
+        )
     else:
         pattern = (
-            rf"^\s*{escaped}(?:\([^)]+\))?[>#]\s*(?:(?:show|dir)\b.*)?$"
+            rf"^\s*{escaped}(?:/[A-Za-z0-9._-]+)*(?:\([^)]+\))?[>#]\s*(?:(?:show|dir|more)\b.*)?$"
             if allow_command
-            else rf"^\s*{escaped}(?:\([^)]+\))?[>#]\s*$"
+            else rf"^\s*{escaped}(?:/[A-Za-z0-9._-]+)*(?:\([^)]+\))?[>#]\s*$"
         )
     return bool(re.match(pattern, line, re.IGNORECASE))
 
@@ -522,6 +528,7 @@ def write_backup_artifacts(
     normalise_config_fn: NormaliserFn,
     normalise_version_fn: NormaliserFn,
     normalise_output_fn: NormaliserFn,
+    normalise_failover_fn: NormaliserFn | None = None,
 ) -> list[str]:
     """Write masked raw artifacts, normalised copies, and ``manifest.json`` under ``output_dir``."""
     dev_dir = device_output_dir(output_dir, target.display_name)
@@ -536,24 +543,27 @@ def write_backup_artifacts(
             norm_text = normalise_config_fn(art.content)
         elif art.kind == "version":
             norm_text = normalise_version_fn(art.content)
+        elif art.kind == "failover" and normalise_failover_fn is not None:
+            norm_text = normalise_failover_fn(art.content)
         else:
             norm_text = normalise_output_fn(art.content)
 
         norm_path = dev_dir / f"{art.kind}.normalised.txt"
         norm_path.write_text(norm_text, encoding="utf-8")
 
-        manifest_artifacts.append(
-            {
-                "kind": art.kind,
-                "command": art.command,
-                "raw_file": raw_path.name,
-                "normalised_file": norm_path.name,
-                "os_version": art.os_version,
-                "collected_at": art.collected_at.isoformat(),
-                "raw_sha256": art.metadata.get("raw_sha256") or sha256_hex(art.content),
-                "normalised_sha256": art.metadata.get("normalised_sha256") or sha256_hex(norm_text),
-            }
-        )
+        entry: dict[str, Any] = {
+            "kind": art.kind,
+            "command": art.command,
+            "raw_file": raw_path.name,
+            "normalised_file": norm_path.name,
+            "os_version": art.os_version,
+            "collected_at": art.collected_at.isoformat(),
+            "raw_sha256": art.metadata.get("raw_sha256") or sha256_hex(art.content),
+            "normalised_sha256": art.metadata.get("normalised_sha256") or sha256_hex(norm_text),
+        }
+        if art.metadata:
+            entry["metadata"] = dict(art.metadata)
+        manifest_artifacts.append(entry)
         changes.append(f"{art.kind}:{art.metadata.get('normalised_sha256', '')[:8]}")
 
     manifest = {
@@ -657,6 +667,7 @@ def run_platform_backup_batch(
     normalise_config_fn: NormaliserFn,
     normalise_version_fn: NormaliserFn,
     normalise_output_fn: NormaliserFn,
+    normalise_failover_fn: NormaliserFn | None = None,
     pre_results: Sequence[DeviceResult] = (),
     output_dir: str | Path | None = None,
     dry_run: bool = False,
@@ -683,6 +694,7 @@ def run_platform_backup_batch(
                 normalise_config_fn=normalise_config_fn,
                 normalise_version_fn=normalise_version_fn,
                 normalise_output_fn=normalise_output_fn,
+                normalise_failover_fn=normalise_failover_fn,
             )
         return [
             f"{art.kind}:{art.metadata.get('normalised_sha256', '')[:8]}" for art in artifacts

@@ -775,6 +775,11 @@ scripts/gai-run-history-import.py --fcr-dir output/fcr/FCR-2001 --output /tmp/im
   1. Confirm the snapshot file under `/var/lib/gai/snapshots` is a valid firewall configuration and not an unexpected log or capture (`ls -lh /var/lib/gai/snapshots`).
   2. If your legitimate ASA/FTD running-config exceeds 5 MB, set `GAI_API_SNAPSHOT_DIFF_MAX_BYTES` in `/etc/gai/gai.env` (for example `10485760` for 10 MB) and restart the API (`sudo gaictl restart api`), or compare the raw files directly on the host with `diff -u`.
 
+### N4. Cisco ASA backup key hashing (`GAI_ASA_BACKUP_UNMASKED`, default `0`)
+
+- By default (`GAI_ASA_BACKUP_UNMASKED=0` in `/etc/gai/gai.env`), ASA backups run `show running-config`, where Cisco ASA prints keys and passwords as `*****`.
+- If you want GAI to detect when an ASA pre-shared key or password changed (without storing the secret itself), set `GAI_ASA_BACKUP_UNMASKED=1` in `/etc/gai/gai.env` and apply the change (`sudo ./install.sh --upgrade`). The ASA backup job then runs `more system:running-config` (which requires privilege 15 / command authorization on the ASA), hashes every secret into `<masked sha256:xxxxxxxx>` before writing anything to disk, and automatically falls back to `show running-config` if the ASA refuses `more system:running-config`.
+
 ---
 
 ## Part O: Read-Only Portal Actions, Uploads & Evidence Bundles (WP-11 T7)

@@ -13,6 +13,16 @@ How to add a platform driver (for WP-20 T4-T7 and future platforms):
 """
 from __future__ import annotations
 
+from gai.drivers.asa import (
+    AsaDriver,
+    AsaFailoverStatus,
+    mask_asa_secrets,
+    normalise_asa_config,
+    normalise_asa_failover,
+    normalise_asa_output,
+    normalise_asa_version,
+    parse_asa_failover,
+)
 from gai.drivers.base import (
     NETMIKO_DEVICE_TYPES,
     ChannelTransport,
@@ -75,6 +85,8 @@ __all__ = [
     "NETMIKO_DEVICE_TYPES",
     "PAGING_COMMANDS",
     "SUPPORTED_PLATFORMS",
+    "AsaDriver",
+    "AsaFailoverStatus",
     "BaseSshDriver",
     "ChannelTransport",
     "ConfigArtifact",
@@ -107,14 +119,20 @@ __all__ = [
     "is_supported_platform",
     "list_platforms",
     "list_registrations",
+    "mask_asa_secrets",
     "mask_ios_secrets",
     "mask_nxos_secrets",
+    "normalise_asa_config",
+    "normalise_asa_failover",
+    "normalise_asa_output",
+    "normalise_asa_version",
     "normalise_ios_config",
     "normalise_ios_output",
     "normalise_ios_version",
     "normalise_nxos_config",
     "normalise_nxos_output",
     "normalise_nxos_version",
+    "parse_asa_failover",
     "register_driver",
     "unregister_driver",
     "unsupported_reason",

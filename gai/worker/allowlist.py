@@ -128,6 +128,14 @@ def _nxos_show_commands_run_parser() -> argparse.ArgumentParser:
     return _load_script_parser_factory("nxos-show-commands-run.py")()
 
 
+def _asa_config_backup_parser() -> argparse.ArgumentParser:
+    return _load_script_parser_factory("asa-config-backup.py")()
+
+
+def _asa_show_commands_run_parser() -> argparse.ArgumentParser:
+    return _load_script_parser_factory("asa-show-commands-run.py")()
+
+
 _NO_HELP_FLAGS = frozenset({"-h", "--help"})
 
 
@@ -239,6 +247,22 @@ ALLOWED_SCRIPTS: Mapping[str, AllowedScriptSpec] = MappingProxyType(
         "nxos-show-commands-run.py": AllowedScriptSpec(
             filename="nxos-show-commands-run.py",
             parser_factory=_nxos_show_commands_run_parser,
+            retry_safe=True,
+            blocked_flags=_NO_HELP_FLAGS,
+            ref_flags=frozenset({"--token-ref", "--credential-ref", "--cred-ref", "--enable-ref"}),
+            path_flags=frozenset({"--output", "--replay", "--inventory", "--command-set"}),
+        ),
+        "asa-config-backup.py": AllowedScriptSpec(
+            filename="asa-config-backup.py",
+            parser_factory=_asa_config_backup_parser,
+            retry_safe=True,
+            blocked_flags=_NO_HELP_FLAGS,
+            ref_flags=frozenset({"--token-ref", "--credential-ref", "--cred-ref", "--enable-ref"}),
+            path_flags=frozenset({"--output", "--replay", "--inventory"}),
+        ),
+        "asa-show-commands-run.py": AllowedScriptSpec(
+            filename="asa-show-commands-run.py",
+            parser_factory=_asa_show_commands_run_parser,
             retry_safe=True,
             blocked_flags=_NO_HELP_FLAGS,
             ref_flags=frozenset({"--token-ref", "--credential-ref", "--cred-ref", "--enable-ref"}),
