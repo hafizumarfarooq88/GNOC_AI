@@ -35,9 +35,7 @@ def _classify_os(combined: str, prompt: str) -> DetectedOsId:
     prompt_low = prompt.lower()
 
     # Check Cumulus before Onyx (both run on Mellanox/NVIDIA Spectrum hardware).
-    if any(tok in low for tok in ("cumulus linux", "cumulus networks", "cumulus-linux", "nvue")) or (
-        "cumulus@" in prompt_low
-    ):
+    if any(tok in low for tok in ("cumulus", "nvue")) or "cumulus" in prompt_low:
         return "cumulus"
 
     if any(tok in low for tok in ("mlnx-os", "mellanox onyx", "nvidia onyx")) or re.search(

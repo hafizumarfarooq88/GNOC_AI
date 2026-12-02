@@ -40,11 +40,11 @@ STANDARD_BACKUP_COMMANDS: tuple[tuple[str, str], ...] = (
 )
 
 _LEADING_PROMPT_RE = re.compile(
-    r"^[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*(?:\([^)]+\))?[>#]\s*(?:(?:show|dir|more)\b.*)?$",
+    r"^[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*(?:\([^)]+\))?(?:\s*\[[^\]]+\])?\s*[>#]\s*(?:(?:show|dir|more)\b.*)?$",
     re.IGNORECASE,
 )
 _TRAILING_PROMPT_RE = re.compile(
-    r"^[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*(?:\([^)]+\))?[>#]\s*$"
+    r"^[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*(?:\([^)]+\))?(?:\s*\[[^\]]+\])?\s*[>#]\s*$"
 )
 
 MASKED_PREFIX = "<masked sha256:"
@@ -98,9 +98,9 @@ def matches_explicit_prompt(line: str, prompt: str | None, *, allow_command: boo
         )
     else:
         pattern = (
-            rf"^\s*{escaped}(?:/[A-Za-z0-9._-]+)*(?:\([^)]+\))?[>#]\s*(?:(?:show|dir|more)\b.*)?$"
+            rf"^\s*{escaped}(?:/[A-Za-z0-9._-]+)*(?:\([^)]+\))?(?:\s*\[[^\]]+\])?\s*[>#]\s*(?:(?:show|dir|more)\b.*)?$"
             if allow_command
-            else rf"^\s*{escaped}(?:/[A-Za-z0-9._-]+)*(?:\([^)]+\))?[>#]\s*$"
+            else rf"^\s*{escaped}(?:/[A-Za-z0-9._-]+)*(?:\([^)]+\))?(?:\s*\[[^\]]+\])?\s*[>#]\s*$"
         )
     return bool(re.match(pattern, line, re.IGNORECASE))
 
@@ -325,10 +325,14 @@ def device_output_dir(root: Path, device_name: str) -> Path:
 
 
 def normalise_platform_name(raw: str) -> str:
-    """Normalise NetBox slugs (e.g. ``cisco-nxos``) to driver platform IDs (``nxos``)."""
+    """Normalise NetBox slugs (e.g. ``cisco-nxos``, ``mellanox-onyx``) to driver platform IDs."""
     low = raw.strip().lower()
     if low.startswith("cisco-"):
         return low.removeprefix("cisco-")
+    if low in ("mellanox-onyx", "mellanox-mlnxos", "mlnx-os", "nvidia-onyx"):
+        return "onyx"
+    if low in ("nvidia-cumulus", "cumulus-linux"):
+        return "cumulus"
     return low
 
 
@@ -415,11 +419,16 @@ def resolve_platform_targets(
 
         norm_plat = normalise_platform_name(platform or dev.platform)
         if norm_plat not in allowed_platforms:
+            msg = (
+                "unsupported: Cumulus Linux: no driver yet"
+                if norm_plat == "cumulus"
+                else f"not {unsupported_label} (platform={dev.platform})"
+            )
             errors.append(
                 DeviceResult(
                     device=dev.name or dev.host,
                     status="skipped",
-                    changes=[f"not {unsupported_label} (platform={dev.platform})"],
+                    changes=[msg],
                 )
             )
             continue

@@ -113,7 +113,7 @@ def test_registry_platforms_netmiko_types_and_capabilities() -> None:
     regs = {r.platform: r for r in list_registrations()}
     assert set(regs) == {"ios", "iosxe", "nxos", "asa", "ftd", "onyx"}
 
-    for plat in ("ios", "iosxe", "nxos", "asa"):
+    for plat in ("ios", "iosxe", "nxos", "asa", "onyx"):
         assert is_supported_platform(plat) is True
         reg = get_registration(plat)
         assert {"show", "backup"} <= reg.capabilities
@@ -121,7 +121,7 @@ def test_registry_platforms_netmiko_types_and_capabilities() -> None:
         assert reg.netmiko_device_type == NETMIKO_DEVICE_TYPES[plat]
         assert reg.paging_commands == PAGING_COMMANDS[plat]
 
-    for plat in ("ftd", "onyx"):
+    for plat in ("ftd",):
         assert is_supported_platform(plat) is True
         reg = get_registration(plat)
         assert "show" in reg.capabilities
@@ -160,7 +160,7 @@ def test_backup_raises_not_implemented_in_t3(monkeypatch: pytest.MonkeyPatch) ->
         def close(self) -> None:
             return None
 
-    for plat in ("ftd", "onyx"):
+    for plat in ("ftd",):
         drv = create_driver(
             DeviceTarget(host="192.0.2.20", platform=plat, cred_ref="lab-sw"),
             transport=DummyTransport(),
@@ -662,9 +662,9 @@ def test_replay_driver_reads_by_command_filename_and_detects(tmp_path: pathlib.P
             drv.run("show inventory")
 
     # Pending backup platform raises NotImplementedError on ReplayDriver.backup()
-    onyx_ver = (DETECT_FIXTURES / "onyx" / "show_version.txt").read_text(encoding="utf-8")
-    (tmp_path / command_filename("show version")).write_text(onyx_ver, encoding="utf-8")
-    drv_pending = ReplayDriver(platform="onyx", directory=tmp_path, host="sw-leaf-01")
+    ftd_ver = (DETECT_FIXTURES / "ftd" / "show_version.txt").read_text(encoding="utf-8")
+    (tmp_path / command_filename("show version")).write_text(ftd_ver, encoding="utf-8")
+    drv_pending = ReplayDriver(platform="ftd", directory=tmp_path, host="fw-branch-01")
     with drv_pending:
         with pytest.raises(NotImplementedError):
             drv_pending.backup()

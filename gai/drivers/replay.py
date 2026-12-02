@@ -51,7 +51,7 @@ class ReplayDriver:
         self._lock_wait_s = lock_wait_s
         self._lock_cm: AbstractContextManager[int] | None = None
         self._connected = False
-        if self.platform in ("ios", "iosxe", "nxos", "asa"):
+        if self.platform in ("ios", "iosxe", "nxos", "asa", "onyx"):
             self.capabilities = frozenset({"show", "backup"})
             self.pending_capabilities = frozenset()
 
@@ -133,22 +133,13 @@ class ReplayDriver:
         logger.debug("replay %s# %s", self.host, norm_cmd)
         return path.read_text(encoding="utf-8")
 
-    def detect(self) -> OsInfo:
-        show_ver = self.run("show version")
-        banner = self._banner
-        prompt = self._prompt
+    def _read_banner(self) -> str:
+        if self._banner:
+            return self._banner
         banner_file = self.directory / "banner.txt"
-        prompt_file = self.directory / "prompt.txt"
-        if not banner and banner_file.is_file():
-            banner = banner_file.read_text(encoding="utf-8")
-        if not prompt and prompt_file.is_file():
-            prompt = prompt_file.read_text(encoding="utf-8")
-        return detect_os(
-            banner=banner,
-            prompt=prompt,
-            show_version=show_ver,
-            expected_platform=self.platform,
-        )
+        if banner_file.is_file():
+            return banner_file.read_text(encoding="utf-8")
+        return ""
 
     def _read_prompt(self) -> str:
         if self._prompt:
@@ -157,6 +148,27 @@ class ReplayDriver:
         if prompt_file.is_file():
             return prompt_file.read_text(encoding="utf-8")
         return ""
+
+    def detect(self) -> OsInfo:
+        banner = self._read_banner()
+        prompt = self._read_prompt()
+        pre_info = detect_os(
+            banner=banner,
+            prompt=prompt,
+            show_version="",
+            expected_platform=self.platform,
+        )
+        if pre_info.platform == "cumulus":
+            ver_file = self.directory / command_filename("show version")
+            if not ver_file.is_file():
+                return pre_info
+        show_ver = self.run("show version")
+        return detect_os(
+            banner=banner,
+            prompt=prompt,
+            show_version=show_ver,
+            expected_platform=self.platform,
+        )
 
     def backup(self) -> list[ConfigArtifact]:
         if self.platform in ("ios", "iosxe"):
@@ -171,6 +183,14 @@ class ReplayDriver:
             from gai.drivers.asa import collect_asa_backup
 
             return collect_asa_backup(self, prompt=self._read_prompt())
+        if self.platform == "onyx":
+            from gai.drivers.onyx import collect_onyx_backup
+
+            return collect_onyx_backup(
+                self,
+                banner=self._read_banner(),
+                prompt=self._read_prompt(),
+            )
         raise NotImplementedError(
             f"backup() for platform {self.platform!r} is implemented in WP-20 T4-T7"
         )
