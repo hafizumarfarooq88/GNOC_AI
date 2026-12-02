@@ -7,6 +7,21 @@ from gai.fmc.client import (
     NonInteractiveError,
     ReadOnlyViolation,
 )
+from gai.fmc.export import (
+    VERSION_ENDPOINT_DIFFERENCES,
+    VOLATILE_FIELDS,
+    FmcExportError,
+    FmcPolicyExport,
+    FmcTarget,
+    ReplayFmcClient,
+    canonical_json_dumps,
+    canonicalise_fmc_value,
+    export_fmc_policy,
+    mask_fmc_secrets,
+    resolve_fmc_targets,
+    run_fmc_export_batch,
+    write_fmc_export_files,
+)
 from gai.fmc.models import (
     FmcDevice,
     FmcInterface,
@@ -18,16 +33,29 @@ from gai.fmc.models import (
 )
 
 __all__ = [
+    "VERSION_ENDPOINT_DIFFERENCES",
+    "VOLATILE_FIELDS",
     "FmcClient",
     "FmcDevice",
     "FmcError",
+    "FmcExportError",
     "FmcInterface",
+    "FmcPolicyExport",
     "FmcSessionLostError",
+    "FmcTarget",
     "FmcVersion",
     "HaPair",
     "LicenseInfo",
     "NonInteractiveError",
     "PolicyRefs",
     "ReadOnlyViolation",
+    "ReplayFmcClient",
     "SecurityZone",
+    "canonical_json_dumps",
+    "canonicalise_fmc_value",
+    "export_fmc_policy",
+    "mask_fmc_secrets",
+    "resolve_fmc_targets",
+    "run_fmc_export_batch",
+    "write_fmc_export_files",
 ]

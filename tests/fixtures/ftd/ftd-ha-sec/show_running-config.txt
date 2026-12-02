@@ -1,0 +1,30 @@
+: Saved
+:
+: Serial Number: REDACTED
+: Hardware:   FPR-2130
+: Written by admin at 02:15:10.100 UTC Mon Nov 30 2026
+ASA Version 9.16(4)10
+!
+hostname ftd-dc1-pri.example.com
+enable password ***** encrypted
+passwd ***** encrypted
+!
+interface GigabitEthernet1/1
+ nameif outside
+ security-level 0
+ ip address 198.51.100.1 255.255.255.0 standby 198.51.100.2
+!
+interface Port-channel1
+ nameif inside
+ security-level 100
+ ip address 10.10.10.1 255.255.255.0 standby 10.10.10.2
+!
+failover
+failover lan unit secondary
+failover lan interface failover GigabitEthernet1/8
+failover key *****
+failover link state GigabitEthernet1/8
+failover interface ip failover 192.0.2.1 255.255.255.252 standby 192.0.2.2
+!
+Cryptochecksum:abcdef1234567890abcdef1234567890
+: end

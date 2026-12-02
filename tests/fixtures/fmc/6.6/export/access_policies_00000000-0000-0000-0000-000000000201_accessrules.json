@@ -1,0 +1,45 @@
+{
+  "items": [
+    {
+      "id": "00000000-0000-0000-0000-000000000211",
+      "name": "Allow-Corp-To-Web",
+      "type": "AccessRule",
+      "action": "ALLOW",
+      "enabled": true,
+      "sourceZones": {"objects": [{"id": "00000000-0000-0000-0000-000000000502", "name": "inside-zone", "type": "SecurityZone"}]},
+      "destinationZones": {"objects": [{"id": "00000000-0000-0000-0000-000000000503", "name": "dmz-zone", "type": "SecurityZone"}]},
+      "sourceNetworks": {"objects": [{"id": "00000000-0000-0000-0000-000000000801", "name": "NET_CORP", "type": "Network"}]},
+      "destinationNetworks": {"objects": [{"id": "00000000-0000-0000-0000-000000000802", "name": "GRP_DMZ_SERVERS", "type": "NetworkGroup"}]},
+      "destinationPorts": {"objects": [{"id": "00000000-0000-0000-0000-000000000803", "name": "HTTPS_PORT", "type": "TCPPortObject"}]},
+      "ipsPolicy": {"id": "00000000-0000-0000-0000-000000000701", "name": "Balanced-IPS-66", "type": "IntrusionPolicy"},
+      "filePolicy": {"id": "00000000-0000-0000-0000-000000000702", "name": "Malware-Detect-66", "type": "FilePolicy"},
+      "variableSet": {"id": "00000000-0000-0000-0000-000000000804", "name": "Default-Set", "type": "VariableSet"},
+      "metadata": {
+        "ruleIndex": 1,
+        "section": "Mandatory",
+        "category": "--Undefined--",
+        "timestamp": 1700000004000,
+        "lastUser": {"name": "admin", "type": "User"}
+      },
+      "links": {"self": "https://fmc66.example.com/api/fmc_config/v1/domain/00000000-0000-0000-0000-000000000000/policy/accesspolicies/00000000-0000-0000-0000-000000000201/accessrules/00000000-0000-0000-0000-000000000211"}
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000000212",
+      "name": "Block-Untrusted-URL",
+      "type": "AccessRule",
+      "action": "BLOCK",
+      "enabled": true,
+      "sourceNetworks": {"objects": [{"id": "00000000-0000-0000-0000-000000000805", "name": "HOST_JUMP", "type": "Host"}]},
+      "urls": {"objects": [{"id": "00000000-0000-0000-0000-000000000806", "name": "URL_BLOCKED", "type": "Url"}]},
+      "metadata": {
+        "ruleIndex": 2,
+        "section": "Mandatory",
+        "category": "--Undefined--",
+        "timestamp": 1700000005000,
+        "lastUser": {"name": "admin", "type": "User"}
+      },
+      "links": {"self": "https://fmc66.example.com/api/fmc_config/v1/domain/00000000-0000-0000-0000-000000000000/policy/accesspolicies/00000000-0000-0000-0000-000000000201/accessrules/00000000-0000-0000-0000-000000000212"}
+    }
+  ],
+  "paging": {"offset": 0, "limit": 1000, "count": 2, "pages": 1}
+}

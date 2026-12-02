@@ -502,6 +502,23 @@ class FmcClient:
             items.extend(page.get("items", []))
         return items
 
+    def get_item(self, path: str) -> dict[str, Any]:
+        """Fetch a single JSON object from a read-only FMC GET endpoint."""
+        if not path.startswith("/api/"):
+            clean_path = path if path.startswith("/") else f"/{path}"
+            url = f"{self.base_url}/api/fmc_config/v1/domain/{self.domain_uuid()}{clean_path}"
+        else:
+            url = f"{self.base_url}{path}"
+        resp = self._request_get(url)
+        if resp.status_code != 200:
+            raise FmcError(
+                f"GET {urlsplit(url).path} returned HTTP {resp.status_code}"
+            )
+        data = resp.json()
+        if not isinstance(data, dict):
+            raise FmcError(f"GET {urlsplit(url).path} did not return a JSON object")
+        return data
+
     # Explicit write guards on client
     def post(self, path: str, *args: Any, **kwargs: Any) -> Any:
         url = path if path.startswith("http") else f"{self.base_url}/{path.lstrip('/')}"

@@ -1,0 +1,8 @@
+--------------------- [ ftd-dc1-sec.example.com ] ---------------------
+Model                     : Cisco Firepower 2130 Threat Defense (77) Version 7.0.5 (Build 72)
+UUID                      : 00000000-0000-0000-0000-000000000012
+Rules update version      : 2026-11-01-001-vrt
+LINA Version              : 9.16(4)10
+LINA Serial Number        : REDACTED
+ftd-dc1-sec.example.com up 28 days 4 hours
+failover cluster up 28 days 5 hours

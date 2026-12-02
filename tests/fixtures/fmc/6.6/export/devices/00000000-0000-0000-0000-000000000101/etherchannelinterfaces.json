@@ -1,0 +1,15 @@
+{
+  "items": [
+    {
+      "id": "00000000-0000-0000-0000-000000000603",
+      "name": "Port-channel1",
+      "ifname": "inside",
+      "type": "EtherChannelInterface",
+      "etherChannelId": 1,
+      "enabled": true,
+      "securityZone": {"id": "00000000-0000-0000-0000-000000000502", "name": "inside-zone", "type": "SecurityZone"},
+      "ipv4": {"static": {"address": "10.10.10.1", "netmask": "255.255.255.0"}}
+    }
+  ],
+  "paging": {"offset": 0, "limit": 1000, "count": 1, "pages": 1}
+}

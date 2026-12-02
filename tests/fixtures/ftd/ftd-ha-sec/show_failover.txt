@@ -1,0 +1,17 @@
+Failover On
+Failover unit Secondary
+Failover LAN Interface: failover GigabitEthernet1/1 (up)
+Reconnect timeout 0:00:00
+Unit Poll frequency 1 seconds, holdtime 15 seconds
+Interface Poll frequency 5 seconds, holdtime 25 seconds
+failover cluster up 28 days 5 hours
+        This host: Secondary - Standby Ready
+                Active time: 0 (sec)
+                Interface inside (10.10.10.2): Normal (Waiting)
+                Interface outside (198.51.100.2): Normal (Waiting)
+                Interface dmz-app (10.20.210.2): Normal (Waiting)
+        Other host: Primary - Active
+                Active time: 2437200 (sec)
+                Interface inside (10.10.10.1): Normal (Waiting)
+                Interface outside (198.51.100.1): Normal (Waiting)
+                Interface dmz-app (10.20.210.1): Normal (Waiting)

@@ -1,0 +1,6 @@
+{
+  "id": "00000000-0000-0000-0000-000000000820",
+  "name": "DYN_K8S_NODES",
+  "type": "DynamicObject",
+  "objectType": "IP"
+}

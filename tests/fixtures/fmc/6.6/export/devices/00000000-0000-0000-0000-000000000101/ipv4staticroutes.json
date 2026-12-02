@@ -1,0 +1,21 @@
+{
+  "items": [
+    {
+      "id": "00000000-0000-0000-0000-000000000901",
+      "type": "IPv4StaticRoute",
+      "interfaceName": "outside",
+      "selectedNetworks": [{"id": "00000000-0000-0000-0000-000000000811", "name": "any-ipv4", "type": "Network"}],
+      "gateway": {"literal": {"type": "Host", "value": "198.51.100.254"}},
+      "metricValue": 1
+    },
+    {
+      "id": "00000000-0000-0000-0000-000000000902",
+      "type": "IPv4StaticRoute",
+      "interfaceName": "inside",
+      "selectedNetworks": [{"id": "00000000-0000-0000-0000-000000000801", "name": "NET_CORP", "type": "Network"}],
+      "gateway": {"literal": {"type": "Host", "value": "10.10.10.254"}},
+      "metricValue": 1
+    }
+  ],
+  "paging": {"offset": 0, "limit": 1000, "count": 2, "pages": 1}
+}

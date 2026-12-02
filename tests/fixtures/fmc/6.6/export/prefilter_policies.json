@@ -1,0 +1,13 @@
+{
+  "items": [
+    {
+      "id": "00000000-0000-0000-0000-000000000401",
+      "name": "PF-DC1-66",
+      "type": "PrefilterPolicy",
+      "defaultAction": {"action": "ANALYZE"},
+      "metadata": {"timestamp": 1700000009000},
+      "links": {"self": "https://fmc66.example.com/api/fmc_config/v1/domain/00000000-0000-0000-0000-000000000000/policy/prefilterpolicies/00000000-0000-0000-0000-000000000401"}
+    }
+  ],
+  "paging": {"offset": 0, "limit": 1000, "count": 1, "pages": 1}
+}

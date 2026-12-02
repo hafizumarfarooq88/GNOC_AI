@@ -1,0 +1,18 @@
+{
+  "items": [
+    {
+      "id": "00000000-0000-0000-0000-000000000221",
+      "name": "Allow-Dynamic-App",
+      "type": "AccessRule",
+      "action": "ALLOW",
+      "enabled": true,
+      "sourceDynamicObjects": {"objects": [{"id": "00000000-0000-0000-0000-000000000820", "name": "DYN_K8S_NODES", "type": "DynamicObject"}]},
+      "destinationNetworks": {"objects": [{"id": "00000000-0000-0000-0000-000000000821", "name": "HOST_APP_70", "type": "Host"}]},
+      "destinationPorts": {"objects": [{"id": "00000000-0000-0000-0000-000000000822", "name": "APP_TLS", "type": "TCPPortObject"}]},
+      "ipsPolicy": {"id": "00000000-0000-0000-0000-000000000704", "name": "Snort3-Balanced-70", "type": "IntrusionPolicy"},
+      "filePolicy": {"id": "00000000-0000-0000-0000-000000000705", "name": "File-Inspect-70", "type": "FilePolicy"},
+      "metadata": {"ruleIndex": 1, "section": "Mandatory", "timestamp": 1700000022000}
+    }
+  ],
+  "paging": {"offset": 0, "limit": 1000, "count": 1, "pages": 1}
+}

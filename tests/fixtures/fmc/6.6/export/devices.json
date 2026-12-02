@@ -1,0 +1,24 @@
+{
+  "items": [
+    {
+      "id": "00000000-0000-0000-0000-000000000101",
+      "name": "ftd-branch-66.example.com",
+      "type": "Device",
+      "hostName": "ftd-branch-66.example.com",
+      "sw_version": "6.6.4",
+      "model": "Cisco Firepower 2130 Threat Defense",
+      "modelId": "77",
+      "modelType": "Device",
+      "healthStatus": "green",
+      "license_caps": ["BASE", "THREAT", "MALWARE"],
+      "metadata": {
+        "timestamp": 1700000001000,
+        "lastUser": {"name": "admin", "id": "00000000-0000-0000-0000-000000000001", "type": "User"}
+      },
+      "links": {
+        "self": "https://fmc66.example.com/api/fmc_config/v1/domain/00000000-0000-0000-0000-000000000000/devices/devicerecords/00000000-0000-0000-0000-000000000101"
+      }
+    }
+  ],
+  "paging": {"offset": 0, "limit": 1000, "count": 1, "pages": 1}
+}

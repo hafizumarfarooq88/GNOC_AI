@@ -1,0 +1,12 @@
+{
+  "items": [
+    {
+      "id": "00000000-0000-0000-0000-000000000706",
+      "name": "FTD-Platform-Settings-70",
+      "type": "FTDPlatformSettingsPolicy",
+      "snmpCommunity": "example-fmc70-community",
+      "psk": "example-fmc70-psk"
+    }
+  ],
+  "paging": {"offset": 0, "limit": 1000, "count": 1, "pages": 1}
+}

@@ -1,0 +1,12 @@
+{
+  "items": [
+    {
+      "id": "00000000-0000-0000-0000-000000000613",
+      "name": "Port-channel1",
+      "type": "EtherChannelInterface",
+      "etherChannelId": 1,
+      "enabled": true
+    }
+  ],
+  "paging": {"offset": 0, "limit": 1000, "count": 1, "pages": 1}
+}

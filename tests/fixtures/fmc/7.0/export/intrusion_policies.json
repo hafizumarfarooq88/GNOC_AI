@@ -1,0 +1,12 @@
+{
+  "items": [
+    {
+      "id": "00000000-0000-0000-0000-000000000704",
+      "name": "Snort3-Balanced-70",
+      "type": "IntrusionPolicy",
+      "inspectionMode": "PREVENTION",
+      "snortEngine": "SNORT_3"
+    }
+  ],
+  "paging": {"offset": 0, "limit": 1000, "count": 1, "pages": 1}
+}

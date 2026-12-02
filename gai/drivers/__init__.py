@@ -42,6 +42,14 @@ from gai.drivers.base import (
     UnsupportedPlatformError,
 )
 from gai.drivers.detect import detect_os
+from gai.drivers.ftd import (
+    FtdDriver,
+    mask_ftd_secrets,
+    normalise_ftd_config,
+    normalise_ftd_failover,
+    normalise_ftd_output,
+    normalise_ftd_version,
+)
 from gai.drivers.ios import (
     IosDriver,
     IosXeDriver,
@@ -107,6 +115,7 @@ __all__ = [
     "DriverRegistration",
     "DriverTimeoutError",
     "DriverTimeouts",
+    "FtdDriver",
     "IosDriver",
     "IosXeDriver",
     "NetmikoTransport",
@@ -128,6 +137,7 @@ __all__ = [
     "list_platforms",
     "list_registrations",
     "mask_asa_secrets",
+    "mask_ftd_secrets",
     "mask_ios_secrets",
     "mask_nxos_secrets",
     "mask_onyx_secrets",
@@ -135,6 +145,10 @@ __all__ = [
     "normalise_asa_failover",
     "normalise_asa_output",
     "normalise_asa_version",
+    "normalise_ftd_config",
+    "normalise_ftd_failover",
+    "normalise_ftd_output",
+    "normalise_ftd_version",
     "normalise_ios_config",
     "normalise_ios_output",
     "normalise_ios_version",

@@ -1,0 +1,6 @@
+{
+  "id": "00000000-0000-0000-0000-000000000806",
+  "name": "URL_BLOCKED",
+  "type": "Url",
+  "url": "https://blocked.example.com"
+}

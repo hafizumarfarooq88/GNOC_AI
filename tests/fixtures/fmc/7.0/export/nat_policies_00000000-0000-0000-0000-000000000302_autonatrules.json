@@ -1,0 +1,14 @@
+{
+  "items": [
+    {
+      "id": "00000000-0000-0000-0000-000000000322",
+      "name": "Auto-Static-70",
+      "type": "FTDAutoNatRule",
+      "natType": "STATIC",
+      "originalNetwork": {"id": "00000000-0000-0000-0000-000000000821", "name": "HOST_APP_70", "type": "Host"},
+      "translatedNetwork": {"id": "00000000-0000-0000-0000-000000000823", "name": "HOST_APP_PUB_70", "type": "Host"},
+      "metadata": {"ruleIndex": 1}
+    }
+  ],
+  "paging": {"offset": 0, "limit": 1000, "count": 1, "pages": 1}
+}

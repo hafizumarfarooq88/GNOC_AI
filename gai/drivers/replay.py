@@ -51,7 +51,7 @@ class ReplayDriver:
         self._lock_wait_s = lock_wait_s
         self._lock_cm: AbstractContextManager[int] | None = None
         self._connected = False
-        if self.platform in ("ios", "iosxe", "nxos", "asa", "onyx"):
+        if self.platform in ("ios", "iosxe", "nxos", "asa", "ftd", "onyx"):
             self.capabilities = frozenset({"show", "backup"})
             self.pending_capabilities = frozenset()
 
@@ -183,6 +183,10 @@ class ReplayDriver:
             from gai.drivers.asa import collect_asa_backup
 
             return collect_asa_backup(self, prompt=self._read_prompt())
+        if self.platform == "ftd":
+            from gai.drivers.ftd import collect_ftd_backup
+
+            return collect_ftd_backup(self, prompt=self._read_prompt())
         if self.platform == "onyx":
             from gai.drivers.onyx import collect_onyx_backup
 

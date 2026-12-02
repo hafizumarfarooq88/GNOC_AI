@@ -205,6 +205,12 @@ fixtures for FMC 6.6.4 and 7.0.x.
   alert when the newest backup is older than the threshold (default 26 h) or failed. The `.tar` is
   stored encrypted and never parsed.
 
+**Split on 2026-12-02 (Claude):** T7b now covers the FTD driver and the FMC policy export only. The FMC
+system backup check becomes **T7c**, built with method (a) (copy the newest `.tar` from the remote storage)
+and tested against mocks. Method (b) (FMC REST task status) needs the lab FMC, which Antigravity never
+connects to, so Hafiz checks it during the T12 lab gate; if the lab FMC exposes backup tasks there, Claude
+plans a small follow-up for it.
+
 ## T8 — Store, normalise, diff, drift (Antigravity)
 
 **Files:** `gai/configstore/` (`store.py`, `normalise.py`, `mask.py`, `diff.py`, `drift.py`),

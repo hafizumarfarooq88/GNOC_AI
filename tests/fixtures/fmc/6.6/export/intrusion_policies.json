@@ -1,0 +1,12 @@
+{
+  "items": [
+    {
+      "id": "00000000-0000-0000-0000-000000000701",
+      "name": "Balanced-IPS-66",
+      "type": "IntrusionPolicy",
+      "inspectionMode": "PREVENTION",
+      "links": {"self": "https://fmc66.example.com/api/fmc_config/v1/domain/00000000-0000-0000-0000-000000000000/policy/intrusionpolicies/00000000-0000-0000-0000-000000000701"}
+    }
+  ],
+  "paging": {"offset": 0, "limit": 1000, "count": 1, "pages": 1}
+}

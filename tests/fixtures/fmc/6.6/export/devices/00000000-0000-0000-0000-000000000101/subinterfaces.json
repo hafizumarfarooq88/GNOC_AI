@@ -1,0 +1,16 @@
+{
+  "items": [
+    {
+      "id": "00000000-0000-0000-0000-000000000602",
+      "name": "GigabitEthernet0/1",
+      "ifname": "dmz-app",
+      "type": "SubInterface",
+      "subIntfId": 210,
+      "vlanId": 210,
+      "enabled": true,
+      "securityZone": {"id": "00000000-0000-0000-0000-000000000503", "name": "dmz-zone", "type": "SecurityZone"},
+      "ipv4": {"static": {"address": "10.20.210.1", "netmask": "255.255.255.0"}}
+    }
+  ],
+  "paging": {"offset": 0, "limit": 1000, "count": 1, "pages": 1}
+}

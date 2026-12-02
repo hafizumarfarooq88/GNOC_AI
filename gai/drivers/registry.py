@@ -14,12 +14,12 @@ from gai.drivers.base import (
     DriverTimeouts,
     UnsupportedPlatformError,
 )
+from gai.drivers.ftd import FtdDriver
 from gai.drivers.ios import IosDriver, IosXeDriver
 from gai.drivers.nxos import NxosDriver
 from gai.drivers.onyx import OnyxDriver
 from gai.drivers.readonly import PAGING_COMMANDS
 from gai.drivers.replay import ReplayDriver
-from gai.drivers.ssh import BaseSshDriver
 
 
 @dataclass(frozen=True)
@@ -63,6 +63,7 @@ def ensure_builtin_drivers_registered() -> None:
         ("iosxe", IosXeDriver),
         ("nxos", NxosDriver),
         ("asa", AsaDriver),
+        ("ftd", FtdDriver),
         ("onyx", OnyxDriver),
     ):
         register_driver(
@@ -72,17 +73,6 @@ def ensure_builtin_drivers_registered() -> None:
                 driver_cls=cls,
                 capabilities=frozenset({"show", "backup"}),
                 pending_capabilities=frozenset(),
-                paging_commands=PAGING_COMMANDS[plat],
-            )
-        )
-    for plat in ("ftd",):
-        register_driver(
-            DriverRegistration(
-                platform=plat,
-                netmiko_device_type=NETMIKO_DEVICE_TYPES[plat],
-                driver_cls=BaseSshDriver,
-                capabilities=frozenset({"show"}),
-                pending_capabilities=frozenset({"backup"}),
                 paging_commands=PAGING_COMMANDS[plat],
             )
         )
