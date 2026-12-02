@@ -336,6 +336,33 @@ describe("FcrQueuePage", () => {
     });
     expect((await screen.findAllByText(/Total: 10,000\+/i)).length).toBeGreaterThanOrEqual(1);
   });
+
+  it("tells an account without fcr.submit why there is no Upload button, and shows the button otherwise", async () => {
+    mockAuthState.apiGet.mockImplementation(() =>
+      Promise.resolve({
+        data: { items: [], total: 0, total_exact: true, limit: 50, offset: 0 },
+        response: new Response(null, { status: 200 }),
+      }),
+    );
+    const onUpload = vi.fn();
+    const { unmount } = renderWithQuery(
+      <FcrQueuePage onSelectFcr={mockNavigate} onUploadFcr={onUpload} />,
+    );
+    expect(await screen.findByText(/Uploading FCRs needs an engineer account/i)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Upload FCR/i })).not.toBeInTheDocument();
+    unmount();
+
+    const previous = mockAuthState.permissions;
+    mockAuthState.permissions = [...previous, "fcr.submit"];
+    try {
+      renderWithQuery(<FcrQueuePage onSelectFcr={mockNavigate} onUploadFcr={onUpload} />);
+      fireEvent.click(await screen.findByRole("button", { name: /Upload FCR/i }));
+      expect(onUpload).toHaveBeenCalledTimes(1);
+      expect(screen.queryByText(/Uploading FCRs needs an engineer account/i)).not.toBeInTheDocument();
+    } finally {
+      mockAuthState.permissions = previous;
+    }
+  });
 });
 
 describe("FcrDetailPage", () => {
