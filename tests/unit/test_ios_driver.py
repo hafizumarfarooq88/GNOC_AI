@@ -809,3 +809,52 @@ def test_worker_allowlist_registers_ios_scripts_with_path_and_ref_validation(
             ["--device", "sw1", "--cred-ref", "../bad-ref"],
         )
     assert exc_ref.value.error_type == "ScriptArgumentError"
+
+
+# QA WP-20 T4 F1: every one of these leaked before the fix; none may survive masking.
+_AUDIT_SECRET_LINES = {
+    "enable secret 9 $9$EnAbLeSeCrEt": "$9$EnAbLeSeCrEt",
+    "username bob password 0 PlainBob1": "PlainBob1",
+    "snmp-server host 192.0.2.5 version 2c HostCommunity1": "HostCommunity1",
+    "snmp-server host 192.0.2.5 informs version 3 priv v3user": "v3user",
+    "tacacs-server host 192.0.2.6 key 7 TacKey77": "TacKey77",
+    " pre-shared-key address 192.0.2.9 key PskKey1": "PskKey1",
+    " pre-shared-key address 192.0.2.9 255.255.255.255 key PskKey2": "PskKey2",
+    " ppp pap sent-username u1 password 0 PapPw1": "PapPw1",
+    " password 7 LineVtyPw1": "LineVtyPw1",
+    "ntp authentication-key 1 md5 NtpKey1 7": "NtpKey1",
+    " authentication-key 0 VrrpKey1": "VrrpKey1",
+    " vrrp 5 authentication text VrrpTxt1": "VrrpTxt1",
+    "key config-key password-encrypt CfgKey1": "CfgKey1",
+    " server-private 192.0.2.11 key 7 SrvPrivKey1": "SrvPrivKey1",
+    " ip ospf message-digest-key 1 md5 7 OspfMd5Key1": "OspfMd5Key1",
+    " neighbor 192.0.2.10 password 7 BgpPw1": "BgpPw1",
+}
+
+_AUDIT_PLAIN_LINES = [
+    "service password-encryption",
+    "password encryption aes",
+    "key chain HSRP-KC",
+    " key 1",
+    "crypto key generate rsa modulus 2048",
+    " switchport trunk allowed vlan add 120",
+    " ip route 10.0.0.0 255.0.0.0 192.0.2.1",
+    " standby 10 authentication md5 key-chain HSRP-KC",
+    " description uplink to core password-free",
+]
+
+
+@pytest.mark.parametrize(("line", "secret"), sorted(_AUDIT_SECRET_LINES.items()))
+def test_audit_secret_forms_are_masked(line: str, secret: str) -> None:
+    from gai.drivers.ios import mask_ios_secrets
+
+    out = mask_ios_secrets(line + "\n")
+    assert secret not in out
+    assert "<masked sha256:" in out
+
+
+@pytest.mark.parametrize("line", _AUDIT_PLAIN_LINES)
+def test_audit_plain_lines_are_not_masked(line: str) -> None:
+    from gai.drivers.ios import mask_ios_secrets
+
+    assert mask_ios_secrets(line + "\n") == line + "\n"

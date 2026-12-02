@@ -251,6 +251,50 @@ _RE_HSRP_AUTH = re.compile(
     re.IGNORECASE,
 )
 
+# QA WP-20 T4 F1: forms the first rule set missed (each one leaked in the audit probe).
+_RE_KEYRING_PSK = re.compile(
+    r"^(\s*pre-shared-key\s+(?:address|hostname)\s+\S+(?:\s+\S+)??\s+key(?:\s+[067])?\s+)(\S+)(.*)$",
+    re.IGNORECASE,
+)
+_RE_SNMP_HOST = re.compile(
+    r"^(\s*snmp-server\s+host\s+\S+"
+    r"(?:\s+(?:informs|traps|vrf\s+\S+|version\s+(?:1|2c|3(?:\s+(?:auth|noauth|priv))?)))*\s+)(\S+)(.*)$",
+    re.IGNORECASE,
+)
+_RE_PPP_PAP = re.compile(
+    r"^(\s*ppp\s+pap\s+sent-username\s+\S+\s+password(?:\s+[07])?\s+)(\S+)(.*)$",
+    re.IGNORECASE,
+)
+_RE_NTP_AUTH_KEY = re.compile(
+    r"^(\s*ntp\s+authentication-key\s+\d+\s+\S+\s+)(\S+)(.*)$",
+    re.IGNORECASE,
+)
+_RE_CONFIG_KEY = re.compile(
+    r"^(\s*key\s+config-key\s+password-encrypt\s+)(\S+)(.*)$",
+    re.IGNORECASE,
+)
+_RE_SERVER_PRIVATE = re.compile(
+    r"^(\s*server-private\s+\S+(?:\s+.*?)?\s+key(?:\s+[067])?\s+)(\S+)(.*)$",
+    re.IGNORECASE,
+)
+_RE_VRRP_AUTH = re.compile(
+    r"^(\s*vrrp\s+\d+\s+authentication(?:\s+text)?\s+)(\S+)(.*)$",
+    re.IGNORECASE,
+)
+_RE_AUTH_KEY_ANY = re.compile(
+    r"^(\s*(?:.*\s+)?authentication-key(?:\s+[07])?\s+)(\S+)(.*)$",
+    re.IGNORECASE,
+)
+# Safety nets, last: any `password|secret [type] VALUE` and any `key <0|6|7> VALUE` left on a line.
+_RE_ANY_PASSWORD = re.compile(
+    r"^(.*?\b(?:password|secret)(?:\s+[0-9])?\s+)(?!encryption\b)(\S+)(.*)$",
+    re.IGNORECASE,
+)
+_RE_ANY_TYPED_KEY = re.compile(
+    r"^(.*?\bkey\s+[067]\s+)(\S+)(.*)$",
+    re.IGNORECASE,
+)
+
 _SINGLE_SECRET_LINE_RULES: tuple[re.Pattern[str], ...] = (
     _RE_ENABLE,
     _RE_USERNAME,
@@ -261,7 +305,14 @@ _SINGLE_SECRET_LINE_RULES: tuple[re.Pattern[str], ...] = (
     _RE_KEY_STRING,
     _RE_KEY_CHAIN_SECRET,
     _RE_CRYPTO_ISAKMP_KEY,
+    _RE_KEYRING_PSK,
     _RE_PRE_SHARED_KEY,
+    _RE_SNMP_HOST,
+    _RE_PPP_PAP,
+    _RE_NTP_AUTH_KEY,
+    _RE_CONFIG_KEY,
+    _RE_SERVER_PRIVATE,
+    _RE_VRRP_AUTH,
     _RE_PPP_CHAP,
     _RE_WPA_PSK,
     _RE_OSPF_AUTH_KEY,
@@ -269,6 +320,9 @@ _SINGLE_SECRET_LINE_RULES: tuple[re.Pattern[str], ...] = (
     _RE_BGP_NEIGHBOR_PW,
     _RE_HSRP_MD5_KEYSTRING,
     _RE_HSRP_AUTH,
+    _RE_AUTH_KEY_ANY,
+    _RE_ANY_PASSWORD,
+    _RE_ANY_TYPED_KEY,
 )
 
 
