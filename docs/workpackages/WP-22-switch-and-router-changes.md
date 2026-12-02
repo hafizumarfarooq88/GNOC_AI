@@ -37,11 +37,16 @@ IP, port and sometimes the current configuration. **There is no fixed form.**
    VLAN list), `static_route_add`, `static_route_remove`. The intake contract in
    `gai/fcr/intake.py` stays the one path (decision of 2026-11-30); Jira, Word, Excel, email and
    the portal form all produce the same items.
-2. **Any input shape, checked by an engineer.** Word and Excel tables are read deterministically
-   (column names matched against a synonym list). Free text in an email body goes to the agent
-   layer (Hafiz's `agents/`, behind a flag), which only *proposes* items. Every item that didn't
-   come from a recognised table is **unconfirmed** until an engineer confirms or edits it in the
-   portal; GAI never plans an unconfirmed item. A portal form for entering items by hand always works.
+2. **One change table in the portal, filled by hand or from a file** (Hafiz, 2026-12-02). Each FCR
+   has an editable **change table**: one row per change (device, IP, interface, action, VLANs, mode,
+   native VLAN, destination, next hop, VRF, current config, note). The engineer types rows in, or
+   **uploads a Word or Excel file** and GAI fills the table from it (column names matched against a
+   synonym list, so requesters' own layouts work). A **Download Excel template** button gives the
+   same columns for requesters who want a ready form. Rows GAI couldn't read are shown in red with
+   the raw cells, never guessed. An engineer reviews the table and presses **Confirm**; GAI never
+   plans an unconfirmed row. Free text in an email body can optionally be turned into proposed rows
+   by the agent layer (Hafiz's `agents/`, flag `GAI_AGENT_ASSIST`, off by default); the rows still
+   need the engineer's confirm.
 3. **L2 path check for every flow.** For each flow in an FCR, GAI finds where the source and
    destination hosts connect, walks the switches between them and their gateways, and reports per
    hop: VLAN exists, VLAN allowed on the trunk (both ends), port mode and VLAN right, gateway
@@ -111,7 +116,7 @@ logs in to a device itself. WP-20 gets one more named show command set, `l2-l3-s
 **Acceptance criteria:** upgrade/downgrade round-trip; a plan row for an unconfirmed `email_agent`
 item is refused by the database; `params` that fail the schema are refused by the API (tested in T2).
 
-## T2 — Intake: item schema, Word/Excel tables, portal form, email hook (Antigravity)
+## T2 — Intake: item schema, change table, Word/Excel import, email hook (Antigravity)
 
 **Files:** `schemas/change_item.json`, `gai/fcr/items.py`, `gai/fcr/tables.py` (Word and Excel
 table reader), `scripts/fcr-change-items-import.py`, `gai/api/routes/change_items.py`,
@@ -130,7 +135,12 @@ table reader), `scripts/fcr-change-items-import.py`, `gai/api/routes/change_item
   `action`, `request`; `current config`). Rows with an action word that maps to one kind
   (`add`/`allow` + trunk → `trunk_vlan_add`, `remove` → `trunk_vlan_remove`, `access`/`trunk` →
   `port_mode_set`, `create vlan` → `vlan_create`, `route` → `static_route_add`) become confirmed
-  items with source reference; any other row is shown as "not understood" with the raw cells.
+  rows in the FCR's change table with their source reference; any other row is shown as
+  "not understood" with the raw cells. Importing a file adds rows; it never deletes rows already in
+  the table. Every imported row starts unconfirmed, like a typed one.
+- **Excel template:** `GET /fcrs/change-table-template.xlsx` is generated from `schemas/change_item.json`
+  (one sheet per item kind group, data validation lists for action and mode, an example row with
+  RFC 5737 addresses). Re-importing the template unchanged gives exactly the example rows.
   A "current config" cell is kept as the requester's claim and compared with the stored config in
   T6 (a mismatch is a warning, the stored config wins).
 - `.xls` (old Excel) and `.doc` are refused with the same plain message as WP-11 uploads.
@@ -138,13 +148,15 @@ table reader), `scripts/fcr-change-items-import.py`, `gai/api/routes/change_item
   activity in `agents/`, the same hook pattern as WP-12 T4), which returns items in the schema
   format. They're stored with `source='email_agent'`, unconfirmed. When the flag is off or the agent
   fails, the FCR page shows the email body next to an empty item form and says so.
-- **Portal form:** add, edit, confirm, delete items on the FCR page (`fcr.submit` to add and edit,
-  `fcr.review` to confirm). Every change is audited (who, before, after).
+- **Change table API:** list, add, edit, delete and confirm rows (`fcr.submit` to add and edit,
+  `fcr.review` to confirm; confirm is per row or "confirm all valid rows"). Every change is audited
+  (who, before, after). Editing a confirmed row makes it unconfirmed again.
 - `fcr-change-items-import.py --fcr N --file X` runs the table reader by hand, without the portal.
 
 **Acceptance criteria**
 1. Fixture Word and Excel files (made-up names, RFC 5737 / private IPs) with five header spellings
-   produce the exact expected items; a merged-cell table and a sheet with a blank first row work.
+   produce the exact expected rows; a merged-cell table and a sheet with a blank first row work;
+   the downloaded template round-trips.
 2. An unconfirmed item can't be planned (API 409 and DB trigger).
 3. Invalid agent output is refused by schema validation and reported; the guard confirms no LLM
    import in `gai/fcr/items.py`, `gai/fcr/tables.py`, `gai/netchange/`, `gai/netstate/` or `scripts/`.
@@ -299,9 +311,12 @@ configs.
 `RoutePlan.tsx`, `DevicePlan.tsx`), API routes for plans and path results, `web/e2e/changes.spec.ts`.
 
 - The queue title becomes **Change requests** with a *type* filter (firewall flow, VLAN, trunk,
-  port, route); "Upload FCR" also takes `.xlsx` and an `.eml`/`.msg` whose body holds the request.
-- FCR page: **Items** tab (source, confirmed or not, edit, confirm, "not understood" rows from
-  tables shown with their raw cells); **Switch path** per flow (hop table: device, in/out
+  port, route); **New change request** opens an FCR with an empty change table, without needing a
+  Word FCR form, and "Upload FCR" also takes `.xlsx` and an `.eml`/`.msg` whose body holds the request.
+- FCR page: **Change table** tab: an editable grid (add row, edit cell, delete, per-row status:
+  unconfirmed / confirmed / not understood / error with the reason), **Upload Word or Excel** (fills
+  the table), **Download Excel template**, **Confirm** (selected or all valid rows). Cell checks run
+  as the engineer types (unknown device, interface not on that device, VLAN out of range); **Switch path** per flow (hop table: device, in/out
   interface, VLAN, each check with ✓/✗ and its evidence line); **Route plan** (every device on the
   path with its line); per device **commands / back-out / checks**, with warnings above the
   commands and the simulated re-check result.
@@ -324,8 +339,8 @@ lab ASA:
 
 1. A flow whose VLAN is missing on one access switch and not allowed on one uplink: GAI names both,
    plans both, and after the engineer applies them by hand the post-check passes.
-2. An email with the request in the body ("add VLAN 120 to the trunk Gi1/0/48 on access-sw-2"): the
-   agent proposes the item, the engineer confirms, the plan uses `allowed vlan add`.
+2. An engineer types "add VLAN 120 to the trunk Gi1/0/48 on access-sw-2" into the change table,
+   confirms it, and the plan uses `allowed vlan add`.
 3. An Excel sheet with three port changes (one access → trunk, one trunk → access, one that is an
    uplink): two are planned, the uplink one is refused with the reason.
 4. A new subnet behind the router: the route plan proposes routes only on the devices that need
