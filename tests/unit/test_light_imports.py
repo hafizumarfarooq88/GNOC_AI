@@ -6,6 +6,8 @@ failed "validating workflow ScriptRun") because package ``__init__`` files impor
 """
 from __future__ import annotations
 
+import os
+import shutil
 import subprocess
 import sys
 import textwrap
@@ -30,10 +32,11 @@ _BLOCKER = textwrap.dedent(
 )
 
 
-def _run(code: str) -> subprocess.CompletedProcess[str]:
+def _run(code: str, *, cwd: Path = REPO_ROOT, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         [sys.executable, "-c", code],
-        cwd=REPO_ROOT,
+        cwd=cwd,
+        env=env,
         capture_output=True,
         text=True,
         timeout=120,
@@ -41,9 +44,14 @@ def _run(code: str) -> subprocess.CompletedProcess[str]:
     )
 
 
-def test_api_app_imports_without_ssh_stack() -> None:
-    code = _BLOCKER.format(blocked={"netmiko", "paramiko", "yaml"}) + "import gai.api.app\nprint('ok')\n"
-    result = _run(code)
+def test_api_app_imports_without_ssh_stack(tmp_path: Path) -> None:
+    """Like deploy/api/Dockerfile: only ``gai/`` is copied (no fwexpert/), no SSH stack installed."""
+    shutil.copytree(REPO_ROOT / "gai", tmp_path / "gai", ignore=shutil.ignore_patterns("__pycache__"))
+    env = {k: v for k, v in os.environ.items() if k != "PYTHONPATH"}
+    env["PYTHONPATH"] = str(tmp_path)
+    blocked = {"netmiko", "paramiko", "yaml", "fwexpert"}
+    code = _BLOCKER.format(blocked=blocked) + "import gai.api.app\nprint('ok')\n"
+    result = _run(code, cwd=tmp_path, env=env)
     assert result.returncode == 0, result.stderr[-2000:]
     assert result.stdout.strip().endswith("ok")
 

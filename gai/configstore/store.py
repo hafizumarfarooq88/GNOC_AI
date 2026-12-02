@@ -11,7 +11,7 @@ import stat
 import tempfile
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 import psycopg
 from pydantic import BaseModel, ConfigDict, Field
@@ -53,12 +53,11 @@ from gai.drivers.onyx import (
     normalise_onyx_output,
     normalise_onyx_version,
 )
-from gai.fmc.export import (
-    FmcPolicyExport,
-    canonical_json_dumps,
-    canonicalise_fmc_value,
-    mask_fmc_secrets,
-)
+from gai.fmc.canonical import canonical_json_dumps, canonicalise_fmc_value, mask_fmc_secrets
+
+if TYPE_CHECKING:
+    # Type only: gai.fmc.export needs the FMC client (fwexpert), which the API image does not ship.
+    from gai.fmc.export import FmcPolicyExport
 
 _SHA256_RE = re.compile(r"^[0-9a-f]{64}$")
 _SAFE_SEGMENT_RE = re.compile(r"^[A-Za-z0-9._-]+$")
@@ -531,7 +530,7 @@ def store_fmc_policy_export(
     actor: str = "configstore",
 ) -> StoredVersionResult:
     """Store a canonical masked FMC policy export under kind ``fmc_policy_export``."""
-    if isinstance(export_json, FmcPolicyExport):
+    if not isinstance(export_json, str):
         content = canonical_json_dumps(export_json.model_dump(mode="json"))
         resolved_ver = os_version or str(export_json.server_version.get("serverVersion") or "") or None
     else:
