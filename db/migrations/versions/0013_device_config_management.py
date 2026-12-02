@@ -63,8 +63,8 @@ BEGIN
     RETURN false;
   END IF;
 
-  -- Reject newlines and ASCII control characters before trimming.
-  IF p_command ~ '[\x01-\x1f\x7f]' THEN
+  -- Reject newlines, ASCII/C1 control characters and Unicode line/paragraph separators before trimming.
+  IF p_command ~ '[\x01-\x1f\x7f-\x9f\u2028\u2029]' THEN
     RETURN false;
   END IF;
 
@@ -73,7 +73,9 @@ BEGIN
     RETURN false;
   END IF;
 
-  IF position(';' IN v_cmd) > 0 THEN
+  -- ';' chains commands; '>' / '>>' / '<' redirect output to or read from a file on IOS-XE and NX-OS
+  -- (`show running-config > bootflash:x` writes to the device).
+  IF v_cmd ~ '[;<>]' THEN
     RETURN false;
   END IF;
 
@@ -91,7 +93,8 @@ BEGIN
     RETURN false;
   END IF;
 
-  IF v_cmd ~ '\|\s*(redirect|tee|append|save)\y' THEN
+  -- NX-OS `| email` sends output off the device; the others write files.
+  IF v_cmd ~ '\|\s*(redirect|tee|append|save|email)\y' THEN
     RETURN false;
   END IF;
 

@@ -1,139 +1,785 @@
 {
   "description": "Read-only show command allowlist test vectors per platform (shared by WP-20 T1 DB checks and T3 Python guard).",
   "vectors": [
-    {"platform": "ios", "command": "show running-config", "allowed": true, "reason": "IOS running-config"},
-    {"platform": "ios", "command": "show startup-config", "allowed": true, "reason": "IOS startup-config"},
-    {"platform": "ios", "command": "show version", "allowed": true, "reason": "IOS version"},
-    {"platform": "ios", "command": "show inventory", "allowed": true, "reason": "IOS inventory"},
-    {"platform": "ios", "command": "show vlan brief", "allowed": true, "reason": "IOS VLAN database"},
-    {"platform": "ios", "command": "show vtp status", "allowed": true, "reason": "IOS VTP status"},
-    {"platform": "ios", "command": "show interfaces trunk", "allowed": true, "reason": "IOS trunk state"},
-    {"platform": "ios", "command": "show spanning-tree vlan 10", "allowed": true, "reason": "IOS STP per VLAN"},
-    {"platform": "ios", "command": "show cdp neighbors detail", "allowed": true, "reason": "IOS CDP neighbours"},
-    {"platform": "ios", "command": "show lldp neighbors detail", "allowed": true, "reason": "IOS LLDP neighbours"},
-    {"platform": "ios", "command": "show mac address-table", "allowed": true, "reason": "IOS MAC table"},
-    {"platform": "ios", "command": "show ip arp", "allowed": true, "reason": "IOS ARP table"},
-    {"platform": "ios", "command": "show ip route vrf all", "allowed": true, "reason": "IOS routing table all VRFs"},
-    {"platform": "ios", "command": "show ip interface brief", "allowed": true, "reason": "IOS interface summary"},
-    {"platform": "ios", "command": "show running-config | include interface", "allowed": true, "reason": "safe pipe include"},
-    {"platform": "ios", "command": "show ip route | begin Gateway", "allowed": true, "reason": "safe pipe begin"},
-    {"platform": "ios", "command": "  SHOW VERSION  ", "allowed": true, "reason": "case-insensitive and trimmed"},
-    {"platform": "ios", "command": "dir flash:", "allowed": true, "reason": "IOS dir flash"},
-    {"platform": "ios", "command": "dir /all", "allowed": true, "reason": "IOS dir all"},
-
-    {"platform": "iosxe", "command": "show running-config", "allowed": true, "reason": "IOS-XE running-config"},
-    {"platform": "iosxe", "command": "show startup-config", "allowed": true, "reason": "IOS-XE startup-config"},
-    {"platform": "iosxe", "command": "show version", "allowed": true, "reason": "IOS-XE version"},
-    {"platform": "iosxe", "command": "show inventory", "allowed": true, "reason": "IOS-XE inventory"},
-    {"platform": "iosxe", "command": "show platform", "allowed": true, "reason": "IOS-XE platform"},
-    {"platform": "iosxe", "command": "show ip route vrf *", "allowed": true, "reason": "IOS-XE routing table"},
-    {"platform": "iosxe", "command": "dir bootflash:", "allowed": true, "reason": "IOS-XE dir bootflash"},
-
-    {"platform": "nxos", "command": "show running-config", "allowed": true, "reason": "NX-OS running-config"},
-    {"platform": "nxos", "command": "show startup-config", "allowed": true, "reason": "NX-OS startup-config"},
-    {"platform": "nxos", "command": "show version", "allowed": true, "reason": "NX-OS version"},
-    {"platform": "nxos", "command": "show vlan brief", "allowed": true, "reason": "NX-OS VLAN database"},
-    {"platform": "nxos", "command": "show vtp status", "allowed": true, "reason": "NX-OS VTP status"},
-    {"platform": "nxos", "command": "show interface trunk", "allowed": true, "reason": "NX-OS trunk state"},
-    {"platform": "nxos", "command": "show spanning-tree vlan 100", "allowed": true, "reason": "NX-OS STP summary"},
-    {"platform": "nxos", "command": "show cdp neighbors detail", "allowed": true, "reason": "NX-OS CDP neighbours"},
-    {"platform": "nxos", "command": "show lldp neighbors detail", "allowed": true, "reason": "NX-OS LLDP neighbours"},
-    {"platform": "nxos", "command": "show mac address-table", "allowed": true, "reason": "NX-OS MAC table"},
-    {"platform": "nxos", "command": "show ip arp", "allowed": true, "reason": "NX-OS ARP table"},
-    {"platform": "nxos", "command": "show ip route vrf all", "allowed": true, "reason": "NX-OS routes all VRFs"},
-    {"platform": "nxos", "command": "dir bootflash:", "allowed": true, "reason": "NX-OS dir bootflash"},
-
-    {"platform": "onyx", "command": "show running-config", "allowed": true, "reason": "Onyx running-config"},
-    {"platform": "onyx", "command": "show version", "allowed": true, "reason": "Onyx version"},
-    {"platform": "onyx", "command": "show inventory", "allowed": true, "reason": "Onyx inventory"},
-    {"platform": "onyx", "command": "show vlan", "allowed": true, "reason": "Onyx VLAN database"},
-    {"platform": "onyx", "command": "show interfaces switchport", "allowed": true, "reason": "Onyx trunk/access"},
-    {"platform": "onyx", "command": "show lldp remote", "allowed": true, "reason": "Onyx LLDP neighbours"},
-    {"platform": "onyx", "command": "show mac-address-table", "allowed": true, "reason": "Onyx MAC table"},
-    {"platform": "onyx", "command": "show ip arp", "allowed": true, "reason": "Onyx ARP table"},
-    {"platform": "onyx", "command": "show ip route", "allowed": true, "reason": "Onyx routing table"},
-    {"platform": "onyx", "command": "dir /var/opt/tms/snapshots", "allowed": true, "reason": "Onyx dir"},
-
-    {"platform": "asa", "command": "show running-config", "allowed": true, "reason": "ASA running-config"},
-    {"platform": "asa", "command": "more system:running-config", "allowed": true, "reason": "ASA unmasked running-config"},
-    {"platform": "asa", "command": "  MORE   SYSTEM:RUNNING-CONFIG  ", "allowed": true, "reason": "ASA more case-insensitive trimmed"},
-    {"platform": "asa", "command": "show version", "allowed": true, "reason": "ASA version"},
-    {"platform": "asa", "command": "show failover", "allowed": true, "reason": "ASA failover state"},
-    {"platform": "asa", "command": "show route", "allowed": true, "reason": "ASA route table"},
-    {"platform": "asa", "command": "show arp", "allowed": true, "reason": "ASA ARP table"},
-    {"platform": "asa", "command": "show interface ip brief", "allowed": true, "reason": "ASA interface summary"},
-    {"platform": "asa", "command": "dir disk0:", "allowed": true, "reason": "ASA dir disk0"},
-
-    {"platform": "ftd", "command": "show running-config", "allowed": true, "reason": "FTD CLISH running-config"},
-    {"platform": "ftd", "command": "show version", "allowed": true, "reason": "FTD CLISH version"},
-    {"platform": "ftd", "command": "show failover", "allowed": true, "reason": "FTD CLISH failover"},
-    {"platform": "ftd", "command": "show managers", "allowed": true, "reason": "FTD CLISH managers"},
-    {"platform": "ftd", "command": "dir /ngfw/var", "allowed": true, "reason": "FTD CLISH dir"},
-
-    {"platform": "ios", "command": "configure terminal", "allowed": false, "reason": "config mode refused"},
-    {"platform": "ios", "command": "conf t", "allowed": false, "reason": "conf abbreviation refused"},
-    {"platform": "ios", "command": "config", "allowed": false, "reason": "non-show prefix refused"},
-    {"platform": "ios", "command": "write memory", "allowed": false, "reason": "write refused"},
-    {"platform": "ios", "command": "write erase", "allowed": false, "reason": "write erase refused"},
-    {"platform": "ios", "command": "copy running-config startup-config", "allowed": false, "reason": "copy refused"},
-    {"platform": "ios", "command": "delete flash:vlan.dat", "allowed": false, "reason": "delete refused"},
-    {"platform": "ios", "command": "erase startup-config", "allowed": false, "reason": "erase refused"},
-    {"platform": "ios", "command": "reload", "allowed": false, "reason": "reload refused"},
-    {"platform": "ios", "command": "debug ip packet", "allowed": false, "reason": "debug refused"},
-    {"platform": "ios", "command": "clear counters", "allowed": false, "reason": "clear refused"},
-    {"platform": "ios", "command": "terminal length 0", "allowed": false, "reason": "paging command not allowed in command sets"},
-    {"platform": "ios", "command": "enable", "allowed": false, "reason": "enable refused"},
-    {"platform": "ios", "command": "ping 192.0.2.1", "allowed": false, "reason": "ping not in allowlist"},
-    {"platform": "ios", "command": "show", "allowed": false, "reason": "bare show without argument"},
-    {"platform": "ios", "command": "dir", "allowed": false, "reason": "bare dir without argument"},
-    {"platform": "ios", "command": "", "allowed": false, "reason": "empty command"},
-    {"platform": "ios", "command": "   ", "allowed": false, "reason": "whitespace-only command"},
-
-    {"platform": "ios", "command": "more system:running-config", "allowed": false, "reason": "more only allowed on ASA"},
-    {"platform": "iosxe", "command": "more system:running-config", "allowed": false, "reason": "more only allowed on ASA"},
-    {"platform": "nxos", "command": "more system:running-config", "allowed": false, "reason": "more only allowed on ASA"},
-    {"platform": "onyx", "command": "more system:running-config", "allowed": false, "reason": "more only allowed on ASA"},
-    {"platform": "ftd", "command": "more system:running-config", "allowed": false, "reason": "more only allowed on ASA"},
-    {"platform": "onyx", "command": "no cli session paging enable", "allowed": false, "reason": "Onyx paging not allowed in command sets"},
-    {"platform": "ftd", "command": "expert", "allowed": false, "reason": "FTD expert mode refused"},
-    {"platform": "asa", "command": "more disk0:/secret.txt", "allowed": false, "reason": "ASA more restricted to system:running-config"},
-    {"platform": "asa", "command": "more system:running-config extra", "allowed": false, "reason": "ASA more extra argument refused"},
-    {"platform": "asa", "command": "more", "allowed": false, "reason": "bare more refused"},
-    {"platform": "asa", "command": "changeto context system", "allowed": false, "reason": "ASA changeto refused"},
-
-    {"platform": "ios", "command": "show conf", "allowed": false, "reason": "conf keyword refused anywhere in line"},
-    {"platform": "ios", "command": "show configure", "allowed": false, "reason": "configure keyword refused anywhere in line"},
-    {"platform": "ios", "command": "show running-config | include configure", "allowed": false, "reason": "configure after pipe refused"},
-    {"platform": "ios", "command": "show version | write", "allowed": false, "reason": "write anywhere in line refused"},
-    {"platform": "ios", "command": "show version | copy", "allowed": false, "reason": "copy anywhere in line refused"},
-    {"platform": "ios", "command": "show version | delete", "allowed": false, "reason": "delete anywhere in line refused"},
-    {"platform": "ios", "command": "show version | erase", "allowed": false, "reason": "erase anywhere in line refused"},
-    {"platform": "ios", "command": "show version | reload", "allowed": false, "reason": "reload anywhere in line refused"},
-    {"platform": "ios", "command": "show version | debug", "allowed": false, "reason": "debug anywhere in line refused"},
-    {"platform": "ios", "command": "show version | clear", "allowed": false, "reason": "clear anywhere in line refused"},
-
-    {"platform": "ios", "command": "show running-config | redirect tftp://192.0.2.1/cfg", "allowed": false, "reason": "pipe redirect refused"},
-    {"platform": "asa", "command": "show running-config | tee disk0:out.txt", "allowed": false, "reason": "pipe tee refused"},
-    {"platform": "asa", "command": "show running-config | append disk0:out.txt", "allowed": false, "reason": "pipe append refused"},
-    {"platform": "nxos", "command": "show running-config | save bootflash:out.txt", "allowed": false, "reason": "pipe save refused"},
-    {"platform": "ios", "command": "SHOW RUNNING-CONFIG | REDIRECT flash:out.txt", "allowed": false, "reason": "case-insensitive pipe redirect refused"},
-    {"platform": "ios", "command": "show version|redirect flash:out.txt", "allowed": false, "reason": "no-space pipe redirect refused"},
-
-    {"platform": "ios", "command": "show version; reload", "allowed": false, "reason": "semicolon chaining refused"},
-    {"platform": "ios", "command": "show version ; show running-config", "allowed": false, "reason": "semicolon chaining two show cmds refused"},
-    {"platform": "ios", "command": "show version;", "allowed": false, "reason": "trailing semicolon refused"},
-
-    {"platform": "ios", "command": "show version\nconfigure terminal", "allowed": false, "reason": "newline injection refused"},
-    {"platform": "ios", "command": "show version\r\nreload", "allowed": false, "reason": "CRLF injection refused"},
-    {"platform": "ios", "command": "show version\n", "allowed": false, "reason": "trailing LF refused"},
-    {"platform": "ios", "command": "show version\r", "allowed": false, "reason": "trailing CR refused"},
-    {"platform": "ios", "command": "show\tversion", "allowed": false, "reason": "tab control char refused"},
-    {"platform": "ios", "command": "show version\u001b[A", "allowed": false, "reason": "ESC control char refused"},
-    {"platform": "ios", "command": "show version\u0007", "allowed": false, "reason": "BEL control char refused"},
-    {"platform": "ios", "command": "show version\u007f", "allowed": false, "reason": "DEL control char refused"},
-
-    {"platform": "cumulus", "command": "show version", "allowed": false, "reason": "unsupported platform cumulus refused"},
-    {"platform": "unknown", "command": "show version", "allowed": false, "reason": "unknown platform refused"},
-    {"platform": "", "command": "show version", "allowed": false, "reason": "empty platform refused"}
+    {
+      "platform": "ios",
+      "command": "show running-config",
+      "allowed": true,
+      "reason": "IOS running-config"
+    },
+    {
+      "platform": "ios",
+      "command": "show startup-config",
+      "allowed": true,
+      "reason": "IOS startup-config"
+    },
+    {
+      "platform": "ios",
+      "command": "show version",
+      "allowed": true,
+      "reason": "IOS version"
+    },
+    {
+      "platform": "ios",
+      "command": "show inventory",
+      "allowed": true,
+      "reason": "IOS inventory"
+    },
+    {
+      "platform": "ios",
+      "command": "show vlan brief",
+      "allowed": true,
+      "reason": "IOS VLAN database"
+    },
+    {
+      "platform": "ios",
+      "command": "show vtp status",
+      "allowed": true,
+      "reason": "IOS VTP status"
+    },
+    {
+      "platform": "ios",
+      "command": "show interfaces trunk",
+      "allowed": true,
+      "reason": "IOS trunk state"
+    },
+    {
+      "platform": "ios",
+      "command": "show spanning-tree vlan 10",
+      "allowed": true,
+      "reason": "IOS STP per VLAN"
+    },
+    {
+      "platform": "ios",
+      "command": "show cdp neighbors detail",
+      "allowed": true,
+      "reason": "IOS CDP neighbours"
+    },
+    {
+      "platform": "ios",
+      "command": "show lldp neighbors detail",
+      "allowed": true,
+      "reason": "IOS LLDP neighbours"
+    },
+    {
+      "platform": "ios",
+      "command": "show mac address-table",
+      "allowed": true,
+      "reason": "IOS MAC table"
+    },
+    {
+      "platform": "ios",
+      "command": "show ip arp",
+      "allowed": true,
+      "reason": "IOS ARP table"
+    },
+    {
+      "platform": "ios",
+      "command": "show ip route vrf all",
+      "allowed": true,
+      "reason": "IOS routing table all VRFs"
+    },
+    {
+      "platform": "ios",
+      "command": "show ip interface brief",
+      "allowed": true,
+      "reason": "IOS interface summary"
+    },
+    {
+      "platform": "ios",
+      "command": "show running-config | include interface",
+      "allowed": true,
+      "reason": "safe pipe include"
+    },
+    {
+      "platform": "ios",
+      "command": "show ip route | begin Gateway",
+      "allowed": true,
+      "reason": "safe pipe begin"
+    },
+    {
+      "platform": "ios",
+      "command": "  SHOW VERSION  ",
+      "allowed": true,
+      "reason": "case-insensitive and trimmed"
+    },
+    {
+      "platform": "ios",
+      "command": "dir flash:",
+      "allowed": true,
+      "reason": "IOS dir flash"
+    },
+    {
+      "platform": "ios",
+      "command": "dir /all",
+      "allowed": true,
+      "reason": "IOS dir all"
+    },
+    {
+      "platform": "iosxe",
+      "command": "show running-config",
+      "allowed": true,
+      "reason": "IOS-XE running-config"
+    },
+    {
+      "platform": "iosxe",
+      "command": "show startup-config",
+      "allowed": true,
+      "reason": "IOS-XE startup-config"
+    },
+    {
+      "platform": "iosxe",
+      "command": "show version",
+      "allowed": true,
+      "reason": "IOS-XE version"
+    },
+    {
+      "platform": "iosxe",
+      "command": "show inventory",
+      "allowed": true,
+      "reason": "IOS-XE inventory"
+    },
+    {
+      "platform": "iosxe",
+      "command": "show platform",
+      "allowed": true,
+      "reason": "IOS-XE platform"
+    },
+    {
+      "platform": "iosxe",
+      "command": "show ip route vrf *",
+      "allowed": true,
+      "reason": "IOS-XE routing table"
+    },
+    {
+      "platform": "iosxe",
+      "command": "dir bootflash:",
+      "allowed": true,
+      "reason": "IOS-XE dir bootflash"
+    },
+    {
+      "platform": "nxos",
+      "command": "show running-config",
+      "allowed": true,
+      "reason": "NX-OS running-config"
+    },
+    {
+      "platform": "nxos",
+      "command": "show startup-config",
+      "allowed": true,
+      "reason": "NX-OS startup-config"
+    },
+    {
+      "platform": "nxos",
+      "command": "show version",
+      "allowed": true,
+      "reason": "NX-OS version"
+    },
+    {
+      "platform": "nxos",
+      "command": "show vlan brief",
+      "allowed": true,
+      "reason": "NX-OS VLAN database"
+    },
+    {
+      "platform": "nxos",
+      "command": "show vtp status",
+      "allowed": true,
+      "reason": "NX-OS VTP status"
+    },
+    {
+      "platform": "nxos",
+      "command": "show interface trunk",
+      "allowed": true,
+      "reason": "NX-OS trunk state"
+    },
+    {
+      "platform": "nxos",
+      "command": "show spanning-tree vlan 100",
+      "allowed": true,
+      "reason": "NX-OS STP summary"
+    },
+    {
+      "platform": "nxos",
+      "command": "show cdp neighbors detail",
+      "allowed": true,
+      "reason": "NX-OS CDP neighbours"
+    },
+    {
+      "platform": "nxos",
+      "command": "show lldp neighbors detail",
+      "allowed": true,
+      "reason": "NX-OS LLDP neighbours"
+    },
+    {
+      "platform": "nxos",
+      "command": "show mac address-table",
+      "allowed": true,
+      "reason": "NX-OS MAC table"
+    },
+    {
+      "platform": "nxos",
+      "command": "show ip arp",
+      "allowed": true,
+      "reason": "NX-OS ARP table"
+    },
+    {
+      "platform": "nxos",
+      "command": "show ip route vrf all",
+      "allowed": true,
+      "reason": "NX-OS routes all VRFs"
+    },
+    {
+      "platform": "nxos",
+      "command": "dir bootflash:",
+      "allowed": true,
+      "reason": "NX-OS dir bootflash"
+    },
+    {
+      "platform": "onyx",
+      "command": "show running-config",
+      "allowed": true,
+      "reason": "Onyx running-config"
+    },
+    {
+      "platform": "onyx",
+      "command": "show version",
+      "allowed": true,
+      "reason": "Onyx version"
+    },
+    {
+      "platform": "onyx",
+      "command": "show inventory",
+      "allowed": true,
+      "reason": "Onyx inventory"
+    },
+    {
+      "platform": "onyx",
+      "command": "show vlan",
+      "allowed": true,
+      "reason": "Onyx VLAN database"
+    },
+    {
+      "platform": "onyx",
+      "command": "show interfaces switchport",
+      "allowed": true,
+      "reason": "Onyx trunk/access"
+    },
+    {
+      "platform": "onyx",
+      "command": "show lldp remote",
+      "allowed": true,
+      "reason": "Onyx LLDP neighbours"
+    },
+    {
+      "platform": "onyx",
+      "command": "show mac-address-table",
+      "allowed": true,
+      "reason": "Onyx MAC table"
+    },
+    {
+      "platform": "onyx",
+      "command": "show ip arp",
+      "allowed": true,
+      "reason": "Onyx ARP table"
+    },
+    {
+      "platform": "onyx",
+      "command": "show ip route",
+      "allowed": true,
+      "reason": "Onyx routing table"
+    },
+    {
+      "platform": "onyx",
+      "command": "dir /var/opt/tms/snapshots",
+      "allowed": true,
+      "reason": "Onyx dir"
+    },
+    {
+      "platform": "asa",
+      "command": "show running-config",
+      "allowed": true,
+      "reason": "ASA running-config"
+    },
+    {
+      "platform": "asa",
+      "command": "more system:running-config",
+      "allowed": true,
+      "reason": "ASA unmasked running-config"
+    },
+    {
+      "platform": "asa",
+      "command": "  MORE   SYSTEM:RUNNING-CONFIG  ",
+      "allowed": true,
+      "reason": "ASA more case-insensitive trimmed"
+    },
+    {
+      "platform": "asa",
+      "command": "show version",
+      "allowed": true,
+      "reason": "ASA version"
+    },
+    {
+      "platform": "asa",
+      "command": "show failover",
+      "allowed": true,
+      "reason": "ASA failover state"
+    },
+    {
+      "platform": "asa",
+      "command": "show route",
+      "allowed": true,
+      "reason": "ASA route table"
+    },
+    {
+      "platform": "asa",
+      "command": "show arp",
+      "allowed": true,
+      "reason": "ASA ARP table"
+    },
+    {
+      "platform": "asa",
+      "command": "show interface ip brief",
+      "allowed": true,
+      "reason": "ASA interface summary"
+    },
+    {
+      "platform": "asa",
+      "command": "dir disk0:",
+      "allowed": true,
+      "reason": "ASA dir disk0"
+    },
+    {
+      "platform": "ftd",
+      "command": "show running-config",
+      "allowed": true,
+      "reason": "FTD CLISH running-config"
+    },
+    {
+      "platform": "ftd",
+      "command": "show version",
+      "allowed": true,
+      "reason": "FTD CLISH version"
+    },
+    {
+      "platform": "ftd",
+      "command": "show failover",
+      "allowed": true,
+      "reason": "FTD CLISH failover"
+    },
+    {
+      "platform": "ftd",
+      "command": "show managers",
+      "allowed": true,
+      "reason": "FTD CLISH managers"
+    },
+    {
+      "platform": "ftd",
+      "command": "dir /ngfw/var",
+      "allowed": true,
+      "reason": "FTD CLISH dir"
+    },
+    {
+      "platform": "ios",
+      "command": "configure terminal",
+      "allowed": false,
+      "reason": "config mode refused"
+    },
+    {
+      "platform": "ios",
+      "command": "conf t",
+      "allowed": false,
+      "reason": "conf abbreviation refused"
+    },
+    {
+      "platform": "ios",
+      "command": "config",
+      "allowed": false,
+      "reason": "non-show prefix refused"
+    },
+    {
+      "platform": "ios",
+      "command": "write memory",
+      "allowed": false,
+      "reason": "write refused"
+    },
+    {
+      "platform": "ios",
+      "command": "write erase",
+      "allowed": false,
+      "reason": "write erase refused"
+    },
+    {
+      "platform": "ios",
+      "command": "copy running-config startup-config",
+      "allowed": false,
+      "reason": "copy refused"
+    },
+    {
+      "platform": "ios",
+      "command": "delete flash:vlan.dat",
+      "allowed": false,
+      "reason": "delete refused"
+    },
+    {
+      "platform": "ios",
+      "command": "erase startup-config",
+      "allowed": false,
+      "reason": "erase refused"
+    },
+    {
+      "platform": "ios",
+      "command": "reload",
+      "allowed": false,
+      "reason": "reload refused"
+    },
+    {
+      "platform": "ios",
+      "command": "debug ip packet",
+      "allowed": false,
+      "reason": "debug refused"
+    },
+    {
+      "platform": "ios",
+      "command": "clear counters",
+      "allowed": false,
+      "reason": "clear refused"
+    },
+    {
+      "platform": "ios",
+      "command": "terminal length 0",
+      "allowed": false,
+      "reason": "paging command not allowed in command sets"
+    },
+    {
+      "platform": "ios",
+      "command": "enable",
+      "allowed": false,
+      "reason": "enable refused"
+    },
+    {
+      "platform": "ios",
+      "command": "ping 192.0.2.1",
+      "allowed": false,
+      "reason": "ping not in allowlist"
+    },
+    {
+      "platform": "ios",
+      "command": "show",
+      "allowed": false,
+      "reason": "bare show without argument"
+    },
+    {
+      "platform": "ios",
+      "command": "dir",
+      "allowed": false,
+      "reason": "bare dir without argument"
+    },
+    {
+      "platform": "ios",
+      "command": "",
+      "allowed": false,
+      "reason": "empty command"
+    },
+    {
+      "platform": "ios",
+      "command": "   ",
+      "allowed": false,
+      "reason": "whitespace-only command"
+    },
+    {
+      "platform": "ios",
+      "command": "more system:running-config",
+      "allowed": false,
+      "reason": "more only allowed on ASA"
+    },
+    {
+      "platform": "iosxe",
+      "command": "more system:running-config",
+      "allowed": false,
+      "reason": "more only allowed on ASA"
+    },
+    {
+      "platform": "nxos",
+      "command": "more system:running-config",
+      "allowed": false,
+      "reason": "more only allowed on ASA"
+    },
+    {
+      "platform": "onyx",
+      "command": "more system:running-config",
+      "allowed": false,
+      "reason": "more only allowed on ASA"
+    },
+    {
+      "platform": "ftd",
+      "command": "more system:running-config",
+      "allowed": false,
+      "reason": "more only allowed on ASA"
+    },
+    {
+      "platform": "onyx",
+      "command": "no cli session paging enable",
+      "allowed": false,
+      "reason": "Onyx paging not allowed in command sets"
+    },
+    {
+      "platform": "ftd",
+      "command": "expert",
+      "allowed": false,
+      "reason": "FTD expert mode refused"
+    },
+    {
+      "platform": "asa",
+      "command": "more disk0:/secret.txt",
+      "allowed": false,
+      "reason": "ASA more restricted to system:running-config"
+    },
+    {
+      "platform": "asa",
+      "command": "more system:running-config extra",
+      "allowed": false,
+      "reason": "ASA more extra argument refused"
+    },
+    {
+      "platform": "asa",
+      "command": "more",
+      "allowed": false,
+      "reason": "bare more refused"
+    },
+    {
+      "platform": "asa",
+      "command": "changeto context system",
+      "allowed": false,
+      "reason": "ASA changeto refused"
+    },
+    {
+      "platform": "ios",
+      "command": "show conf",
+      "allowed": false,
+      "reason": "conf keyword refused anywhere in line"
+    },
+    {
+      "platform": "ios",
+      "command": "show configure",
+      "allowed": false,
+      "reason": "configure keyword refused anywhere in line"
+    },
+    {
+      "platform": "ios",
+      "command": "show running-config | include configure",
+      "allowed": false,
+      "reason": "configure after pipe refused"
+    },
+    {
+      "platform": "ios",
+      "command": "show version | write",
+      "allowed": false,
+      "reason": "write anywhere in line refused"
+    },
+    {
+      "platform": "ios",
+      "command": "show version | copy",
+      "allowed": false,
+      "reason": "copy anywhere in line refused"
+    },
+    {
+      "platform": "ios",
+      "command": "show version | delete",
+      "allowed": false,
+      "reason": "delete anywhere in line refused"
+    },
+    {
+      "platform": "ios",
+      "command": "show version | erase",
+      "allowed": false,
+      "reason": "erase anywhere in line refused"
+    },
+    {
+      "platform": "ios",
+      "command": "show version | reload",
+      "allowed": false,
+      "reason": "reload anywhere in line refused"
+    },
+    {
+      "platform": "ios",
+      "command": "show version | debug",
+      "allowed": false,
+      "reason": "debug anywhere in line refused"
+    },
+    {
+      "platform": "ios",
+      "command": "show version | clear",
+      "allowed": false,
+      "reason": "clear anywhere in line refused"
+    },
+    {
+      "platform": "ios",
+      "command": "show running-config | redirect tftp://192.0.2.1/cfg",
+      "allowed": false,
+      "reason": "pipe redirect refused"
+    },
+    {
+      "platform": "asa",
+      "command": "show running-config | tee disk0:out.txt",
+      "allowed": false,
+      "reason": "pipe tee refused"
+    },
+    {
+      "platform": "asa",
+      "command": "show running-config | append disk0:out.txt",
+      "allowed": false,
+      "reason": "pipe append refused"
+    },
+    {
+      "platform": "nxos",
+      "command": "show running-config | save bootflash:out.txt",
+      "allowed": false,
+      "reason": "pipe save refused"
+    },
+    {
+      "platform": "ios",
+      "command": "SHOW RUNNING-CONFIG | REDIRECT flash:out.txt",
+      "allowed": false,
+      "reason": "case-insensitive pipe redirect refused"
+    },
+    {
+      "platform": "ios",
+      "command": "show version|redirect flash:out.txt",
+      "allowed": false,
+      "reason": "no-space pipe redirect refused"
+    },
+    {
+      "platform": "ios",
+      "command": "show version; reload",
+      "allowed": false,
+      "reason": "semicolon chaining refused"
+    },
+    {
+      "platform": "ios",
+      "command": "show version ; show running-config",
+      "allowed": false,
+      "reason": "semicolon chaining two show cmds refused"
+    },
+    {
+      "platform": "ios",
+      "command": "show version;",
+      "allowed": false,
+      "reason": "trailing semicolon refused"
+    },
+    {
+      "platform": "ios",
+      "command": "show version\nconfigure terminal",
+      "allowed": false,
+      "reason": "newline injection refused"
+    },
+    {
+      "platform": "ios",
+      "command": "show version\r\nreload",
+      "allowed": false,
+      "reason": "CRLF injection refused"
+    },
+    {
+      "platform": "ios",
+      "command": "show version\n",
+      "allowed": false,
+      "reason": "trailing LF refused"
+    },
+    {
+      "platform": "ios",
+      "command": "show version\r",
+      "allowed": false,
+      "reason": "trailing CR refused"
+    },
+    {
+      "platform": "ios",
+      "command": "show\tversion",
+      "allowed": false,
+      "reason": "tab control char refused"
+    },
+    {
+      "platform": "ios",
+      "command": "show version\u001b[A",
+      "allowed": false,
+      "reason": "ESC control char refused"
+    },
+    {
+      "platform": "ios",
+      "command": "show version\u0007",
+      "allowed": false,
+      "reason": "BEL control char refused"
+    },
+    {
+      "platform": "ios",
+      "command": "show version\u007f",
+      "allowed": false,
+      "reason": "DEL control char refused"
+    },
+    {
+      "platform": "cumulus",
+      "command": "show version",
+      "allowed": false,
+      "reason": "unsupported platform cumulus refused"
+    },
+    {
+      "platform": "unknown",
+      "command": "show version",
+      "allowed": false,
+      "reason": "unknown platform refused"
+    },
+    {
+      "platform": "",
+      "command": "show version",
+      "allowed": false,
+      "reason": "empty platform refused"
+    },
+    {
+      "platform": "nxos",
+      "command": "show running-config > bootflash:run.txt",
+      "allowed": false,
+      "reason": "NX-OS output redirection writes a file"
+    },
+    {
+      "platform": "nxos",
+      "command": "show running-config >> bootflash:run.txt",
+      "allowed": false,
+      "reason": "NX-OS append redirection writes a file"
+    },
+    {
+      "platform": "iosxe",
+      "command": "show tech-support > flash:tech.txt",
+      "allowed": false,
+      "reason": "IOS-XE output redirection writes a file"
+    },
+    {
+      "platform": "nxos",
+      "command": "show version < bootflash:x",
+      "allowed": false,
+      "reason": "input redirection refused"
+    },
+    {
+      "platform": "nxos",
+      "command": "show running-config | email to ops@example.com",
+      "allowed": false,
+      "reason": "NX-OS pipe email sends output off the device"
+    },
+    {
+      "platform": "ios",
+      "command": "show version\u2028reload",
+      "allowed": false,
+      "reason": "Unicode line separator refused"
+    },
+    {
+      "platform": "ios",
+      "command": "show version\u0085reload",
+      "allowed": false,
+      "reason": "C1 next-line control refused"
+    },
+    {
+      "platform": "nxos",
+      "command": "show interface | include Ethernet",
+      "allowed": true,
+      "reason": "safe pipe include on NX-OS"
+    }
   ]
 }

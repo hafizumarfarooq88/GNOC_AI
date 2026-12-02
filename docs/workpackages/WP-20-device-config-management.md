@@ -112,7 +112,9 @@ platform and the reason for any device that is not backed up; the export doesn't
   goes through `readonly.check(platform, command)`. The allowlist is per platform: prefixes
   `show `, `dir `, `more ` (only `system:running-config` on ASA); refused anywhere in the line:
   `conf`, `configure`, `write`, `copy`, `delete`, `erase`, `reload`, `debug`, `clear`, `|`
-  followed by `redirect`/`tee`/`append`/`save`, `;`, newline, and control characters. The check
+  followed by `redirect`/`tee`/`append`/`save`/`email`, `;`, `>`, `>>`, `<` (file redirection on
+  IOS-XE and NX-OS), newline, ASCII/C1 control characters and Unicode line separators. The test vectors
+  in `tests/fixtures/show_command_vectors.json` (WP-20 T1) are shared by the SQL and Python checks. The check
   lives in one function used by the driver, the scripts and the database trigger.
 - Paging off per platform (`terminal length 0`, `terminal pager 0`, `no cli session paging enable`);
   this is the only non-`show` command allowed, from a fixed list per platform, never from input.
