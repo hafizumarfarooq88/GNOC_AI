@@ -545,7 +545,11 @@ export function FcrQueuePage({
               <Upload className="mr-1.5 h-4 w-4" aria-hidden="true" />
               Upload FCR
             </Button>
-          ) : null}
+          ) : (
+            <span className="text-xs text-muted-foreground" role="note">
+              Uploading FCRs needs an engineer account (or senior, principal or HOD).
+            </span>
+          )}
           <Button type="button" variant="outline" size="sm" onClick={handleExportCsv}>
             <Download className="mr-1.5 h-4 w-4" aria-hidden="true" />
             Export CSV

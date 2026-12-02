@@ -204,6 +204,11 @@ FCR's **Timeline**, or **System → Runs and logs** (`/runs` or `/system/runs`).
 Engineers and approvers (`fcr.submit`) can upload a business-approved Word FCR directly in the
 portal without copying files to the server.
 
+Admin, change manager and auditor accounts can't upload. Instead of the button, the queue page shows
+"Uploading FCRs needs an engineer account". If you are signed in as the break-glass `gai-admin`,
+create yourself an engineer account (`sudo gaictl user-add <username> --role gai-engineer`, see
+how-to 08 part B) and sign in with that.
+
 1. Open **Changes → Upload FCR** (or click **Upload FCR** on the FCR queue page `/changes`).
 
 ![Upload Approved FCR intake form prefilled from a sample Word document](img/09/06-upload-fcr.png)
