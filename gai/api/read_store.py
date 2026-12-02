@@ -6,6 +6,8 @@ import json
 import os
 import pathlib
 import queue
+import threading
+import time
 import zoneinfo
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
@@ -759,6 +761,36 @@ _DASHBOARD_MY_FCRS_ATTACHMENTS_SQL = """
 """
 
 
+# One round trip for all five "my FCRs" candidate lookups (QA dashboard load fix, 2026-12-02).
+_DASHBOARD_MY_FCRS_CANDIDATES_SQL = (  # built only from the fixed constants above, never input
+    "SELECT DISTINCT cand.id FROM ("  # noqa: S608
+    + " UNION ALL ".join(
+        f"({q.strip()})"
+        for q in (
+            _DASHBOARD_MY_FCRS_UPLOADED_SQL,
+            _DASHBOARD_MY_FCRS_REQUESTER_SQL,
+            _DASHBOARD_MY_FCRS_RUNS_SQL,
+            _DASHBOARD_MY_FCRS_APPROVALS_SQL,
+            _DASHBOARD_MY_FCRS_ATTACHMENTS_SQL,
+        )
+    )
+    + ") AS cand(id) WHERE cand.id IS NOT NULL"
+)
+
+# The tiles every user sees are the same; cache them briefly per API process. 0 disables.
+_DASHBOARD_SHARED_CACHE_SECONDS_DEFAULT = 15.0
+
+
+def _dashboard_cache_seconds() -> float:
+    raw = os.environ.get("GAI_API_DASHBOARD_CACHE_SECONDS", "").strip()
+    if not raw:
+        return _DASHBOARD_SHARED_CACHE_SECONDS_DEFAULT
+    try:
+        return max(0.0, float(raw))
+    except ValueError:
+        return _DASHBOARD_SHARED_CACHE_SECONDS_DEFAULT
+
+
 def _summarize_netbox_sync_entry(
     device_name: str,
     run_status: str,
@@ -808,6 +840,8 @@ class PostgresReadStore:
         self._pool: queue.LifoQueue[psycopg.Connection[Any]] = queue.LifoQueue(
             maxsize=max(1, max_pool_size)
         )
+        self._dashboard_cache_lock = threading.Lock()
+        self._dashboard_shared_cache: tuple[float, tuple[Any, ...], tuple[Any, ...]] | None = None
 
     @contextmanager
     def _conn(self) -> Iterator[psycopg.Connection[Any]]:
@@ -2090,6 +2124,44 @@ class PostgresReadStore:
         with self._conn() as conn:
             return db_accept_intake(conn, intake)
 
+    def _dashboard_shared_rows(
+        self,
+        conn: psycopg.Connection[Any],
+        week_start: datetime.datetime,
+        win_30d: datetime.datetime,
+        win_24h: datetime.datetime,
+    ) -> tuple[Any, ...]:
+        """Tiles that are the same for every user (cached briefly by get_dashboard)."""
+        week_row = conn.execute(_DASHBOARD_FCRS_THIS_WEEK_SQL, (week_start,)).fetchone()
+        received_this_week = int(week_row[0]) if week_row else 0
+
+        open_row = conn.execute(_DASHBOARD_OPEN_FCRS_SQL, (_COUNT_CAP + 1,)).fetchone()
+        open_raw = int(open_row[0]) if open_row else 0
+        open_exact = open_raw <= _COUNT_CAP
+        open_now = open_raw if open_exact else _COUNT_CAP
+
+        allowed_row = conn.execute(
+            _DASHBOARD_ALREADY_ALLOWED_SQL,
+            (win_30d, list(ANALYSED_FCR_STATUSES)),
+        ).fetchone()
+        allowed_num = int(allowed_row[0]) if allowed_row and allowed_row[0] is not None else 0
+        allowed_den = int(allowed_row[1]) if allowed_row and allowed_row[1] is not None else 0
+
+        median_row = conn.execute(_DASHBOARD_MEDIAN_PLAN_SQL, (win_30d, win_30d)).fetchone()
+        median_sec = float(median_row[0]) if median_row and median_row[0] is not None else None
+        sample_count = int(median_row[1]) if median_row and median_row[1] is not None else 0
+
+        failed_row = conn.execute(_DASHBOARD_FAILED_RUNS_SQL, (win_24h,)).fetchone()
+        failed_24h = int(failed_row[0]) if failed_row else 0
+
+        nb_rows = conn.execute(_DASHBOARD_NETBOX_SYNC_SQL).fetchall()
+        act_run_rows = conn.execute(_DASHBOARD_ACTIVITY_RUNS_SQL).fetchall()
+        act_fcr_rows = conn.execute(_DASHBOARD_ACTIVITY_FCRS_SQL).fetchall()
+        return (
+            received_this_week, open_now, open_exact, allowed_num, allowed_den, median_sec,
+            sample_count, failed_24h, nb_rows, act_run_rows, act_fcr_rows,
+        )
+
     def get_dashboard(
         self,
         *,
@@ -2117,49 +2189,36 @@ class PostgresReadStore:
             )
         )
 
+        cache_ttl = _dashboard_cache_seconds() if now is None else 0.0
+        cache_key = (week_start.isoformat(), netbox_sync_interval_minutes)
+        shared: tuple[Any, ...] | None = None
+        if cache_ttl > 0:
+            with self._dashboard_cache_lock:
+                cached = self._dashboard_shared_cache
+                if (
+                    cached is not None
+                    and cached[1] == cache_key
+                    and time.monotonic() - cached[0] < cache_ttl
+                ):
+                    shared = cached[2]
+
         with self._conn() as conn:
-            week_row = conn.execute(_DASHBOARD_FCRS_THIS_WEEK_SQL, (week_start,)).fetchone()
-            received_this_week = int(week_row[0]) if week_row else 0
-
-            open_row = conn.execute(_DASHBOARD_OPEN_FCRS_SQL, (_COUNT_CAP + 1,)).fetchone()
-            open_raw = int(open_row[0]) if open_row else 0
-            open_exact = open_raw <= _COUNT_CAP
-            open_now = open_raw if open_exact else _COUNT_CAP
-
-            allowed_row = conn.execute(
-                _DASHBOARD_ALREADY_ALLOWED_SQL,
-                (win_30d, list(ANALYSED_FCR_STATUSES)),
-            ).fetchone()
-            allowed_num = int(allowed_row[0]) if allowed_row and allowed_row[0] is not None else 0
-            allowed_den = int(allowed_row[1]) if allowed_row and allowed_row[1] is not None else 0
+            if shared is None:
+                shared = self._dashboard_shared_rows(conn, week_start, win_30d, win_24h)
+                if cache_ttl > 0:
+                    with self._dashboard_cache_lock:
+                        self._dashboard_shared_cache = (time.monotonic(), cache_key, shared)
+            (received_this_week, open_now, open_exact, allowed_num, allowed_den, median_sec,
+             sample_count, failed_24h, nb_rows, act_run_rows, act_fcr_rows) = shared
             allowed_share = (allowed_num / allowed_den) if allowed_den > 0 else None
-
-            median_row = conn.execute(_DASHBOARD_MEDIAN_PLAN_SQL, (win_30d, win_30d)).fetchone()
-            median_sec = (
-                float(median_row[0]) if median_row and median_row[0] is not None else None
-            )
-            sample_count = int(median_row[1]) if median_row and median_row[1] is not None else 0
-
-            failed_row = conn.execute(_DASHBOARD_FAILED_RUNS_SQL, (win_24h,)).fetchone()
-            failed_24h = int(failed_row[0]) if failed_row else 0
-
-            nb_rows = conn.execute(_DASHBOARD_NETBOX_SYNC_SQL).fetchall()
-            act_run_rows = conn.execute(_DASHBOARD_ACTIVITY_RUNS_SQL).fetchall()
-            act_fcr_rows = conn.execute(_DASHBOARD_ACTIVITY_FCRS_SQL).fetchall()
 
             my_fcrs: list[FcrSummary] = []
             if user_identities:
-                candidate_ids: set[int] = set()
-                for sql_stmt in (
-                    _DASHBOARD_MY_FCRS_UPLOADED_SQL,
-                    _DASHBOARD_MY_FCRS_REQUESTER_SQL,
-                    _DASHBOARD_MY_FCRS_RUNS_SQL,
-                    _DASHBOARD_MY_FCRS_APPROVALS_SQL,
-                    _DASHBOARD_MY_FCRS_ATTACHMENTS_SQL,
-                ):
-                    for r in conn.execute(sql_stmt, (user_identities,)):
-                        if r[0] is not None:
-                            candidate_ids.add(int(r[0]))
+                candidate_ids = {
+                    int(r[0])
+                    for r in conn.execute(_DASHBOARD_MY_FCRS_CANDIDATES_SQL, (user_identities,) * 5)
+                    if r[0] is not None
+                }
                 if candidate_ids:
                     my_rows = conn.execute(
                         """
