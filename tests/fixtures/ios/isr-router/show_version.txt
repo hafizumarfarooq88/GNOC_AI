@@ -1,0 +1,15 @@
+Cisco IOS XE Software, Version 17.06.05
+Cisco IOS Software [Bengaluru], ISR Software (X86_64_LINUX_IOSD-UNIVERSALK9-M), Version 17.6.5, RELEASE SOFTWARE (fc1)
+Technical Support: http://www.cisco.com/techsupport
+Compiled Tue 09-May-23 15:40 by mcpre
+
+ROM: IOS-XE ROMMON
+
+rtr-edge-01.example.com uptime is 9 weeks, 4 days, 12 hours, 33 minutes
+System returned to ROM by Reload Command
+System image file is "bootflash:isr4300-universalk9.17.06.05.SPA.bin"
+
+cisco ISR4331/K9 (1RU) processor with 1796199K/6147K bytes of memory.
+Processor board ID REDACTED
+Model Number                       : ISR4331/K9
+System Serial Number               : REDACTED

@@ -113,7 +113,15 @@ def test_registry_platforms_netmiko_types_and_capabilities() -> None:
     regs = {r.platform: r for r in list_registrations()}
     assert set(regs) == {"ios", "iosxe", "nxos", "asa", "ftd", "onyx"}
 
-    for plat in ("ios", "iosxe", "nxos", "ftd", "onyx"):
+    for plat in ("ios", "iosxe"):
+        assert is_supported_platform(plat) is True
+        reg = get_registration(plat)
+        assert {"show", "backup"} <= reg.capabilities
+        assert "backup" not in reg.pending_capabilities
+        assert reg.netmiko_device_type == NETMIKO_DEVICE_TYPES[plat]
+        assert reg.paging_commands == PAGING_COMMANDS[plat]
+
+    for plat in ("nxos", "ftd", "onyx"):
         assert is_supported_platform(plat) is True
         reg = get_registration(plat)
         assert "show" in reg.capabilities
@@ -158,7 +166,7 @@ def test_backup_raises_not_implemented_in_t3(monkeypatch: pytest.MonkeyPatch) ->
         def close(self) -> None:
             return None
 
-    for plat in list_platforms():
+    for plat in ("nxos", "ftd", "onyx", "asa"):
         drv = create_driver(
             DeviceTarget(host="192.0.2.20", platform=plat, cred_ref="lab-sw"),
             transport=DummyTransport(),

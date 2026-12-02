@@ -1,0 +1,5 @@
+NAME: "1", DESCR: "WS-C3750X-48P-S"
+PID: WS-C3750X-48P-S   , VID: V04  , SN: REDACTED
+
+NAME: "Switch 1 - Power Supply 0", DESCR: "FRU Power Supply"
+PID: C3KX-PWR-715WAC   , VID: V02  , SN: REDACTED

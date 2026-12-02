@@ -1,0 +1,72 @@
+Building configuration...
+
+Current configuration : 2841 bytes
+!
+! Last configuration change at 09:15:22 UTC Mon Dec 1 2026 by NAME_a6c660
+! NVRAM config last updated at 09:16:05 UTC Mon Dec 1 2026 by NAME_a6c660
+!
+version 17.9
+service timestamps debug datetime msec
+service timestamps log datetime msec
+service password-encryption
+!
+hostname sw-acc-01.example.com
+!
+enable secret 9 $9$exampleplaceholderhash00001
+!
+username NAME_a6c660 privilege 15 secret 9 $9$exampleplaceholderhash00002
+!
+ntp clock-period 36029209
+!
+vlan 10
+ name SERVERS
+!
+vlan 20
+ name USERS
+!
+vlan 99
+ name MGMT
+!
+interface Port-channel1
+ switchport trunk native vlan 99
+ switchport trunk allowed vlan 10,20,99
+ switchport mode trunk
+!
+interface GigabitEthernet1/0/1
+ switchport access vlan 10
+ switchport mode access
+ spanning-tree portfast
+!
+interface GigabitEthernet1/0/2
+ switchport access vlan 20
+ switchport mode access
+ spanning-tree portfast
+!
+interface GigabitEthernet1/0/47
+ switchport trunk native vlan 99
+ switchport trunk allowed vlan 10,20,99
+ switchport mode trunk
+ channel-group 1 mode active
+!
+interface GigabitEthernet1/0/48
+ switchport trunk native vlan 99
+ switchport trunk allowed vlan 10,20,99
+ switchport mode trunk
+ channel-group 1 mode active
+!
+interface Vlan10
+ ip address 10.180.10.2 255.255.255.0
+ no shutdown
+!
+interface Vlan99
+ ip address 192.0.2.11 255.255.255.0
+ no shutdown
+!
+ip default-gateway 192.0.2.1
+!
+snmp-server community REDACTED RO
+!
+line vty 0 4
+ transport input ssh
+!
+end

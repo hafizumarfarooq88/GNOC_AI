@@ -1,0 +1,15 @@
+Cisco IOS Software, C3750X Software (C3750X-UNIVERSALK9-M), Version 15.2(4)E10, RELEASE SOFTWARE (fc2)
+Technical Support: http://www.cisco.com/techsupport
+Compiled Wed 18-Oct-23 14:10 by prod_rel_team
+
+ROM: Bootstrap program is C3750X boot loader
+BOOTLDR: C3750X Boot Loader (C3750X-HBOOT-M) Version 15.2(4r)E5, RELEASE SOFTWARE (fc4)
+
+sw-core-01.example.com uptime is 42 weeks, 1 day, 3 hours, 5 minutes
+System returned to ROM by power-on
+System image file is "flash:/c3750x-universalk9-mz.152-4.E10/c3750x-universalk9-mz.152-4.E10.bin"
+
+cisco WS-C3750X-48P-S (PowerPC405) processor (revision M0) with 524288K bytes of memory.
+Processor board ID REDACTED
+Model number                    : WS-C3750X-48P-S
+System serial number            : REDACTED
