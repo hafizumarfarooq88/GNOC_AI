@@ -64,6 +64,9 @@ and Temporal.
 
 ### What each tile means
 
+The tiles and **Recent activity** are the same for everyone and can be up to 15 seconds old (the
+server reuses them briefly so the page stays fast with many users). **My FCRs** is always current.
+
 | Tile | What it shows | Clicking it opens |
 | --- | --- | --- |
 | **FCRs this week** (and **open now**) | Number of FCRs received since Monday `00:00` in the server's time zone (named on the tile), plus the count of FCRs currently open (everything except `Implemented`, `Rejected`, `Cancelled`, rolled back, and `No change`). An FCR whose analysis **failed** still counts as open, because someone must act on it, although the queue shows it as `Failed / Rolled back`. | **FCRs this week** opens the FCR queue filtered from Monday (`?date_from=...`); **open now** opens the queue filtered to open FCRs (`?open=true`). |
