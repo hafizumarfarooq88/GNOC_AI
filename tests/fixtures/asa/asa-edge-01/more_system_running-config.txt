@@ -1,0 +1,80 @@
+: Saved
+:
+: Serial Number: REDACTED
+: Hardware:   ASAv, 8192 MB RAM, CPU Xeon 4100/6100 series 2200 MHz, 1 CPU (2 cores)
+: Written by gai-ro at 08:12:44.120 UTC Mon Oct 19 2026
+ASA Version 9.16(4)
+!
+hostname fw-edge-01.example.com
+domain-name example.com
+password encryption aes
+enable password example-enable-pbkdf2 pbkdf2
+names
+no mac-address auto
+!
+interface GigabitEthernet0/0
+ description Uplink to edge routers
+ nameif outside
+ security-level 0
+ ip address 198.51.100.2 255.255.255.0 standby 198.51.100.3
+!
+interface GigabitEthernet0/1
+ description DC1 core
+ nameif inside
+ security-level 100
+ ip address 10.10.0.1 255.255.255.0 standby 10.10.0.2
+!
+interface GigabitEthernet0/2
+ no nameif
+ no security-level
+ no ip address
+!
+interface GigabitEthernet0/2.210
+ description DMZ web tier
+ vlan 210
+ nameif dmz-web
+ security-level 50
+ ip address 10.20.10.1 255.255.255.0 standby 10.20.10.2
+!
+interface GigabitEthernet0/2.220
+ description DMZ application tier
+ vlan 220
+ nameif dmz-app
+ security-level 60
+ ip address 10.20.20.1 255.255.255.0 standby 10.20.20.2
+!
+interface Management0/0
+ management-only
+ nameif management
+ security-level 100
+ ip address 192.0.2.10 255.255.255.0 standby 192.0.2.11
+!
+ftp mode passive
+same-security-traffic permit intra-interface
+object network DMZ_WEB_01
+ host 10.20.10.10
+ nat (dmz-web,outside) static 203.0.113.20
+object network INSIDE_NET
+ subnet 10.10.0.0 255.255.255.0
+ nat (inside,outside) dynamic interface
+object-group network DMZ_WEB_SERVERS
+ network-object object DMZ_WEB_01
+access-list outside_access_in extended permit tcp any object DMZ_WEB_01 eq https
+access-list inside_access_in extended permit tcp object INSIDE_NET object DMZ_WEB_01 eq https
+access-group outside_access_in in interface outside
+access-group inside_access_in in interface inside
+route outside 0.0.0.0 0.0.0.0 198.51.100.1 1
+route inside 10.50.0.0 255.255.0.0 10.10.0.254 1
+crypto ikev2 enable outside
+tunnel-group 203.0.113.50 type ipsec-l2l
+tunnel-group 203.0.113.50 ipsec-attributes
+ ikev2 remote-authentication pre-shared-key example-ikev2-remote-psk
+ ikev2 local-authentication pre-shared-key example-ikev2-local-psk
+failover
+failover lan unit primary
+failover lan interface failover GigabitEthernet0/3
+failover key example-failover-key
+snmp-server community example-snmp-comm
+username gai-ro password example-user-pbkdf2 pbkdf2 privilege 15
+Cryptochecksum:abcdef0123456789abcdef0123456789
+: end

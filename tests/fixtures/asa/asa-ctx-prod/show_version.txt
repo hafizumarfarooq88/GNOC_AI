@@ -1,0 +1,12 @@
+Cisco Adaptive Security Appliance Software Version 9.16(4)
+SSP Operating System Version 2.10(1.162)
+Device Manager Version 7.18(1)
+
+System image file is "boot:/asa9164-smp-k8.bin"
+
+fw-ctx-prod.example.com up 19 days 7 hours
+
+Hardware:   FPR2130-ASA-K9, 16384 MB RAM
+Model Id:   FPR2130-ASA-K9
+Firewall mode:   Router
+Serial Number: REDACTED

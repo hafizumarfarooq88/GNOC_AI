@@ -1,0 +1,16 @@
+Cisco Adaptive Security Appliance Software Version 9.16(4)
+SSP Operating System Version 2.10(1.162)
+Device Manager Version 7.18(1)
+
+Compiled on Thu 22-Jun-23 13:57 GMT by builders
+System image file is "boot:/asa9164-smp-k8.bin"
+Config file at boot was "startup-config"
+
+fw-edge-01.example.com up 41 days 3 hours
+failover cluster up 41 days 3 hours
+
+Hardware:   ASAv, 8192 MB RAM, CPU Xeon 4100/6100 series 2200 MHz, 1 CPU (2 cores)
+Model Id:   ASAv10
+Licensed features for this platform:
+Firewall mode:   Router
+Serial Number: REDACTED
