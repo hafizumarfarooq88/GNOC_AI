@@ -30,7 +30,17 @@ from gai.worker.allowlist import (
 )
 from gai.worker.ledger import ExecutionLedger
 from gai.worker.metrics import WorkerMetrics
-from gai.worker.models import ScriptRunInput, ScriptRunOutput, ValkeyStepEvent
+from gai.worker.models import (
+    BackupDeviceActivityInput,
+    BackupDeviceActivityOutput,
+    BackupJobInput,
+    BackupJobOutput,
+    BackupJobPrepared,
+    FinalizeBackupJobInput,
+    ScriptRunInput,
+    ScriptRunOutput,
+    ValkeyStepEvent,
+)
 from gai.worker.valkey_pub import NullStepPublisher, StepPublisher, channel_for_run
 
 if TYPE_CHECKING:
@@ -556,9 +566,9 @@ def _record_run_progress_line(
 
 
 async def prepare_backup_job_with_runtime(
-    params: Any,
+    params: BackupJobInput,
     runtime: BackupWorkerRuntime,
-) -> Any:
+) -> BackupJobPrepared:
     """Resolve targets, open ``gai.runs``, and create ``backup_jobs`` + ``queued`` device rows."""
     from gai.backups.runner import resolve_targets
     from gai.drivers.common import normalise_platform_name
@@ -637,9 +647,9 @@ async def prepare_backup_job_with_runtime(
 
 
 async def run_backup_device_with_runtime(
-    params: Any,
+    params: BackupDeviceActivityInput,
     runtime: BackupWorkerRuntime,
-) -> Any:
+) -> BackupDeviceActivityOutput:
     """Execute one device backup/show activity with heartbeats and clean session close on cancel."""
     from gai.backups.runner import run_single_device_backup, run_single_device_show
     from gai.configstore import default_configs_root
@@ -759,9 +769,9 @@ async def run_backup_device_with_runtime(
 
 
 async def finalize_backup_job_with_runtime(
-    params: Any,
+    params: FinalizeBackupJobInput,
     runtime: BackupWorkerRuntime,
-) -> Any:
+) -> BackupJobOutput:
     """Close remaining queued device rows on cancel, finalize ``backup_jobs``, and finish ``gai.runs``."""
     from gai.worker.models import BackupJobOutput
 
@@ -894,19 +904,19 @@ async def reconcile_schedules_with_runtime(
 
 
 @activity.defn(name="prepare_backup_job")
-async def prepare_backup_job(params: Any) -> Any:
+async def prepare_backup_job(params: BackupJobInput) -> BackupJobPrepared:
     """Temporal activity preparing a backup/show job."""
     return await prepare_backup_job_with_runtime(params, get_default_backup_runtime())
 
 
 @activity.defn(name="run_backup_device")
-async def run_backup_device(params: Any) -> Any:
+async def run_backup_device(params: BackupDeviceActivityInput) -> BackupDeviceActivityOutput:
     """Temporal activity backing up or running show commands on one device."""
     return await run_backup_device_with_runtime(params, get_default_backup_runtime())
 
 
 @activity.defn(name="finalize_backup_job")
-async def finalize_backup_job(params: Any) -> Any:
+async def finalize_backup_job(params: FinalizeBackupJobInput) -> BackupJobOutput:
     """Temporal activity finalizing a backup/show job."""
     return await finalize_backup_job_with_runtime(params, get_default_backup_runtime())
 
