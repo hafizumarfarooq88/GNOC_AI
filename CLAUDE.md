@@ -1,6 +1,6 @@
 # GAI repository — working rules
 
-- GAI automates Afiniti GNOC firewall change requests (Jira Cloud → plan → engineer
+- GAI automates GNOC firewall change requests (Jira Cloud → plan → engineer
   approval → deploy → verify) on Cisco ASA and FMC/FTD (6.6.4 and 7.0.x, single domain,
   one access/NAT/prefilter/intrusion policy per FTD HA pair).
 - Firewall changes and validation are deterministic Python. Never add LLM calls to

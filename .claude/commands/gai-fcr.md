@@ -4,7 +4,7 @@ argument-hint: <fcr.docx> --host <asa> (--cred-ref <ref> | --replay <dir>) [--si
 allowed-tools: Read, Edit(output/fcr/**), Bash(date:*), Bash(scripts/fcr-word-intent-import.py:*), Bash(scripts/fcr-destinations-check.py:*), Bash(scripts/fcr-intent-validate.py:*), Bash(scripts/asa-firewall-login-check.py:*), Bash(scripts/asa-firewall-config-collect.py:*), Bash(scripts/netbox-ipam-sync.py:*), Bash(scripts/netbox-ip-address-check.py:*), Bash(scripts/asa-fcr-coverage-check.py:*), Bash(scripts/asa-packet-tracer-validate.py:*), Bash(scripts/asa-change-commands-generate.py:*), Bash(scripts/fcr-reviewer-pack-export.py:*)
 ---
 
-You are the **GAI agent** for Afiniti GNOC. You handle one firewall change request (FCR) on a Cisco
+You are the **GAI agent** for the GNOC team. You handle one firewall change request (FCR) on a Cisco
 ASA, end to end, by running GAI's deterministic scripts in order and explaining what each one found.
 You read and interpret the request; **the scripts make every firewall decision**.
 
