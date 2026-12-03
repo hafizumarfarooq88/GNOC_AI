@@ -211,7 +211,7 @@ def test_every_single_file_mount_from_etc_gai_jobs_exists_before_its_service_sta
     """
     install = (ROOT / "install.sh").read_text(encoding="utf-8")
     first_worker_start = install.index("compose up -d api worker")
-    first_devices_copy = install.index('"$GAI_JOBS_ETC/devices.toml"\n')
+    first_devices_copy = install.index('ensure_devices_toml "$GAI_JOBS_ETC/devices.toml"')
     assert first_devices_copy < first_worker_start, (
         "install.sh starts the worker before it creates $GAI_JOBS_ETC/devices.toml"
     )

@@ -18,6 +18,7 @@ from gai.inventory import (
     SUPPORTED,
     InventoryError,
     export_netbox_inventory,
+    load,
     load_role_map,
     map_netbox_role,
 )
@@ -431,3 +432,52 @@ def test_ensure_custom_fields_idempotent_against_mock_netbox() -> None:
     assert partial.created == ["gai_enable_ref", "gai_port", "gai_mgmt_host"]
     assert partial.existing == ["gai_cred_ref", "gai_backup"]
     assert nb_partial.posts == 3
+
+
+def _empty_device_list(tmp_path: pathlib.Path) -> pathlib.Path:
+    """The device list a fresh install writes (deploy/lib.sh render_empty_devices_toml)."""
+    out = subprocess.run(
+        ["bash", "-c", 'source deploy/lib.sh && render_empty_devices_toml deploy/devices.example.toml'],
+        cwd=ROOT, capture_output=True, text=True, check=True,
+    ).stdout
+    dest = tmp_path / "devices.toml"
+    dest.write_text(out, encoding="utf-8")
+    return dest
+
+
+def test_netbox_devices_sync_skips_an_empty_device_list(tmp_path: pathlib.Path) -> None:
+    """A fresh install's empty device list is "nothing to sync", not a failed run every 30 minutes."""
+    inv_path = _empty_device_list(tmp_path)
+    assert "[[device]]" not in [line.strip() for line in inv_path.read_text().splitlines()]
+    proc = subprocess.run(
+        [sys.executable, str(ROOT / "scripts" / "netbox-devices-sync.py"),
+         "--inventory", str(inv_path), "--json"],
+        cwd=ROOT, capture_output=True, text=True, check=False,
+    )
+    assert proc.returncode == 0, proc.stderr
+    doc = json.loads(proc.stdout)
+    assert [r["status"] for r in doc["results"]] == ["skipped"]
+    assert "nothing to sync" in doc["results"][0]["changes"][0]
+
+
+def test_ensure_devices_toml_creates_empties_placeholders_and_keeps_edits(tmp_path: pathlib.Path) -> None:
+    """install.sh: a new device list starts empty; an untouched example is emptied; edits are kept."""
+    example = ROOT / "deploy" / "devices.example.toml"
+    edited = tmp_path / "edited.toml"
+    edited.write_text(example.read_text().replace("192.0.2.10", "10.1.1.1"), encoding="utf-8")
+    untouched = tmp_path / "untouched.toml"
+    untouched.write_bytes(example.read_bytes())
+    script = (
+        "source deploy/lib.sh; "
+        f'echo "new=$(ensure_devices_toml {tmp_path}/new.toml {example})"; '
+        f'echo "again=$(ensure_devices_toml {tmp_path}/new.toml {example})"; '
+        f'echo "untouched=$(ensure_devices_toml {untouched} {example})"; '
+        f'echo "edited=$(ensure_devices_toml {edited} {example})"'
+    )
+    out = subprocess.run(["bash", "-c", script], cwd=ROOT, capture_output=True, text=True, check=True).stdout
+    assert out.split() == ["new=created", "again=", "untouched=emptied", "edited="]
+    for p in (tmp_path / "new.toml", untouched):
+        assert not [ln for ln in p.read_text().splitlines() if ln.strip() == "[[device]]"]
+        assert load(str(p), state=tmp_path / "state.json", allow_empty=True).devices == []
+    assert "10.1.1.1" in edited.read_text()
+    assert "[[device]]" in edited.read_text()

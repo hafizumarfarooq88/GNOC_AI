@@ -145,14 +145,17 @@ def _parse_inventory_file(p: Path, state: Path, *, allow_empty: bool) -> Invento
     return inv
 
 
-def load(given: str | None = None, state: Path = STATE) -> Inventory:
-    """The inventory, with each device's reported name from the last sync."""
+def load(given: str | None = None, state: Path = STATE, *, allow_empty: bool = False) -> Inventory:
+    """The inventory, with each device's reported name from the last sync.
+
+    ``allow_empty`` accepts a file that lists no ``[[device]]`` yet (a fresh install).
+    """
     p = path(given)
     if not p.exists():
         raise InventoryError(
             f"{p} does not exist: copy deploy/devices.example.toml there and list your devices"
         )
-    return _parse_inventory_file(p, state, allow_empty=False)
+    return _parse_inventory_file(p, state, allow_empty=allow_empty)
 
 
 def load_optional(given: str | None = None, state: Path = STATE) -> Inventory | None:

@@ -70,7 +70,9 @@ sudo nano /etc/gai-jobs/devices.toml
 ```
 
 - **What it does:** opens the device list in the `nano` editor (save with Ctrl+O, Enter; exit
-  with Ctrl+X). Replace the example's placeholder blocks with one `[[device]]` block per device:
+  with Ctrl+X). The list starts empty: the example blocks at the bottom are commented out with
+  `#`, and until you add a device the NetBox sync reports "nothing to sync" (not a failure). Add
+  one `[[device]]` block per device (without the leading `#`):
 
   ```toml
   [[device]]
@@ -570,4 +572,5 @@ journalctl -u gai-audit-chain-verify.service -n 25 --no-pager
 | `NEEDS APPROVAL ... also used in NetBox by ...` after moving a DMZ | The old place still has it up in NetBox. Shut it down or remove it there (or set the switch's address to Deprecated): Part D2. |
 | `NEEDS APPROVAL ...` for a network both devices really use | Approve it in NetBox: add the tag `Approved` to the prefix (Part D3). |
 | A prefix still has `gai-needs-review` after you added `Approved` | The sync has not run since, or the device failed to log in. Run `scripts/netbox-devices-sync.py --device <host>` and read its block. |
-| Nothing happens after `install.sh` | The timers run but `devices.toml` still has the example's placeholder devices: do A1 and A2. |
+| Nothing happens after `install.sh` | The device list starts empty, so the sync has nothing to do ("nothing to sync"): do A1 and A2. |
+| The NetBox sync fails every 30 minutes on `192.0.2.10` and `192.0.2.20` | Your `devices.toml` still holds the old example's placeholder devices (installs before this fix). `sudo ./install.sh --upgrade` empties the list if you never edited it; otherwise delete those two `[[device]]` blocks yourself (A1). |
