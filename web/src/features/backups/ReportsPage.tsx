@@ -144,7 +144,7 @@ export function ReportsPage({
                 <CardTitle className="text-2xl">{data.unresolved_drift_count}</CardTitle>
               </CardHeader>
               <CardContent className="text-xs text-muted-foreground">
-                {data.escalated_drift_count} escalated (&gt; 24h unresolved)
+                {data.escalated_drift_count} escalated (unresolved for 7+ days)
               </CardContent>
             </Card>
             <Card>

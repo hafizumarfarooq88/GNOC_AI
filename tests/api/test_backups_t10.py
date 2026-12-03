@@ -8,6 +8,7 @@ import pathlib
 import zipfile
 from typing import Any
 
+import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
@@ -605,3 +606,30 @@ def test_t10_functional_workflows_compare_validate_show_zip_and_drift_resolution
         assert good_res.status_code == 201
         assert good_res.json()["resolution"] == "expected"
         assert len(audit_spy.records) >= 1
+
+
+@pytest.mark.parametrize(
+    ("path", "extra"),
+    [
+        ("/api/v1/backups", {"kind": "config"}),
+        ("/api/v1/versions/download-zip", {}),
+    ],
+)
+def test_t10_unknown_selector_keys_are_refused_not_widened(
+    tmp_path: pathlib.Path,
+    primary_keypair: KeyPair,
+    api_settings: ApiSettings,
+    jwks_client: JwksClient,
+    audit_spy: RecordingAuditWriter,
+    readiness_checker: ConfigurableReadinessChecker,
+    path: str,
+    extra: dict[str, object],
+) -> None:
+    """QA WP-20 T10: a misspelt selector key used to be ignored, so the job covered every device."""
+    app, _ = _build_app(tmp_path, api_settings, jwks_client, audit_spy, readiness_checker)
+    tok = primary_keypair.mint_token(username="senior.user", roles=["gai-senior"])
+    headers = {"Authorization": f"Bearer {tok}"}
+    with TestClient(app) as client:
+        r = client.post(path, json={**extra, "selector": {"platfroms": ["asa"]}}, headers=headers)
+        assert r.status_code == 422, r.text
+        assert "unknown selector key" in r.text

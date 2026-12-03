@@ -392,6 +392,47 @@ def test_read_store_reports_devices_and_explain_no_seq_scan(
                     ("config_versions", "drift_resolutions"),
                 ),
                 (
+                    "unresolved_drift (QA T10)",
+                    """
+                    SELECT cv.id FROM gai.config_versions cv
+                     WHERE cv.drift = true
+                       AND NOT EXISTS (
+                         SELECT 1 FROM gai.drift_resolutions dr WHERE dr.config_version_id = cv.id
+                       )
+                     ORDER BY cv.collected_at DESC, cv.id DESC
+                     LIMIT 50
+                    """,
+                    ("config_versions", "drift_resolutions"),
+                ),
+                (
+                    "resolved_drift (QA T10)",
+                    """
+                    SELECT cv.id FROM gai.config_versions cv
+                     WHERE cv.drift = true
+                       AND cv.collected_at >= now() - make_interval(days => 30)
+                       AND EXISTS (
+                         SELECT 1 FROM gai.drift_resolutions dr WHERE dr.config_version_id = cv.id
+                       )
+                     ORDER BY cv.collected_at DESC, cv.id DESC
+                     LIMIT 50
+                    """,
+                    ("config_versions", "drift_resolutions"),
+                ),
+                (
+                    "unresolved_drift_count (QA T10)",
+                    """
+                    SELECT COUNT(*) FROM (
+                      SELECT cv.collected_at FROM gai.config_versions cv
+                       WHERE cv.drift = true
+                         AND NOT EXISTS (
+                           SELECT 1 FROM gai.drift_resolutions dr WHERE dr.config_version_id = cv.id
+                         )
+                       LIMIT 10001
+                    ) capped
+                    """,
+                    ("config_versions", "drift_resolutions"),
+                ),
+                (
                     "failures_24h",
                     """
                     SELECT bjd.id, bjd.status, bjd.finished_at

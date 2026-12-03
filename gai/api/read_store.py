@@ -40,6 +40,7 @@ from gai.configstore.diff import (
     list_config_sections,
 )
 from gai.configstore.store import resolve_stored_path
+from gai.device_selector import parse_selector
 from gai.fcr.intake import FcrIntake, FcrIntakeResult
 from gai.fcr.intake import accept_intake as db_accept_intake
 
@@ -3152,39 +3153,28 @@ class PostgresReadStore:
             all_items = self.list_devices(limit=10_000, include_managers=True)
             return [d for d in all_items if d.enabled and d.name.lower() in wanted]
         if device_ids:
-            out: list[DeviceSummary] = []
-            seen: set[int] = set()
-            for did in device_ids:
-                if did in seen:
-                    continue
-                seen.add(did)
-                d = self.get_device_by_id(did)
-                if d is not None and d.enabled:
-                    out.append(d)
-            return out
+            # One query instead of one per id (the grid can send 5,000 ids).
+            wanted_ids = set(device_ids)
+            return [
+                d
+                for d in self.list_devices(limit=10_000)
+                if d.target_type == "device" and d.enabled and d.id in wanted_ids
+            ]
         if selector:
-            site = str(selector["site"]).strip() if selector.get("site") else None
-            sites = [str(s).strip() for s in (selector.get("sites") or []) if str(s).strip()]
-            platform = str(selector["platform"]).strip() if selector.get("platform") else None
-            role = str(selector["role"]).strip() if selector.get("role") else None
-            sel_ids = [int(x) for x in (selector.get("device_ids") or []) if str(x).isdigit()]
-            candidates = self.list_devices(
-                site=site,
-                platform=platform,
-                role=role,
-                limit=10_000,
-                include_managers=True,
-            )
-            out = [d for d in candidates if d.enabled]
-            if sites:
-                wanted_sites = {s.lower() for s in sites}
-                out = [d for d in out if (d.site or "").lower() in wanted_sites]
-            if role:
-                out = [d for d in out if (d.role or "").lower() == role.lower()]
-            if sel_ids:
-                id_set = set(sel_ids)
-                out = [d for d in out if d.target_type == "device" and d.id in id_set]
-            return out
+            sel = parse_selector(selector)
+            candidates = self.list_devices(limit=10_000, include_managers=True)
+            return [
+                d
+                for d in candidates
+                if d.enabled
+                and sel.matches(
+                    name=d.name,
+                    platform=d.platform,
+                    role=d.role,
+                    site=d.site,
+                    backup_enabled=d.backup_enabled,
+                )
+            ]
         return []
 
     def get_latest_versions_for_targets(
@@ -4194,11 +4184,55 @@ class PostgresReadStore:
                   LEFT JOIN gai.devices d ON d.id = cv.device_id
                   LEFT JOIN gai.managers m ON m.id = cv.manager_id
                  WHERE cv.drift = true
+                   AND NOT EXISTS (
+                     SELECT 1 FROM gai.drift_resolutions dr WHERE dr.config_version_id = cv.id
+                   )
                  ORDER BY cv.collected_at DESC, cv.id DESC
                  LIMIT %s
                 """,
                 (safe_limit,),
             ).fetchall()
+
+            # Recently resolved drift is listed after the unresolved rows, with who resolved it and how.
+            drift_rows += conn.execute(
+                """
+                SELECT cv.id, cv.device_id, cv.manager_id,
+                       COALESCE(d.name, m.name, 'unknown'),
+                       COALESCE(d.platform, 'fmc'),
+                       COALESCE(d.site, m.site),
+                       cv.kind, cv.collected_at, cv.changed_lines,
+                       cv.previous_version_id
+                  FROM gai.config_versions cv
+                  LEFT JOIN gai.devices d ON d.id = cv.device_id
+                  LEFT JOIN gai.managers m ON m.id = cv.manager_id
+                 WHERE cv.drift = true
+                   AND cv.collected_at >= now() - make_interval(days => %s)
+                   AND EXISTS (
+                     SELECT 1 FROM gai.drift_resolutions dr WHERE dr.config_version_id = cv.id
+                   )
+                 ORDER BY cv.collected_at DESC, cv.id DESC
+                 LIMIT %s
+                """,
+                (safe_days, safe_limit),
+            ).fetchall()
+
+            # QA WP-20 T10: the counts cover every unresolved drift, not only the rows shown (capped).
+            drift_count_row = conn.execute(
+                """
+                SELECT COUNT(*) AS unresolved,
+                       COUNT(*) FILTER (WHERE collected_at < now() - interval '7 days') AS escalated
+                  FROM (
+                    SELECT cv.collected_at
+                      FROM gai.config_versions cv
+                     WHERE cv.drift = true
+                       AND NOT EXISTS (
+                         SELECT 1 FROM gai.drift_resolutions dr WHERE dr.config_version_id = cv.id
+                       )
+                     LIMIT %s
+                  ) capped
+                """,
+                (_COUNT_CAP + 1,),
+            ).fetchone()
 
             fail_rows = conn.execute(
                 """
@@ -4259,17 +4293,13 @@ class PostgresReadStore:
             for r in chg_rows
         ]
         drift_items: list[DriftReportItem] = []
-        unresolved_cnt = 0
-        escalated_cnt = 0
+        unresolved_cnt = min(int(drift_count_row[0]), _COUNT_CAP) if drift_count_row else 0
+        escalated_cnt = min(int(drift_count_row[1]), _COUNT_CAP) if drift_count_row else 0
         for r in drift_rows:
             vid = int(r[0])
             res = res_map.get(vid)
             unresolved = res is None
             age_days = max(0, (now - r[7].astimezone(datetime.UTC)).days)
-            if unresolved:
-                unresolved_cnt += 1
-                if age_days >= 7:
-                    escalated_cnt += 1
             drift_items.append(
                 DriftReportItem(
                     version_id=vid,
@@ -4354,7 +4384,8 @@ class PostgresReadStore:
                 conn.commit()
             except psycopg.errors.Error as exc:
                 conn.rollback()
-                msg = str(exc)
+                # Only the function's own message (no SQL context lines) goes back to the user.
+                msg = (exc.diag.message_primary if exc.diag else None) or "Drift resolution was refused"
                 if f"config_versions row {version_id} does not exist" in msg:
                     return None
                 raise ValueError(msg) from exc

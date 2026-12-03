@@ -15,7 +15,7 @@ from typing import Annotated, Any, Literal, Protocol
 import anyio.to_thread
 from fastapi import APIRouter, Body, Depends, HTTPException, Query, Request, status
 from fastapi.responses import Response, StreamingResponse
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from gai.api.audit import AuditRecord
 from gai.api.config import ApiSettings
@@ -49,6 +49,7 @@ from gai.configstore.allowlist import (
     check_show_command_allowed,
 )
 from gai.configstore.store import resolve_stored_path
+from gai.device_selector import parse_selector
 from gai.logging import get_logger, redact_text
 from gai.worker.models import SCRIPT_TASK_QUEUE, BackupJobInput, ReconcileSchedulesInput
 
@@ -187,7 +188,22 @@ class TemporalBackupRunner(BackupRunnerProtocol):
         asyncio.run(_reconcile())
 
 
-class BackupStartRequest(BaseModel):
+
+def _checked_selector(value: dict[str, Any] | None) -> dict[str, Any] | None:
+    """Reject unknown selector keys and wrong types (422), so a typo never widens a job."""
+    if value is not None:
+        parse_selector(value)
+    return value
+
+
+class _SelectorChecked(BaseModel):
+    @field_validator("selector", check_fields=False)
+    @classmethod
+    def _validate_selector(cls, value: dict[str, Any] | None) -> dict[str, Any] | None:
+        return _checked_selector(value)
+
+
+class BackupStartRequest(_SelectorChecked):
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
     kind: Literal["config", "show"]
@@ -225,7 +241,7 @@ class BackupDownloadRequest(BaseModel):
     version_ids: list[int] | None = None
 
 
-class BackupScheduleCreateRequest(BaseModel):
+class BackupScheduleCreateRequest(_SelectorChecked):
     model_config = ConfigDict(extra="forbid")
 
     name: str = Field(min_length=1, max_length=128)
@@ -238,7 +254,7 @@ class BackupScheduleCreateRequest(BaseModel):
     enabled: bool = True
 
 
-class BackupScheduleUpdateRequest(BaseModel):
+class BackupScheduleUpdateRequest(_SelectorChecked):
     model_config = ConfigDict(extra="forbid")
 
     kind: Literal["config", "show"] | None = None
@@ -288,7 +304,7 @@ class ShowCommandValidationResponse(BaseModel):
     results: list[ShowCommandValidationItem]
 
 
-class VersionsDownloadZipRequest(BaseModel):
+class VersionsDownloadZipRequest(_SelectorChecked):
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
 
     device_ids: list[int] | None = Field(default=None, max_length=5000)

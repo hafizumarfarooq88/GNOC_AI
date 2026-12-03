@@ -19,7 +19,7 @@ interface Vlan200
  no shutdown
 !
 ip access-list extended WEB_IN
- permit tcp 192.0.2.0 0.0.0.255 198.51.100.0 0.0.0.255 eq 443
+ permit tcp host 192.0.2.10 host 198.51.100.20 eq 443
  deny ip any any log
 !
 """
@@ -40,7 +40,7 @@ def test_extract_config_section_matches_exact_header_or_acl_name() -> None:
 
     acl_block = extract_config_section(IOS_CONFIG, "WEB_IN", platform="iosxe", kind="running")
     assert "ip access-list extended WEB_IN" in acl_block
-    assert "permit tcp 192.0.2.0" in acl_block
+    assert "permit tcp host 192.0.2.10" in acl_block
     assert "Vlan200" not in acl_block
 
     missing = extract_config_section(IOS_CONFIG, "interface Loopback99", platform="iosxe", kind="running")
