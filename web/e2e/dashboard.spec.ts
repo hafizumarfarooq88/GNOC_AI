@@ -81,12 +81,12 @@ test("home dashboard shows KPI tiles, recent activity, my FCRs, filtered links, 
   await expect(page).toHaveURL(/\/changes\?open=true/);
   await expect(page.getByRole("heading", { name: "Firewall Change Requests" })).toBeVisible();
 
-  // Back home, click Next NetBox sync -> /firewalls
+  // Back home, click Next NetBox sync -> /devices
   await page.getByRole("button", { name: /^Home$/i }).click();
   await expect(page.getByTestId("tile-next-sync")).toBeVisible();
   await page.getByRole("link", { name: /Next NetBox sync/i }).click();
-  await expect(page).toHaveURL(/\/firewalls/);
-  await expect(page.getByRole("heading", { name: "Firewalls" })).toBeVisible();
+  await expect(page).toHaveURL(/\/devices/);
+  await expect(page.getByRole("heading", { name: "Devices" })).toBeVisible();
 
   expect(consoleIssues).toEqual([]);
 });

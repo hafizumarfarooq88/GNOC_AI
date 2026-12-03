@@ -572,7 +572,7 @@ async def prepare_backup_job_with_runtime(
     def _prepare_sync() -> BackupJobPrepared:
         targets = resolve_targets(
             store=runtime.store,
-            selector={k: str(v) for k, v in (params.selector or {}).items()} if params.selector else None,
+            selector=dict(params.selector) if params.selector else None,
             device_names=params.device_names,
             device_ids=params.device_ids,
             all_targets=bool(

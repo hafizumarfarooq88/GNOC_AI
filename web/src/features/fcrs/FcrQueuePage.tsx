@@ -382,7 +382,7 @@ export function FcrQueuePage({
             const devId = deviceIdByName.get(devName);
             if (devId != null) {
               const link = document.createElement("a");
-              link.href = `/firewalls/${devId}`;
+              link.href = `/devices/${devId}`;
               link.className = "font-medium text-primary underline underline-offset-2 dark:text-sky-300";
               link.textContent = devName;
               link.addEventListener("click", (ev) => {

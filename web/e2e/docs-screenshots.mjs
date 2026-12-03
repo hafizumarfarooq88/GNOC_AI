@@ -134,9 +134,14 @@ async function main() {
     await page.waitForTimeout(250);
     await saveScreenshot(page, path.join(OUT_DIR, "07-live-run-console.png"));
 
-    // 8. Firewall page: header, Last NetBox Sync, Interfaces & DMZs
+    // 8. Device page (firewall): header, Last NetBox Sync, Interfaces & DMZs
     await page.getByRole("button", { name: /^Devices$/i }).click();
-    await page.getByRole("menuitem", { name: /^Firewalls/i }).click();
+    await page.getByRole("menuitem", { name: /^All devices$/i }).click();
+    await page.getByRole("heading", { name: "Devices" }).waitFor({ state: "visible" });
+    await page.getByText("sw-core-01.example.com").first().waitFor({ state: "visible" });
+    await page.waitForTimeout(300);
+    await saveScreenshot(page, path.join(OUT_DIR, "10-devices-grid.png"));
+
     await page.getByRole("link", { name: "host-443.example.com" }).first().click();
     await page.getByRole("heading", { name: "host-443.example.com" }).waitFor({ state: "visible" });
     await page.getByText("Server segment (DMZ)").first().waitFor({ state: "visible" });
@@ -155,6 +160,56 @@ async function main() {
     });
     await page.waitForTimeout(300);
     await saveScreenshot(page, path.join(OUT_DIR, "09-time-machine.png"));
+
+    // 11. Switch device config versions timeline + compare
+    await page.getByRole("button", { name: /Back to Devices/i }).click();
+    await page.getByRole("link", { name: "sw-core-01.example.com" }).first().click();
+    await page.getByRole("heading", { name: "sw-core-01.example.com" }).waitFor({ state: "visible" });
+    await page.locator(".monaco-diff-editor .view-lines").first().waitFor({ state: "visible" });
+    await page.evaluate(() => {
+      window.scrollTo(0, 420);
+    });
+    await page.waitForTimeout(300);
+    await saveScreenshot(page, path.join(OUT_DIR, "11-device-versions-compare.png"));
+
+    // 12. Cross-device compare
+    await page.getByRole("button", { name: /^Devices$/i }).click();
+    await page.getByRole("menuitem", { name: /^Compare$/i }).click();
+    await page.getByLabel(/Section filter/i).fill("interface Vlan200");
+    await page.locator(".monaco-diff-editor .view-lines").first().waitFor({ state: "visible" });
+    await page.waitForTimeout(300);
+    await saveScreenshot(page, path.join(OUT_DIR, "12-compare-devices.png"));
+
+    // 13. Schedules
+    await page.getByRole("link", { name: /^Schedules$/i }).click();
+    await page.getByText("nightly-dc1-switches").waitFor({ state: "visible" });
+    await page.waitForTimeout(200);
+    await saveScreenshot(page, path.join(OUT_DIR, "13-backup-schedules.png"));
+
+    // 14. Command sets (sign in as senior so New command set & live validation are shown)
+    await page.getByRole("button", { name: /alice\.engineer/i }).click();
+    await page.getByRole("menuitem", { name: /Sign out/i }).click();
+    mockServer.setUser({
+      username: "sam.senior",
+      subject: "u-sen",
+      email: "sam@example.com",
+      roles: ["gai-senior"],
+    });
+    await page.getByRole("button", { name: /sign in with keycloak/i }).click();
+    await page.getByRole("button", { name: /^Devices$/i }).click();
+    await page.getByRole("menuitem", { name: /^Command sets$/i }).click();
+    await page.getByRole("button", { name: /New command set/i }).click();
+    await page.getByLabel(/Command set name/i).fill("bgp-checks");
+    await page.getByLabel(/Commands \(one per line\)/i).fill("show version\nconfigure terminal");
+    await page.getByText(/Only read-only show commands are allowed/i).waitFor({ state: "visible" });
+    await page.waitForTimeout(200);
+    await saveScreenshot(page, path.join(OUT_DIR, "14-command-sets.png"));
+
+    // 15. Reports & drift
+    await page.getByRole("link", { name: /Reports & Drift/i }).click();
+    await page.getByRole("button", { name: /Resolve drift/i }).first().waitFor({ state: "visible" });
+    await page.waitForTimeout(200);
+    await saveScreenshot(page, path.join(OUT_DIR, "15-reports-and-drift.png"));
 
     await context.close();
   } finally {

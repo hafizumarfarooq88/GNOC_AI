@@ -25,6 +25,7 @@ from temporalio.client import (
 )
 
 from gai.config import get_settings
+from gai.device_selector import selector_sites
 from gai.logging import get_logger, redact_text
 from gai.netbox_readonly import NetBoxError, ReadOnlyNetBoxClient
 from gai.secrets import SecretError
@@ -303,11 +304,10 @@ def expand_schedule_targets(
             )
         ]
 
-    explicit_site = row.selector.get("site")
-    if isinstance(explicit_site, str) and explicit_site.strip():
-        resolved_tz = resolve_site_timezones(
-            [explicit_site.strip()], site_tz_map, default_tz=default_tz
-        )[explicit_site.strip()]
+    chosen_sites = selector_sites(row.selector)
+    if len(chosen_sites) == 1:
+        only_site = chosen_sites[0]
+        resolved_tz = resolve_site_timezones([only_site], site_tz_map, default_tz=default_tz)[only_site]
         return [
             ExpandedScheduleSpec(
                 schedule_id=base_id,
@@ -324,8 +324,15 @@ def expand_schedule_targets(
         ]
 
     by_tz: dict[str, list[str]] = defaultdict(list)
-    for site_name, site_tz in sorted(site_tz_map.items()):
-        by_tz[site_tz].append(site_name)
+    if chosen_sites:
+        # QA WP-20 T10: split only the sites the user chose; never widen to every site in a zone.
+        for site_name, site_tz in sorted(
+            resolve_site_timezones(chosen_sites, site_tz_map, default_tz=default_tz).items()
+        ):
+            by_tz[site_tz].append(site_name)
+    else:
+        for site_name, site_tz in sorted(site_tz_map.items()):
+            by_tz[site_tz].append(site_name)
 
     if len(by_tz) <= 1:
         only_tz = next(iter(by_tz), default_tz)
@@ -355,7 +362,10 @@ def expand_schedule_targets(
                 enabled=row.enabled,
                 tz=tz_name,
                 rrule=row.rrule,
-                selector={**row.selector, "sites": sites},
+                selector={
+                    **{k: v for k, v in row.selector.items() if k not in ("site", "sites")},
+                    "sites": sites,
+                },
                 kind=row.kind,
                 command_set_id=row.command_set_id,
                 command_set_name=row.command_set_name,

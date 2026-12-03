@@ -30,6 +30,7 @@ from gai.configstore import (
     store_fmc_policy_export,
     write_gzip_atomic,
 )
+from gai.device_selector import parse_selector
 from gai.drivers.base import (
     ChannelTransport,
     ConfigArtifact,
@@ -114,7 +115,7 @@ class BackupJobStoreProtocol(Protocol):
     def list_targets(
         self,
         *,
-        selector: Mapping[str, str] | None = None,
+        selector: Mapping[str, Any] | None = None,
         device_names: Sequence[str] | None = None,
         device_ids: Sequence[int] | None = None,
         all_targets: bool = False,
@@ -251,25 +252,16 @@ class PostgresBackupJobStore:
     def list_targets(
         self,
         *,
-        selector: Mapping[str, str] | None = None,
+        selector: Mapping[str, Any] | None = None,
         device_names: Sequence[str] | None = None,
         device_ids: Sequence[int] | None = None,
         all_targets: bool = False,
         replay_root: Path | None = None,
         inventory_path: str | None = None,
     ) -> list[BackupTarget]:
-        sel = dict(selector or {})
-        site = sel.get("site")
-        sites_list = sel.get("sites")
-        plat = normalise_platform_name(sel["platform"]) if sel.get("platform") else None
-        role = sel.get("role")
+        sel = parse_selector(selector)
         names = [n.strip() for n in (device_names or ()) if n.strip()] or None
         id_set = set(device_ids or ())
-        allowed_sites = (
-            {str(s).strip().lower() for s in sites_list if str(s).strip()}
-            if isinstance(sites_list, (list, tuple, set))
-            else None
-        )
 
         with self._connect() as conn:
             rows = conn.execute(
@@ -277,7 +269,7 @@ class PostgresBackupJobStore:
                 "       port, cred_ref, enable_ref, enabled, backup_enabled, "
                 "       not_configured_reason, manager_id "
                 "  FROM gai.worker_list_backup_target_details(%s, %s, %s, %s)",
-                (site, plat, role, names),
+                (None, None, None, names),
             ).fetchall()
 
         targets: list[BackupTarget] = []
@@ -286,7 +278,13 @@ class PostgresBackupJobStore:
             t_id = int(r[1])
             enabled = bool(r[10])
             row_site = str(r[5]) if r[5] is not None else None
-            if allowed_sites is not None and (row_site or "").strip().lower() not in allowed_sites:
+            if not sel.is_empty and not sel.matches(
+                name=str(r[2]),
+                platform=str(r[3]),
+                role=str(r[4]) if r[4] is not None else None,
+                site=row_site,
+                backup_enabled=bool(r[11]),
+            ):
                 continue
             if id_set and (t_type != "device" or t_id not in id_set):
                 continue
@@ -608,14 +606,14 @@ class MemoryBackupJobStore:
     def list_targets(
         self,
         *,
-        selector: Mapping[str, str] | None = None,
+        selector: Mapping[str, Any] | None = None,
         device_names: Sequence[str] | None = None,
         device_ids: Sequence[int] | None = None,
         all_targets: bool = False,
         replay_root: Path | None = None,
         inventory_path: str | None = None,
     ) -> list[BackupTarget]:
-        sel = dict(selector or {})
+        sel = parse_selector(selector)
         names = {n.strip().lower() for n in (device_names or ()) if n.strip()}
         id_set = set(device_ids or ())
         out: list[BackupTarget] = []
@@ -626,17 +624,9 @@ class MemoryBackupJobStore:
                 continue
             if not names and not id_set and not t.enabled:
                 continue
-            if sel.get("site") and (t.site or "").lower() != str(sel["site"]).lower():
-                continue
-            if isinstance(sel.get("sites"), (list, tuple, set)):
-                allowed = {str(s).strip().lower() for s in sel["sites"] if str(s).strip()}
-                if allowed and (t.site or "").strip().lower() not in allowed:
-                    continue
-            if sel.get("platform") and normalise_platform_name(t.platform) != normalise_platform_name(
-                sel["platform"]
+            if not sel.is_empty and not sel.matches(
+                name=t.name, platform=t.platform, role=t.role, site=t.site, backup_enabled=t.backup_enabled
             ):
-                continue
-            if sel.get("role") and (t.role or "").lower() != sel["role"].lower():
                 continue
             rdir = _replay_dir_for_target(
                 t.name, replay_root, str(t.replay_dir) if t.replay_dir else None
@@ -899,7 +889,7 @@ class MemoryBackupJobStore:
 
 def _targets_from_toml(
     *,
-    selector: Mapping[str, str] | None,
+    selector: Mapping[str, Any] | None,
     device_names: Sequence[str] | None,
     all_targets: bool,
     replay_root: Path | None,
@@ -908,7 +898,7 @@ def _targets_from_toml(
     inv = load_optional(inventory_path)
     if inv is None:
         return []
-    sel = dict(selector or {})
+    sel = parse_selector(selector)
     names = {n.strip().lower() for n in (device_names or ()) if n.strip()}
     out: list[BackupTarget] = []
     for idx, td in enumerate(inv.devices, 1):
@@ -917,11 +907,9 @@ def _targets_from_toml(
         role = (td.role or "other").lower()
         if names and name.lower() not in names and td.host.lower() not in names:
             continue
-        if sel.get("site") and td.site.lower() != sel["site"].lower():
-            continue
-        if sel.get("platform") and plat != normalise_platform_name(sel["platform"]):
-            continue
-        if sel.get("role") and role != sel["role"].lower():
+        if not sel.is_empty and not sel.matches(
+            name=name, platform=plat, role=role, site=td.site, backup_enabled=td.backup
+        ):
             continue
         rdir = _replay_dir_for_target(name, replay_root, td.replay)
         out.append(
@@ -947,7 +935,7 @@ def _targets_from_toml(
 def resolve_targets(
     *,
     store: BackupJobStoreProtocol | None = None,
-    selector: Mapping[str, str] | None = None,
+    selector: Mapping[str, Any] | None = None,
     device_names: Sequence[str] | None = None,
     device_ids: Sequence[int] | None = None,
     all_targets: bool = False,

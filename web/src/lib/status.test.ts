@@ -88,6 +88,18 @@ describe("status badge mapping (design-system §9.1)", () => {
       "Final approval",
       "Agent-proposed correction",
       "Engineer-authored",
+      "stored",
+      "unchanged",
+      "skipped_busy",
+      "unsupported",
+      "paused",
+      "partial",
+      "linked_fcr",
+      "expected",
+      "reverted",
+      "drift",
+      "unresolved",
+      "not_configured",
     ];
     for (const status of requiredStatuses) {
       expect(STATUS_BADGE_MAP[status.toLowerCase()]).toBeDefined();

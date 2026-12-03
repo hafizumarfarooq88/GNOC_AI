@@ -134,6 +134,19 @@ export const STATUS_BADGE_MAP: Readonly<Record<string, StatusEntry>> = {
   "agent-proposed correction": entry("Agent-proposed correction", "agent", Sparkles),
   "agent explanation": entry("Agent explanation", "agent", Sparkles),
   "engineer-authored": entry("Engineer-authored", "agent", User),
+
+  // Device backups, schedules, and drift resolution (WP-20)
+  stored: entry("Stored", "healthy", CheckCircle2),
+  active: entry("Active", "healthy", CheckCircle2),
+  reverted: entry("Reverted", "healthy", CheckCircle2),
+  unchanged: entry("Unchanged", "neutral", MinusCircle),
+  skipped_busy: entry("Skipped (busy)", "warning", AlertTriangle),
+  unsupported: entry("Unsupported", "neutral", MinusCircle),
+  paused: entry("Paused", "warning", AlertTriangle),
+  drift: entry("Drift", "warning", AlertTriangle),
+  unresolved: entry("Unresolved drift", "critical", XCircle),
+  linked_fcr: entry("Linked to FCR", "info", Info),
+  expected: entry("Expected change", "info", Info),
 };
 
 export const STATUS_BADGE_LOOKUP = new Map<string, StatusEntry>(

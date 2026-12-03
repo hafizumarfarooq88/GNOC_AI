@@ -1,16 +1,20 @@
 import { Suspense, lazy, useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   AlertCircle,
   ArrowLeft,
   ArrowLeftRight,
   Clock,
   FolderGit2,
+  GitCompare,
   History,
+  Lock,
   Network,
+  Play,
   RefreshCw,
   Search,
   Shield,
+  Terminal,
 } from "lucide-react";
 import { useAuth } from "@/auth/AuthProvider";
 import { hasPermission } from "@/auth/rbac";
@@ -19,13 +23,24 @@ import { ErrorState, LoadingState } from "@/components/StateViews";
 import { StatusBadge } from "@/components/StatusBadge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { FlowCheckDialog } from "@/features/actions/FlowCheckDialog";
 import { syncDeviceNow } from "@/features/actions/api";
+import { fetchCommandSets, startBackupJob } from "@/features/backups/api";
+import { BackupJobPanel } from "@/features/backups/BackupJobPanel";
 import { fetchFcrList } from "@/features/fcrs/api";
 import { formatFcrStatusLabel } from "@/features/fcrs/verdicts";
 import { fetchDeviceDetail, fetchSnapshotDiff } from "./api";
+import { DeviceShowOutputsPanel, DeviceVersionsPanel } from "./DeviceBackupPanels";
 import {
   buildNetBoxSegments,
   formatDiffLineSummary,
@@ -38,23 +53,37 @@ const LazyMonacoDiffViewer = lazy(() =>
 
 export interface FirewallDetailPageProps {
   deviceId: number;
+  targetType?: "device" | "manager";
   onBack: () => void;
   onSelectFcr: (fcrId: number) => void;
   onSelectRun?: (runId: string) => void;
+  onCompareDevice?: (deviceName: string) => void;
 }
 
 export function FirewallDetailPage({
   deviceId,
+  targetType = "device",
   onBack,
   onSelectFcr,
   onSelectRun,
+  onCompareDevice,
 }: FirewallDetailPageProps) {
   const { apiClient, me } = useAuth();
-  const canSync = hasPermission(me?.permissions ?? [], "netbox.sync");
-  const canFlowCheck = hasPermission(me?.permissions ?? [], "flow.check");
-  const canRead =
-    hasPermission(me?.permissions ?? [], "device.read") &&
-    hasPermission(me?.permissions ?? [], "fcr.read");
+  const queryClient = useQueryClient();
+  const perms = me?.permissions ?? [];
+  const canSync = hasPermission(perms, "netbox.sync");
+  const canFlowCheck = hasPermission(perms, "flow.check");
+  const canRead = hasPermission(perms, "device.read");
+  const canReadFcr = hasPermission(perms, "fcr.read");
+  const canReviewFcr = hasPermission(perms, "fcr.review");
+  const canBackup = hasPermission(perms, "device.backup");
+  const canShow = hasPermission(perms, "device.show");
+
+  const [backupSubTab, setBackupSubTab] = useState<"versions" | "show">("versions");
+  const [activeJobRef, setActiveJobRef] = useState<string | null>(null);
+  const [showCmdDialog, setShowCmdDialog] = useState(false);
+  const [selectedCmdSetId, setSelectedCmdSetId] = useState("");
+  const [backupBusy, setBackupBusy] = useState(false);
 
   const [pickMode, setPickMode] = useState<"snapshots" | "dates">("snapshots");
   const [fromSnapshotId, setFromSnapshotId] = useState<number | null>(null);
@@ -66,18 +95,27 @@ export function FirewallDetailPage({
   const [showFlowCheck, setShowFlowCheck] = useState(false);
 
   const detailQuery = useQuery({
-    queryKey: ["devices", "detail", deviceId],
+    queryKey: ["devices", "detail", targetType, deviceId],
     enabled: Boolean(apiClient) && canRead && deviceId > 0,
     queryFn: async () => {
       if (!apiClient) throw new Error("API client is not ready");
-      return fetchDeviceDetail(apiClient, deviceId);
+      return fetchDeviceDetail(apiClient, deviceId, targetType);
+    },
+  });
+
+  const commandSetsQuery = useQuery({
+    queryKey: ["backups", "command-sets"],
+    enabled: Boolean(apiClient) && canRead && canShow,
+    queryFn: async () => {
+      if (!apiClient) return [];
+      return fetchCommandSets(apiClient);
     },
   });
 
   const deviceName = detailQuery.data?.device.name ?? "";
   const recentFcrsQuery = useQuery({
     queryKey: ["fcrs", "by-device", deviceName],
-    enabled: Boolean(apiClient) && canRead && deviceName.length > 0,
+    enabled: Boolean(apiClient) && canRead && canReadFcr && deviceName.length > 0 && targetType === "device",
     queryFn: async () => {
       if (!apiClient) throw new Error("API client is not ready");
       return fetchFcrList(apiClient, {
@@ -181,7 +219,7 @@ export function FirewallDetailPage({
       <PageContainer>
         <ErrorState
           title="Permission denied"
-          description="Your role requires device.read and fcr.read permissions to view firewall details."
+          description="Your role requires device.read permission to view device details."
         />
       </PageContainer>
     );
@@ -190,7 +228,7 @@ export function FirewallDetailPage({
   if (detailQuery.isLoading) {
     return (
       <PageContainer>
-        <LoadingState label="Loading firewall details..." />
+        <LoadingState label="Loading device details..." />
       </PageContainer>
     );
   }
@@ -199,9 +237,9 @@ export function FirewallDetailPage({
     return (
       <PageContainer>
         <ErrorState
-          title={`Unable to load firewall ${deviceId}`}
+          title={`Unable to load device ${deviceId}`}
           description={
-            detailQuery.error instanceof Error ? detailQuery.error.message : "Firewall not found"
+            detailQuery.error instanceof Error ? detailQuery.error.message : "Device not found"
           }
           onRetry={() => void detailQuery.refetch()}
         />
@@ -211,26 +249,116 @@ export function FirewallDetailPage({
 
   const { device, last_netbox_sync: lastSync } = detailQuery.data;
   const netbox = detailQuery.data.netbox ?? { available: false, interfaces: [], prefixes: [], error: null };
+  const cmdSets = commandSetsQuery.data ?? [];
+  const isFirewallOrSnapshots =
+    device.platform.toLowerCase() === "asa" ||
+    device.platform.toLowerCase() === "ftd" ||
+    snapshots.length > 0;
+
+  async function handleBackUpNow() {
+    if (!apiClient) return;
+    setBackupBusy(true);
+    setActionError(null);
+    try {
+      const started = await startBackupJob(apiClient, {
+        kind: "config",
+        backup_kind: "running",
+        ...(targetType === "manager"
+          ? { device_names: [device.name] }
+          : { device_ids: [device.id] }),
+      });
+      setActiveJobRef(started.workflow_id);
+      void queryClient.invalidateQueries({ queryKey: ["devices", "versions", targetType, deviceId] });
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Failed to start backup");
+    } finally {
+      setBackupBusy(false);
+    }
+  }
+
+  async function handleRunShowNow() {
+    if (!apiClient || !selectedCmdSetId) return;
+    setBackupBusy(true);
+    setActionError(null);
+    try {
+      const started = await startBackupJob(apiClient, {
+        kind: "show",
+        command_set_id: Number(selectedCmdSetId),
+        ...(targetType === "manager"
+          ? { device_names: [device.name] }
+          : { device_ids: [device.id] }),
+      });
+      setShowCmdDialog(false);
+      setActiveJobRef(started.workflow_id);
+      void queryClient.invalidateQueries({ queryKey: ["devices", "show-outputs", deviceId] });
+    } catch (err) {
+      setActionError(err instanceof Error ? err.message : "Failed to start show commands");
+    } finally {
+      setBackupBusy(false);
+    }
+  }
 
   return (
     <PageContainer>
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Button type="button" variant="outline" size="sm" onClick={onBack}>
           <ArrowLeft className="mr-1.5 h-4 w-4" aria-hidden="true" />
-          Back to Firewalls
+          Back to Devices
         </Button>
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          onClick={() => void detailQuery.refetch()}
-        >
-          <RefreshCw className="mr-1.5 h-4 w-4" aria-hidden="true" />
-          Refresh
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          {canBackup ? (
+            <Button
+              type="button"
+              size="sm"
+              disabled={backupBusy || device.backup_enabled === false}
+              onClick={() => void handleBackUpNow()}
+            >
+              <Play className="mr-1.5 h-4 w-4" aria-hidden="true" />
+              Back up now
+            </Button>
+          ) : null}
+          {canShow && targetType === "device" ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              disabled={backupBusy || cmdSets.length === 0 || device.backup_enabled === false}
+              onClick={() => {
+                const match =
+                  cmdSets.find((c) => c.platform.toLowerCase() === device.platform.toLowerCase()) ??
+                  cmdSets[0];
+                setSelectedCmdSetId(match ? String(match.id) : "");
+                setShowCmdDialog(true);
+              }}
+            >
+              <Terminal className="mr-1.5 h-4 w-4" aria-hidden="true" />
+              Run commands
+            </Button>
+          ) : null}
+          {onCompareDevice ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => onCompareDevice(device.name)}
+            >
+              <GitCompare className="mr-1.5 h-4 w-4" aria-hidden="true" />
+              Compare device
+            </Button>
+          ) : null}
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => void detailQuery.refetch()}
+          >
+            <RefreshCw className="mr-1.5 h-4 w-4" aria-hidden="true" />
+            Refresh
+          </Button>
+        </div>
       </div>
 
-      {/* Firewall Header */}
+      {/* Device Header */}
       <Card>
         <CardHeader>
           <div className="flex flex-wrap items-start justify-between gap-3">
@@ -244,13 +372,19 @@ export function FirewallDetailPage({
                 <StatusBadge status={device.enabled ? "enabled" : "disabled"} />
               </div>
               <CardDescription>
-                {device.role ? `Role: ${device.role}` : "Managed firewall"}
+                {device.role ? `Role: ${device.role}` : "Managed network device"}
                 {device.mgmt_host ? ` · Management IP: ${device.mgmt_host}` : ""}
               </CardDescription>
             </div>
           </div>
         </CardHeader>
         <CardContent>
+          {!canBackup && !canShow ? (
+            <div className="mb-3 flex items-center gap-2 rounded-md border bg-muted/40 px-3 py-2 text-xs text-foreground">
+              <Lock className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>Running on-demand backups or show commands requires device.backup / device.show permission.</span>
+            </div>
+          ) : null}
           <dl className="grid grid-cols-1 gap-3 text-sm sm:grid-cols-2 lg:grid-cols-6">
             <div>
               <dt className="text-xs font-medium text-muted-foreground">Platform</dt>
@@ -542,7 +676,11 @@ export function FirewallDetailPage({
           </div>
         </CardHeader>
         <CardContent className="space-y-4">
-          {snapshots.length === 0 ? (
+          {snapshots.length === 0 && !isFirewallOrSnapshots ? (
+            <p className="text-sm text-muted-foreground">
+              Configuration Time Machine is used for firewall snapshots (ASA/FTD). Use Config Versions above for ongoing backup history.
+            </p>
+          ) : snapshots.length === 0 ? (
             <p className="text-sm text-muted-foreground">
               No configuration snapshots recorded for this firewall yet.
             </p>
@@ -718,6 +856,88 @@ export function FirewallDetailPage({
           )}
         </CardContent>
       </Card>
+
+      {activeJobRef ? (
+        <BackupJobPanel jobRef={activeJobRef} onClose={() => setActiveJobRef(null)} />
+      ) : null}
+
+      {/* Config Versions & Show Outputs */}
+      <div className="space-y-4">
+        <div role="tablist" aria-label="Device backup artifacts" className="flex flex-wrap gap-2">
+          <Button
+            type="button"
+            role="tab"
+            aria-selected={backupSubTab === "versions"}
+            size="sm"
+            variant={backupSubTab === "versions" ? "default" : "outline"}
+            onClick={() => setBackupSubTab("versions")}
+          >
+            Config versions
+          </Button>
+          {targetType === "device" ? (
+            <Button
+              type="button"
+              role="tab"
+              aria-selected={backupSubTab === "show"}
+              size="sm"
+              variant={backupSubTab === "show" ? "default" : "outline"}
+              onClick={() => setBackupSubTab("show")}
+            >
+              Show outputs
+            </Button>
+          ) : null}
+        </div>
+
+        {backupSubTab === "versions" ? (
+          <DeviceVersionsPanel
+            deviceId={deviceId}
+            deviceName={device.name}
+            targetType={targetType}
+            onSelectFcr={onSelectFcr}
+            canReviewFcr={canReviewFcr}
+          />
+        ) : (
+          <DeviceShowOutputsPanel deviceId={deviceId} deviceName={device.name} />
+        )}
+      </div>
+
+      <Dialog open={showCmdDialog} onOpenChange={setShowCmdDialog}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Run show commands on {device.name}</DialogTitle>
+            <DialogDescription>Choose a read-only command set to collect from this device.</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-2 py-2">
+            <Label htmlFor="detail-cmd-set">Command set</Label>
+            <select
+              id="detail-cmd-set"
+              className="flex h-9 w-full rounded-md border border-input bg-background px-3 text-sm"
+              value={selectedCmdSetId}
+              onChange={(e) => setSelectedCmdSetId(e.target.value)}
+            >
+              {cmdSets.map((cs) => (
+                <option key={cs.id} value={String(cs.id)}>
+                  {cs.name} [{cs.platform.toUpperCase()}]
+                </option>
+              ))}
+            </select>
+          </div>
+          <DialogFooter>
+            <Button type="button" variant="outline" onClick={() => setShowCmdDialog(false)}>
+              Cancel
+            </Button>
+            <Button
+              type="button"
+              disabled={!selectedCmdSetId || backupBusy}
+              onClick={() => void handleRunShowNow()}
+            >
+              Start show run
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </PageContainer>
   );
 }
+
+export const DeviceDetailPage = FirewallDetailPage;

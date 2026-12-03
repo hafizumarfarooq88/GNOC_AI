@@ -328,7 +328,7 @@ describe("FcrQueuePage", () => {
     expect(await screen.findByText("Live run in progress")).toBeInTheDocument();
     expect(
       (await screen.findAllByRole("link", { name: "host-443.example.com" }))[0],
-    ).toHaveAttribute("href", "/firewalls/1");
+    ).toHaveAttribute("href", "/devices/1");
 
     // Filtered cap response -> "10,000+"
     fireEvent.change(screen.getByLabelText(/Filter by status/i), {

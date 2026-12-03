@@ -9,7 +9,7 @@ words, with no prior Linux or Docker knowledge needed.
 | **Who does not sign in** | **Requesters do not sign in during Release 1.** Business approval happens by email first, and an engineer uploads the approved Word FCR and approval emails (or drops the Word FCR in the inbox folder). |
 | **Changes firewalls** | **No. No portal action changes a firewall in Release 1.** Every action in the portal is read-only on firewalls: it reads configurations, checks flows against them, updates NetBox, and prepares CLI commands that an engineer reviews and applies outside the portal. |
 | **Before you start** | Your portal admin has created your account (`sudo gaictl user-add ...`) and sent you your username and one-time password, and your browser trusts GAI's HTTPS certificate (see [01 – Deploy GAI on a new VM](01-deploy-gai-on-a-new-vm.md)). |
-| **Last updated** | 2026-12-01 |
+| **Last updated** | 2026-12-03 |
 
 ---
 
@@ -73,7 +73,7 @@ server reuses them briefly so the page stays fast with many users). **My FCRs** 
 | **Already allowed** | Percentage of analysed FCRs over the last 30 days whose traffic was already allowed (`numerator of denominator` analysed FCRs). Shows `—` when `0 of 0`. | The FCR queue filtered to `No change` (`no_change_needed`) over the last 30 days. |
 | **Median time to plan** | Median elapsed time from FCR intake to the first generated firewall plan over the last 30 days. Shows `—` until at least one FCR has a plan. | The FCR queue filtered to the last 30 days. |
 | **Runs failed (24 h)** | Number of execution runs (`fcr_inbox`, `fcr_device`, `netbox_sync`, or `script`) that ended with status `failed` in the last 24 hours, with a status badge (`OK` when `0`, `Failed` when `> 0`). | The Runs list filtered to failed runs (`/runs?status=failed`). |
-| **Next NetBox sync** | Expected time of the next scheduled 30-minute NetBox sync (`Running now` while active, or `Not yet` before the first timer sync completes), plus when the last scheduled sync finished. | The **Firewalls** list (`/firewalls`). |
+| **Next NetBox sync** | Expected time of the next scheduled 30-minute NetBox sync (`Running now` while active, or `Not yet` before the first timer sync completes), plus when the last scheduled sync finished. | The **Devices** inventory (`/devices`). |
 
 ### Activity panels
 
@@ -293,44 +293,46 @@ When you want to test one traffic flow against a firewall without creating an FC
 
 ---
 
-## 9. Sync a firewall now
+## 9. Sync a device with NetBox now
 
-Normally the scheduled `gai-netbox-sync` timer updates NetBox from every firewall every 30 minutes.
-To sync one firewall immediately after a change or when onboarding a device:
+Normally the scheduled `gai-netbox-sync` timer updates NetBox from managed devices every 30 minutes.
+To sync one device immediately after a change or when onboarding it:
 
-1. Open **Devices → Firewalls** and click the firewall (`/firewalls/<id>`).
+1. Open **Devices → All devices** (`/devices`) and click the device name (`/devices/<id>`).
 2. Under **Last NetBox Sync**, click **Sync now** (available to `Engineer`, `Senior`, `Principal`,
    and `HOD`).
 3. GAI triggers `netbox-devices-sync.py --device <name>` read-only through the worker, acquires the
    per-device lock, collects interfaces, routes, and configuration, updates NetBox IPAM, and opens
    the **Live Run Console**.
 
-- **If you see `Device '<name>' is busy (held by <user>, run <id>)`:** Another sync, analysis, or
-  flow check is already using that firewall. Click the run link or wait for it to complete, then
-  retry.
+- **If you see `Device '<name>' is busy (held by <user>, run <id>)`:** Another sync, backup, or
+  flow check is already using that device. Click the run link or wait for it to complete, then retry.
 
 ---
 
-## 10. The firewall page and Configuration Time Machine
+## 10. Device detail page and Configuration Time Machine
 
-Open **Devices → Firewalls** (`/firewalls`) to search and filter all managed firewalls by name, IP,
-platform (`ASA` or `FTD`), or site, then click any firewall name to open `/firewalls/<id>`.
+Open **Devices → All devices** (`/devices`) — old `/firewalls` and `/firewalls/<id>` bookmarks
+redirect cleanly — and click any firewall (`ASA`, `FTD`), switch (`NX-OS`, `IOS`, `IOS-XE`,
+`ONYX`, `Cumulus`), router, or `FMC` manager to inspect its detail page (`/devices/<id>` or
+`/devices/manager/<id>`).
 
-![Firewall page showing header, Last NetBox Sync, Sync now, Check one flow, and Interfaces & DMZs](img/09/08-firewall-page.png)
+![Device page showing header, Last NetBox Sync, Sync now, Check one flow, and Interfaces & DMZs](img/09/08-firewall-page.png)
 
-### Firewall details, NetBox DMZs, and recent FCRs
+### Device details, NetBox DMZs, and recent FCRs
 
-- **Header:** Shows device name, platform, enabled badge, role, management IP, site, manager (or
-  `Standalone / Direct`), HA mode, and **Last Collected (UTC)**.
+- **Header:** Shows device name, platform badge, enabled badge, role, management IP, site, manager
+  (or `Standalone / Direct`), HA mode, **Last Collected (UTC)**, and quick **Back up now** /
+  **Run commands** / **Compare device** buttons for authorised roles.
 - **Last NetBox Sync:** Shows the status, timestamp, and summary of the most recent NetBox sync,
   with **Open sync run log**, **Sync now**, and **Check one flow**.
 - **Interfaces & DMZs (NetBox):** Shows each interface `Name`, `Prefix`, `Class & Evidence` written
   by `netbox-ipam-sync.py` (for example `Server segment (DMZ)` with `strong: 4 host(s) in ARP`, or
   `not classified` when no classification comment is present), and `VLAN`. If NetBox is down, a
   clear **NetBox is unreachable** notice appears while the rest of the page stays usable.
-- **Recent FCRs:** Lists recent FCRs involving this firewall, each linking to `/changes/<id>`.
+- **Recent FCRs:** Lists recent FCRs involving this device, each linking to `/changes/<id>`.
 
-### Configuration Time Machine
+### Configuration Time Machine (firewalls)
 
 ![Configuration Time Machine showing Monaco diff and FCR attribution links](img/09/09-time-machine.png)
 
@@ -344,13 +346,117 @@ platform (`ASA` or `FTD`), or site, then click any firewall name to open `/firew
   remarks without a matching FCR show `Manual / not linked`.
 - **If you see `Unable to diff snapshots` (`HTTP 413: Snapshot <id> is too large to diff`):** By
   default, the API refuses to diff snapshots larger than 5 MB (`GAI_API_SNAPSHOT_DIFF_MAX_BYTES`) so
-  large files cannot exhaust memory. Ask an administrator to check the file under
-  `/var/lib/gai/snapshots` or raise `GAI_API_SNAPSHOT_DIFF_MAX_BYTES` in `/etc/gai/gai.env` if a
-  legitimate config exceeds 5 MB.
+  large files cannot exhaust memory. Ask an administrator to raise `GAI_API_SNAPSHOT_DIFF_MAX_BYTES`
+  in `/etc/gai/gai.env` if a legitimate config exceeds 5 MB.
 
 ---
 
-## 11. Download all evidence
+## 11. Fleet inventory, bulk backups & show jobs
+
+Open **Devices → All devices** (`/devices`) to manage switches, routers, firewalls, and FMC
+appliances in one virtualised grid.
+
+![Devices grid showing multi-platform inventory, filters, saved views, and bulk action toolbar](img/09/10-devices-grid.png)
+
+- **Filter and search across thousands of devices:** Filter by **Site**, **Platform** (`NXOS`,
+  `IOSXE`, `IOS`, `ONYX`, `ASA`, `FTD`, `CUMULUS`, `FMC`), **Role**, **Unresolved drift only**,
+  per-column header text filters, or **Quick search**. Save reusable filter presets under **Saved
+  views** (persisted per user in `IndexedDB`).
+- **Filtered Select all:** Click the grid header checkbox **Select all** (or the **Select all
+  matching** toolbar button) to select *every* row matching your active filter — including rows
+  scrolled outside the virtual viewport.
+- **Toolbar and per-row actions:**
+  - **Back up selected** (`device.backup`): starts a concurrent config backup job (`POST /api/v1/backups`).
+    When every filtered device is selected by site/platform/role, GAI submits the portable selector rule
+    automatically; otherwise it passes the matching device IDs or names.
+  - **Run show commands** (`device.show`): lets you pick an allowlisted command set and execute it
+    across selected devices.
+  - **Download latest ZIP** (`device.read`): downloads a ZIP bundle with `manifest.json` containing the
+    latest backed-up config per selected device.
+  - Accounts without `device.backup` or `device.show` (such as `Auditor` and `Change manager`) see an
+    explanation banner instead of mutation buttons.
+- **Live backup job panel (`/devices/backups`):** Every backup or show job streams worker progress live
+  over Server-Sent Events (SSE), displays per-device statuses (`Stored`, `Unchanged`, `Skipped (busy)`,
+  `Failed`), lets engineers **Cancel job** while active or **Retry failed devices** with one click once
+  finished, and exports the job ZIP archive.
+
+---
+
+## 12. Config version timeline, masked-value compare & show outputs
+
+Scroll down on any device page (`/devices/<id>`) to inspect **Configuration Versions & 30-day backup
+timeline** and **Show Command Outputs**.
+
+![Device config version heat strip, linked FCRs, and section-filtered Monaco diff](img/09/11-device-versions-compare.png)
+
+- **30-day backup timeline:** Each square shows that UTC day's backup count and highlights days with
+  normal changes or unresolved drift; clicking a day jumps the diff target to that day's latest backup.
+- **Version table & linked FCRs:** Every changed backup shows line counts, drift status, linked FCR
+  badges (`/changes/<id>`), **From / To** diff pickers, and a **Download** button.
+- **Compare options:** Switch **Side by side** or **Inline** view, pick a top-level block in **Section
+  filter** (such as `interface Vlan200` or `access-list OUTSIDE_IN`), and tick **Ignore masked
+  values** to hide lines that differ only in `<masked sha256:...>` secret digests.
+- **Show outputs tab:** Filter collected outputs by **Command set**, inspect the latest output,
+  download raw text, or compare any two collected runs with the same side-by-side/inline viewer.
+
+---
+
+## 13. Compare configurations across two devices
+
+Open **Devices → Compare** (`/devices/compare`) to compare two devices side by side or inline.
+
+![Compare Across Devices showing two NX-OS switches filtered to interface Vlan200](img/09/12-compare-devices.png)
+
+1. Choose **Left device**, **Right device**, and **Config kind** (`Running` or `Startup`).
+2. Optionally choose or type a **Section filter** (e.g. `interface Vlan200`, `router bgp 65001`, or
+   an ACL name) to isolate just that block from both configs via `GET /api/v1/compare`.
+3. Toggle **Side by side** / **Inline** or **Ignore masked values** as needed.
+
+---
+
+## 14. Backup schedules & read-only command sets
+
+### Recurring schedules (`/devices/schedules`)
+
+![Schedules page showing active Temporal backup schedules and selector builder](img/09/13-backup-schedules.png)
+
+- Every schedule pairs a dynamic **Target selector** (`sites`, `platforms`, `roles`, `name_glob`, and
+  optional `include_unconfigured`) with an `RRULE` recurrence and timezone.
+- Engineers can click **Run now** (`device.backup`) on any schedule. Approvers (`Senior`,
+  `Principal`, `HOD`) with `backup.schedule_manage` can create, edit, **Pause**, **Resume**, or
+  deactivate schedules while previewing the **live matching device count** in the selector builder.
+
+### Read-only show command sets (`/devices/command-sets`)
+
+![Command sets page showing live allowlist validation refusing configure terminal](img/09/14-command-sets.png)
+
+- Browse vetted command sets per platform (`NXOS`, `IOSXE`, `IOS`, `ONYX`, `ASA`, `FTD`).
+- Users with `show_set.manage` (`Senior` and above) can create or version custom command sets. Every
+  line typed is checked live against `POST /api/v1/command-sets/validate`: read-only `show` commands
+  turn green (`Allowed`), while configuration or disruptive commands (`configure terminal`, `reload`,
+  `write`) are blocked with an explicit explanation and disable saving.
+
+---
+
+## 15. Reports & resolving unexpected drift
+
+Open **Devices → Reports & Drift** (`/devices/reports`) to review four fleet-wide operational reports:
+
+![Reports and Drift page showing summary counts and Resolve drift workflow](img/09/15-reports-and-drift.png)
+
+1. **Unexpected changes (drift):** Configuration changes detected outside any matched FCR, with
+   age indicators (`> 24h` flagged unresolved). Engineers (`fcr.review`) can click **Resolve drift**
+   and append an immutable resolution (`Linked to approved FCR` with numeric FCR ID, `Expected change`
+   with a mandatory reason, or `Reverted on device`), recorded in PostgreSQL (`gai.api_resolve_drift`)
+   and `gai.audit_log`.
+2. **Changed since last backup:** Recent versions where normalised config hashes changed, with matched
+   FCR links.
+3. **Backup failures in the last 24 h:** Recent failed or busy-skipped devices per job.
+4. **Devices never backed up:** Enabled devices without any recorded config version yet.
+
+---
+
+## 16. Download all evidence
 
 On any FCR page (`/changes/<id>`), click **Download all (.zip)** in the top-right header (available
 to every signed-in role with `fcr.read`).
@@ -373,7 +479,7 @@ to every signed-in role with `fcr.read`).
 
 ---
 
-## 12. Who may do what (Roles × Actions)
+## 17. Who may do what (Roles × Actions)
 
 The table below comes directly from `ROLE_PERMISSIONS` in `gai/api/rbac.py`. All seven roles exist
 in Keycloak realm `gai`; users without a role group receive zero permissions (`403`).
@@ -382,12 +488,15 @@ in Keycloak realm `gai`; users without a role group receive zero permissions (`4
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | **Mandatory TOTP MFA** | Optional* | **Always** | **Always** | **Always** | Optional* | Optional* | **Always** |
 | **View Home dashboard, FCR queue, FCR page, Run consoles, Download evidence ZIP** (`portal.read`, `fcr.read`) | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
-| **View Firewalls, Interfaces/DMZs, Configuration Time Machine** (`device.read`, `ipam.read`) | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
+| **View Devices, Config versions, Show outputs, Compare, Reports, Download ZIPs, Interfaces/DMZs** (`device.read`, `ipam.read`) | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | **View schedules** (`schedule.read`) | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
 | **Upload an approved FCR from Word** (`fcr.submit`) | **Yes** | **Yes** | **Yes** | **Yes** | No | No | No |
 | **Re-run FCR analysis** (`fcr.analyse`) | **Yes** | **Yes** | **Yes** | **Yes** | No | No | No |
-| **Sync a firewall with NetBox now** (`netbox.sync`) | **Yes** | **Yes** | **Yes** | **Yes** | No | No | No |
+| **Sync a device with NetBox now** (`netbox.sync`) | **Yes** | **Yes** | **Yes** | **Yes** | No | No | No |
 | **Check one flow on a firewall** (`flow.check`) | **Yes** | **Yes** | **Yes** | **Yes** | No | No | No |
+| **Trigger config backups, retry/cancel jobs, run show command sets** (`device.backup`, `device.show`) | **Yes** | **Yes** | **Yes** | **Yes** | No | No | No |
+| **Resolve unexpected configuration drift** (`fcr.review`) | **Yes** | **Yes** | **Yes** | **Yes** | No | No | No |
+| **Create, edit, pause/resume & delete backup schedules; manage command sets** (`backup.schedule_manage`, `show_set.manage`) | No | **Yes** | **Yes** | **Yes** | No | No | No |
 | **View External Integrations** (`admin.integrations_read`, `admin.settings_read`) | No | No | No | No | No | Yes (read-only) | Yes |
 | **Configure, test & enable Jira Cloud (step-up MFA)** (`admin.integrations_manage`) | No | No | No | No | No | No | **Yes** |
 | **View tamper-evident audit log** (`audit.read`) | No | No | No | No | No | Yes | Yes |
@@ -396,8 +505,7 @@ in Keycloak realm `gai`; users without a role group receive zero permissions (`4
 | **Final approval, urgent approval, urgent PIR sign-off** (`fcr.final_approve`, `fcr.urgent_approve`, `pir.urgent_sign`) — *Phase 2* | No | **Yes** | **Yes** | **Yes** | No | No | No |
 | **Manage change calendar, windows & freezes** (`schedule.reschedule`, `window.manage`, `freeze.manage`) — *Phase 2* | No | No | No | No | **Yes** | No | No |
 | **View GAI defects** (`defects.read`) — *Phase 2* | No | Yes | Yes | Yes | No | Yes | No |
-| **Device backups, show commands & IPAM reserve** (`device.backup`, `device.show`, `ipam.reserve`) — *Phase 3 / 3b* | **Yes** | **Yes** | **Yes** | **Yes** | No | No | No |
-| **Manage backup schedules & show sets** (`backup.schedule_manage`, `show_set.manage`) — *Phase 3* | No | **Yes** | **Yes** | **Yes** | No | No | No |
+| **IPAM reserve** (`ipam.reserve`) — *Phase 3b* | **Yes** | **Yes** | **Yes** | **Yes** | No | No | No |
 | **Manage users, roles, settings & kill switch** (`admin.users_manage`, `admin.roles_manage`, `admin.settings_manage`, `admin.kill_switch`) — *Phase 2* | No | No | No | No | No | No | **Yes** |
 
 *\* In production (`GAI_PORTAL_MFA=required` in `/etc/gai/gai.env`), TOTP MFA is mandatory for every

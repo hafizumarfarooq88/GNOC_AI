@@ -63,15 +63,19 @@ export async function fetchDevicesList(
 export async function fetchDeviceDetail(
   client: GaiApiClient,
   deviceId: number,
+  targetType: "device" | "manager" = "device",
 ): Promise<DeviceDetailData> {
   const { data, error, response } = await client.GET("/api/v1/devices/{device_id}", {
-    params: { path: { device_id: deviceId } },
+    params: {
+      path: { device_id: deviceId },
+      query: targetType === "manager" ? { target_type: "manager" } : undefined,
+    },
   });
   if (!response.ok || !data) {
     const msg = await parseApiError(
       response,
       error,
-      `Failed to load firewall ${deviceId} (HTTP ${response.status})`,
+      `Failed to load device ${deviceId} (HTTP ${response.status})`,
     );
     throw new Error(msg);
   }

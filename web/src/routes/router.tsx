@@ -4,6 +4,7 @@ import {
   createRootRoute,
   createRoute,
   createRouter,
+  redirect,
   type RouterHistory,
   useNavigate,
   useRouterState,
@@ -61,11 +62,26 @@ const RunConsolePage = lazy(() =>
 const RunsListPage = lazy(() =>
   import("@/features/runs/RunsListPage").then((m) => ({ default: m.RunsListPage })),
 );
-const FirewallListPage = lazy(() =>
-  import("@/features/devices/FirewallListPage").then((m) => ({ default: m.FirewallListPage })),
+const DevicesGridPage = lazy(() =>
+  import("@/features/backups/DevicesGridPage").then((m) => ({ default: m.DevicesGridPage })),
 );
 const FirewallDetailPage = lazy(() =>
   import("@/features/devices/FirewallDetailPage").then((m) => ({ default: m.FirewallDetailPage })),
+);
+const JobsPage = lazy(() =>
+  import("@/features/backups/JobsPage").then((m) => ({ default: m.JobsPage })),
+);
+const SchedulesPage = lazy(() =>
+  import("@/features/backups/SchedulesPage").then((m) => ({ default: m.SchedulesPage })),
+);
+const CommandSetsPage = lazy(() =>
+  import("@/features/showcommands/CommandSetsPage").then((m) => ({ default: m.CommandSetsPage })),
+);
+const CompareDevicesPage = lazy(() =>
+  import("@/features/compare/CompareDevicesPage").then((m) => ({ default: m.CompareDevicesPage })),
+);
+const ReportsPage = lazy(() =>
+  import("@/features/backups/ReportsPage").then((m) => ({ default: m.ReportsPage })),
 );
 
 function FcrQueueRouteView() {
@@ -74,7 +90,7 @@ function FcrQueueRouteView() {
     <FcrQueuePage
       onSelectFcr={(id) => void navigate({ to: `/changes/${id}` })}
       onSelectRun={(runId) => void navigate({ to: `/runs/${runId}` })}
-      onSelectDevice={(deviceId) => void navigate({ to: `/firewalls/${deviceId}` })}
+      onSelectDevice={(deviceId) => void navigate({ to: `/devices/${deviceId}` })}
       onUploadFcr={() => void navigate({ to: "/changes/upload" })}
     />
   );
@@ -104,35 +120,116 @@ function FcrDetailRouteView() {
       fcrId={fcrId}
       onBack={() => void navigate({ to: "/changes" })}
       onSelectRun={(runId) => void navigate({ to: `/runs/${runId}` })}
-      onSelectDevice={(deviceId) => void navigate({ to: `/firewalls/${deviceId}` })}
+      onSelectDevice={(deviceId) => void navigate({ to: `/devices/${deviceId}` })}
     />
   );
 }
 
-function FirewallListRouteView() {
+function DevicesGridRouteView() {
   const navigate = useNavigate();
   return (
-    <FirewallListPage
-      onSelectDevice={(deviceId) => void navigate({ to: `/firewalls/${deviceId}` })}
+    <DevicesGridPage
+      onSelectDevice={(deviceId, targetType) =>
+        void navigate({
+          to: targetType === "manager" ? `/devices/manager/${deviceId}` : `/devices/${deviceId}`,
+        })
+      }
+      onNavigate={(path) => void navigate({ to: path })}
+      onOpenJob={(jobRef) => void navigate({ to: `/devices/backups/${jobRef}` })}
     />
   );
 }
 
-function FirewallDetailRouteView() {
+function DeviceDetailRouteView() {
   const navigate = useNavigate();
   const pathname = useRouterState({ select: (s) => s.location.pathname });
   const parts = pathname.split("/").filter(Boolean);
-  if (parts[0] !== "firewalls" || !parts[1] || !/^\d+$/.test(parts[1])) {
+  if (parts[0] !== "devices" || !parts[1] || !/^\d+$/.test(parts[1])) {
     return null;
   }
   const deviceId = Number(parts[1]);
   return (
     <FirewallDetailPage
-      key={deviceId}
+      key={`device-${deviceId}`}
       deviceId={deviceId}
-      onBack={() => void navigate({ to: "/firewalls" })}
+      targetType="device"
+      onBack={() => void navigate({ to: "/devices" })}
       onSelectFcr={(id) => void navigate({ to: `/changes/${id}` })}
       onSelectRun={(runId) => void navigate({ to: `/runs/${runId}` })}
+      onCompareDevice={() => void navigate({ to: "/devices/compare" })}
+    />
+  );
+}
+
+function ManagerDetailRouteView() {
+  const navigate = useNavigate();
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const parts = pathname.split("/").filter(Boolean);
+  if (parts[0] !== "devices" || parts[1] !== "manager" || !parts[2] || !/^\d+$/.test(parts[2])) {
+    return null;
+  }
+  const managerId = Number(parts[2]);
+  return (
+    <FirewallDetailPage
+      key={`manager-${managerId}`}
+      deviceId={managerId}
+      targetType="manager"
+      onBack={() => void navigate({ to: "/devices" })}
+      onSelectFcr={(id) => void navigate({ to: `/changes/${id}` })}
+      onSelectRun={(runId) => void navigate({ to: `/runs/${runId}` })}
+      onCompareDevice={() => void navigate({ to: "/devices/compare" })}
+    />
+  );
+}
+
+function JobsRouteView() {
+  const navigate = useNavigate();
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const parts = pathname.split("/").filter(Boolean);
+  const initialJobRef = parts[0] === "devices" && parts[1] === "backups" && parts[2] ? parts[2] : null;
+  return (
+    <JobsPage
+      initialJobRef={initialJobRef}
+      onNavigate={(path) => void navigate({ to: path })}
+      onSelectJob={(jobRef) =>
+        void navigate({ to: jobRef ? `/devices/backups/${jobRef}` : "/devices/backups" })
+      }
+    />
+  );
+}
+
+function SchedulesRouteView() {
+  const navigate = useNavigate();
+  return (
+    <SchedulesPage
+      onNavigate={(path) => void navigate({ to: path })}
+      onJobStarted={(jobRef) => void navigate({ to: `/devices/backups/${jobRef}` })}
+    />
+  );
+}
+
+function CommandSetsRouteView() {
+  const navigate = useNavigate();
+  return <CommandSetsPage onNavigate={(path) => void navigate({ to: path })} />;
+}
+
+function CompareDevicesRouteView() {
+  const navigate = useNavigate();
+  return <CompareDevicesPage onNavigate={(path) => void navigate({ to: path })} />;
+}
+
+function ReportsRouteView({ initialFocus = "all" }: { initialFocus?: "all" | "drift" }) {
+  const navigate = useNavigate();
+  return (
+    <ReportsPage
+      initialFocus={initialFocus}
+      onNavigate={(path) => void navigate({ to: path })}
+      onSelectDevice={(deviceId, targetType) =>
+        void navigate({
+          to: targetType === "manager" ? `/devices/manager/${deviceId}` : `/devices/${deviceId}`,
+        })
+      }
+      onSelectFcr={(id) => void navigate({ to: `/changes/${id}` })}
     />
   );
 }
@@ -424,12 +521,17 @@ const routes = [
   createRoute({
     getParentRoute: () => rootRoute,
     path: "/firewalls",
-    component: FirewallListRouteView,
+    beforeLoad: () => redirect({ to: "/devices", replace: true }),
   }),
   createRoute({
     getParentRoute: () => rootRoute,
     path: "/firewalls/$deviceId",
-    component: FirewallDetailRouteView,
+    beforeLoad: ({ params }) =>
+      redirect({
+        to: "/devices/$deviceId",
+        params: { deviceId: params.deviceId },
+        replace: true,
+      }),
   }),
   createRoute({
     getParentRoute: () => rootRoute,
@@ -466,47 +568,57 @@ const routes = [
   createRoute({
     getParentRoute: () => rootRoute,
     path: "/devices",
-    component: makeComingSoonRoute(
-      "Devices",
-      "Coming in Phase 3 (WP-20)",
-      "CatTools-style configuration backups and show commands arrive in Phase 3.",
-    ),
+    component: DevicesGridRouteView,
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/devices/$deviceId",
+    component: DeviceDetailRouteView,
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/devices/manager/$managerId",
+    component: ManagerDetailRouteView,
   }),
   createRoute({
     getParentRoute: () => rootRoute,
     path: "/devices/backups",
-    component: makeComingSoonRoute(
-      "Config backups",
-      "Coming in Phase 3 (WP-20)",
-      "On-demand and scheduled device configuration backups arrive in Phase 3.",
-    ),
+    component: JobsRouteView,
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/devices/backups/$jobRef",
+    component: JobsRouteView,
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/devices/schedules",
+    component: SchedulesRouteView,
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/devices/command-sets",
+    component: CommandSetsRouteView,
   }),
   createRoute({
     getParentRoute: () => rootRoute,
     path: "/devices/show",
-    component: makeComingSoonRoute(
-      "Show commands",
-      "Coming in Phase 3 (WP-20)",
-      "Allowlisted read-only show command sets across NetBox devices arrive in Phase 3.",
-    ),
+    beforeLoad: () => redirect({ to: "/devices/command-sets", replace: true }),
   }),
   createRoute({
     getParentRoute: () => rootRoute,
     path: "/devices/compare",
-    component: makeComingSoonRoute(
-      "Compare configurations",
-      "Coming in Phase 3 (WP-20)",
-      "Side-by-side Monaco configuration diffs between snapshots arrive in Phase 3.",
-    ),
+    component: CompareDevicesRouteView,
+  }),
+  createRoute({
+    getParentRoute: () => rootRoute,
+    path: "/devices/reports",
+    component: () => <ReportsRouteView initialFocus="all" />,
   }),
   createRoute({
     getParentRoute: () => rootRoute,
     path: "/devices/drift",
-    component: makeComingSoonRoute(
-      "Configuration drift",
-      "Coming in Phase 3 (WP-20)",
-      "Out-of-band drift detection and FCR reconciliation arrive in Phase 3.",
-    ),
+    component: () => <ReportsRouteView initialFocus="drift" />,
   }),
   createRoute({
     getParentRoute: () => rootRoute,

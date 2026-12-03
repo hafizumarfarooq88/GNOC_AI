@@ -837,3 +837,81 @@ def diff_device_versions(
         from_version_id=from_ref.id,
         to_version_id=to_ref.id,
     )
+
+
+def list_config_sections(
+    text: str,
+    *,
+    platform: str = "ios",
+    kind: str = "running",
+) -> list[str]:
+    """Return ordered unique top-level section headers (or FMC entity keys) present in ``text``."""
+    norm_plat = normalise_platform_name(platform)
+    if norm_plat == "fmc" or kind == "fmc_policy_export":
+        try:
+            doc = mask_fmc_secrets(canonicalise_fmc_value(json.loads(text)))
+            if isinstance(doc, dict):
+                return [key for key, _val in _index_fmc_entities(doc)]
+        except ValueError:
+            pass
+
+    lines = text.replace("\r\n", "\n").replace("\r", "\n").splitlines()
+    sections = _cli_line_sections(lines)
+    seen: set[str] = set()
+    ordered: list[str] = []
+    for sec in sections:
+        if sec and sec not in seen:
+            seen.add(sec)
+            ordered.append(sec)
+    return ordered
+
+
+def extract_config_section(
+    text: str,
+    section: str,
+    *,
+    platform: str = "ios",
+    kind: str = "running",
+) -> str:
+    """Extract lines belonging to ``section`` (exact header, ACL name, or FMC entity key)."""
+    needle = " ".join(section.strip().split()).lower()
+    if not needle:
+        return text
+
+    norm_plat = normalise_platform_name(platform)
+    if norm_plat == "fmc" or kind == "fmc_policy_export":
+        try:
+            doc = mask_fmc_secrets(canonicalise_fmc_value(json.loads(text)))
+            if isinstance(doc, dict):
+                entries = _index_fmc_entities(doc)
+                exact = [(k, v) for k, v in entries if k.lower() == needle]
+                chosen = exact if exact else [(k, v) for k, v in entries if needle in k.lower()]
+                if not chosen:
+                    return ""
+                return canonical_json_dumps({k: v for k, v in chosen})
+        except ValueError:
+            pass
+
+    lines = text.replace("\r\n", "\n").replace("\r", "\n").splitlines()
+    sections = _cli_line_sections(lines)
+    exact_present = any(sec is not None and " ".join(sec.split()).lower() == needle for sec in sections)
+
+    def _matches(sec: str | None) -> bool:
+        if not sec:
+            return False
+        norm_sec = " ".join(sec.split()).lower()
+        if exact_present:
+            return norm_sec == needle
+        if norm_sec == needle or norm_sec.startswith(f"{needle} "):
+            return True
+        tokens = norm_sec.split()
+        if needle in tokens:
+            return True
+        return needle in norm_sec
+
+    selected = [
+        line
+        for line, sec in zip(lines, sections, strict=True)
+        if _matches(sec) and line.strip() != "!"
+    ]
+    return "\n".join(selected) + ("\n" if selected else "")

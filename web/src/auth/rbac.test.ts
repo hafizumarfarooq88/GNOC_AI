@@ -78,10 +78,21 @@ describe("portal RBAC navigation and route access", () => {
       expect(ids).toContain("devices");
       expect(ids).toContain("ipam");
       expect(ids).not.toContain("system");
+      expect(canAccessRoute("/devices", perms)).toBe(true);
+      expect(canAccessRoute("/devices/1", perms)).toBe(true);
+      expect(canAccessRoute("/devices/backups", perms)).toBe(true);
+      expect(canAccessRoute("/devices/schedules", perms)).toBe(true);
+      expect(canAccessRoute("/devices/command-sets", perms)).toBe(true);
+      expect(canAccessRoute("/devices/compare", perms)).toBe(true);
+      expect(canAccessRoute("/devices/reports", perms)).toBe(true);
       expect(canAccessRoute("/firewalls", perms)).toBe(true);
       expect(canAccessRoute("/firewalls/1", perms)).toBe(true);
       expect(canAccessRoute("/system/admin", perms)).toBe(false);
     }
+    const nav = getNavItemsForPermissions(ENGINEER_PERMS);
+    const devicesNav = nav.find((n) => n.id === "devices");
+    expect(devicesNav?.path).toBe("/devices");
+    expect(devicesNav?.children?.some((c) => c.phaseNote)).toBe(false);
   });
 
   it("shows System menu (Audit log and Admin) to auditor and admin", () => {

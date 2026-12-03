@@ -174,6 +174,7 @@ export function startMockOidcApiServer({ distDir, port = 0, portalOrigin } = {})
   let netboxReachable = true;
   let diffTooLarge = false;
   let busyDeviceLock = null;
+  let scaleExtraDevices = 0;
   const activeRunStreams = new Map();
   const runSseRequests = new Map();
   let jiraState = {
@@ -218,7 +219,7 @@ export function startMockOidcApiServer({ distDir, port = 0, portalOrigin } = {})
 
   let baseUrl = "";
 
-  const server = http.createServer((req, res) => {
+  const server = http.createServer(async (req, res) => {
     const reqUrl = new URL(req.url || "/", baseUrl);
     const pathname = reqUrl.pathname;
 
@@ -226,7 +227,7 @@ export function startMockOidcApiServer({ distDir, port = 0, portalOrigin } = {})
     const origin = req.headers.origin;
     if (origin) {
       res.setHeader("Access-Control-Allow-Origin", origin);
-      res.setHeader("Access-Control-Allow-Methods", "GET, POST, OPTIONS");
+      res.setHeader("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS");
       res.setHeader("Access-Control-Allow-Headers", "Authorization, Content-Type");
     }
     if (req.method === "OPTIONS") {
@@ -472,6 +473,13 @@ export function startMockOidcApiServer({ distDir, port = 0, portalOrigin } = {})
       pathname.startsWith("/api/v1/runs") ||
       pathname.startsWith("/api/v1/artifacts") ||
       pathname.startsWith("/api/v1/devices") ||
+      pathname.startsWith("/api/v1/backups") ||
+      pathname.startsWith("/api/v1/backup-schedules") ||
+      pathname.startsWith("/api/v1/command-sets") ||
+      pathname.startsWith("/api/v1/versions") ||
+      pathname.startsWith("/api/v1/show-outputs") ||
+      pathname === "/api/v1/compare" ||
+      pathname === "/api/v1/backup-reports" ||
       pathname === "/api/v1/flow-check" ||
       pathname === "/api/v1/search"
     ) {
@@ -496,6 +504,147 @@ export function startMockOidcApiServer({ distDir, port = 0, portalOrigin } = {})
       const sendFcrJson = (code, data) => {
         res.writeHead(code, { "Content-Type": "application/json" });
         res.end(JSON.stringify(data));
+      };
+
+      const computeLinesDiff = (leftText, rightText, labelA, labelB) => {
+        const aLines = leftText.replace(/\r\n/g, "\n").split("\n");
+        const bLines = rightText.replace(/\r\n/g, "\n").split("\n");
+        const n = aLines.length;
+        const m = bLines.length;
+        const dp = Array.from({ length: n + 1 }, () => new Array(m + 1).fill(0));
+        for (let i = n - 1; i >= 0; i -= 1) {
+          for (let j = m - 1; j >= 0; j -= 1) {
+            dp[i][j] =
+              aLines[i] === bLines[j] ? dp[i + 1][j + 1] + 1 : Math.max(dp[i + 1][j], dp[i][j + 1]);
+          }
+        }
+        const diffLines = [`--- ${labelA}`, `+++ ${labelB}`, `@@ -1,${n} +1,${m} @@`];
+        let added = 0;
+        let removed = 0;
+        let i = 0;
+        let j = 0;
+        while (i < n || j < m) {
+          if (i < n && j < m && aLines[i] === bLines[j]) {
+            diffLines.push(` ${bLines[j]}`);
+            i += 1;
+            j += 1;
+          } else if (j < m && (i === n || dp[i][j + 1] >= dp[i + 1][j])) {
+            added += 1;
+            diffLines.push(`+${bLines[j]}`);
+            j += 1;
+          } else {
+            removed += 1;
+            diffLines.push(`-${aLines[i]}`);
+            i += 1;
+          }
+        }
+        return { added, removed, unified: diffLines.join("\n") };
+      };
+
+      const allFleetDevices = () => {
+        if (scaleExtraDevices <= 0) return [...fcrData.devices];
+        const extra = [];
+        const platforms = ["nxos", "iosxe", "asa", "onyx"];
+        for (let k = 1; k <= scaleExtraDevices; k += 1) {
+          const id = 1000 + k;
+          extra.push({
+            id,
+            target_type: "device",
+            name: `scale-sw-${String(k).padStart(4, "0")}.example.com`,
+            platform: platforms[k % platforms.length],
+            role: "access-switch",
+            site: k % 2 === 0 ? "DC1" : "DC2",
+            mgmt_host: `192.0.2.${(k % 200) + 1}`,
+            os_version: "10.3(4)",
+            manager_id: null,
+            manager_name: null,
+            ha_mode: null,
+            netbox_id: 2000 + k,
+            enabled: true,
+            backup_enabled: true,
+            smart_status: null,
+            capabilities: ["config_backup", "show_commands"],
+            last_collected_at: "2026-12-03T01:00:00Z",
+            last_backup_at: "2026-12-03T01:00:00Z",
+            last_backup_status: "stored",
+            last_backup_changed: false,
+            has_unresolved_drift: false,
+            latest_version_id: 102,
+            not_configured_reason: null,
+          });
+        }
+        return [...fcrData.devices, ...extra];
+      };
+
+      const extractMockSection = (text, section) => {
+        if (!section) return text;
+        const lines = text.replace(/\r\n/g, "\n").split("\n");
+        const needle = section.toLowerCase();
+        const out = [];
+        let cap = false;
+        for (const raw of lines) {
+          const trimmed = raw.trim();
+          const indent = raw.startsWith(" ") || raw.startsWith("\t");
+          if (cap) {
+            if (indent || trimmed === "") {
+              out.push(raw);
+              continue;
+            }
+            if (trimmed === "!") {
+              out.push(raw);
+              cap = false;
+              continue;
+            }
+            cap = false;
+          }
+          if (trimmed.toLowerCase() === needle || trimmed.toLowerCase().startsWith(`${needle} `)) {
+            out.push(raw);
+            if (!/^access-list\s/i.test(trimmed)) cap = true;
+          }
+        }
+        return out.join("\n").trimEnd();
+      };
+
+      const buildMockZip = (entries) => {
+        // Store-method minimal ZIP archive for real Blob / Playwright download checks
+        const chunks = [];
+        const centrals = [];
+        let offset = 0;
+        for (const { name, data } of entries) {
+          const nameBuf = Buffer.from(name, "utf8");
+          const contentBuf = Buffer.isBuffer(data) ? data : Buffer.from(String(data), "utf8");
+          const crc = zlib.crc32(contentBuf) >>> 0;
+          const local = Buffer.alloc(30);
+          local.writeUInt32LE(0x04034b50, 0);
+          local.writeUInt16LE(20, 4);
+          local.writeUInt16LE(0, 6);
+          local.writeUInt16LE(0, 8);
+          local.writeUInt32LE(crc, 14);
+          local.writeUInt32LE(contentBuf.length, 18);
+          local.writeUInt32LE(contentBuf.length, 22);
+          local.writeUInt16LE(nameBuf.length, 26);
+          chunks.push(local, nameBuf, contentBuf);
+
+          const cdir = Buffer.alloc(46);
+          cdir.writeUInt32LE(0x02014b50, 0);
+          cdir.writeUInt16LE(20, 4);
+          cdir.writeUInt16LE(20, 6);
+          cdir.writeUInt32LE(crc, 16);
+          cdir.writeUInt32LE(contentBuf.length, 20);
+          cdir.writeUInt32LE(contentBuf.length, 24);
+          cdir.writeUInt16LE(nameBuf.length, 28);
+          cdir.writeUInt32LE(offset, 42);
+          centrals.push(cdir, nameBuf);
+          offset += local.length + nameBuf.length + contentBuf.length;
+        }
+        const cdirBuf = Buffer.concat(centrals);
+        const eocd = Buffer.alloc(22);
+        eocd.writeUInt32LE(0x06054b50, 0);
+        eocd.writeUInt16LE(entries.length, 8);
+        eocd.writeUInt16LE(entries.length, 10);
+        eocd.writeUInt32LE(cdirBuf.length, 12);
+        eocd.writeUInt32LE(offset, 16);
+        return Buffer.concat([...chunks, cdirBuf, eocd]);
       };
 
       const readBodyBuf = () =>
@@ -640,7 +789,7 @@ export function startMockOidcApiServer({ distDir, port = 0, portalOrigin } = {})
             last_finished_at: nbFinished ? nbFinished.finished_at : null,
             next_sync_at: nextSyncAt,
             running_run_id: nbRunning ? nbRunning.id : null,
-            link: "/firewalls",
+            link: "/devices",
           },
           recent_activity: recentActivity,
           my_fcrs: myFcrs.length > 0 ? myFcrs : fcrData.fcrSummaries.slice(0, 2),
@@ -1033,10 +1182,504 @@ export function startMockOidcApiServer({ distDir, port = 0, portalOrigin } = {})
         }
         const siteQ = reqUrl.searchParams.get("site");
         const platformQ = reqUrl.searchParams.get("platform");
-        let devs = [...fcrData.devices];
+        const roleQ = reqUrl.searchParams.get("role");
+        const includeManagers = reqUrl.searchParams.get("include_managers") === "true";
+        let devs = allFleetDevices();
+        if (!includeManagers) devs = devs.filter((d) => d.target_type !== "manager");
         if (siteQ) devs = devs.filter((d) => (d.site || "").toLowerCase() === siteQ.toLowerCase());
         if (platformQ) devs = devs.filter((d) => d.platform === platformQ);
+        if (roleQ) devs = devs.filter((d) => (d.role || "") === roleQ);
         return sendFcrJson(200, devs);
+      }
+
+      const devVersionsMatch = pathname.match(/^\/api\/v1\/devices\/(\d+)\/versions$/);
+      if (devVersionsMatch && req.method === "GET") {
+        if (!perms.has("device.read")) return sendFcrJson(403, { detail: "Missing device.read" });
+        const devId = Number(devVersionsMatch[1]);
+        const targetType = reqUrl.searchParams.get("target_type") || "device";
+        const items = fcrData.configVersions
+          .filter((v) => (targetType === "manager" ? v.manager_id === devId : v.device_id === devId))
+          .map(({ content, ...rest }) => {
+            void content;
+            return rest;
+          });
+        return sendFcrJson(200, { items, total: items.length, limit: 60, offset: 0 });
+      }
+
+      const devShowMatch = pathname.match(/^\/api\/v1\/devices\/(\d+)\/show-outputs$/);
+      if (devShowMatch && req.method === "GET") {
+        if (!perms.has("device.read")) return sendFcrJson(403, { detail: "Missing device.read" });
+        const devId = Number(devShowMatch[1]);
+        const cmdSetId = reqUrl.searchParams.get("command_set_id");
+        let items = fcrData.showOutputs.filter((o) => o.device_id === devId);
+        if (cmdSetId) items = items.filter((o) => String(o.command_set_id) === cmdSetId);
+        return sendFcrJson(200, {
+          items: items.map(({ content, ...rest }) => {
+            void content;
+            return rest;
+          }),
+          total: items.length,
+          limit: 60,
+          offset: 0,
+        });
+      }
+
+      const devShowDiffMatch = pathname.match(/^\/api\/v1\/devices\/(\d+)\/show-outputs\/diff$/);
+      if (devShowDiffMatch && req.method === "GET") {
+        if (!perms.has("device.read")) return sendFcrJson(403, { detail: "Missing device.read" });
+        const devId = Number(devShowDiffMatch[1]);
+        const fromId = Number(reqUrl.searchParams.get("from") || "0");
+        const toId = Number(reqUrl.searchParams.get("to") || "0");
+        const o1 = fcrData.showOutputs.find((o) => o.id === fromId);
+        const o2 = fcrData.showOutputs.find((o) => o.id === toId);
+        if (!o1 || !o2) return sendFcrJson(404, { detail: "Show outputs not found" });
+        const diff = computeLinesDiff(o1.content, o2.content, `show-${o1.id}`, `show-${o2.id}`);
+        return sendFcrJson(200, {
+          device_id: devId,
+          from_snapshot: { id: o1.id, device_id: devId, kind: "show", taken_at: o1.collected_at, sha256: o1.sha256, size_bytes: o1.content.length },
+          to_snapshot: { id: o2.id, device_id: devId, kind: "show", taken_at: o2.collected_at, sha256: o2.sha256, size_bytes: o2.content.length },
+          added_lines: diff.added,
+          removed_lines: diff.removed,
+          diff: diff.unified,
+          from_content: o1.content,
+          to_content: o2.content,
+          attributions: [],
+        });
+      }
+
+      const showDlMatch = pathname.match(/^\/api\/v1\/show-outputs\/(\d+)\/download$/);
+      if (showDlMatch && req.method === "GET") {
+        if (!perms.has("device.read")) return sendFcrJson(403, { detail: "Missing device.read" });
+        const out = fcrData.showOutputs.find((o) => o.id === Number(showDlMatch[1]));
+        if (!out) return sendFcrJson(404, { detail: "Show output not found" });
+        res.writeHead(200, {
+          "Content-Type": "text/plain; charset=utf-8",
+          "Content-Disposition": `attachment; filename="show-${out.id}.txt"`,
+        });
+        res.end(out.content);
+        return;
+      }
+
+      const verDlMatch = pathname.match(/^\/api\/v1\/versions\/(\d+)\/download$/);
+      if (verDlMatch && req.method === "GET") {
+        if (!perms.has("device.read")) return sendFcrJson(403, { detail: "Missing device.read" });
+        const ver = fcrData.configVersions.find((v) => v.id === Number(verDlMatch[1]));
+        if (!ver) return sendFcrJson(404, { detail: "Config version not found" });
+        res.writeHead(200, {
+          "Content-Type": "text/plain; charset=utf-8",
+          "Content-Disposition": `attachment; filename="version-${ver.id}.cfg"`,
+        });
+        res.end(ver.content);
+        return;
+      }
+
+      if (pathname === "/api/v1/versions/download-zip" && req.method === "POST") {
+        if (!perms.has("device.read")) return sendFcrJson(403, { detail: "Missing device.read" });
+        await readBodyBuf();
+        const zip = buildMockZip([
+          { name: "manifest.json", data: JSON.stringify({ versions: fcrData.configVersions.length }) },
+          ...fcrData.configVersions.slice(0, 3).map((v) => ({
+            name: `v${v.id}-${v.kind}.cfg`,
+            data: v.content,
+          })),
+        ]);
+        res.writeHead(200, {
+          "Content-Type": "application/zip",
+          "Content-Disposition": 'attachment; filename="device-configs.zip"',
+        });
+        res.end(zip);
+        return;
+      }
+
+      const driftResMatch = pathname.match(/^\/api\/v1\/versions\/(\d+)\/drift-resolution$/);
+      if (driftResMatch && req.method === "POST") {
+        if (!perms.has("fcr.review")) return sendFcrJson(403, { detail: "Missing fcr.review" });
+        const vid = Number(driftResMatch[1]);
+        const body = JSON.parse((await readBodyBuf()).toString("utf8") || "{}");
+        const ver = fcrData.configVersions.find((v) => v.id === vid);
+        if (!ver) return sendFcrJson(404, { detail: "Version not found" });
+        if (body.resolution === "expected" && !String(body.reason || "").trim()) {
+          return sendFcrJson(422, { detail: "reason is required when resolution='expected'" });
+        }
+        const summary = {
+          id: Math.floor(Math.random() * 1000) + 1,
+          config_version_id: vid,
+          resolution: body.resolution,
+          fcr_id: body.fcr_id ?? null,
+          reverted_by_version_id: body.reverted_by_version_id ?? null,
+          reason: body.reason ?? null,
+          resolved_by: u.username,
+          resolved_at: new Date().toISOString(),
+        };
+        ver.drift_resolution = summary;
+        const dev = fcrData.devices.find((d) => d.id === ver.device_id);
+        if (dev) dev.has_unresolved_drift = false;
+        return sendFcrJson(201, summary);
+      }
+
+      if (pathname === "/api/v1/compare" && req.method === "GET") {
+        if (!perms.has("device.read")) return sendFcrJson(403, { detail: "Missing device.read" });
+        const leftName = reqUrl.searchParams.get("left") || "";
+        const rightName = reqUrl.searchParams.get("right") || "";
+        const section = reqUrl.searchParams.get("section") || "";
+        const leftDev = allFleetDevices().find((d) => d.name === leftName);
+        const rightDev = allFleetDevices().find((d) => d.name === rightName);
+        if (!leftDev || !rightDev) return sendFcrJson(404, { detail: "Device not found" });
+        const leftVer = fcrData.configVersions.find((v) => v.device_id === leftDev.id) || fcrData.configVersions[3];
+        const rightVer = fcrData.configVersions.find((v) => v.device_id === rightDev.id) || fcrData.configVersions[5];
+        const leftContent = extractMockSection(leftVer.content, section);
+        const rightContent = extractMockSection(rightVer.content, section);
+        const diff = computeLinesDiff(leftContent, rightContent, leftDev.name, rightDev.name);
+        return sendFcrJson(200, {
+          left_device_id: leftDev.id,
+          left_device_name: leftDev.name,
+          left_version_id: leftVer.id,
+          left_kind: leftVer.kind,
+          left_collected_at: leftVer.collected_at,
+          left_content: leftContent,
+          right_device_id: rightDev.id,
+          right_device_name: rightDev.name,
+          right_version_id: rightVer.id,
+          right_kind: rightVer.kind,
+          right_collected_at: rightVer.collected_at,
+          right_content: rightContent,
+          section: section || null,
+          available_sections: ["interface Vlan200", "router bgp 65001"],
+          config_diff: {
+            added_lines: diff.added,
+            removed_lines: diff.removed,
+            hunks: [],
+            side_by_side: [],
+          },
+        });
+      }
+
+      if (pathname === "/api/v1/backup-reports" && req.method === "GET") {
+        if (!perms.has("device.read")) return sendFcrJson(403, { detail: "Missing device.read" });
+        const fleet = allFleetDevices();
+        const changed = fcrData.configVersions
+          .filter((v) => v.changed_lines > 0)
+          .map((v) => {
+            const dev = fleet.find((d) => d.id === v.device_id);
+            return {
+              version_id: v.id,
+              device_id: v.device_id,
+              manager_id: v.manager_id,
+              target_type: v.manager_id ? "manager" : "device",
+              device_name: dev?.name || `device-${v.device_id}`,
+              platform: dev?.platform || "nxos",
+              site: dev?.site || null,
+              kind: v.kind,
+              collected_at: v.collected_at,
+              changed_lines: v.changed_lines,
+              drift: v.drift,
+              matched_fcrs: v.matched_fcrs,
+            };
+          });
+        const unexpected = fcrData.configVersions
+          .filter((v) => v.drift)
+          .map((v) => {
+            const dev = fleet.find((d) => d.id === v.device_id);
+            return {
+              version_id: v.id,
+              device_id: v.device_id,
+              manager_id: v.manager_id,
+              target_type: v.manager_id ? "manager" : "device",
+              device_name: dev?.name || `device-${v.device_id}`,
+              platform: dev?.platform || "nxos",
+              site: dev?.site || null,
+              kind: v.kind,
+              collected_at: v.collected_at,
+              previous_version_id: v.previous_version_id,
+              changed_lines: v.changed_lines,
+              age_days: 2,
+              unresolved: !v.drift_resolution,
+              resolution: v.drift_resolution,
+            };
+          });
+        const failures = fcrData.backupJobs.flatMap((entry) =>
+          entry.devices
+            .filter((d) => d.status === "failed" || d.status === "skipped_busy")
+            .map((d) => ({
+              job_id: entry.job.id,
+              job_kind: entry.job.kind,
+              device_id: d.device_id,
+              manager_id: d.manager_id,
+              target_type: d.manager_id ? "manager" : "device",
+              device_name: d.device_name,
+              platform: d.platform || "nxos",
+              site: d.site || null,
+              status: d.status,
+              error_class: d.error_class,
+              error_message: d.error_message,
+              finished_at: d.finished_at || entry.job.finished_at || new Date().toISOString(),
+            })),
+        );
+        const neverBacked = fleet.filter((d) => !d.last_backup_at && d.target_type === "device");
+        return sendFcrJson(200, {
+          changed_since_last_backup: changed,
+          unexpected_changes: unexpected,
+          failures_24h: failures,
+          never_backed_up: neverBacked,
+          unresolved_drift_count: unexpected.filter((u2) => u2.unresolved).length,
+          escalated_drift_count: unexpected.filter((u2) => u2.unresolved && u2.age_days >= 1).length,
+          generated_at: new Date().toISOString(),
+        });
+      }
+
+      if (pathname === "/api/v1/backup-schedules" && req.method === "GET") {
+        if (!perms.has("device.read")) return sendFcrJson(403, { detail: "Missing device.read" });
+        return sendFcrJson(200, {
+          items: fcrData.backupSchedules.filter((s) => s.active),
+          total: fcrData.backupSchedules.filter((s) => s.active).length,
+          limit: 50,
+          offset: 0,
+        });
+      }
+
+      if (pathname === "/api/v1/backup-schedules" && req.method === "POST") {
+        if (!perms.has("backup.schedule_manage")) return sendFcrJson(403, { detail: "Missing backup.schedule_manage" });
+        const body = JSON.parse((await readBodyBuf()).toString("utf8") || "{}");
+        const nextId = Math.max(0, ...fcrData.backupSchedules.map((s) => s.id)) + 1;
+        const now = new Date().toISOString();
+        const created = {
+          id: nextId,
+          name: body.name,
+          kind: body.kind || "config",
+          selector: body.selector || {},
+          command_set_id: body.command_set_id ?? null,
+          rrule: body.rrule,
+          tz: body.tz || "UTC",
+          enabled: body.enabled ?? true,
+          active: true,
+          version: 1,
+          created_by: u.username,
+          created_at: now,
+          updated_at: now,
+        };
+        fcrData.backupSchedules.unshift(created);
+        return sendFcrJson(201, created);
+      }
+
+      const schActionMatch = pathname.match(/^\/api\/v1\/backup-schedules\/(\d+)\/(pause|resume)$/);
+      if (schActionMatch && req.method === "POST") {
+        if (!perms.has("backup.schedule_manage")) return sendFcrJson(403, { detail: "Missing backup.schedule_manage" });
+        const sch = fcrData.backupSchedules.find((s) => s.id === Number(schActionMatch[1]));
+        if (!sch) return sendFcrJson(404, { detail: "Schedule not found" });
+        sch.enabled = schActionMatch[2] === "resume";
+        sch.updated_at = new Date().toISOString();
+        return sendFcrJson(200, sch);
+      }
+
+      const schMatch = pathname.match(/^\/api\/v1\/backup-schedules\/(\d+)$/);
+      if (schMatch && (req.method === "PUT" || req.method === "DELETE")) {
+        if (!perms.has("backup.schedule_manage")) return sendFcrJson(403, { detail: "Missing backup.schedule_manage" });
+        const sch = fcrData.backupSchedules.find((s) => s.id === Number(schMatch[1]));
+        if (!sch) return sendFcrJson(404, { detail: "Schedule not found" });
+        if (req.method === "DELETE") {
+          sch.active = false;
+          return sendFcrJson(200, sch);
+        }
+        const body = JSON.parse((await readBodyBuf()).toString("utf8") || "{}");
+        Object.assign(sch, body, { version: sch.version + 1, updated_at: new Date().toISOString() });
+        return sendFcrJson(200, sch);
+      }
+
+      if (pathname === "/api/v1/command-sets/validate" && req.method === "POST") {
+        if (!perms.has("device.read")) return sendFcrJson(403, { detail: "Missing device.read" });
+        const body = JSON.parse((await readBodyBuf()).toString("utf8") || "{}");
+        const results = (body.commands || []).map((raw) => {
+          const cmd = String(raw).trim();
+          const low = cmd.toLowerCase();
+          const bad =
+            !low.startsWith("show ") ||
+            /\b(configure|conf\s+t|write|reload|clear|erase|delete)\b/.test(low);
+          return bad
+            ? {
+                command: cmd,
+                allowed: false,
+                normalised: null,
+                reason: "Only read-only show commands are allowed; configuration or disruptive verbs are refused.",
+              }
+            : { command: cmd, allowed: true, normalised: cmd, reason: null };
+        });
+        return sendFcrJson(200, {
+          platform: body.platform || "nxos",
+          all_allowed: results.every((r) => r.allowed),
+          results,
+        });
+      }
+
+      if (pathname === "/api/v1/command-sets" && req.method === "GET") {
+        if (!perms.has("device.read")) return sendFcrJson(403, { detail: "Missing device.read" });
+        const platQ = reqUrl.searchParams.get("platform");
+        const items = platQ
+          ? fcrData.commandSets.filter((c) => c.platform === platQ)
+          : fcrData.commandSets;
+        return sendFcrJson(200, { items, total: items.length, limit: 50, offset: 0 });
+      }
+
+      if (pathname === "/api/v1/command-sets" && req.method === "POST") {
+        if (!perms.has("show_set.manage")) return sendFcrJson(403, { detail: "Missing show_set.manage" });
+        const body = JSON.parse((await readBodyBuf()).toString("utf8") || "{}");
+        const nextId = Math.max(0, ...fcrData.commandSets.map((c) => c.id)) + 1;
+        const now = new Date().toISOString();
+        const created = {
+          id: nextId,
+          name: body.name,
+          platform: body.platform,
+          commands: body.commands || [],
+          active: true,
+          version: 1,
+          created_by: u.username,
+          created_at: now,
+          updated_at: now,
+        };
+        fcrData.commandSets.unshift(created);
+        return sendFcrJson(201, created);
+      }
+
+      const csMatch = pathname.match(/^\/api\/v1\/command-sets\/(\d+)$/);
+      if (csMatch && req.method === "PUT") {
+        if (!perms.has("show_set.manage")) return sendFcrJson(403, { detail: "Missing show_set.manage" });
+        const cs = fcrData.commandSets.find((c) => c.id === Number(csMatch[1]));
+        if (!cs) return sendFcrJson(404, { detail: "Command set not found" });
+        const body = JSON.parse((await readBodyBuf()).toString("utf8") || "{}");
+        cs.commands = body.commands || cs.commands;
+        cs.version += 1;
+        cs.updated_at = new Date().toISOString();
+        return sendFcrJson(200, cs);
+      }
+
+      if (pathname === "/api/v1/backups" && req.method === "GET") {
+        if (!perms.has("device.read")) return sendFcrJson(403, { detail: "Missing device.read" });
+        const kindQ = reqUrl.searchParams.get("kind");
+        const items = fcrData.backupJobs
+          .map((e) => e.job)
+          .filter((j) => !kindQ || j.kind === kindQ);
+        return sendFcrJson(200, { items, total: items.length, limit: 50, offset: 0 });
+      }
+
+      if (pathname === "/api/v1/backups" && req.method === "POST") {
+        const body = JSON.parse((await readBodyBuf()).toString("utf8") || "{}");
+        const kind = body.kind === "show" ? "show" : "config";
+        const reqPerm = kind === "show" ? "device.show" : "device.backup";
+        if (!perms.has(reqPerm)) return sendFcrJson(403, { detail: `Missing ${reqPerm}` });
+        const fleet = allFleetDevices();
+        let targets = fleet;
+        if (Array.isArray(body.device_names) && body.device_names.length > 0) {
+          const wanted = new Set(body.device_names);
+          targets = fleet.filter((d) => wanted.has(d.name));
+        } else if (Array.isArray(body.device_ids) && body.device_ids.length > 0) {
+          const wanted = new Set(body.device_ids);
+          targets = fleet.filter((d) => d.target_type !== "manager" && wanted.has(d.id));
+        } else if (body.selector) {
+          const sel = body.selector;
+          targets = fleet.filter((d) => {
+            if (sel.sites?.length && !sel.sites.includes(d.site)) return false;
+            if (sel.platforms?.length && !sel.platforms.includes(d.platform)) return false;
+            return true;
+          });
+        }
+        const runId = crypto.randomUUID();
+        const nextJobId = Math.max(50, ...fcrData.backupJobs.map((j) => j.job.id)) + 1;
+        const wfId = `backup-${nextJobId}`;
+        const startedAt = new Date().toISOString();
+        const firstSample = targets.slice(0, 10);
+        const jobEntry = {
+          job: {
+            id: nextJobId,
+            kind,
+            trigger: "manual",
+            status: "ok",
+            actor: u.username,
+            requested_device_count: targets.length,
+            run_id: runId,
+            channel: kind === "show" ? "show_commands" : "config_backup",
+            started_at: startedAt,
+            finished_at: new Date().toISOString(),
+          },
+          devices: firstSample.map((t, idx) => ({
+            id: idx + 1,
+            device_id: t.target_type === "manager" ? null : t.id,
+            manager_id: t.target_type === "manager" ? t.id : null,
+            device_name: t.name,
+            platform: t.platform,
+            site: t.site,
+            status: "stored",
+            error_class: null,
+            error_message: null,
+            started_at: startedAt,
+            finished_at: new Date().toISOString(),
+            version_id: t.latest_version_id ?? 102,
+          })),
+        };
+        fcrData.backupJobs.unshift(jobEntry);
+        fcrData.runs.set(runId, {
+          id: runId,
+          workflow_id: wfId,
+          kind: kind === "show" ? "show_commands" : "config_backup",
+          parent_run_id: null,
+          fcr_id: null,
+          device_id: null,
+          device_name: null,
+          started_at: startedAt,
+          finished_at: new Date().toISOString(),
+          status: "ok",
+          title: `${kind} backup (${targets.length} devices)`,
+          triggered_by: u.username,
+          summary: { ok: true, count: targets.length },
+          steps: [],
+        });
+        fcrData.runLines.set(
+          runId,
+          firstSample.map((t, idx) => ({
+            seq: idx + 1,
+            step_id: 1,
+            logged_at: startedAt,
+            text: `${t.name} [${t.platform}] stored`,
+          })),
+        );
+        return sendFcrJson(202, {
+          workflow_id: wfId,
+          run_id: runId,
+          channel: kind === "show" ? "show_commands" : "config_backup",
+          kind,
+          requested_device_count: targets.length,
+        });
+      }
+
+      const jobDownloadMatch = pathname.match(/^\/api\/v1\/backups\/([^/]+)\/download$/);
+      if (jobDownloadMatch && req.method === "POST") {
+        if (!perms.has("device.read")) return sendFcrJson(403, { detail: "Missing device.read" });
+        const ref = jobDownloadMatch[1];
+        const zip = buildMockZip([
+          { name: "manifest.json", data: JSON.stringify({ job_ref: ref }) },
+          { name: "sw-core-01-running.cfg", data: fcrData.configVersions[3].content },
+        ]);
+        res.writeHead(200, {
+          "Content-Type": "application/zip",
+          "Content-Disposition": `attachment; filename="backup-${ref}.zip"`,
+        });
+        res.end(zip);
+        return;
+      }
+
+      const jobCancelMatch = pathname.match(/^\/api\/v1\/backups\/([^/]+)\/cancel$/);
+      if (jobCancelMatch && req.method === "POST") {
+        if (!perms.has("device.backup")) return sendFcrJson(403, { detail: "Missing device.backup" });
+        return sendFcrJson(200, { status: "cancelled", workflow_id: `backup-${jobCancelMatch[1]}` });
+      }
+
+      const jobDetailMatch = pathname.match(/^\/api\/v1\/backups\/([^/]+)$/);
+      if (jobDetailMatch && req.method === "GET") {
+        if (!perms.has("device.read")) return sendFcrJson(403, { detail: "Missing device.read" });
+        const ref = jobDetailMatch[1];
+        const hit = fcrData.backupJobs.find(
+          (e) => String(e.job.id) === ref || `backup-${e.job.id}` === ref,
+        );
+        if (!hit) return sendFcrJson(404, { detail: `Backup job ${ref} not found` });
+        return sendFcrJson(200, hit);
       }
 
       const devDiffMatch = pathname.match(/^\/api\/v1\/devices\/(\d+)\/diff$/);
@@ -1047,6 +1690,40 @@ export function startMockOidcApiServer({ distDir, port = 0, portalOrigin } = {})
         const deviceId = Number(devDiffMatch[1]);
         const fromId = Number(reqUrl.searchParams.get("from") || "0");
         const toId = Number(reqUrl.searchParams.get("to") || "0");
+        const source = reqUrl.searchParams.get("source") || "auto";
+        if (source === "versions") {
+          const v1 = fcrData.configVersions.find((v) => v.id === fromId);
+          const v2 = fcrData.configVersions.find((v) => v.id === toId);
+          if (!v1 || !v2) {
+            return sendFcrJson(404, { detail: `Versions (${fromId}, ${toId}) not found` });
+          }
+          const d = computeLinesDiff(v1.content, v2.content, `v${v1.id}`, `v${v2.id}`);
+          return sendFcrJson(200, {
+            device_id: deviceId,
+            from_snapshot: {
+              id: v1.id,
+              device_id: deviceId,
+              kind: v1.kind,
+              taken_at: v1.collected_at,
+              sha256: v1.raw_sha256,
+              size_bytes: v1.size,
+            },
+            to_snapshot: {
+              id: v2.id,
+              device_id: deviceId,
+              kind: v2.kind,
+              taken_at: v2.collected_at,
+              sha256: v2.raw_sha256,
+              size_bytes: v2.size,
+            },
+            added_lines: d.added,
+            removed_lines: d.removed,
+            diff: d.unified,
+            from_content: v1.content,
+            to_content: v2.content,
+            attributions: [],
+          });
+        }
         const list = fcrData.deviceSnapshots.get(deviceId) || [];
         const s1 = list.find((s) => s.id === fromId);
         const s2 = list.find((s) => s.id === toId);
@@ -1219,7 +1896,10 @@ export function startMockOidcApiServer({ distDir, port = 0, portalOrigin } = {})
           return sendFcrJson(403, { detail: "Missing device.read" });
         }
         const deviceId = Number(devDetailMatch[1]);
-        const dev = fcrData.devices.find((d) => d.id === deviceId);
+        const targetType = reqUrl.searchParams.get("target_type") || "device";
+        const dev = allFleetDevices().find(
+          (d) => d.id === deviceId && (targetType === "manager" ? d.target_type === "manager" : d.target_type !== "manager"),
+        );
         if (!dev) return sendFcrJson(404, { detail: `Device ${deviceId} not found` });
         const snaps = (fcrData.deviceSnapshots.get(deviceId) || []).map(({ content, ...rest }) => {
           void content;
@@ -1650,6 +2330,9 @@ export function startMockOidcApiServer({ distDir, port = 0, portalOrigin } = {})
         setBusyDeviceLock(lock) {
           busyDeviceLock = lock;
         },
+        setScaleDevices(extraCount) {
+          scaleExtraDevices = Math.max(0, Number(extraCount) || 0);
+        },
         emitRunLine(runId, text, stepId = 41) {
           const list = fcrData.runLines.get(runId) || [];
           const nextSeq = (list.at(-1)?.seq || 0) + 1;
@@ -1737,6 +2420,7 @@ export function startMockOidcApiServer({ distDir, port = 0, portalOrigin } = {})
           netboxReachable = true;
           diffTooLarge = false;
           busyDeviceLock = null;
+          scaleExtraDevices = 0;
           for (const clients of activeRunStreams.values()) {
             for (const clientRes of clients) {
               if (!clientRes.writableEnded) clientRes.end();

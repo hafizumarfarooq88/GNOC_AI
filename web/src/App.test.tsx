@@ -153,9 +153,37 @@ describe("App and router", () => {
     r2.unmount();
 
     const errRouter = createPortalRouter(createMemoryHistory({ initialEntries: ["/nonexistent-route"] }));
-    render(<App appRouter={errRouter} />);
+    const r3 = render(<App appRouter={errRouter} />);
     await waitFor(() => {
       expect(screen.getByText("Page not found")).toBeInTheDocument();
+    });
+    r3.unmount();
+  });
+
+  it("redirects legacy /firewalls routes cleanly to /devices", async () => {
+    mockAuthState.status = "authenticated";
+    mockAuthState.me = {
+      username: "alice.eng",
+      subject: "u-1",
+      email: "alice@example.com",
+      roles: ["gai-engineer"],
+      permissions: ["portal.read", "fcr.read", "device.read"],
+      acr: "loa-1",
+      step_up_valid: false,
+    };
+    const mem = createMemoryHistory({ initialEntries: ["/firewalls"] });
+    const redirRouter = createPortalRouter(mem);
+    const r1 = render(<App appRouter={redirRouter} />);
+    await waitFor(() => {
+      expect(mem.location.pathname).toBe("/devices");
+    });
+    r1.unmount();
+
+    const memDetail = createMemoryHistory({ initialEntries: ["/firewalls/1"] });
+    const redirDetailRouter = createPortalRouter(memDetail);
+    render(<App appRouter={redirDetailRouter} />);
+    await waitFor(() => {
+      expect(memDetail.location.pathname).toBe("/devices/1");
     });
   });
 });
