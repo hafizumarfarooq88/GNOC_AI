@@ -541,10 +541,10 @@ setup_services() {
   # The worker mounts devices.toml as a file. Create it before the worker starts, or Docker
   # would create an empty folder with that name instead.
   install -d -m 750 -o root -g "$GAI_JOBS_GROUP" "$GAI_JOBS_ETC"
-  if [[ ! -f "$GAI_JOBS_ETC/devices.toml" ]]; then
-    install -m 640 -o root -g "$GAI_JOBS_GROUP" "$GAI_ROOT/deploy/devices.example.toml" "$GAI_JOBS_ETC/devices.toml"
-    warn "List your devices in $GAI_JOBS_ETC/devices.toml (the example's addresses are placeholders)."
-  fi
+  case "$(ensure_devices_toml "$GAI_JOBS_ETC/devices.toml" "$GAI_ROOT/deploy/devices.example.toml")" in
+    created) warn "List your devices in $GAI_JOBS_ETC/devices.toml (it starts empty; until then the NetBox sync has nothing to do)." ;;
+    emptied) ok "Removed the placeholder example devices from $GAI_JOBS_ETC/devices.toml (the NetBox sync failed on them); list your devices there." ;;
+  esac
   compose up -d api worker gai-recorder
   wait_healthy api 60
   wait_healthy worker 60
@@ -627,10 +627,10 @@ setup_automation() {
   ensure_netbox_custom_fields
 
   # Settings, created once and never overwritten.
-  if [[ ! -f "$GAI_JOBS_ETC/devices.toml" ]]; then
-    install -m 640 -o root -g "$GAI_JOBS_GROUP" "$GAI_ROOT/deploy/devices.example.toml" "$GAI_JOBS_ETC/devices.toml"
-    warn "List your devices in $GAI_JOBS_ETC/devices.toml (the example's addresses are placeholders)."
-  fi
+  case "$(ensure_devices_toml "$GAI_JOBS_ETC/devices.toml" "$GAI_ROOT/deploy/devices.example.toml")" in
+    created) warn "List your devices in $GAI_JOBS_ETC/devices.toml (it starts empty; until then the NetBox sync has nothing to do)." ;;
+    emptied) ok "Removed the placeholder example devices from $GAI_JOBS_ETC/devices.toml (the NetBox sync failed on them); list your devices there." ;;
+  esac
   if [[ ! -f "$GAI_JOBS_ETC/jobs.env" ]]; then
     # NetBox is bound on loopback 127.0.0.1:${NETBOX_PORT:-8000}.
     ( umask 077; sed -e "s/@NETBOX_ADDR@/127.0.0.1/" -e "s/@NETBOX_PORT@/${NETBOX_PORT:-8000}/" \

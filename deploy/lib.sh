@@ -475,6 +475,36 @@ migrate_netbox_url_to_loopback() {
   printf '%s\n' "$cur"
 }
 
+# The device list the NetBox sync logs in to (/etc/gai-jobs/devices.toml). A new install gets the
+# example with every [[device]] block commented out: the example's addresses are placeholders, and
+# a sync against them fails every 30 minutes. Prints the commented example.
+render_empty_devices_toml() {
+  awk '/^\[\[device\]\]/{d=1} {print (d && $0 != "" ? "# " $0 : $0)}' "$1"
+}
+
+# Create the device list once, empty. On upgrade, an untouched copy of the shipped example (still
+# the placeholder devices) is swapped for the empty list; an edited list is never changed.
+# Usage: ensure_devices_toml <dest> <example>. Prints "created" or "emptied" when it changes the file.
+ensure_devices_toml() {
+  local dest="$1" example="$2" tmp
+  if [[ -f "$dest" ]] && ! cmp -s "$dest" "$example"; then
+    return 0
+  fi
+  tmp="$(mktemp)"
+  render_empty_devices_toml "$example" >"$tmp"
+  if [[ -f "$dest" ]]; then
+    # Overwrite in place: the worker bind-mounts this file, and a new inode would not reach it.
+    cat "$tmp" >"$dest"
+    rm -f "$tmp"
+    printf 'emptied\n'
+    return 0
+  fi
+  install -m 640 "$tmp" "$dest"
+  rm -f "$tmp"
+  chgrp "$GAI_JOBS_GROUP" "$dest" 2>/dev/null || true
+  printf 'created\n'
+}
+
 # Files under /run/gai that compose bind-mounts one by one. /run is emptied on reboot; if Docker
 # restarts a container before GAI renders these again, Docker creates an empty directory at each
 # missing path. Rendering then fails ("Is a directory") or `mv` drops the file inside it.

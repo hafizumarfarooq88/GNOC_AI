@@ -52,9 +52,13 @@ def main(args: argparse.Namespace) -> RunResult:
         return RunResult(collector=NAME, started_at=started, finished_at=now(), results=results)
 
     try:
-        inv = load(args.inventory)
+        inv = load(args.inventory, allow_empty=True)
     except InventoryError as exc:
         return done([DeviceResult(device="inventory", status="failed", error=str(exc))])
+    if not inv.devices and not args.devices:
+        # A fresh install starts with an empty device list: nothing to sync is not a failure.
+        return done([DeviceResult(device="inventory", status="skipped",
+                                  changes=["the device list has no [[device]] yet; nothing to sync"])])
     devices = [d for d in inv.devices if not args.devices or d.host in args.devices or d.name in args.devices]
     if not devices:
         return done([DeviceResult(device="inventory", status="failed",
