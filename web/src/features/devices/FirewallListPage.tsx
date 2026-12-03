@@ -165,7 +165,7 @@ export function FirewallListPage({ onSelectDevice }: FirewallListPageProps) {
                     <tr key={dev.id} className="border-b last:border-b-0">
                       <td className="py-2.5 pr-3 font-medium">
                         <a
-                          href={`/firewalls/${dev.id}`}
+                          href={`/devices/${dev.id}`}
                           onClick={(ev) => {
                             ev.preventDefault();
                             onSelectDevice(dev.id);

@@ -262,7 +262,7 @@ describe("FirewallListPage and FirewallDetailPage", () => {
 
     renderWithQuery(<FirewallListPage onSelectDevice={mockNavigate} />);
     const link = await screen.findByRole("link", { name: "host-443.example.com" });
-    expect(link).toHaveAttribute("href", "/firewalls/1");
+    expect(link).toHaveAttribute("href", "/devices/1");
     fireEvent.click(link);
     expect(mockNavigate).toHaveBeenCalledWith(1);
   });
@@ -377,6 +377,18 @@ describe("FirewallListPage and FirewallDetailPage", () => {
           response: new Response(null, { status: 200 }),
         });
       }
+      if (path === "/api/v1/devices/{device_id}/versions") {
+        return Promise.resolve({
+          data: { items: [], total: 0, limit: 60, offset: 0 },
+          response: new Response(null, { status: 200 }),
+        });
+      }
+      if (path === "/api/v1/devices/{device_id}/show-outputs") {
+        return Promise.resolve({
+          data: { items: [], total: 0, limit: 60, offset: 0 },
+          response: new Response(null, { status: 200 }),
+        });
+      }
       return Promise.resolve({ data: null, response: new Response(null, { status: 404 }) });
     });
 
@@ -414,5 +426,178 @@ describe("FirewallListPage and FirewallDetailPage", () => {
     fireEvent.click(screen.getByRole("button", { name: /Swap from\/to/i }));
     const alert = await screen.findByRole("alert");
     expect(within(alert).getByText(/too large to diff/i)).toBeInTheDocument();
+  });
+
+  it("renders config versions timeline, linked FCRs, compare toggles, and show outputs", async () => {
+    mockAuthState.permissions = ["portal.read", "fcr.read", "device.read", "device.backup", "device.show"];
+    mockAuthState.apiGet.mockImplementation((path: string) => {
+      if (path === "/api/v1/devices/{device_id}") {
+        return Promise.resolve({
+          data: {
+            device: {
+              id: 5,
+              target_type: "device",
+              name: "core-sw-05.example.com",
+              hostname: "core-sw-05.example.com",
+              platform: "nxos",
+              role: "core-switch",
+              site: "dc-east",
+              mgmt_host: "198.51.100.5",
+              os_version: "10.3(4)",
+              enabled: true,
+              backup_enabled: true,
+              capabilities: ["config_backup", "show_commands"],
+              snapshot_count: 0,
+            },
+            snapshots: [],
+            netbox: { available: false, interfaces: [], prefixes: [], error: "Not queried" },
+            last_netbox_sync: null,
+          },
+          response: new Response(null, { status: 200 }),
+        });
+      }
+      if (path === "/api/v1/devices/{device_id}/versions") {
+        return Promise.resolve({
+          data: {
+            items: [
+              {
+                id: 501,
+                device_id: 5,
+                manager_id: null,
+                kind: "running",
+                collected_at: "2026-12-02T05:00:00Z",
+                sha256: "aaaa",
+                size_bytes: 512,
+                changed: false,
+                changed_lines: 0,
+                drift: false,
+                drift_resolution: null,
+                matched_fcrs: [],
+                masked_secret_count: 1,
+              },
+              {
+                id: 502,
+                device_id: 5,
+                manager_id: null,
+                kind: "running",
+                collected_at: "2026-12-03T05:00:00Z",
+                sha256: "bbbb",
+                size_bytes: 600,
+                changed: true,
+                changed_lines: 2,
+                drift: false,
+                drift_resolution: null,
+                matched_fcrs: [{ fcr_id: 77, fcr_number: "09977", title: "Allow App" }],
+                masked_secret_count: 1,
+              },
+            ],
+            total: 2,
+            limit: 60,
+            offset: 0,
+          },
+          response: new Response(null, { status: 200 }),
+        });
+      }
+      if (path === "/api/v1/devices/{device_id}/diff") {
+        return Promise.resolve({
+          data: {
+            device_id: 5,
+            from_snapshot: {
+              id: 501,
+              device_id: 5,
+              kind: "running",
+              taken_at: "2026-12-02T05:00:00Z",
+              size_bytes: 512,
+              sha256: "aaaa",
+              source: "backup",
+            },
+            to_snapshot: {
+              id: 502,
+              device_id: 5,
+              kind: "running",
+              taken_at: "2026-12-03T05:00:00Z",
+              size_bytes: 600,
+              sha256: "bbbb",
+              source: "backup",
+            },
+            from_content: "username ops secret 5 <masked sha256:1111>\ninterface Vlan200\n no shutdown",
+            to_content: "username ops secret 5 <masked sha256:2222>\ninterface Vlan200\n shutdown",
+            added_lines: 1,
+            removed_lines: 1,
+            diff: "--- a\n+++ b\n- no shutdown\n+ shutdown",
+            attributions: [],
+          },
+          response: new Response(null, { status: 200 }),
+        });
+      }
+      if (path === "/api/v1/devices/{device_id}/show-outputs") {
+        return Promise.resolve({
+          data: {
+            items: [
+              {
+                id: 801,
+                device_id: 5,
+                job_id: 1,
+                command_set_id: 1,
+                command_set_name: "baseline",
+                command_set_version: 1,
+                command: "show version",
+                collected_at: "2026-12-03T05:05:00Z",
+                sha256: "cccc",
+                changed: false,
+              },
+            ],
+            total: 1,
+            limit: 60,
+            offset: 0,
+          },
+          response: new Response(null, { status: 200 }),
+        });
+      }
+      if (path === "/api/v1/show-outputs/{output_id}/download") {
+        return Promise.resolve({
+          data: "Cisco NX-OS 10.3(4)",
+          response: new Response("Cisco NX-OS 10.3(4)", { status: 200 }),
+        });
+      }
+      if (path === "/api/v1/command-sets") {
+        return Promise.resolve({ data: { items: [], total: 0, limit: 50, offset: 0 }, response: new Response(null, { status: 200 }) });
+      }
+      if (path === "/api/v1/devices/{device_id}/fcrs") {
+        return Promise.resolve({
+          data: { items: [], total: 0, total_exact: true, limit: 25, offset: 0 },
+          response: new Response(null, { status: 200 }),
+        });
+      }
+      if (path === "/api/v1/devices/{device_id}/versions") {
+        return Promise.resolve({
+          data: { items: [], total: 0, limit: 60, offset: 0 },
+          response: new Response(null, { status: 200 }),
+        });
+      }
+      if (path === "/api/v1/devices/{device_id}/show-outputs") {
+        return Promise.resolve({
+          data: { items: [], total: 0, limit: 60, offset: 0 },
+          response: new Response(null, { status: 200 }),
+        });
+      }
+      return Promise.resolve({ data: null, response: new Response(null, { status: 404 }) });
+    });
+
+    renderWithQuery(
+      <FirewallDetailPage deviceId={5} onBack={mockNavigate} onSelectFcr={mockNavigate} />,
+    );
+
+    expect(await screen.findByRole("heading", { name: "core-sw-05.example.com" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Back up now/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Run commands/i })).toBeInTheDocument();
+    expect(await screen.findByText(/30-day backup timeline/i)).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: /FCR 09977/i })).toHaveAttribute("href", "/changes/77");
+
+    fireEvent.click(screen.getByLabelText(/Ignore masked values/i));
+    expect(await screen.findByText(/Ignoring masked hash-only lines/i)).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("tab", { name: /Show outputs/i }));
+    expect(await screen.findByText("Cisco NX-OS 10.3(4)")).toBeInTheDocument();
   });
 });

@@ -263,7 +263,7 @@ export function HomePage({ onNavigate }: { onNavigate: (path: string) => void })
                     onClick={(ev) => navigateLink(ev, data.netbox_sync.link)}
                     className="font-semibold text-primary underline underline-offset-2 dark:text-sky-300"
                   >
-                    Firewalls
+                    Devices
                   </a>
                 </div>
               </Card>

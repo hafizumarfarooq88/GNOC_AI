@@ -144,11 +144,11 @@ test("WP-11 T7 actions (upload, refusals, duplicate, sync busy, flow check, down
     runId: "99999999-9999-4999-8999-999999999999",
   });
   await page.getByRole("button", { name: /^Devices$/i }).click();
-  await page.getByRole("menuitem", { name: /^Firewalls/i }).click();
+  await page.getByRole("menuitem", { name: /^All devices/i }).click();
   await page.getByRole("link", { name: "host-443.example.com" }).first().click();
   await page.setViewportSize({ width: 768, height: 900 });
   await expect(page.getByRole("heading", { name: "host-443.example.com" })).toBeVisible();
-  await assertNoSeriousAxeViolations(page, "/firewalls/1 actions (768px)");
+  await assertNoSeriousAxeViolations(page, "/devices/1 actions (768px)");
 
   await page.getByRole("button", { name: /Sync now/i }).click();
   await expect(page.getByText(/held by bob\.senior/i)).toBeVisible();

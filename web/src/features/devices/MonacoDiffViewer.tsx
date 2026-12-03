@@ -7,6 +7,7 @@ export interface MonacoDiffViewerProps {
   modified: string;
   language?: "cisco-asa" | "plaintext";
   heightClass?: string;
+  renderSideBySide?: boolean;
 }
 
 export function MonacoDiffViewer({
@@ -15,6 +16,7 @@ export function MonacoDiffViewer({
   modified,
   language = "cisco-asa",
   heightClass = "h-96",
+  renderSideBySide = true,
 }: MonacoDiffViewerProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
 
@@ -30,8 +32,8 @@ export function MonacoDiffViewer({
       readOnly: true,
       originalEditable: false,
       automaticLayout: true,
-      renderSideBySide: true,
-      useInlineViewWhenSpaceIsLimited: true,
+      renderSideBySide,
+      useInlineViewWhenSpaceIsLimited: renderSideBySide,
       minimap: { enabled: false },
       scrollBeyondLastLine: false,
       fontFamily: '"JetBrains Mono", ui-monospace, monospace',
@@ -75,7 +77,7 @@ export function MonacoDiffViewer({
       origModel.dispose();
       modModel.dispose();
     };
-  }, [title, original, modified, language]);
+  }, [title, original, modified, language, renderSideBySide]);
 
   return (
     <div className="rounded-md border bg-card">

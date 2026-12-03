@@ -4,9 +4,9 @@ export const GAI_MONACO_LIGHT_THEME: editor.IStandaloneThemeData = {
   base: "vs",
   inherit: true,
   rules: [
-    { token: "comment", foreground: "766E65" },
+    { token: "comment", foreground: "59524B" },
     { token: "keyword", foreground: "045081", fontStyle: "bold" },
-    { token: "number", foreground: "038181" },
+    { token: "number", foreground: "026262" },
     { token: "string", foreground: "026262" },
   ],
   colors: {

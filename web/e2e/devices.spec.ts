@@ -85,7 +85,7 @@ test("Firewall page, NetBox interfaces/DMZs, time machine diff with FCR links, N
   await expect(page.getByTestId("time-machine-diff-counts")).toContainText("-0 removed");
 
   // Lazy-loaded Monaco diff editor mounted with zero CSP issues
-  await expect(page.locator(".monaco-diff-editor")).toBeVisible();
+  await expect(page.locator(".monaco-diff-editor").first()).toBeVisible();
   expect(requestedUrls.some((u) => /monaco|editor\.worker/i.test(u))).toBe(true);
 
   const changedBox = page.getByTestId("time-machine-changed-lines");
@@ -126,19 +126,20 @@ test("Firewall page, NetBox interfaces/DMZs, time machine diff with FCR links, N
   await expect(page.getByText(/NetBox not reachable/i)).toBeVisible();
   await expect(page.getByTestId("time-machine-diff-counts")).toContainText("+6 added");
 
-  // Follow attribution link to FCR page and verify FCR page firewall link back
+  // Follow attribution link to FCR page and verify FCR page device link back
   await page.getByTestId("time-machine-changed-lines").getByRole("link", { name: /FCR 01234/i }).first().click();
   await expect(page.getByRole("heading", { name: /FCR 01234/i })).toBeVisible();
   await expect(page.getByRole("link", { name: "host-443.example.com" }).first()).toHaveAttribute(
     "href",
-    "/firewalls/1",
+    "/devices/1",
   );
 
-  // Also test /firewalls list route
+  // Navigate to Devices inventory via TopBar and verify axe clean
   await page.getByRole("button", { name: /^Devices$/i }).click();
-  await page.getByRole("menuitem", { name: /^Firewalls$/i }).click();
-  await expect(page.getByRole("heading", { name: "Firewalls" })).toBeVisible();
-  await assertNoSeriousAxeViolations(page, "firewall-list 1280 light");
+  await page.getByRole("menuitem", { name: /^All devices$/i }).click();
+  await expect(page).toHaveURL(/\/devices$/);
+  await expect(page.getByRole("heading", { name: "Devices" })).toBeVisible();
+  await assertNoSeriousAxeViolations(page, "devices-list 1280 light");
 
   expect(consoleIssues).toEqual([]);
 });

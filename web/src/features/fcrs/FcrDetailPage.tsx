@@ -523,7 +523,7 @@ export function FcrDetailPage({ fcrId, onBack, onSelectRun, onSelectDevice }: Fc
                       <span key={devName} className="inline-flex items-center gap-1">
                         {devId != null ? (
                           <a
-                            href={`/firewalls/${devId}`}
+                            href={`/devices/${devId}`}
                             onClick={(ev) => {
                               if (onSelectDevice) {
                                 ev.preventDefault();
