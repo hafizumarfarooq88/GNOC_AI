@@ -602,6 +602,9 @@ scripts/jira-fields-collect.py --input /tmp/jira-nonsecret.json --credential-ref
 
 ## Part I: Supply-Chain Security & Portal CI Gates (WP-10 T7)
 
+- **Where the checks run:** every CI job runs on the machine named by the repository variable
+  `GAI_CI_RUNNER` (GitHub's `ubuntu-24.04` machines when it is not set). To run them on your own VM, see
+  [guide 12](12-run-ci-on-your-own-runner.md).
 - **Hashed container dependency locks (`deploy/{api,worker,tools}/requirements.txt`):** Container dependencies are compiled from `.in` manifests with `uv pip compile --generate-hashes` and installed with `pip install --require-hashes`. Run `python3 tools/qa/check_locks.py --verify-compile` locally after editing Python dependencies.
   - **If CI says `LOCK CHECK FAIL: ... out of date` and nobody changed a `.in` file:** a package has
     usually published extra download files (wheels) for the same version, so the fresh compile lists
