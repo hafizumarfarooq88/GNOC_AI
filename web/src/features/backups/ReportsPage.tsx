@@ -70,7 +70,10 @@ export function ReportsPage({
     if (!resolvingItem || submitting) return false;
     if (resolutionType === "expected") return reason.trim().length > 0;
     if (resolutionType === "linked_fcr") return Number(fcrIdText) > 0;
-    return true;
+    // "reverted" needs the later version on the same device that undid the change (the API refuses
+    // it otherwise): a positive whole number different from the drifted version.
+    const revertedId = Number(revertedVersionText);
+    return Number.isInteger(revertedId) && revertedId > 0 && revertedId !== resolvingItem.version_id;
   })();
 
   async function handleConfirmResolve() {
@@ -489,7 +492,7 @@ export function ReportsPage({
 
             {resolutionType === "reverted" ? (
               <div className="space-y-1">
-                <Label htmlFor="drift-reverted-ver">Reverting version ID (optional)</Label>
+                <Label htmlFor="drift-reverted-ver">Reverting version ID (the later version that undid the change)</Label>
                 <Input
                   id="drift-reverted-ver"
                   type="number"

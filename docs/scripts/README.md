@@ -65,9 +65,40 @@ or 2 (some devices failed).
 | `device-config-diff.py` | No | Compares two stored configuration versions for a device or FMC manager by version ID or UTC date (unified or `--side-by-side`), with section-aware context (CLI block header or FMC rule/object ID) | Inspecting what changed between two backups or verifying a config change by hand |
 | `device-drift-resolve.py` | No | Appends an immutable resolution (`--linked-fcr ID`, `--expected --reason TEXT`, or `--reverted-by VERSION`) to `gai.drift_resolutions` via `gai.worker_resolve_drift`, writes an `audit_log` row, and refreshes `gai_config_drift_unresolved{device}` metrics | Closing out an unexpected configuration change (drift) after review |
 | `device-config-retention-apply.py` | No | Evaluates `gai.retention_policy` (90 days all, weekly to 1 year, monthly thereafter; protecting latest 10 config versions, FCR-linked, drift-resolved, and latest show output per device+command); dry-run by default, deleting DB rows and unreferenced `.txt.gz`/`.raw.txt.gz` files with `--execute` | Reclaiming backup storage on a schedule or manually |
-| `device-drift-evidence-report.py` | No | Builds a per-device configuration-integrity evidence report (`--format csv|html`) showing changed versions with matched FCR / GCR / GNOC CR or drift resolution (`unresolved` if open), backup coverage, and `startup` vs `running` mismatch for IOS, NX-OS, and ASA | Preparing PCI / audit evidence or reviewing unexpected changes across a site |
-| `device-backups-run.py` | No | Fans out read-only configuration backups across selected devices or sites (calling the per-platform driver library in-process, capped at `GAI_BACKUP_PARALLEL=20` and `GAI_BACKUP_PER_SITE=4`), verifies SSH host keys via `gai.sshkeys`, stores gzip/SHA-256 artefacts via `gai.configstore`, and writes `backup_jobs` / `backup_job_devices` rows | Running an ad-hoc or scheduled backup across a fleet or replaying fixtures by hand |
-| `device-show-commands-run.py` | No | Fans out allowlisted read-only `--command-set` show commands across selected devices or sites (re-checking `gai.drivers.readonly.check` per command), stores outputs under `$GAI_JOBS/configs`, and records per-device `backup_job_devices` / `show_outputs` rows | Collecting operational baselines or `l2-l3-state` snapshots across devices by hand |
+| `device-drift-evidence-report.py` | No | Builds a per-device configuration-integrity evidence report (`--format csv|html`) showing changed versions with matched FCR / GCR / GNOC CR or drift resolution (`unresolved` if open), backup coverage, and `startup` vs `running` mismatch for IOS, NX-OS, and ASA | Preparing PCI / audit evidence or reviewing unexpected changes across a site (how-to 11) |
+| `device-backups-run.py` | No | Fans out read-only configuration backups across selected devices or sites (calling the per-platform driver library in-process, capped at `GAI_BACKUP_PARALLEL=20` and `GAI_BACKUP_PER_SITE=4`), verifies SSH host keys via `gai.sshkeys`, stores gzip/SHA-256 artefacts via `gai.configstore`, and writes `backup_jobs` / `backup_job_devices` rows | Running an ad-hoc or scheduled backup across a fleet or replaying fixtures by hand (how-to 11) |
+| `device-show-commands-run.py` | No | Fans out allowlisted read-only `--command-set` show commands across selected devices or sites (re-checking `gai.drivers.readonly.check` per command), stores outputs under `$GAI_JOBS/configs`, and records per-device `backup_job_devices` / `show_outputs` rows | Collecting operational baselines or `l2-l3-state` snapshots across devices by hand (how-to 11) |
+
+### Runnable examples: device configuration management (WP-20)
+
+Every WP-20 device configuration management script can be run directly from the shell (replace
+device/date/version values with your own):
+
+```bash
+# 1. Export merged NetBox + devices.toml inventory (dry run, then --apply)
+scripts/netbox-device-inventory-export.py --output output/inventory/export.json --json
+
+# 2. Fan out read-only configuration backups (dry run, then live)
+scripts/device-backups-run.py --select site=DC1,platform=nxos --kind running --dry-run --json
+
+# 3. Fan out an allowlisted show-command set
+scripts/device-show-commands-run.py --select site=DC1,role=switch --command-set l2-l3-state --dry-run --json
+
+# 4. Compare two stored config versions (by UTC date or version ID)
+scripts/device-config-diff.py --device sw-core-01 --from 2026-11-01 --to 2026-11-30 --side-by-side
+
+# 5. Resolve an unexpected configuration change (drift)
+scripts/device-drift-resolve.py --version 43 --expected --reason "Scheduled key rotation" --json
+
+# 6. Generate a configuration-integrity and drift evidence report (CSV or printable HTML)
+scripts/device-drift-evidence-report.py --from 2026-11-01 --to 2026-11-30 --site DC1 --format html --output /tmp/drift-evidence.html
+
+# 7. Preview or apply backup retention policy (dry run by default; pass --execute to delete)
+scripts/device-config-retention-apply.py --dry-run --json
+
+# 8. Check scheduled FMC system backups over SFTP and copy age-encrypted archives
+scripts/fmc-system-backup-check.py --fmc fmc-dc1 --dry-run --json
+```
 
 ## Manual FCR runbook without AI (target, filled in as scripts are built)
 
