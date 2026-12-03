@@ -87,6 +87,13 @@ In **Release 1**, the portal gives the team full visibility and read-only checks
 - **Firewalls and Time Machine:** inspect each firewall's NetBox DMZs and VLANs, trigger a NetBox
   sync or single-flow check, and compare any two saved firewall snapshots side by side with added
   rules linked back to the FCR that created them.
+- **Device backups, show commands, compare, and drift:** back up Cisco IOS, IOS-XE, NX-OS, ASA,
+  FTD, Mellanox Onyx, and FMC policies on a schedule or on demand using strictly read-only commands
+  with passwords masked before storage. Engineers can run vetted show-command sets (`baseline` and
+  `l2-l3-state`), compare two dates of one device or one section across two devices, download
+  configurations to restore by hand in a change window, and review or resolve unexpected changes
+  (drift) that do not match an approved FCR. See
+  [11 – Manage device backups, show commands, compare, and drift](11-device-backups.md).
 
 Who signs in: **Engineers** (`gai-engineer`) and **Approvers** (`gai-senior`, `gai-principal`,
 `gai-hod` — mandatory MFA) view requests, upload approved FCRs, re-run checks, and inspect
