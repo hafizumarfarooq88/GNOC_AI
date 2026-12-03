@@ -85,7 +85,7 @@ Tufin SecureChange and AlgoSec FireFlow are the two full lifecycle suites. Each 
   - application-centric connectivity
   - cloud security groups
   - automated push with post-push verification (planned for later GAI releases)
-- Cisco SCC already provides free cleanup analysis and ticket-based change approval for FTD. GAI could use these rather than rebuild them, as long as Afiniti's FMCs can be onboarded to an SCC tenant (this depends on version and cloud connectivity, unverified).
+- Cisco SCC already provides free cleanup analysis and ticket-based change approval for FTD. GAI could use these rather than rebuild them, as long as the GNOC FMCs can be onboarded to an SCC tenant (this depends on version and cloud connectivity, unverified).
 
 ### Gaps
 - Whether Tufin or FireMon expose a Jira (rather than ServiceNow) connector out of the box: not found.

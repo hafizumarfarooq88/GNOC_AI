@@ -135,7 +135,7 @@ def test_whole_fcr_from_word_to_evidence_report(tmp_path):
 
 
 def _form(path, flows, header=("FCR-2002", "Web Platform Team", "", "", "", "New", "Normal", "")):
-    """A document laid out like the Afiniti FCR form (labels in the first row, boxes under headings)."""
+    """A document laid out like the GNOC FCR form (labels in the first row, boxes under headings)."""
     doc = Document()
     doc.add_paragraph("FIREWALL CHANGE REQUEST FORM")
     t = doc.add_table(rows=2, cols=8)

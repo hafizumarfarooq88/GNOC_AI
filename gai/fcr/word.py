@@ -8,7 +8,7 @@ together. What it understands:
   are optional. Only "permit" + "add" rows become flows; deny, remove and modify rows are reported
   for an engineer, never turned into permits;
 - header fields in "label | value" tables (two or four columns), in tables with the labels in the
-  first row and the values under them (like the Afiniti FCR form), and in "Label: value" lines;
+  first row and the values under them (like the GNOC FCR form), and in "Label: value" lines;
 - a heading line ("BUSINESS JUSTIFICATION:", "PROJECT SUMMARY (...):") followed by a box or by
   paragraphs: the box or paragraphs are its value, and any hint after the colon is ignored;
 - the asset table (a table with an "IP Address" column, like Firewall Baseline Security): kept as

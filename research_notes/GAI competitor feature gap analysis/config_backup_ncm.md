@@ -131,7 +131,7 @@ Unimus is the cheapest commercial option, at about $7–10 per device per year. 
 - **Kiwi CatTools aging:** It is Windows-only, with legacy 3.12.x docs split from the NG rewrite. Commonly named alternatives are NeDI, rConfig, Unimus, RANCID, ME NCM, SolarWinds NCM and Ansible (G2's top-ranked alternative). — [AlternativeTo CatTools](https://alternativeto.net/software/cattools); [G2 CatTools alternatives](https://g2.com/products/solarwinds-kiwi-cattools/competitors/alternatives); [rConfig](https://www.rconfig.com/kiwi-cattools-alternative)
 
 ### Inferences
-- At Afiniti GNOC scale (hundreds of devices), Unimus would cost low thousands of USD per year. That is the realistic "buy" benchmark for GAI's backup module, and Unimus still does not cover FMC policy.
+- At GNOC scale (hundreds of devices), Unimus would cost low thousands of USD per year. That is the realistic "buy" benchmark for GAI's backup module, and Unimus still does not cover FMC policy.
 
 ### Gaps
 - I found no Reddit r/networking threads, since search did not surface them, and no Gartner Peer Insights or G2 review pages.
