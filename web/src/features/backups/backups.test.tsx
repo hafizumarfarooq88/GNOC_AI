@@ -401,6 +401,18 @@ describe("DevicesGridPage, BackupJobPanel, SchedulesPage, ReportsPage", () => {
     expect(await screen.findByText("fw-01.example.com")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: /Resolve drift/i }));
+
+    // QA WP-20 T11: "reverted" needs a later version id (not the drifted version itself).
+    fireEvent.change(screen.getByLabelText(/Resolution type/i), {
+      target: { value: "reverted" },
+    });
+    const revertBtn = screen.getByRole("button", { name: /Confirm resolution/i });
+    expect(revertBtn).toBeDisabled();
+    fireEvent.change(screen.getByLabelText(/Reverting version ID/i), { target: { value: "102" } });
+    expect(revertBtn).toBeDisabled();
+    fireEvent.change(screen.getByLabelText(/Reverting version ID/i), { target: { value: "105" } });
+    expect(revertBtn).toBeEnabled();
+
     fireEvent.change(screen.getByLabelText(/Resolution type/i), {
       target: { value: "expected" },
     });

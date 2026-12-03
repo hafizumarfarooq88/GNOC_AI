@@ -258,7 +258,8 @@ or HTTP `422`) so a typo can never accidentally widen a job to every device.
 | `name_glob` | string | Case-insensitive `*` and `?` wildcard match against the full device name | `{"name_glob": "dc1-sw-*" }` |
 | `include_unconfigured` | boolean (`false` default) | When `false`, skips devices with `backup_enabled = false` | `{"sites": ["DC1"], "include_unconfigured": false}` |
 
-- **Empty selector (`{}`):** matches all enabled, backup-configured devices.
+- **Empty selector (`{}`):** matches every enabled device. Devices with backups turned off are still
+  listed in the job and reported as **Not configured**, so you can see what is missing.
 - **CLI `--select` shorthand:** `device-backups-run.py` and `device-show-commands-run.py` accept
   comma-separated or repeatable `--select site=..,platform=..,role=..` clauses (for example
   `--select site=DC1,platform=cisco-nxos --select role=switch`).
@@ -442,7 +443,7 @@ drift (`Change manager`, `Auditor`, and `Admin` see the report read-only):
 | --- | --- | --- | --- |
 | `linked_fcr` | **Linked to approved FCR** | Change came from an FCR that wasn't auto-matched (including a retrospective FCR) | Numeric **FCR ID** (`fcr_id`), optional reason |
 | `expected` | **Expected change** | Authorised non-FCR operational change (such as a scheduled password rotation) | **Mandatory non-empty reason** (refused if blank) |
-| `reverted` | **Reverted on device** | The unexpected change was backed out on the device | Optional in portal / `--reverted-by VERSION` in CLI (a later version ID on the same device) |
+| `reverted` | **Reverted on device** | The unexpected change was backed out on the device | **Required:** the ID of the later version on the same device that shows the change undone (portal field, or `--reverted-by VERSION` in the CLI) |
 
 - **In the portal:** open **Devices → Reports & Drift** (`/devices/reports`) or the device's
   version table, click **Resolve drift**, choose the resolution type, fill in the FCR ID / version /
