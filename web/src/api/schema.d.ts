@@ -168,6 +168,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/backup-reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Backup Reports
+         * @description Return bounded reports: changed backups, drift, 24 h failures, and never-backed-up devices.
+         */
+        get: operations["get_backup_reports_api_v1_backup_reports_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/backup-schedules": {
         parameters: {
             query?: never;
@@ -368,6 +388,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/command-sets/validate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Validate Show Commands
+         * @description Validate candidate show commands against the read-only platform allowlist.
+         */
+        post: operations["validate_show_commands_api_v1_command_sets_validate_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/command-sets/{set_id}": {
         parameters: {
             query?: never;
@@ -391,6 +431,26 @@ export interface paths {
          * @description Disable an active show command set unless an active enabled schedule depends on it.
          */
         delete: operations["disable_command_set_api_v1_command_sets__set_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/compare": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Compare Device Configs
+         * @description Compare stored configurations across two devices, optionally narrowed to a config section.
+         */
+        get: operations["compare_device_configs_api_v1_compare_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -425,7 +485,7 @@ export interface paths {
         };
         /**
          * List Devices
-         * @description List managed firewalls with site, manager, license summary, and last collection timestamp.
+         * @description List managed network devices (and optionally FMC managers) with backup and site metadata.
          */
         get: operations["list_devices_api_v1_devices_get"];
         put?: never;
@@ -445,7 +505,7 @@ export interface paths {
         };
         /**
          * Get Device Detail
-         * @description Return one firewall, recent snapshots, and read-only NetBox interfaces/prefixes.
+         * @description Return one managed device (or FMC manager), snapshots, and NetBox IPAM context.
          */
         get: operations["get_device_detail_api_v1_devices__device_id__get"];
         put?: never;
@@ -468,6 +528,46 @@ export interface paths {
          * @description Compute a configuration diff between two snapshots or stored config versions.
          */
         get: operations["get_device_snapshot_diff_api_v1_devices__device_id__diff_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/devices/{device_id}/show-outputs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Device Show Outputs
+         * @description List paged stored show-command outputs for one device.
+         */
+        get: operations["list_device_show_outputs_api_v1_devices__device_id__show_outputs_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/devices/{device_id}/show-outputs/diff": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Device Show Output Diff
+         * @description Compute a diff between two stored show-command outputs for one device.
+         */
+        get: operations["get_device_show_output_diff_api_v1_devices__device_id__show_outputs_diff_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -525,7 +625,7 @@ export interface paths {
         };
         /**
          * List Device Config Versions
-         * @description List paged stored configuration versions for one device.
+         * @description List paged stored configuration versions for one device or FMC manager.
          */
         get: operations["list_device_config_versions_api_v1_devices__device_id__versions_get"];
         put?: never;
@@ -856,6 +956,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/show-outputs/{output_id}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Download Show Output
+         * @description Download one stored show-command output after path-containment and SHA-256 verification.
+         */
+        get: operations["download_show_output_api_v1_show_outputs__output_id__download_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/versions/download-zip": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Download Latest Versions Zip
+         * @description Stream a SHA-256 verified ZIP of the latest stored config versions for selected devices.
+         */
+        post: operations["download_latest_versions_zip_api_v1_versions_download_zip_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/versions/{version_id}/download": {
         parameters: {
             query?: never;
@@ -870,6 +1010,26 @@ export interface paths {
         get: operations["download_config_version_api_v1_versions__version_id__download_get"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/versions/{version_id}/drift-resolution": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Resolve Version Drift
+         * @description Append a drift resolution row (linked_fcr, expected with reason, or reverted) and audit it.
+         */
+        post: operations["resolve_version_drift_api_v1_versions__version_id__drift_resolution_post"];
         delete?: never;
         options?: never;
         head?: never;
@@ -945,6 +1105,46 @@ export interface components {
         BackupDownloadRequest: {
             /** Version Ids */
             version_ids?: number[] | null;
+        };
+        /**
+         * BackupFailureReportItem
+         * @description Row in the 'Backup failures in the last 24 h' report.
+         */
+        BackupFailureReportItem: {
+            /** Device Id */
+            device_id?: number | null;
+            /** Device Name */
+            device_name: string;
+            /** Error Class */
+            error_class?: string | null;
+            /** Error Message */
+            error_message?: string | null;
+            /**
+             * Finished At
+             * Format: date-time
+             */
+            finished_at: string;
+            /** Job Id */
+            job_id: number;
+            /**
+             * Job Kind
+             * @enum {string}
+             */
+            job_kind: "config" | "show";
+            /** Manager Id */
+            manager_id?: number | null;
+            /** Platform */
+            platform: string;
+            /** Site */
+            site?: string | null;
+            /** Status */
+            status: string;
+            /**
+             * Target Type
+             * @default device
+             * @enum {string}
+             */
+            target_type: "device" | "manager";
         };
         /** BackupJobDetailData */
         BackupJobDetailData: {
@@ -1028,6 +1228,35 @@ export interface components {
              * @enum {string}
              */
             trigger: "timer" | "portal" | "cli";
+        };
+        /**
+         * BackupReportsData
+         * @description Combined payload for the four WP-20 T10 operational reports.
+         */
+        BackupReportsData: {
+            /** Changed Since Last Backup */
+            changed_since_last_backup?: components["schemas"]["ConfigChangeReportItem"][];
+            /**
+             * Escalated Drift Count
+             * @default 0
+             */
+            escalated_drift_count: number;
+            /** Failures 24H */
+            failures_24h?: components["schemas"]["BackupFailureReportItem"][];
+            /**
+             * Generated At
+             * Format: date-time
+             */
+            generated_at: string;
+            /** Never Backed Up */
+            never_backed_up?: components["schemas"]["DeviceSummary"][];
+            /** Unexpected Changes */
+            unexpected_changes?: components["schemas"]["DriftReportItem"][];
+            /**
+             * Unresolved Drift Count
+             * @default 0
+             */
+            unresolved_drift_count: number;
         };
         /** BackupScheduleCreateRequest */
         BackupScheduleCreateRequest: {
@@ -1166,6 +1395,8 @@ export interface components {
             command_set_id?: number | null;
             /** Device Ids */
             device_ids?: number[] | null;
+            /** Device Names */
+            device_names?: string[] | null;
             /**
              * Kind
              * @enum {string}
@@ -1255,6 +1486,103 @@ export interface components {
             }[];
         };
         /**
+         * CompareConfigsData
+         * @description Cross-device (or cross-version) configuration comparison payload.
+         */
+        CompareConfigsData: {
+            /** Available Sections */
+            available_sections?: string[];
+            config_diff: components["schemas"]["ConfigDiffData"];
+            /**
+             * Left Collected At
+             * Format: date-time
+             */
+            left_collected_at: string;
+            /**
+             * Left Content
+             * @default
+             */
+            left_content: string;
+            /** Left Device Id */
+            left_device_id: number;
+            /** Left Device Name */
+            left_device_name: string;
+            /** Left Kind */
+            left_kind: string;
+            /** Left Platform */
+            left_platform: string;
+            /** Left Version Id */
+            left_version_id: number;
+            /**
+             * Right Collected At
+             * Format: date-time
+             */
+            right_collected_at: string;
+            /**
+             * Right Content
+             * @default
+             */
+            right_content: string;
+            /** Right Device Id */
+            right_device_id: number;
+            /** Right Device Name */
+            right_device_name: string;
+            /** Right Kind */
+            right_kind: string;
+            /** Right Platform */
+            right_platform: string;
+            /** Right Version Id */
+            right_version_id: number;
+            /** Section */
+            section?: string | null;
+        };
+        /**
+         * ConfigChangeReportItem
+         * @description Row in the 'Changed since last backup' report.
+         */
+        ConfigChangeReportItem: {
+            /**
+             * Changed Lines
+             * @default 0
+             */
+            changed_lines: number;
+            /**
+             * Collected At
+             * Format: date-time
+             */
+            collected_at: string;
+            /** Device Id */
+            device_id?: number | null;
+            /** Device Name */
+            device_name: string;
+            /**
+             * Drift
+             * @default false
+             */
+            drift: boolean;
+            /** Kind */
+            kind: string;
+            /** Manager Id */
+            manager_id?: number | null;
+            /** Matched Fcrs */
+            matched_fcrs?: components["schemas"]["LinkedFcrRef"][];
+            /** Platform */
+            platform: string;
+            /** Previous Version Id */
+            previous_version_id?: number | null;
+            resolution?: components["schemas"]["DriftResolutionSummary"] | null;
+            /** Site */
+            site?: string | null;
+            /**
+             * Target Type
+             * @default device
+             * @enum {string}
+             */
+            target_type: "device" | "manager";
+            /** Version Id */
+            version_id: number;
+        };
+        /**
          * ConfigDiffData
          * @description Structured config version diff returned under ``SnapshotDiffData.config_diff``.
          */
@@ -1307,6 +1635,7 @@ export interface components {
              * @default false
              */
             drift: boolean;
+            drift_resolution?: components["schemas"]["DriftResolutionSummary"] | null;
             /** Id */
             id: number;
             /** Kind */
@@ -1315,6 +1644,8 @@ export interface components {
             manager_id?: number | null;
             /** Matched Fcr Ids */
             matched_fcr_ids?: number[];
+            /** Matched Fcrs */
+            matched_fcrs?: components["schemas"]["LinkedFcrRef"][];
             /** Normalised Sha256 */
             normalised_sha256: string;
             /** Os Version */
@@ -1489,7 +1820,7 @@ export interface components {
             last_status?: string | null;
             /**
              * Link
-             * @default /firewalls
+             * @default /devices
              */
             link: string;
             /** Next Sync At */
@@ -1512,6 +1843,11 @@ export interface components {
         };
         /** DeviceSummary */
         DeviceSummary: {
+            /**
+             * Backup Enabled
+             * @default true
+             */
+            backup_enabled: boolean;
             /** Capabilities */
             capabilities?: string[];
             /**
@@ -1521,10 +1857,23 @@ export interface components {
             enabled: boolean;
             /** Ha Mode */
             ha_mode?: string | null;
+            /**
+             * Has Unresolved Drift
+             * @default false
+             */
+            has_unresolved_drift: boolean;
             /** Id */
             id: number;
+            /** Last Backup At */
+            last_backup_at?: string | null;
+            /** Last Backup Changed */
+            last_backup_changed?: boolean | null;
+            /** Last Backup Status */
+            last_backup_status?: string | null;
             /** Last Collected At */
             last_collected_at?: string | null;
+            /** Latest Version Id */
+            latest_version_id?: number | null;
             /** Manager Id */
             manager_id?: number | null;
             /** Manager Name */
@@ -1535,6 +1884,10 @@ export interface components {
             name: string;
             /** Netbox Id */
             netbox_id?: number | null;
+            /** Not Configured Reason */
+            not_configured_reason?: string | null;
+            /** Os Version */
+            os_version?: string | null;
             /** Platform */
             platform: string;
             /** Role */
@@ -1543,6 +1896,12 @@ export interface components {
             site?: string | null;
             /** Smart Status */
             smart_status?: string | null;
+            /**
+             * Target Type
+             * @default device
+             * @enum {string}
+             */
+            target_type: "device" | "manager";
         };
         /**
          * DiffHunk
@@ -1616,6 +1975,99 @@ export interface components {
             statuses: {
                 [key: string]: unknown;
             }[];
+        };
+        /**
+         * DriftReportItem
+         * @description Row in the 'Unexpected changes (drift)' report.
+         */
+        DriftReportItem: {
+            /**
+             * Age Days
+             * @default 0
+             */
+            age_days: number;
+            /**
+             * Changed Lines
+             * @default 0
+             */
+            changed_lines: number;
+            /**
+             * Collected At
+             * Format: date-time
+             */
+            collected_at: string;
+            /** Device Id */
+            device_id?: number | null;
+            /** Device Name */
+            device_name: string;
+            /** Kind */
+            kind: string;
+            /** Manager Id */
+            manager_id?: number | null;
+            /** Platform */
+            platform: string;
+            /** Previous Version Id */
+            previous_version_id?: number | null;
+            resolution?: components["schemas"]["DriftResolutionSummary"] | null;
+            /** Site */
+            site?: string | null;
+            /**
+             * Target Type
+             * @default device
+             * @enum {string}
+             */
+            target_type: "device" | "manager";
+            /**
+             * Unresolved
+             * @default true
+             */
+            unresolved: boolean;
+            /** Version Id */
+            version_id: number;
+        };
+        /** DriftResolutionRequest */
+        DriftResolutionRequest: {
+            /** Fcr Id */
+            fcr_id?: number | null;
+            /** Reason */
+            reason?: string | null;
+            /**
+             * Resolution
+             * @enum {string}
+             */
+            resolution: "linked_fcr" | "expected" | "reverted";
+            /** Reverted By Version Id */
+            reverted_by_version_id?: number | null;
+        };
+        /**
+         * DriftResolutionSummary
+         * @description Recorded drift resolution row attached to a drifted config version.
+         */
+        DriftResolutionSummary: {
+            /** Config Version Id */
+            config_version_id: number;
+            /** Fcr Id */
+            fcr_id?: number | null;
+            /** Fcr Number */
+            fcr_number?: string | null;
+            /** Id */
+            id: number;
+            /** Reason */
+            reason?: string | null;
+            /**
+             * Resolution
+             * @enum {string}
+             */
+            resolution: "linked_fcr" | "expected" | "reverted";
+            /**
+             * Resolved At
+             * Format: date-time
+             */
+            resolved_at: string;
+            /** Resolved By */
+            resolved_by: string;
+            /** Reverted By Version Id */
+            reverted_by_version_id?: number | null;
         };
         /**
          * DuplicateCheckResult
@@ -1897,6 +2349,22 @@ export interface components {
         IntegrationsOverviewResponse: {
             /** Groups */
             groups: components["schemas"]["IntegrationGroupView"][];
+        };
+        /**
+         * LinkedFcrRef
+         * @description Summary reference to an FCR linked to a configuration change or drift resolution.
+         */
+        LinkedFcrRef: {
+            /** Fcr Id */
+            fcr_id: number;
+            /** Fcr Number */
+            fcr_number?: string | null;
+            /** Gcr Number */
+            gcr_number?: string | null;
+            /** Gnoc Cr Number */
+            gnoc_cr_number?: string | null;
+            /** Jira Key */
+            jira_key?: string | null;
         };
         /**
          * MeResponse
@@ -2275,6 +2743,81 @@ export interface components {
             /** Commands */
             commands: string[];
         };
+        /** ShowCommandValidationItem */
+        ShowCommandValidationItem: {
+            /** Allowed */
+            allowed: boolean;
+            /** Command */
+            command: string;
+            /** Normalised */
+            normalised?: string | null;
+            /** Reason */
+            reason?: string | null;
+        };
+        /** ShowCommandValidationRequest */
+        ShowCommandValidationRequest: {
+            /** Commands */
+            commands: string[];
+            /**
+             * Platform
+             * @enum {string}
+             */
+            platform: "asa" | "ftd" | "ios" | "iosxe" | "nxos" | "onyx";
+        };
+        /** ShowCommandValidationResponse */
+        ShowCommandValidationResponse: {
+            /** All Allowed */
+            all_allowed: boolean;
+            /** Platform */
+            platform: string;
+            /** Results */
+            results: components["schemas"]["ShowCommandValidationItem"][];
+        };
+        /**
+         * ShowOutputItem
+         * @description Paged show-command output record for a device.
+         */
+        ShowOutputItem: {
+            /**
+             * Changed
+             * @default false
+             */
+            changed: boolean;
+            /**
+             * Collected At
+             * Format: date-time
+             */
+            collected_at: string;
+            /** Command */
+            command: string;
+            /** Command Set Id */
+            command_set_id: number;
+            /** Command Set Name */
+            command_set_name?: string | null;
+            /** Command Set Version */
+            command_set_version: number;
+            /** Device Id */
+            device_id: number;
+            /** Id */
+            id: number;
+            /** Job Id */
+            job_id: number;
+            /** Previous Id */
+            previous_id?: number | null;
+            /** Sha256 */
+            sha256: string;
+        };
+        /** ShowOutputListPage */
+        ShowOutputListPage: {
+            /** Items */
+            items: components["schemas"]["ShowOutputItem"][];
+            /** Limit */
+            limit: number;
+            /** Offset */
+            offset: number;
+            /** Total */
+            total: number;
+        };
         /**
          * SideBySideRow
          * @description Single aligned row for side-by-side configuration comparison.
@@ -2447,6 +2990,26 @@ export interface components {
             msg: string;
             /** Error Type */
             type: string;
+        };
+        /** VersionsDownloadZipRequest */
+        VersionsDownloadZipRequest: {
+            /**
+             * All
+             * @default false
+             */
+            all: boolean;
+            /** Device Ids */
+            device_ids?: number[] | null;
+            /** Device Names */
+            device_names?: string[] | null;
+            /** Kind */
+            kind?: ("running" | "startup" | "fmc_policy_export" | "fmc_system_backup") | null;
+            /** Selector */
+            selector?: {
+                [key: string]: unknown;
+            };
+            /** Version Ids */
+            version_ids?: number[] | null;
         };
         /**
          * WordPrefill
@@ -2751,6 +3314,38 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_backup_reports_api_v1_backup_reports_get: {
+        parameters: {
+            query?: {
+                limit?: number;
+                days?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BackupReportsData"];
                 };
             };
             /** @description Validation Error */
@@ -3218,6 +3813,39 @@ export interface operations {
             };
         };
     };
+    validate_show_commands_api_v1_command_sets_validate_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShowCommandValidationRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShowCommandValidationResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_command_set_api_v1_command_sets__set_id__get: {
         parameters: {
             query?: never;
@@ -3315,6 +3943,42 @@ export interface operations {
             };
         };
     };
+    compare_device_configs_api_v1_compare_get: {
+        parameters: {
+            query: {
+                left: string;
+                right: string;
+                section?: string | null;
+                kind?: ("running" | "startup" | "fmc_policy_export" | "fmc_system_backup") | null;
+                left_version_id?: number | null;
+                right_version_id?: number | null;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CompareConfigsData"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     get_dashboard_api_v1_dashboard_get: {
         parameters: {
             query?: never;
@@ -3340,7 +4004,10 @@ export interface operations {
             query?: {
                 site?: string | null;
                 platform?: string | null;
+                role?: string | null;
                 limit?: number;
+                offset?: number;
+                include_managers?: boolean;
             };
             header?: never;
             path?: never;
@@ -3370,7 +4037,9 @@ export interface operations {
     };
     get_device_detail_api_v1_devices__device_id__get: {
         parameters: {
-            query?: never;
+            query?: {
+                target_type?: "device" | "manager";
+            };
             header?: never;
             path: {
                 device_id: number;
@@ -3406,6 +4075,77 @@ export interface operations {
                 to: number | string;
                 kind?: ("running" | "startup" | "fmc_policy_export" | "fmc_system_backup") | null;
                 source?: "auto" | "snapshots" | "versions";
+                target_type?: "device" | "manager";
+            };
+            header?: never;
+            path: {
+                device_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SnapshotDiffData"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    list_device_show_outputs_api_v1_devices__device_id__show_outputs_get: {
+        parameters: {
+            query?: {
+                command_set_id?: number | null;
+                command?: string | null;
+                limit?: number;
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                device_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShowOutputListPage"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_device_show_output_diff_api_v1_devices__device_id__show_outputs_diff_get: {
+        parameters: {
+            query: {
+                from: number;
+                to: number;
             };
             header?: never;
             path: {
@@ -3503,6 +4243,7 @@ export interface operations {
         parameters: {
             query?: {
                 kind?: ("running" | "startup" | "fmc_policy_export" | "fmc_system_backup") | null;
+                target_type?: "device" | "manager";
                 limit?: number;
                 offset?: number;
             };
@@ -4029,6 +4770,70 @@ export interface operations {
             };
         };
     };
+    download_show_output_api_v1_show_outputs__output_id__download_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                output_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    download_latest_versions_zip_api_v1_versions_download_zip_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["VersionsDownloadZipRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     download_config_version_api_v1_versions__version_id__download_get: {
         parameters: {
             query?: never;
@@ -4047,6 +4852,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": unknown;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    resolve_version_drift_api_v1_versions__version_id__drift_resolution_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                version_id: number;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DriftResolutionRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DriftResolutionSummary"];
                 };
             };
             /** @description Validation Error */

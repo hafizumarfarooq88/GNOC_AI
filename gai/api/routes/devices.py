@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 import pathlib
-from typing import Annotated, Literal, Protocol
+from typing import Annotated, Any, Literal, Protocol
 
 import anyio.to_thread
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
@@ -17,6 +17,7 @@ from gai.api.read_store import (
     DeviceSummary,
     NetBoxDeviceIpam,
     ReadStoreProtocol,
+    ShowOutputListPage,
     SnapshotDiffData,
     SnapshotItem,
 )
@@ -96,9 +97,12 @@ async def list_devices(
     _fcr_perm: Annotated[Principal, Depends(_REQUIRE_FCR_READ)],
     site: Annotated[str | None, Query(max_length=64)] = None,
     platform: Annotated[str | None, Query(max_length=32)] = None,
-    limit: Annotated[int, Query(ge=1, le=200)] = 100,
+    role: Annotated[str | None, Query(max_length=32)] = None,
+    limit: Annotated[int, Query(ge=1, le=5000)] = 100,
+    offset: Annotated[int, Query(ge=0)] = 0,
+    include_managers: bool = False,
 ) -> list[DeviceSummary]:
-    """List managed firewalls with site, manager, license summary, and last collection timestamp."""
+    """List managed network devices (and optionally FMC managers) with backup and site metadata."""
     store: ReadStoreProtocol = request.app.state.read_store
     nb_reader: NetBoxDeviceReaderProtocol = request.app.state.netbox_reader
     site_map = await anyio.to_thread.run_sync(nb_reader.get_device_sites)
@@ -107,14 +111,19 @@ async def list_devices(
         if site
         else None
     )
-    items = await anyio.to_thread.run_sync(
-        lambda: store.list_devices(
-            site=site,
-            site_devices=site_devices,
-            platform=platform,
-            limit=limit,
-        )
-    )
+    list_kwargs: dict[str, Any] = {
+        "site": site,
+        "site_devices": site_devices,
+        "platform": platform,
+        "limit": limit,
+    }
+    if role is not None:
+        list_kwargs["role"] = role
+    if offset > 0:
+        list_kwargs["offset"] = offset
+    if include_managers:
+        list_kwargs["include_managers"] = True
+    items = await anyio.to_thread.run_sync(lambda: store.list_devices(**list_kwargs))
     return [
         d.model_copy(update={"site": d.site or site_map.get(d.name)})
         for d in items
@@ -127,14 +136,23 @@ async def get_device_detail(
     request: Request,
     _principal: Annotated[Principal, Depends(_REQUIRE_DEVICE_READ)],
     _fcr_perm: Annotated[Principal, Depends(_REQUIRE_FCR_READ)],
+    target_type: Literal["device", "manager"] = "device",
 ) -> DeviceDetailData:
-    """Return one firewall, recent snapshots, and read-only NetBox interfaces/prefixes."""
+    """Return one managed device (or FMC manager), snapshots, and NetBox IPAM context."""
     store: ReadStoreProtocol = request.app.state.read_store
     nb_reader: NetBoxDeviceReaderProtocol = request.app.state.netbox_reader
-    detail = await anyio.to_thread.run_sync(store.get_device_detail, device_id)
+    detail = await anyio.to_thread.run_sync(
+        lambda: store.get_device_detail(device_id, target_type=target_type)
+        if target_type != "device"
+        else store.get_device_detail(device_id)
+    )
     if detail is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Device {device_id} not found")
-    netbox_info = await anyio.to_thread.run_sync(nb_reader.get_device_ipam, detail.device.netbox_id)
+    netbox_info = (
+        await anyio.to_thread.run_sync(nb_reader.get_device_ipam, detail.device.netbox_id)
+        if target_type == "device"
+        else NetBoxDeviceIpam(available=False)
+    )
     if detail.device.site is None:
         site_map = await anyio.to_thread.run_sync(nb_reader.get_device_sites)
         if detail.device.name in site_map:
@@ -166,17 +184,85 @@ async def list_device_config_versions(
     request: Request,
     _principal: Annotated[Principal, Depends(_REQUIRE_DEVICE_READ)],
     kind: Literal["running", "startup", "fmc_policy_export", "fmc_system_backup"] | None = None,
+    target_type: Literal["device", "manager"] = "device",
     limit: Annotated[int, Query(ge=1, le=200)] = 50,
     offset: Annotated[int, Query(ge=0)] = 0,
 ) -> ConfigVersionListPage:
-    """List paged stored configuration versions for one device."""
+    """List paged stored configuration versions for one device or FMC manager."""
     store: ReadStoreProtocol = request.app.state.read_store
     page = await anyio.to_thread.run_sync(
-        lambda: store.list_device_config_versions(device_id, kind=kind, limit=limit, offset=offset)
+        lambda: store.list_device_config_versions(
+            device_id, kind=kind, target_type=target_type, limit=limit, offset=offset
+        )
+        if target_type != "device"
+        else store.list_device_config_versions(device_id, kind=kind, limit=limit, offset=offset)
     )
     if page is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Device {device_id} not found")
     return page
+
+
+@router.get("/{device_id}/show-outputs", response_model=ShowOutputListPage)
+async def list_device_show_outputs(
+    device_id: int,
+    request: Request,
+    _principal: Annotated[Principal, Depends(_REQUIRE_DEVICE_READ)],
+    command_set_id: Annotated[int | None, Query(ge=1)] = None,
+    command: Annotated[str | None, Query(max_length=256)] = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> ShowOutputListPage:
+    """List paged stored show-command outputs for one device."""
+    store: ReadStoreProtocol = request.app.state.read_store
+    page = await anyio.to_thread.run_sync(
+        lambda: store.list_device_show_outputs(
+            device_id,
+            command_set_id=command_set_id,
+            command=command,
+            limit=limit,
+            offset=offset,
+        )
+    )
+    if page is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Device {device_id} not found")
+    return page
+
+
+@router.get("/{device_id}/show-outputs/diff", response_model=SnapshotDiffData)
+async def get_device_show_output_diff(
+    device_id: int,
+    request: Request,
+    _principal: Annotated[Principal, Depends(_REQUIRE_DEVICE_READ)],
+    from_id: Annotated[int, Query(alias="from", ge=1)],
+    to_id: Annotated[int, Query(alias="to", ge=1)],
+) -> SnapshotDiffData:
+    """Compute a diff between two stored show-command outputs for one device."""
+    store: ReadStoreProtocol = request.app.state.read_store
+    settings: ApiSettings = request.app.state.settings
+    try:
+        diff = await anyio.to_thread.run_sync(
+            lambda: store.get_show_output_diff(
+                device_id,
+                from_id,
+                to_id,
+                configs_root=pathlib.Path(settings.configs_dir),
+                max_bytes=settings.snapshot_diff_max_bytes,
+            )
+        )
+    except SnapshotTooLargeError as exc:
+        raise HTTPException(status_code=status.HTTP_413_CONTENT_TOO_LARGE, detail=str(exc)) from exc
+    except SnapshotIntegrityError as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+    except SnapshotMissingError as exc:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
+    except (PermissionError, ValueError) as exc:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
+    if diff is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Show outputs ({from_id}, {to_id}) not found for device {device_id}",
+        )
+    return diff
 
 
 @router.get("/{device_id}/diff", response_model=SnapshotDiffData)
@@ -189,6 +275,7 @@ async def get_device_snapshot_diff(
     to_ref: Annotated[int | str, Query(alias="to")],
     kind: Literal["running", "startup", "fmc_policy_export", "fmc_system_backup"] | None = None,
     source: Literal["auto", "snapshots", "versions"] = "auto",
+    target_type: Literal["device", "manager"] = "device",
 ) -> SnapshotDiffData:
     """Compute a configuration diff between two snapshots or stored config versions."""
     store: ReadStoreProtocol = request.app.state.read_store
@@ -239,15 +326,15 @@ async def get_device_snapshot_diff(
         if diff is None and source in {"auto", "versions"}:
             version_diff_fn = getattr(store, "get_config_version_diff", None)
             if callable(version_diff_fn):
+                diff_kwargs: dict[str, Any] = {
+                    "kind": kind,
+                    "configs_root": pathlib.Path(settings.configs_dir),
+                    "max_bytes": settings.snapshot_diff_max_bytes,
+                }
+                if target_type != "device":
+                    diff_kwargs["target_type"] = target_type
                 diff = await anyio.to_thread.run_sync(
-                    lambda: version_diff_fn(
-                        device_id,
-                        from_str,
-                        to_str,
-                        kind=kind,
-                        configs_root=pathlib.Path(settings.configs_dir),
-                        max_bytes=settings.snapshot_diff_max_bytes,
-                    )
+                    lambda: version_diff_fn(device_id, from_str, to_str, **diff_kwargs)
                 )
     except SnapshotTooLargeError as exc:
         raise HTTPException(

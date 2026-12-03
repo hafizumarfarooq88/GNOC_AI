@@ -32,7 +32,13 @@ from gai.api.snapshot_diff import (
     read_verified_snapshot_text,
 )
 from gai.config import get_settings
-from gai.configstore.diff import DiffHunk, SideBySideRow, diff_configs
+from gai.configstore.diff import (
+    DiffHunk,
+    SideBySideRow,
+    diff_configs,
+    extract_config_section,
+    list_config_sections,
+)
 from gai.configstore.store import resolve_stored_path
 from gai.fcr.intake import FcrIntake, FcrIntakeResult
 from gai.fcr.intake import accept_intake as db_accept_intake
@@ -282,6 +288,15 @@ class DeviceSummary(BaseModel):
     smart_status: str | None = None
     capabilities: list[str] = Field(default_factory=list)
     last_collected_at: datetime.datetime | None = None
+    target_type: Literal["device", "manager"] = "device"
+    os_version: str | None = None
+    last_backup_at: datetime.datetime | None = None
+    last_backup_status: str | None = None
+    last_backup_changed: bool | None = None
+    has_unresolved_drift: bool = False
+    latest_version_id: int | None = None
+    backup_enabled: bool = True
+    not_configured_reason: str | None = None
 
 
 class SnapshotItem(BaseModel):
@@ -366,6 +381,34 @@ class SnapshotDiffData(BaseModel):
     config_diff: ConfigDiffData | None = None
 
 
+class LinkedFcrRef(BaseModel):
+    """Summary reference to an FCR linked to a configuration change or drift resolution."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    fcr_id: int
+    fcr_number: str | None = None
+    gcr_number: str | None = None
+    gnoc_cr_number: str | None = None
+    jira_key: str | None = None
+
+
+class DriftResolutionSummary(BaseModel):
+    """Recorded drift resolution row attached to a drifted config version."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: int
+    config_version_id: int
+    resolution: Literal["linked_fcr", "expected", "reverted"]
+    fcr_id: int | None = None
+    fcr_number: str | None = None
+    reverted_by_version_id: int | None = None
+    reason: str | None = None
+    resolved_by: str
+    resolved_at: datetime.datetime
+
+
 class ConfigVersionItem(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -382,6 +425,134 @@ class ConfigVersionItem(BaseModel):
     changed_lines: int = 0
     matched_fcr_ids: list[int] = Field(default_factory=list)
     drift: bool = False
+    matched_fcrs: list[LinkedFcrRef] = Field(default_factory=list)
+    drift_resolution: DriftResolutionSummary | None = None
+
+
+class ShowOutputItem(BaseModel):
+    """Paged show-command output record for a device."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    id: int
+    job_id: int
+    device_id: int
+    command_set_id: int
+    command_set_name: str | None = None
+    command_set_version: int
+    command: str
+    collected_at: datetime.datetime
+    sha256: str
+    previous_id: int | None = None
+    changed: bool = False
+
+
+class ShowOutputListPage(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    items: list[ShowOutputItem]
+    total: int
+    limit: int
+    offset: int
+
+
+class CompareConfigsData(BaseModel):
+    """Cross-device (or cross-version) configuration comparison payload."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    left_device_id: int
+    left_device_name: str
+    left_platform: str
+    left_version_id: int
+    left_kind: str
+    left_collected_at: datetime.datetime
+    right_device_id: int
+    right_device_name: str
+    right_platform: str
+    right_version_id: int
+    right_kind: str
+    right_collected_at: datetime.datetime
+    section: str | None = None
+    available_sections: list[str] = Field(default_factory=list)
+    left_content: str = ""
+    right_content: str = ""
+    config_diff: ConfigDiffData
+
+
+class ConfigChangeReportItem(BaseModel):
+    """Row in the 'Changed since last backup' report."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    version_id: int
+    device_id: int | None = None
+    manager_id: int | None = None
+    target_type: Literal["device", "manager"] = "device"
+    device_name: str
+    platform: str
+    site: str | None = None
+    kind: str
+    collected_at: datetime.datetime
+    changed_lines: int = 0
+    previous_version_id: int | None = None
+    matched_fcrs: list[LinkedFcrRef] = Field(default_factory=list)
+    drift: bool = False
+    resolution: DriftResolutionSummary | None = None
+
+
+class DriftReportItem(BaseModel):
+    """Row in the 'Unexpected changes (drift)' report."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    version_id: int
+    device_id: int | None = None
+    manager_id: int | None = None
+    target_type: Literal["device", "manager"] = "device"
+    device_name: str
+    platform: str
+    site: str | None = None
+    kind: str
+    collected_at: datetime.datetime
+    changed_lines: int = 0
+    previous_version_id: int | None = None
+    age_days: int = 0
+    unresolved: bool = True
+    resolution: DriftResolutionSummary | None = None
+
+
+class BackupFailureReportItem(BaseModel):
+    """Row in the 'Backup failures in the last 24 h' report."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    job_id: int
+    job_kind: Literal["config", "show"]
+    device_id: int | None = None
+    manager_id: int | None = None
+    target_type: Literal["device", "manager"] = "device"
+    device_name: str
+    platform: str
+    site: str | None = None
+    status: str
+    error_class: str | None = None
+    error_message: str | None = None
+    finished_at: datetime.datetime
+
+
+class BackupReportsData(BaseModel):
+    """Combined payload for the four WP-20 T10 operational reports."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    changed_since_last_backup: list[ConfigChangeReportItem] = Field(default_factory=list)
+    unexpected_changes: list[DriftReportItem] = Field(default_factory=list)
+    failures_24h: list[BackupFailureReportItem] = Field(default_factory=list)
+    never_backed_up: list[DeviceSummary] = Field(default_factory=list)
+    unresolved_drift_count: int = 0
+    escalated_drift_count: int = 0
+    generated_at: datetime.datetime
 
 
 class ConfigVersionListPage(BaseModel):
@@ -606,7 +777,7 @@ class DashboardNetBoxSyncMetrics(BaseModel):
     last_finished_at: datetime.datetime | None = None
     next_sync_at: datetime.datetime | None = None
     running_run_id: str | None = None
-    link: str = "/firewalls"
+    link: str = "/devices"
 
 
 class DashboardActivityItem(BaseModel):
@@ -685,10 +856,15 @@ class ReadStoreProtocol(Protocol):
         site: str | None = None,
         site_devices: list[str] | None = None,
         platform: str | None = None,
+        role: str | None = None,
         limit: int = 100,
+        offset: int = 0,
+        include_managers: bool = False,
     ) -> list[DeviceSummary]: ...
 
-    def get_device_detail(self, device_id: int) -> DeviceDetailData | None: ...
+    def get_device_detail(
+        self, device_id: int, *, target_type: Literal["device", "manager"] = "device"
+    ) -> DeviceDetailData | None: ...
     def list_device_snapshots(self, device_id: int, *, limit: int = 100) -> list[SnapshotItem] | None: ...
 
     def get_snapshot_diff(
@@ -705,9 +881,21 @@ class ReadStoreProtocol(Protocol):
         self,
         *,
         device_ids: list[int] | None = None,
+        device_names: list[str] | None = None,
         selector: dict[str, Any] | None = None,
         all_devices: bool = False,
     ) -> list[DeviceSummary]: ...
+
+    def get_latest_versions_for_targets(
+        self,
+        *,
+        device_ids: list[int] | None = None,
+        device_names: list[str] | None = None,
+        selector: dict[str, Any] | None = None,
+        all_devices: bool = False,
+        version_ids: list[int] | None = None,
+        kind: str | None = None,
+    ) -> list[VersionDownloadRecord]: ...
 
     def list_backup_jobs(
         self,
@@ -732,6 +920,7 @@ class ReadStoreProtocol(Protocol):
         device_id: int,
         *,
         kind: str | None = None,
+        target_type: Literal["device", "manager"] = "device",
         limit: int = 50,
         offset: int = 0,
     ) -> ConfigVersionListPage | None: ...
@@ -745,9 +934,58 @@ class ReadStoreProtocol(Protocol):
         to_selector: str,
         *,
         kind: str | None = None,
+        target_type: Literal["device", "manager"] = "device",
         configs_root: pathlib.Path,
         max_bytes: int = 5 * 1024 * 1024,
     ) -> SnapshotDiffData | None: ...
+
+    def list_device_show_outputs(
+        self,
+        device_id: int,
+        *,
+        command_set_id: int | None = None,
+        command: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> ShowOutputListPage | None: ...
+
+    def get_show_output_download(self, output_id: int) -> ShowOutputDownloadItem | None: ...
+
+    def get_show_output_diff(
+        self,
+        device_id: int,
+        from_id: int,
+        to_id: int,
+        *,
+        configs_root: pathlib.Path,
+        max_bytes: int = 5 * 1024 * 1024,
+    ) -> SnapshotDiffData | None: ...
+
+    def compare_configs(
+        self,
+        *,
+        left_ref: str,
+        right_ref: str,
+        section: str | None = None,
+        kind: str | None = None,
+        left_version_id: int | None = None,
+        right_version_id: int | None = None,
+        configs_root: pathlib.Path,
+        max_bytes: int = 5 * 1024 * 1024,
+    ) -> CompareConfigsData | None: ...
+
+    def get_backup_reports(self, *, limit: int = 50, days: int = 30) -> BackupReportsData: ...
+
+    def resolve_drift(
+        self,
+        *,
+        version_id: int,
+        resolution: str,
+        actor: str,
+        fcr_id: int | None = None,
+        reverted_by_version_id: int | None = None,
+        reason: str | None = None,
+    ) -> DriftResolutionSummary | None: ...
 
     def list_command_sets(
         self,
@@ -1798,63 +2036,252 @@ class PostgresReadStore:
         site: str | None = None,
         site_devices: list[str] | None = None,
         platform: str | None = None,
+        role: str | None = None,
         limit: int = 100,
+        offset: int = 0,
+        include_managers: bool = False,
     ) -> list[DeviceSummary]:
         where: list[sql.Composable] = [sql.SQL("TRUE")]
         params: list[Any] = []
         if site:
-            if not site_devices:
-                return []
-            where.append(sql.SQL("d.name = ANY(%s)"))
-            params.append(site_devices)
-        if platform:
+            if site_devices:
+                where.append(sql.SQL("(lower(COALESCE(d.site, '')) = lower(%s) OR d.name = ANY(%s))"))
+                params.extend([site, site_devices])
+            else:
+                where.append(sql.SQL("lower(COALESCE(d.site, '')) = lower(%s)"))
+                params.append(site)
+        if platform and platform.lower() != "fmc":
             where.append(sql.SQL("d.platform = %s"))
             params.append(platform)
-        dev_query = sql.SQL(
-            """
-            SELECT d.id, d.name, d.platform, d.role, d.mgmt_host,
-                   d.manager_id, m.name, d.ha_mode, d.netbox_id, d.enabled,
-                   lic.smart_status, lic.capabilities, d.last_collected_at
-              FROM gai.devices d
-              LEFT JOIN gai.managers m ON m.id = d.manager_id
-              LEFT JOIN gai.device_license_current lic ON lic.device_id = d.id
-             WHERE {where}
-             ORDER BY d.name ASC
-             LIMIT %s
-            """
-        ).format(where=sql.SQL(" AND ").join(where))
-        with self._conn() as conn:
-            rows = conn.execute(dev_query, [*params, limit]).fetchall()
-        return [
-            DeviceSummary(
-                id=int(r[0]),
-                name=str(r[1]),
-                platform=str(r[2]),
-                role=r[3],
-                site=None,
-                mgmt_host=r[4],
-                manager_id=r[5],
-                manager_name=r[6],
-                ha_mode=r[7],
-                netbox_id=r[8],
-                enabled=bool(r[9]),
-                smart_status=r[10],
-                capabilities=list(r[11] or []),
-                last_collected_at=r[12],
-            )
-            for r in rows
-        ]
+        if role:
+            where.append(sql.SQL("lower(COALESCE(d.role, '')) = lower(%s)"))
+            params.append(role)
 
-    def get_device_detail(self, device_id: int) -> DeviceDetailData | None:
+        safe_limit = max(1, min(int(limit), 10_000))
+        safe_offset = max(0, int(offset))
+
+        devices_list: list[DeviceSummary] = []
         with self._conn() as conn:
+            if not platform or platform.lower() != "fmc":
+                dev_query = sql.SQL(
+                    """
+                    SELECT d.id, d.name, d.platform, d.role, d.site, d.mgmt_host,
+                           d.manager_id, m.name, d.ha_mode, d.netbox_id, d.enabled,
+                           lic.smart_status, lic.capabilities, d.last_collected_at,
+                           COALESCE(cv_lat.os_version, d.sw_version) AS os_version,
+                           cv_lat.id AS latest_version_id,
+                           COALESCE(bjd_lat.finished_at, cv_lat.collected_at) AS last_backup_at,
+                           bjd_lat.status AS last_backup_status,
+                           CASE WHEN cv_lat.id IS NULL THEN NULL
+                                ELSE (cv_lat.changed_lines > 0)
+                           END AS last_backup_changed,
+                           EXISTS (
+                             SELECT 1
+                               FROM gai.config_versions dcv
+                              WHERE dcv.device_id = d.id
+                                AND dcv.drift = true
+                                AND NOT EXISTS (
+                                  SELECT 1 FROM gai.drift_resolutions dr
+                                   WHERE dr.config_version_id = dcv.id
+                                )
+                           ) AS has_unresolved_drift,
+                           d.backup_enabled,
+                           d.not_configured_reason
+                      FROM gai.devices d
+                      LEFT JOIN gai.managers m ON m.id = d.manager_id
+                      LEFT JOIN gai.device_license_current lic ON lic.device_id = d.id
+                      LEFT JOIN LATERAL (
+                        SELECT cv.id, cv.collected_at, cv.os_version, cv.changed_lines
+                          FROM gai.config_versions cv
+                         WHERE cv.device_id = d.id
+                         ORDER BY cv.collected_at DESC, cv.id DESC
+                         LIMIT 1
+                      ) cv_lat ON true
+                      LEFT JOIN LATERAL (
+                        SELECT bjd.status, bjd.finished_at
+                          FROM gai.backup_job_devices bjd
+                         WHERE bjd.device_id = d.id
+                         ORDER BY bjd.finished_at DESC NULLS LAST, bjd.id DESC
+                         LIMIT 1
+                      ) bjd_lat ON true
+                     WHERE {where}
+                     ORDER BY d.name ASC
+                     LIMIT %s OFFSET %s
+                    """
+                ).format(where=sql.SQL(" AND ").join(where))
+                rows = conn.execute(dev_query, [*params, safe_limit, safe_offset]).fetchall()
+                for r in rows:
+                    devices_list.append(
+                        DeviceSummary(
+                            id=int(r[0]),
+                            name=str(r[1]),
+                            platform=str(r[2]),
+                            role=r[3],
+                            site=r[4],
+                            mgmt_host=r[5],
+                            manager_id=r[6],
+                            manager_name=r[7],
+                            ha_mode=r[8],
+                            netbox_id=r[9],
+                            enabled=bool(r[10]),
+                            smart_status=r[11],
+                            capabilities=list(r[12] or []),
+                            last_collected_at=r[13],
+                            target_type="device",
+                            os_version=str(r[14]) if r[14] is not None else None,
+                            latest_version_id=int(r[15]) if r[15] is not None else None,
+                            last_backup_at=r[16],
+                            last_backup_status=str(r[17]) if r[17] is not None else None,
+                            last_backup_changed=bool(r[18]) if r[18] is not None else None,
+                            has_unresolved_drift=bool(r[19]),
+                            backup_enabled=bool(r[20]),
+                            not_configured_reason=str(r[21]) if r[21] is not None else None,
+                        )
+                    )
+
+            if include_managers and (not platform or platform.lower() == "fmc") and (
+                not role or role.lower() == "other"
+            ):
+                mgr_where: list[sql.Composable] = [sql.SQL("TRUE")]
+                mgr_params: list[Any] = []
+                if site:
+                    mgr_where.append(sql.SQL("lower(COALESCE(m.site, '')) = lower(%s)"))
+                    mgr_params.append(site)
+                mgr_rows = conn.execute(
+                    sql.SQL(
+                        """
+                        SELECT m.id, m.name, m.site, m.host, m.enabled, m.not_configured_reason,
+                               cv_lat.id, cv_lat.os_version,
+                               COALESCE(bjd_lat.finished_at, cv_lat.collected_at) AS last_backup_at,
+                               bjd_lat.status AS last_backup_status,
+                               CASE WHEN cv_lat.id IS NULL THEN NULL
+                                    ELSE (cv_lat.changed_lines > 0)
+                               END AS last_backup_changed,
+                               EXISTS (
+                                 SELECT 1
+                                   FROM gai.config_versions dcv
+                                  WHERE dcv.manager_id = m.id
+                                    AND dcv.drift = true
+                                    AND NOT EXISTS (
+                                      SELECT 1 FROM gai.drift_resolutions dr
+                                       WHERE dr.config_version_id = dcv.id
+                                    )
+                               ) AS has_unresolved_drift
+                          FROM gai.managers m
+                          LEFT JOIN LATERAL (
+                            SELECT cv.id, cv.collected_at, cv.os_version, cv.changed_lines
+                              FROM gai.config_versions cv
+                             WHERE cv.manager_id = m.id
+                             ORDER BY cv.collected_at DESC, cv.id DESC
+                             LIMIT 1
+                          ) cv_lat ON true
+                          LEFT JOIN LATERAL (
+                            SELECT bjd.status, bjd.finished_at
+                              FROM gai.backup_job_devices bjd
+                             WHERE bjd.manager_id = m.id
+                             ORDER BY bjd.finished_at DESC NULLS LAST, bjd.id DESC
+                             LIMIT 1
+                          ) bjd_lat ON true
+                         WHERE {where}
+                         ORDER BY m.name ASC
+                         LIMIT %s
+                        """
+                    ).format(where=sql.SQL(" AND ").join(mgr_where)),
+                    [*mgr_params, safe_limit],
+                ).fetchall()
+                for mr in mgr_rows:
+                    devices_list.append(
+                        DeviceSummary(
+                            id=int(mr[0]),
+                            name=str(mr[1]),
+                            platform="fmc",
+                            role="other",
+                            site=mr[2],
+                            mgmt_host=mr[3],
+                            manager_id=int(mr[0]),
+                            manager_name=str(mr[1]),
+                            ha_mode=None,
+                            netbox_id=None,
+                            enabled=bool(mr[4]),
+                            smart_status=None,
+                            capabilities=[],
+                            last_collected_at=mr[8],
+                            target_type="manager",
+                            os_version=str(mr[7]) if mr[7] is not None else None,
+                            latest_version_id=int(mr[6]) if mr[6] is not None else None,
+                            last_backup_at=mr[8],
+                            last_backup_status=str(mr[9]) if mr[9] is not None else None,
+                            last_backup_changed=bool(mr[10]) if mr[10] is not None else None,
+                            has_unresolved_drift=bool(mr[11]),
+                            backup_enabled=bool(mr[4]),
+                            not_configured_reason=str(mr[5]) if mr[5] is not None else None,
+                        )
+                    )
+                devices_list.sort(key=lambda d: d.name.lower())
+
+        return devices_list
+
+    def get_device_detail(
+        self, device_id: int, *, target_type: Literal["device", "manager"] = "device"
+    ) -> DeviceDetailData | None:
+        with self._conn() as conn:
+            if target_type == "manager":
+                mrow = conn.execute(
+                    """
+                    SELECT m.id, m.name, m.site, m.host, m.enabled, m.not_configured_reason,
+                           cv_lat.id, cv_lat.os_version, cv_lat.collected_at
+                      FROM gai.managers m
+                      LEFT JOIN LATERAL (
+                        SELECT cv.id, cv.os_version, cv.collected_at
+                          FROM gai.config_versions cv
+                         WHERE cv.manager_id = m.id
+                         ORDER BY cv.collected_at DESC, cv.id DESC
+                         LIMIT 1
+                      ) cv_lat ON true
+                     WHERE m.id = %s
+                    """,
+                    (device_id,),
+                ).fetchone()
+                if mrow is None:
+                    return None
+                dev = DeviceSummary(
+                    id=int(mrow[0]),
+                    name=str(mrow[1]),
+                    platform="fmc",
+                    role="other",
+                    site=mrow[2],
+                    mgmt_host=mrow[3],
+                    manager_id=int(mrow[0]),
+                    manager_name=str(mrow[1]),
+                    enabled=bool(mrow[4]),
+                    target_type="manager",
+                    latest_version_id=int(mrow[6]) if mrow[6] is not None else None,
+                    os_version=str(mrow[7]) if mrow[7] is not None else None,
+                    last_backup_at=mrow[8],
+                    last_collected_at=mrow[8],
+                    backup_enabled=bool(mrow[4]),
+                    not_configured_reason=str(mrow[5]) if mrow[5] is not None else None,
+                )
+                return DeviceDetailData(device=dev, snapshots=[], last_netbox_sync=None)
+
             row = conn.execute(
                 """
-                SELECT d.id, d.name, d.platform, d.role, d.mgmt_host,
+                SELECT d.id, d.name, d.platform, d.role, d.site, d.mgmt_host,
                        d.manager_id, m.name, d.ha_mode, d.netbox_id, d.enabled,
-                       lic.smart_status, lic.capabilities, d.last_collected_at
+                       lic.smart_status, lic.capabilities, d.last_collected_at,
+                       COALESCE(cv_lat.os_version, d.sw_version),
+                       cv_lat.id, cv_lat.collected_at,
+                       d.backup_enabled, d.not_configured_reason
                   FROM gai.devices d
                   LEFT JOIN gai.managers m ON m.id = d.manager_id
                   LEFT JOIN gai.device_license_current lic ON lic.device_id = d.id
+                  LEFT JOIN LATERAL (
+                    SELECT cv.id, cv.os_version, cv.collected_at
+                      FROM gai.config_versions cv
+                     WHERE cv.device_id = d.id
+                     ORDER BY cv.collected_at DESC, cv.id DESC
+                     LIMIT 1
+                  ) cv_lat ON true
                  WHERE d.id = %s
                 """,
                 (device_id,),
@@ -1868,16 +2295,22 @@ class PostgresReadStore:
             name=str(row[1]),
             platform=str(row[2]),
             role=row[3],
-            site=None,
-            mgmt_host=row[4],
-            manager_id=row[5],
-            manager_name=row[6],
-            ha_mode=row[7],
-            netbox_id=row[8],
-            enabled=bool(row[9]),
-            smart_status=row[10],
-            capabilities=list(row[11] or []),
-            last_collected_at=row[12],
+            site=row[4],
+            mgmt_host=row[5],
+            manager_id=row[6],
+            manager_name=row[7],
+            ha_mode=row[8],
+            netbox_id=row[9],
+            enabled=bool(row[10]),
+            smart_status=row[11],
+            capabilities=list(row[12] or []),
+            last_collected_at=row[13],
+            target_type="device",
+            os_version=str(row[14]) if row[14] is not None else None,
+            latest_version_id=int(row[15]) if row[15] is not None else None,
+            last_backup_at=row[16],
+            backup_enabled=bool(row[17]),
+            not_configured_reason=str(row[18]) if row[18] is not None else None,
         )
         return DeviceDetailData(device=dev, snapshots=snaps, last_netbox_sync=last_sync)
 
@@ -2531,14 +2964,14 @@ class PostgresReadStore:
                 last_finished_at=last_finished_at,
                 next_sync_at=next_sync_at,
                 running_run_id=str(running_nb[0]) if running_nb is not None else None,
-                link="/firewalls",
+                link="/devices",
             )
         else:
             nb_metrics = DashboardNetBoxSyncMetrics(
                 status="running" if running_nb is not None else "not_yet",
                 interval_minutes=netbox_sync_interval_minutes,
                 running_run_id=str(running_nb[0]) if running_nb is not None else None,
-                link="/firewalls",
+                link="/devices",
             )
 
         activity: list[DashboardActivityItem] = []
@@ -2708,11 +3141,16 @@ class PostgresReadStore:
         self,
         *,
         device_ids: list[int] | None = None,
+        device_names: list[str] | None = None,
         selector: dict[str, Any] | None = None,
         all_devices: bool = False,
     ) -> list[DeviceSummary]:
         if all_devices:
-            return [d for d in self.list_devices(limit=10_000) if d.enabled]
+            return [d for d in self.list_devices(limit=10_000, include_managers=True) if d.enabled]
+        if device_names:
+            wanted = {n.strip().lower() for n in device_names if n.strip()}
+            all_items = self.list_devices(limit=10_000, include_managers=True)
+            return [d for d in all_items if d.enabled and d.name.lower() in wanted]
         if device_ids:
             out: list[DeviceSummary] = []
             seen: set[int] = set()
@@ -2729,15 +3167,122 @@ class PostgresReadStore:
             sites = [str(s).strip() for s in (selector.get("sites") or []) if str(s).strip()]
             platform = str(selector["platform"]).strip() if selector.get("platform") else None
             role = str(selector["role"]).strip() if selector.get("role") else None
-            candidates = self.list_devices(site=site, platform=platform, limit=10_000)
+            sel_ids = [int(x) for x in (selector.get("device_ids") or []) if str(x).isdigit()]
+            candidates = self.list_devices(
+                site=site,
+                platform=platform,
+                role=role,
+                limit=10_000,
+                include_managers=True,
+            )
             out = [d for d in candidates if d.enabled]
             if sites:
                 wanted_sites = {s.lower() for s in sites}
                 out = [d for d in out if (d.site or "").lower() in wanted_sites]
             if role:
                 out = [d for d in out if (d.role or "").lower() == role.lower()]
+            if sel_ids:
+                id_set = set(sel_ids)
+                out = [d for d in out if d.target_type == "device" and d.id in id_set]
             return out
         return []
+
+    def get_latest_versions_for_targets(
+        self,
+        *,
+        device_ids: list[int] | None = None,
+        device_names: list[str] | None = None,
+        selector: dict[str, Any] | None = None,
+        all_devices: bool = False,
+        version_ids: list[int] | None = None,
+        kind: str | None = None,
+    ) -> list[VersionDownloadRecord]:
+        with self._conn() as conn:
+            if version_ids:
+                rows = conn.execute(
+                    """
+                    SELECT cv.id, cv.device_id, cv.manager_id,
+                           COALESCE(d.name, m.name, 'unknown'),
+                           COALESCE(d.platform, 'fmc'),
+                           cv.kind, cv.collected_at, cv.normalised_sha256,
+                           cv.raw_sha256, cv.size, cv.storage_path, cv.os_version,
+                           cv.previous_version_id, cv.changed_lines, cv.matched_fcr_ids, cv.drift
+                      FROM gai.config_versions cv
+                      LEFT JOIN gai.devices d ON d.id = cv.device_id
+                      LEFT JOIN gai.managers m ON m.id = cv.manager_id
+                     WHERE cv.id = ANY(%s)
+                     ORDER BY cv.id ASC
+                    """,
+                    (list(version_ids),),
+                ).fetchall()
+                return [self._row_to_version_record(r) for r in rows]
+
+        targets = self.resolve_backup_targets(
+            device_ids=device_ids,
+            device_names=device_names,
+            selector=selector,
+            all_devices=all_devices,
+        )
+        if not targets:
+            return []
+        dev_ids = [t.id for t in targets if t.target_type == "device"]
+        mgr_ids = [t.id for t in targets if t.target_type == "manager"]
+        out: list[VersionDownloadRecord] = []
+        with self._conn() as conn:
+            if dev_ids:
+                kind_clause = sql.SQL("AND cv.kind = %s") if kind else sql.SQL("")
+                params: list[Any] = [dev_ids]
+                if kind:
+                    params.append(kind)
+                d_rows = conn.execute(
+                    sql.SQL(
+                        """
+                        SELECT cv.id, cv.device_id, cv.manager_id,
+                               d.name, d.platform,
+                               cv.kind, cv.collected_at, cv.normalised_sha256,
+                               cv.raw_sha256, cv.size, cv.storage_path, cv.os_version,
+                               cv.previous_version_id, cv.changed_lines, cv.matched_fcr_ids, cv.drift
+                          FROM gai.devices d
+                          JOIN LATERAL (
+                            SELECT c.*
+                              FROM gai.config_versions c
+                             WHERE c.device_id = d.id {kc}
+                             ORDER BY c.collected_at DESC, c.id DESC
+                             LIMIT 1
+                          ) cv ON true
+                         WHERE d.id = ANY(%s)
+                         ORDER BY d.name ASC
+                        """
+                    ).format(kc=sql.SQL("AND c.kind = %s") if kind else sql.SQL("")),
+                    ([kind, dev_ids] if kind else [dev_ids]),
+                ).fetchall()
+                out.extend(self._row_to_version_record(r) for r in d_rows)
+                _ = kind_clause, params
+            if mgr_ids:
+                m_rows = conn.execute(
+                    sql.SQL(
+                        """
+                        SELECT cv.id, cv.device_id, cv.manager_id,
+                               m.name, 'fmc'::text,
+                               cv.kind, cv.collected_at, cv.normalised_sha256,
+                               cv.raw_sha256, cv.size, cv.storage_path, cv.os_version,
+                               cv.previous_version_id, cv.changed_lines, cv.matched_fcr_ids, cv.drift
+                          FROM gai.managers m
+                          JOIN LATERAL (
+                            SELECT c.*
+                              FROM gai.config_versions c
+                             WHERE c.manager_id = m.id {kc}
+                             ORDER BY c.collected_at DESC, c.id DESC
+                             LIMIT 1
+                          ) cv ON true
+                         WHERE m.id = ANY(%s)
+                         ORDER BY m.name ASC
+                        """
+                    ).format(kc=sql.SQL("AND c.kind = %s") if kind else sql.SQL("")),
+                    ([kind, mgr_ids] if kind else [mgr_ids]),
+                ).fetchall()
+                out.extend(self._row_to_version_record(r) for r in m_rows)
+        return out
 
     def list_backup_jobs(
         self,
@@ -2956,60 +3501,123 @@ class PostgresReadStore:
             ]
         return detail.job, versions, show_items
 
+    def _hydrate_version_extras(
+        self, conn: Any, version_ids: list[int], fcr_ids: list[int]
+    ) -> tuple[dict[int, LinkedFcrRef], dict[int, DriftResolutionSummary]]:
+        fcr_map: dict[int, LinkedFcrRef] = {}
+        if fcr_ids:
+            f_rows = conn.execute(
+                """
+                SELECT id, fcr_number, gcr_number, gnoc_cr_number, jira_key
+                  FROM gai.fcrs
+                 WHERE id = ANY(%s)
+                """,
+                (fcr_ids,),
+            ).fetchall()
+            for fr in f_rows:
+                fid = int(fr[0])
+                fcr_map[fid] = LinkedFcrRef(
+                    fcr_id=fid,
+                    fcr_number=str(fr[1]) if fr[1] is not None else None,
+                    gcr_number=str(fr[2]) if fr[2] is not None else None,
+                    gnoc_cr_number=str(fr[3]) if fr[3] is not None else None,
+                    jira_key=str(fr[4]) if fr[4] is not None else None,
+                )
+
+        res_map: dict[int, DriftResolutionSummary] = {}
+        if version_ids:
+            r_rows = conn.execute(
+                """
+                SELECT DISTINCT ON (dr.config_version_id)
+                       dr.id, dr.config_version_id, dr.resolution, dr.fcr_id,
+                       f.fcr_number, dr.reverted_by_version_id, dr.reason,
+                       dr.resolved_by, dr.resolved_at
+                  FROM gai.drift_resolutions dr
+                  LEFT JOIN gai.fcrs f ON f.id = dr.fcr_id
+                 WHERE dr.config_version_id = ANY(%s)
+                 ORDER BY dr.config_version_id, dr.resolved_at DESC, dr.id DESC
+                """,
+                (version_ids,),
+            ).fetchall()
+            for rr in r_rows:
+                cv_id = int(rr[1])
+                res_map[cv_id] = DriftResolutionSummary(
+                    id=int(rr[0]),
+                    config_version_id=cv_id,
+                    resolution=str(rr[2]),  # type: ignore[arg-type]
+                    fcr_id=int(rr[3]) if rr[3] is not None else None,
+                    fcr_number=str(rr[4]) if rr[4] is not None else None,
+                    reverted_by_version_id=int(rr[5]) if rr[5] is not None else None,
+                    reason=str(rr[6]) if rr[6] is not None else None,
+                    resolved_by=str(rr[7]),
+                    resolved_at=rr[8],
+                )
+        return fcr_map, res_map
+
     def list_device_config_versions(
         self,
         device_id: int,
         *,
         kind: str | None = None,
+        target_type: Literal["device", "manager"] = "device",
         limit: int = 50,
         offset: int = 0,
     ) -> ConfigVersionListPage | None:
         safe_limit = max(1, min(int(limit), 200))
         safe_offset = max(0, int(offset))
+        id_col = sql.Identifier("manager_id" if target_type == "manager" else "device_id")
+        target_table = sql.Identifier("gai", "managers" if target_type == "manager" else "devices")
         with self._conn() as conn:
             dev_exists = conn.execute(
-                "SELECT 1 FROM gai.devices WHERE id = %s",
+                sql.SQL("SELECT 1 FROM {tbl} WHERE id = %s").format(tbl=target_table),
                 (device_id,),
             ).fetchone()
             if dev_exists is None:
                 return None
             if kind:
                 total_row = conn.execute(
-                    """
-                    SELECT COUNT(*) FROM gai.config_versions
-                     WHERE device_id = %s AND kind = %s
-                    """,
+                    sql.SQL(
+                        "SELECT COUNT(*) FROM gai.config_versions WHERE {col} = %s AND kind = %s"
+                    ).format(col=id_col),
                     (device_id, kind),
                 ).fetchone()
                 rows = conn.execute(
-                    """
-                    SELECT id, device_id, manager_id, kind, collected_at,
-                           normalised_sha256, raw_sha256, size, os_version,
-                           previous_version_id, changed_lines, matched_fcr_ids, drift
-                      FROM gai.config_versions
-                     WHERE device_id = %s AND kind = %s
-                     ORDER BY collected_at DESC, id DESC
-                     LIMIT %s OFFSET %s
-                    """,
+                    sql.SQL(
+                        """
+                        SELECT id, device_id, manager_id, kind, collected_at,
+                               normalised_sha256, raw_sha256, size, os_version,
+                               previous_version_id, changed_lines, matched_fcr_ids, drift
+                          FROM gai.config_versions
+                         WHERE {col} = %s AND kind = %s
+                         ORDER BY collected_at DESC, id DESC
+                         LIMIT %s OFFSET %s
+                        """
+                    ).format(col=id_col),
                     (device_id, kind, safe_limit, safe_offset),
                 ).fetchall()
             else:
                 total_row = conn.execute(
-                    "SELECT COUNT(*) FROM gai.config_versions WHERE device_id = %s",
+                    sql.SQL("SELECT COUNT(*) FROM gai.config_versions WHERE {col} = %s").format(col=id_col),
                     (device_id,),
                 ).fetchone()
                 rows = conn.execute(
-                    """
-                    SELECT id, device_id, manager_id, kind, collected_at,
-                           normalised_sha256, raw_sha256, size, os_version,
-                           previous_version_id, changed_lines, matched_fcr_ids, drift
-                      FROM gai.config_versions
-                     WHERE device_id = %s
-                     ORDER BY collected_at DESC, id DESC
-                     LIMIT %s OFFSET %s
-                    """,
+                    sql.SQL(
+                        """
+                        SELECT id, device_id, manager_id, kind, collected_at,
+                               normalised_sha256, raw_sha256, size, os_version,
+                               previous_version_id, changed_lines, matched_fcr_ids, drift
+                          FROM gai.config_versions
+                         WHERE {col} = %s
+                         ORDER BY collected_at DESC, id DESC
+                         LIMIT %s OFFSET %s
+                        """
+                    ).format(col=id_col),
                     (device_id, safe_limit, safe_offset),
                 ).fetchall()
+            vids = [int(r[0]) for r in rows]
+            all_fcr_ids = sorted({int(x) for r in rows for x in (r[11] or [])})
+            fcr_map, res_map = self._hydrate_version_extras(conn, vids, all_fcr_ids)
+
         items = [
             ConfigVersionItem(
                 id=int(r[0]),
@@ -3025,6 +3633,8 @@ class PostgresReadStore:
                 changed_lines=int(r[10] or 0),
                 matched_fcr_ids=[int(x) for x in (r[11] or [])],
                 drift=bool(r[12]),
+                matched_fcrs=[fcr_map[int(x)] for x in (r[11] or []) if int(x) in fcr_map],
+                drift_resolution=res_map.get(int(r[0])),
             )
             for r in rows
         ]
@@ -3063,12 +3673,15 @@ class PostgresReadStore:
         to_selector: str,
         *,
         kind: str | None = None,
+        target_type: Literal["device", "manager"] = "device",
         configs_root: pathlib.Path,
         max_bytes: int = 5 * 1024 * 1024,
     ) -> SnapshotDiffData | None:
+        id_col = sql.Identifier("manager_id" if target_type == "manager" else "device_id")
+        target_table = sql.Identifier("gai", "managers" if target_type == "manager" else "devices")
         with self._conn() as conn:
             dev_exists = conn.execute(
-                "SELECT 1 FROM gai.devices WHERE id = %s",
+                sql.SQL("SELECT 1 FROM {tbl} WHERE id = %s").format(tbl=target_table),
                 (device_id,),
             ).fetchone()
             if dev_exists is None:
@@ -3076,18 +3689,20 @@ class PostgresReadStore:
 
             def _fetch_one_by_id(vid: int) -> VersionDownloadRecord | None:
                 row = conn.execute(
-                    """
-                    SELECT cv.id, cv.device_id, cv.manager_id,
-                           COALESCE(d.name, m.name, 'unknown'),
-                           COALESCE(d.platform, 'fmc'),
-                           cv.kind, cv.collected_at, cv.normalised_sha256,
-                           cv.raw_sha256, cv.size, cv.storage_path, cv.os_version,
-                           cv.previous_version_id, cv.changed_lines, cv.matched_fcr_ids, cv.drift
-                      FROM gai.config_versions cv
-                      LEFT JOIN gai.devices d ON d.id = cv.device_id
-                      LEFT JOIN gai.managers m ON m.id = cv.manager_id
-                     WHERE cv.id = %s AND cv.device_id = %s
-                    """,
+                    sql.SQL(
+                        """
+                        SELECT cv.id, cv.device_id, cv.manager_id,
+                               COALESCE(d.name, m.name, 'unknown'),
+                               COALESCE(d.platform, 'fmc'),
+                               cv.kind, cv.collected_at, cv.normalised_sha256,
+                               cv.raw_sha256, cv.size, cv.storage_path, cv.os_version,
+                               cv.previous_version_id, cv.changed_lines, cv.matched_fcr_ids, cv.drift
+                          FROM gai.config_versions cv
+                          LEFT JOIN gai.devices d ON d.id = cv.device_id
+                          LEFT JOIN gai.managers m ON m.id = cv.manager_id
+                         WHERE cv.id = %s AND cv.{col} = %s
+                        """
+                    ).format(col=id_col),
                     (vid, device_id),
                 ).fetchone()
                 return self._row_to_version_record(row) if row is not None else None
@@ -3095,38 +3710,42 @@ class PostgresReadStore:
             def _fetch_latest(target_kind: str | None) -> VersionDownloadRecord | None:
                 if target_kind:
                     row = conn.execute(
-                        """
-                        SELECT cv.id, cv.device_id, cv.manager_id,
-                               COALESCE(d.name, m.name, 'unknown'),
-                               COALESCE(d.platform, 'fmc'),
-                               cv.kind, cv.collected_at, cv.normalised_sha256,
-                               cv.raw_sha256, cv.size, cv.storage_path, cv.os_version,
-                               cv.previous_version_id, cv.changed_lines, cv.matched_fcr_ids, cv.drift
-                          FROM gai.config_versions cv
-                          LEFT JOIN gai.devices d ON d.id = cv.device_id
-                          LEFT JOIN gai.managers m ON m.id = cv.manager_id
-                         WHERE cv.device_id = %s AND cv.kind = %s
-                         ORDER BY cv.collected_at DESC, cv.id DESC
-                         LIMIT 1
-                        """,
+                        sql.SQL(
+                            """
+                            SELECT cv.id, cv.device_id, cv.manager_id,
+                                   COALESCE(d.name, m.name, 'unknown'),
+                                   COALESCE(d.platform, 'fmc'),
+                                   cv.kind, cv.collected_at, cv.normalised_sha256,
+                                   cv.raw_sha256, cv.size, cv.storage_path, cv.os_version,
+                                   cv.previous_version_id, cv.changed_lines, cv.matched_fcr_ids, cv.drift
+                              FROM gai.config_versions cv
+                              LEFT JOIN gai.devices d ON d.id = cv.device_id
+                              LEFT JOIN gai.managers m ON m.id = cv.manager_id
+                             WHERE cv.{col} = %s AND cv.kind = %s
+                             ORDER BY cv.collected_at DESC, cv.id DESC
+                             LIMIT 1
+                            """
+                        ).format(col=id_col),
                         (device_id, target_kind),
                     ).fetchone()
                 else:
                     row = conn.execute(
-                        """
-                        SELECT cv.id, cv.device_id, cv.manager_id,
-                               COALESCE(d.name, m.name, 'unknown'),
-                               COALESCE(d.platform, 'fmc'),
-                               cv.kind, cv.collected_at, cv.normalised_sha256,
-                               cv.raw_sha256, cv.size, cv.storage_path, cv.os_version,
-                               cv.previous_version_id, cv.changed_lines, cv.matched_fcr_ids, cv.drift
-                          FROM gai.config_versions cv
-                          LEFT JOIN gai.devices d ON d.id = cv.device_id
-                          LEFT JOIN gai.managers m ON m.id = cv.manager_id
-                         WHERE cv.device_id = %s
-                         ORDER BY cv.collected_at DESC, cv.id DESC
-                         LIMIT 1
-                        """,
+                        sql.SQL(
+                            """
+                            SELECT cv.id, cv.device_id, cv.manager_id,
+                                   COALESCE(d.name, m.name, 'unknown'),
+                                   COALESCE(d.platform, 'fmc'),
+                                   cv.kind, cv.collected_at, cv.normalised_sha256,
+                                   cv.raw_sha256, cv.size, cv.storage_path, cv.os_version,
+                                   cv.previous_version_id, cv.changed_lines, cv.matched_fcr_ids, cv.drift
+                              FROM gai.config_versions cv
+                              LEFT JOIN gai.devices d ON d.id = cv.device_id
+                              LEFT JOIN gai.managers m ON m.id = cv.manager_id
+                             WHERE cv.{col} = %s
+                             ORDER BY cv.collected_at DESC, cv.id DESC
+                             LIMIT 1
+                            """
+                        ).format(col=id_col),
                         (device_id,),
                     ).fetchone()
                 return self._row_to_version_record(row) if row is not None else None
@@ -3145,20 +3764,22 @@ class PostgresReadStore:
                     v_from = _fetch_one_by_id(v_to.previous_version_id)
                 else:
                     prev_row = conn.execute(
-                        """
-                        SELECT cv.id, cv.device_id, cv.manager_id,
-                               COALESCE(d.name, m.name, 'unknown'),
-                               COALESCE(d.platform, 'fmc'),
-                               cv.kind, cv.collected_at, cv.normalised_sha256,
-                               cv.raw_sha256, cv.size, cv.storage_path, cv.os_version,
-                               cv.previous_version_id, cv.changed_lines, cv.matched_fcr_ids, cv.drift
-                          FROM gai.config_versions cv
-                          LEFT JOIN gai.devices d ON d.id = cv.device_id
-                          LEFT JOIN gai.managers m ON m.id = cv.manager_id
-                         WHERE cv.device_id = %s AND cv.kind = %s AND cv.id < %s
-                         ORDER BY cv.collected_at DESC, cv.id DESC
-                         LIMIT 1
-                        """,
+                        sql.SQL(
+                            """
+                            SELECT cv.id, cv.device_id, cv.manager_id,
+                                   COALESCE(d.name, m.name, 'unknown'),
+                                   COALESCE(d.platform, 'fmc'),
+                                   cv.kind, cv.collected_at, cv.normalised_sha256,
+                                   cv.raw_sha256, cv.size, cv.storage_path, cv.os_version,
+                                   cv.previous_version_id, cv.changed_lines, cv.matched_fcr_ids, cv.drift
+                              FROM gai.config_versions cv
+                              LEFT JOIN gai.devices d ON d.id = cv.device_id
+                              LEFT JOIN gai.managers m ON m.id = cv.manager_id
+                             WHERE cv.{col} = %s AND cv.kind = %s AND cv.id < %s
+                             ORDER BY cv.collected_at DESC, cv.id DESC
+                             LIMIT 1
+                            """
+                        ).format(col=id_col),
                         (device_id, v_to.kind, v_to.id),
                     ).fetchone()
                     v_from = self._row_to_version_record(prev_row) if prev_row is not None else None
@@ -3215,6 +3836,554 @@ class PostgresReadStore:
             to_content=text_to,
             attributions=[],
             config_diff=ConfigDiffData.model_validate(res.model_dump()),
+        )
+
+    def list_device_show_outputs(
+        self,
+        device_id: int,
+        *,
+        command_set_id: int | None = None,
+        command: str | None = None,
+        limit: int = 50,
+        offset: int = 0,
+    ) -> ShowOutputListPage | None:
+        safe_limit = max(1, min(int(limit), 200))
+        safe_offset = max(0, int(offset))
+        with self._conn() as conn:
+            dev_exists = conn.execute("SELECT 1 FROM gai.devices WHERE id = %s", (device_id,)).fetchone()
+            if dev_exists is None:
+                return None
+            clauses: list[sql.Composable] = [sql.SQL("so.device_id = %s")]
+            params: list[Any] = [device_id]
+            if command_set_id is not None:
+                clauses.append(sql.SQL("so.command_set_id = %s"))
+                params.append(command_set_id)
+            if command:
+                clauses.append(sql.SQL("so.command = %s"))
+                params.append(command)
+            where_sql = sql.SQL(" AND ").join(clauses)
+            total_row = conn.execute(
+                sql.SQL("SELECT COUNT(*) FROM gai.show_outputs so WHERE {w}").format(w=where_sql),
+                params,
+            ).fetchone()
+            rows = conn.execute(
+                sql.SQL(
+                    """
+                    SELECT so.id, so.job_id, so.device_id, so.command_set_id, cs.name,
+                           so.command_set_version, so.command, so.collected_at, so.sha256,
+                           so.previous_id, so.changed
+                      FROM gai.show_outputs so
+                      LEFT JOIN gai.show_command_sets cs ON cs.id = so.command_set_id
+                     WHERE {w}
+                     ORDER BY so.collected_at DESC, so.id DESC
+                     LIMIT %s OFFSET %s
+                    """
+                ).format(w=where_sql),
+                [*params, safe_limit, safe_offset],
+            ).fetchall()
+        items = [
+            ShowOutputItem(
+                id=int(r[0]),
+                job_id=int(r[1]),
+                device_id=int(r[2]),
+                command_set_id=int(r[3]),
+                command_set_name=str(r[4]) if r[4] is not None else None,
+                command_set_version=int(r[5]),
+                command=str(r[6]),
+                collected_at=r[7],
+                sha256=str(r[8]),
+                previous_id=int(r[9]) if r[9] is not None else None,
+                changed=bool(r[10]),
+            )
+            for r in rows
+        ]
+        return ShowOutputListPage(
+            items=items,
+            total=int(total_row[0]) if total_row else 0,
+            limit=safe_limit,
+            offset=safe_offset,
+        )
+
+    def get_show_output_download(self, output_id: int) -> ShowOutputDownloadItem | None:
+        with self._conn() as conn:
+            row = conn.execute(
+                """
+                SELECT so.id, so.device_id, d.name, d.platform, so.command_set_id,
+                       so.command, so.collected_at, so.sha256, so.storage_path
+                  FROM gai.show_outputs so
+                  JOIN gai.devices d ON d.id = so.device_id
+                 WHERE so.id = %s
+                """,
+                (output_id,),
+            ).fetchone()
+        if row is None:
+            return None
+        return ShowOutputDownloadItem(
+            id=int(row[0]),
+            device_id=int(row[1]),
+            device_name=str(row[2]),
+            platform=str(row[3]),
+            command_set_id=int(row[4]) if row[4] is not None else None,
+            command=str(row[5]),
+            collected_at=row[6],
+            sha256=str(row[7]),
+            size=0,
+            storage_path=str(row[8]),
+        )
+
+    def get_show_output_diff(
+        self,
+        device_id: int,
+        from_id: int,
+        to_id: int,
+        *,
+        configs_root: pathlib.Path,
+        max_bytes: int = 5 * 1024 * 1024,
+    ) -> SnapshotDiffData | None:
+        with self._conn() as conn:
+            rows = conn.execute(
+                """
+                SELECT so.id, so.device_id, d.name, d.platform, so.command,
+                       so.collected_at, so.sha256, so.storage_path
+                  FROM gai.show_outputs so
+                  JOIN gai.devices d ON d.id = so.device_id
+                 WHERE so.device_id = %s AND so.id IN (%s, %s)
+                """,
+                (device_id, from_id, to_id),
+            ).fetchall()
+        by_id = {int(r[0]): r for r in rows}
+        r_from = by_id.get(from_id)
+        r_to = by_id.get(to_id)
+        if r_from is None or r_to is None:
+            return None
+        t_from = self._read_verified_config_text(
+            configs_root, str(r_from[7]), str(r_from[6]), max_bytes=max_bytes
+        )
+        t_to = self._read_verified_config_text(
+            configs_root, str(r_to[7]), str(r_to[6]), max_bytes=max_bytes
+        )
+        res = diff_configs(
+            t_from,
+            t_to,
+            device=str(r_to[2]),
+            platform=str(r_to[3]),
+            kind="show",
+            from_label=f"{r_from[4]} #{from_id}",
+            to_label=f"{r_to[4]} #{to_id}",
+            from_version_id=from_id,
+            to_version_id=to_id,
+        )
+        return SnapshotDiffData(
+            device_id=device_id,
+            from_snapshot=SnapshotItem(
+                id=from_id,
+                device_id=device_id,
+                source=str(r_from[4]),
+                taken_at=r_from[5],
+                storage_path=str(r_from[7]),
+                sha256=str(r_from[6]),
+                created_at=r_from[5],
+            ),
+            to_snapshot=SnapshotItem(
+                id=to_id,
+                device_id=device_id,
+                source=str(r_to[4]),
+                taken_at=r_to[5],
+                storage_path=str(r_to[7]),
+                sha256=str(r_to[6]),
+                created_at=r_to[5],
+            ),
+            added_lines=len(res.added_lines),
+            removed_lines=len(res.removed_lines),
+            diff=res.unified,
+            from_content=t_from,
+            to_content=t_to,
+            attributions=[],
+            config_diff=ConfigDiffData.model_validate(res.model_dump()),
+        )
+
+    def compare_configs(
+        self,
+        *,
+        left_ref: str,
+        right_ref: str,
+        section: str | None = None,
+        kind: str | None = None,
+        left_version_id: int | None = None,
+        right_version_id: int | None = None,
+        configs_root: pathlib.Path,
+        max_bytes: int = 5 * 1024 * 1024,
+    ) -> CompareConfigsData | None:
+        def _resolve_target_version(
+            conn: Any, ref: str, explicit_vid: int | None
+        ) -> VersionDownloadRecord | None:
+            if explicit_vid is not None:
+                row = conn.execute(
+                    """
+                    SELECT cv.id, cv.device_id, cv.manager_id,
+                           COALESCE(d.name, m.name, 'unknown'),
+                           COALESCE(d.platform, 'fmc'),
+                           cv.kind, cv.collected_at, cv.normalised_sha256,
+                           cv.raw_sha256, cv.size, cv.storage_path, cv.os_version,
+                           cv.previous_version_id, cv.changed_lines, cv.matched_fcr_ids, cv.drift
+                      FROM gai.config_versions cv
+                      LEFT JOIN gai.devices d ON d.id = cv.device_id
+                      LEFT JOIN gai.managers m ON m.id = cv.manager_id
+                     WHERE cv.id = %s
+                    """,
+                    (explicit_vid,),
+                ).fetchone()
+                return self._row_to_version_record(row) if row is not None else None
+
+            clean = ref.strip()
+            if not clean:
+                return None
+            if clean.isdigit():
+                d_row = conn.execute("SELECT id FROM gai.devices WHERE id = %s", (int(clean),)).fetchone()
+                ttype, tid = ("device", int(d_row[0])) if d_row else (None, None)
+            else:
+                d_row = conn.execute(
+                    "SELECT id FROM gai.devices WHERE lower(name) = lower(%s) ORDER BY id ASC LIMIT 1",
+                    (clean,),
+                ).fetchone()
+                if d_row:
+                    ttype, tid = "device", int(d_row[0])
+                else:
+                    m_row = conn.execute(
+                        "SELECT id FROM gai.managers WHERE lower(name) = lower(%s) ORDER BY id ASC LIMIT 1",
+                        (clean,),
+                    ).fetchone()
+                    ttype, tid = ("manager", int(m_row[0])) if m_row else (None, None)
+            if ttype is None or tid is None:
+                return None
+            id_col = sql.Identifier("manager_id" if ttype == "manager" else "device_id")
+            if kind:
+                vrow = conn.execute(
+                    sql.SQL(
+                        """
+                        SELECT cv.id, cv.device_id, cv.manager_id,
+                               COALESCE(d.name, m.name, 'unknown'),
+                               COALESCE(d.platform, 'fmc'),
+                               cv.kind, cv.collected_at, cv.normalised_sha256,
+                               cv.raw_sha256, cv.size, cv.storage_path, cv.os_version,
+                               cv.previous_version_id, cv.changed_lines, cv.matched_fcr_ids, cv.drift
+                          FROM gai.config_versions cv
+                          LEFT JOIN gai.devices d ON d.id = cv.device_id
+                          LEFT JOIN gai.managers m ON m.id = cv.manager_id
+                         WHERE cv.{col} = %s AND cv.kind = %s
+                         ORDER BY cv.collected_at DESC, cv.id DESC
+                         LIMIT 1
+                        """
+                    ).format(col=id_col),
+                    (tid, kind),
+                ).fetchone()
+            else:
+                vrow = conn.execute(
+                    sql.SQL(
+                        """
+                        SELECT cv.id, cv.device_id, cv.manager_id,
+                               COALESCE(d.name, m.name, 'unknown'),
+                               COALESCE(d.platform, 'fmc'),
+                               cv.kind, cv.collected_at, cv.normalised_sha256,
+                               cv.raw_sha256, cv.size, cv.storage_path, cv.os_version,
+                               cv.previous_version_id, cv.changed_lines, cv.matched_fcr_ids, cv.drift
+                          FROM gai.config_versions cv
+                          LEFT JOIN gai.devices d ON d.id = cv.device_id
+                          LEFT JOIN gai.managers m ON m.id = cv.manager_id
+                         WHERE cv.{col} = %s
+                         ORDER BY cv.collected_at DESC, cv.id DESC
+                         LIMIT 1
+                        """
+                    ).format(col=id_col),
+                    (tid,),
+                ).fetchone()
+            return self._row_to_version_record(vrow) if vrow is not None else None
+
+        with self._conn() as conn:
+            lv = _resolve_target_version(conn, left_ref, left_version_id)
+            rv = _resolve_target_version(conn, right_ref, right_version_id)
+        if lv is None or rv is None:
+            return None
+
+        l_full = self._read_verified_config_text(
+            configs_root, lv.storage_path, lv.normalised_sha256, max_bytes=max_bytes
+        )
+        r_full = self._read_verified_config_text(
+            configs_root, rv.storage_path, rv.normalised_sha256, max_bytes=max_bytes
+        )
+
+        avail_set = set(list_config_sections(l_full, platform=lv.platform, kind=lv.kind))
+        avail_set.update(list_config_sections(r_full, platform=rv.platform, kind=rv.kind))
+        avail = sorted(avail_set)[:500]
+
+        sec_clean = section.strip() if section and section.strip() else None
+        l_txt = (
+            extract_config_section(l_full, sec_clean, platform=lv.platform, kind=lv.kind)
+            if sec_clean
+            else l_full
+        )
+        r_txt = (
+            extract_config_section(r_full, sec_clean, platform=rv.platform, kind=rv.kind)
+            if sec_clean
+            else r_full
+        )
+
+        res = diff_configs(
+            l_txt,
+            r_txt,
+            platform=lv.platform,
+            kind=lv.kind,
+            from_label=f"{lv.device_name} (v{lv.id})",
+            to_label=f"{rv.device_name} (v{rv.id})",
+            from_version_id=lv.id,
+            to_version_id=rv.id,
+        )
+        return CompareConfigsData(
+            left_device_id=lv.device_id if lv.device_id is not None else (lv.manager_id or 0),
+            left_device_name=lv.device_name,
+            left_platform=lv.platform,
+            left_version_id=lv.id,
+            left_kind=lv.kind,
+            left_collected_at=lv.collected_at,
+            right_device_id=rv.device_id if rv.device_id is not None else (rv.manager_id or 0),
+            right_device_name=rv.device_name,
+            right_platform=rv.platform,
+            right_version_id=rv.id,
+            right_kind=rv.kind,
+            right_collected_at=rv.collected_at,
+            section=sec_clean,
+            available_sections=avail,
+            left_content=l_txt,
+            right_content=r_txt,
+            config_diff=ConfigDiffData.model_validate(res.model_dump()),
+        )
+
+    def get_backup_reports(self, *, limit: int = 50, days: int = 30) -> BackupReportsData:
+        safe_limit = max(1, min(int(limit), 200))
+        safe_days = max(1, min(int(days), 365))
+        now = datetime.datetime.now(datetime.UTC)
+        with self._conn() as conn:
+            chg_rows = conn.execute(
+                """
+                SELECT cv.id, cv.device_id, cv.manager_id,
+                       COALESCE(d.name, m.name, 'unknown'),
+                       COALESCE(d.platform, 'fmc'),
+                       COALESCE(d.site, m.site),
+                       cv.kind, cv.collected_at, cv.changed_lines,
+                       cv.previous_version_id, cv.matched_fcr_ids, cv.drift
+                  FROM gai.config_versions cv
+                  LEFT JOIN gai.devices d ON d.id = cv.device_id
+                  LEFT JOIN gai.managers m ON m.id = cv.manager_id
+                 WHERE cv.changed_lines > 0
+                   AND cv.collected_at >= now() - make_interval(days => %s)
+                 ORDER BY cv.collected_at DESC, cv.id DESC
+                 LIMIT %s
+                """,
+                (safe_days, safe_limit),
+            ).fetchall()
+
+            drift_rows = conn.execute(
+                """
+                SELECT cv.id, cv.device_id, cv.manager_id,
+                       COALESCE(d.name, m.name, 'unknown'),
+                       COALESCE(d.platform, 'fmc'),
+                       COALESCE(d.site, m.site),
+                       cv.kind, cv.collected_at, cv.changed_lines,
+                       cv.previous_version_id
+                  FROM gai.config_versions cv
+                  LEFT JOIN gai.devices d ON d.id = cv.device_id
+                  LEFT JOIN gai.managers m ON m.id = cv.manager_id
+                 WHERE cv.drift = true
+                 ORDER BY cv.collected_at DESC, cv.id DESC
+                 LIMIT %s
+                """,
+                (safe_limit,),
+            ).fetchall()
+
+            fail_rows = conn.execute(
+                """
+                SELECT bjd.job_id, bj.kind, bjd.device_id, bjd.manager_id,
+                       COALESCE(d.name, m.name, 'unknown'),
+                       COALESCE(d.platform, 'fmc'),
+                       COALESCE(d.site, m.site),
+                       bjd.status, bjd.error_class, bjd.error_message, bjd.finished_at
+                  FROM gai.backup_job_devices bjd
+                  JOIN gai.backup_jobs bj ON bj.id = bjd.job_id
+                  LEFT JOIN gai.devices d ON d.id = bjd.device_id
+                  LEFT JOIN gai.managers m ON m.id = bjd.manager_id
+                 WHERE bjd.status IN ('failed', 'skipped_busy', 'unsupported')
+                   AND bjd.finished_at >= now() - interval '24 hours'
+                 ORDER BY bjd.finished_at DESC, bjd.id DESC
+                 LIMIT %s
+                """,
+                (safe_limit,),
+            ).fetchall()
+
+            never_rows = conn.execute(
+                """
+                SELECT d.id, d.name, d.platform, d.role, d.site, d.mgmt_host,
+                       d.manager_id, m.name, d.ha_mode, d.netbox_id, d.enabled,
+                       d.sw_version, d.backup_enabled, d.not_configured_reason
+                  FROM gai.devices d
+                  LEFT JOIN gai.managers m ON m.id = d.manager_id
+                 WHERE NOT EXISTS (
+                   SELECT 1 FROM gai.config_versions cv WHERE cv.device_id = d.id
+                 )
+                 ORDER BY d.name ASC
+                 LIMIT %s
+                """,
+                (safe_limit,),
+            ).fetchall()
+
+            all_vids = sorted({int(r[0]) for r in chg_rows} | {int(r[0]) for r in drift_rows})
+            all_fids = sorted({int(x) for r in chg_rows for x in (r[10] or [])})
+            fcr_map, res_map = self._hydrate_version_extras(conn, all_vids, all_fids)
+
+        changed_items = [
+            ConfigChangeReportItem(
+                version_id=int(r[0]),
+                device_id=int(r[1]) if r[1] is not None else None,
+                manager_id=int(r[2]) if r[2] is not None else None,
+                target_type="manager" if r[2] is not None else "device",
+                device_name=str(r[3]),
+                platform=str(r[4]),
+                site=str(r[5]) if r[5] is not None else None,
+                kind=str(r[6]),
+                collected_at=r[7],
+                changed_lines=int(r[8] or 0),
+                previous_version_id=int(r[9]) if r[9] is not None else None,
+                matched_fcrs=[fcr_map[int(x)] for x in (r[10] or []) if int(x) in fcr_map],
+                drift=bool(r[11]),
+                resolution=res_map.get(int(r[0])),
+            )
+            for r in chg_rows
+        ]
+        drift_items: list[DriftReportItem] = []
+        unresolved_cnt = 0
+        escalated_cnt = 0
+        for r in drift_rows:
+            vid = int(r[0])
+            res = res_map.get(vid)
+            unresolved = res is None
+            age_days = max(0, (now - r[7].astimezone(datetime.UTC)).days)
+            if unresolved:
+                unresolved_cnt += 1
+                if age_days >= 7:
+                    escalated_cnt += 1
+            drift_items.append(
+                DriftReportItem(
+                    version_id=vid,
+                    device_id=int(r[1]) if r[1] is not None else None,
+                    manager_id=int(r[2]) if r[2] is not None else None,
+                    target_type="manager" if r[2] is not None else "device",
+                    device_name=str(r[3]),
+                    platform=str(r[4]),
+                    site=str(r[5]) if r[5] is not None else None,
+                    kind=str(r[6]),
+                    collected_at=r[7],
+                    changed_lines=int(r[8] or 0),
+                    previous_version_id=int(r[9]) if r[9] is not None else None,
+                    age_days=age_days,
+                    unresolved=unresolved,
+                    resolution=res,
+                )
+            )
+        failures = [
+            BackupFailureReportItem(
+                job_id=int(r[0]),
+                job_kind="show" if str(r[1]) == "show" else "config",
+                device_id=int(r[2]) if r[2] is not None else None,
+                manager_id=int(r[3]) if r[3] is not None else None,
+                target_type="manager" if r[3] is not None else "device",
+                device_name=str(r[4]),
+                platform=str(r[5]),
+                site=str(r[6]) if r[6] is not None else None,
+                status=str(r[7]),
+                error_class=str(r[8]) if r[8] is not None else None,
+                error_message=str(r[9]) if r[9] is not None else None,
+                finished_at=r[10],
+            )
+            for r in fail_rows
+        ]
+        never_items = [
+            DeviceSummary(
+                id=int(r[0]),
+                name=str(r[1]),
+                platform=str(r[2]),
+                role=r[3],
+                site=r[4],
+                mgmt_host=r[5],
+                manager_id=r[6],
+                manager_name=r[7],
+                ha_mode=r[8],
+                netbox_id=r[9],
+                enabled=bool(r[10]),
+                target_type="device",
+                os_version=str(r[11]) if r[11] is not None else None,
+                backup_enabled=bool(r[12]),
+                not_configured_reason=str(r[13]) if r[13] is not None else None,
+            )
+            for r in never_rows
+        ]
+        return BackupReportsData(
+            changed_since_last_backup=changed_items,
+            unexpected_changes=drift_items,
+            failures_24h=failures,
+            never_backed_up=never_items,
+            unresolved_drift_count=unresolved_cnt,
+            escalated_drift_count=escalated_cnt,
+            generated_at=now,
+        )
+
+    def resolve_drift(
+        self,
+        *,
+        version_id: int,
+        resolution: str,
+        actor: str,
+        fcr_id: int | None = None,
+        reverted_by_version_id: int | None = None,
+        reason: str | None = None,
+    ) -> DriftResolutionSummary | None:
+        with self._conn() as conn:
+            try:
+                row = conn.execute(
+                    "SELECT gai.api_resolve_drift(%s, %s, %s, %s, %s, %s)",
+                    (version_id, resolution, fcr_id, reverted_by_version_id, reason, actor),
+                ).fetchone()
+                conn.commit()
+            except psycopg.errors.Error as exc:
+                conn.rollback()
+                msg = str(exc)
+                if f"config_versions row {version_id} does not exist" in msg:
+                    return None
+                raise ValueError(msg) from exc
+            if row is None:
+                return None
+            res_id = int(row[0])
+            rec = conn.execute(
+                """
+                SELECT dr.id, dr.config_version_id, dr.resolution, dr.fcr_id,
+                       f.fcr_number, dr.reverted_by_version_id, dr.reason,
+                       dr.resolved_by, dr.resolved_at
+                  FROM gai.drift_resolutions dr
+                  LEFT JOIN gai.fcrs f ON f.id = dr.fcr_id
+                 WHERE dr.id = %s
+                """,
+                (res_id,),
+            ).fetchone()
+        if rec is None:
+            return None
+        return DriftResolutionSummary(
+            id=int(rec[0]),
+            config_version_id=int(rec[1]),
+            resolution=str(rec[2]),  # type: ignore[arg-type]
+            fcr_id=int(rec[3]) if rec[3] is not None else None,
+            fcr_number=str(rec[4]) if rec[4] is not None else None,
+            reverted_by_version_id=int(rec[5]) if rec[5] is not None else None,
+            reason=str(rec[6]) if rec[6] is not None else None,
+            resolved_by=str(rec[7]),
+            resolved_at=rec[8],
         )
 
     def list_command_sets(
