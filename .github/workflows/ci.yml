@@ -17,7 +17,7 @@ permissions:
 jobs:
   changes:
     name: Detect changed paths
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.GAI_CI_RUNNER || 'ubuntu-24.04' }}
     outputs:
       docs_only: ${{ steps.filter.outputs.docs_only }}
       fwexpert: ${{ steps.filter.outputs.fwexpert }}
@@ -98,7 +98,7 @@ jobs:
   quality:
     name: QA gate (tools/qa/check.sh --quick)
     # Always runs, docs-only changes included: its guards read the how-to guides and AGENTS.md.
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.GAI_CI_RUNNER || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -106,7 +106,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
-      - run: sudo apt-get install -y shellcheck
+      - run: command -v shellcheck >/dev/null || sudo apt-get install -y shellcheck
       # Hashed lock files switch pip into --require-hashes mode for the whole call, so the
       # lock is installed on its own and the unhashed dev tools in a second call.
       - run: pip install --require-hashes -r deploy/tools/requirements.txt
@@ -122,7 +122,7 @@ jobs:
       github.event_name == 'schedule' ||
       github.event_name == 'workflow_dispatch' ||
       needs.changes.outputs.docs_only != 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.GAI_CI_RUNNER || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -153,7 +153,7 @@ jobs:
       github.event_name == 'schedule' ||
       github.event_name == 'workflow_dispatch' ||
       needs.changes.outputs.docs_only != 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.GAI_CI_RUNNER || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -186,7 +186,7 @@ jobs:
       github.event_name == 'schedule' ||
       github.event_name == 'workflow_dispatch' ||
       needs.changes.outputs.fwexpert == 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.GAI_CI_RUNNER || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -203,7 +203,7 @@ jobs:
       github.event_name == 'schedule' ||
       github.event_name == 'workflow_dispatch' ||
       needs.changes.outputs.docs_only != 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.GAI_CI_RUNNER || 'ubuntu-24.04' }}
     services:
       postgres:
         image: pgvector/pgvector:0.8.7-pg16-bookworm
@@ -243,7 +243,7 @@ jobs:
       github.event_name == 'schedule' ||
       github.event_name == 'workflow_dispatch' ||
       (!github.event.pull_request.draft && needs.changes.outputs.docs_only != 'true')
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.GAI_CI_RUNNER || 'ubuntu-24.04' }}
     services:
       postgres:
         image: pgvector/pgvector:0.8.7-pg16-bookworm
@@ -305,7 +305,7 @@ jobs:
       github.event_name == 'schedule' ||
       github.event_name == 'workflow_dispatch' ||
       (!github.event.pull_request.draft && needs.changes.outputs.docs_only != 'true')
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.GAI_CI_RUNNER || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -362,10 +362,10 @@ jobs:
       github.event_name == 'schedule' ||
       github.event_name == 'workflow_dispatch' ||
       (!github.event.pull_request.draft && needs.changes.outputs.docs_only != 'true')
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.GAI_CI_RUNNER || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@v4
-      - run: sudo apt-get install -y shellcheck
+      - run: command -v shellcheck >/dev/null || sudo apt-get install -y shellcheck
       - run: shellcheck -x -P . -s bash install.sh bin/gaictl deploy/lib.sh
       - name: Compose file is valid
         run: |
@@ -384,7 +384,7 @@ jobs:
       github.event_name == 'schedule' ||
       github.event_name == 'workflow_dispatch' ||
       (!github.event.pull_request.draft && needs.changes.outputs.docs_only != 'true')
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.GAI_CI_RUNNER || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@v4
       - name: Validate Prometheus config, alert rules, and Alertmanager config
@@ -410,7 +410,7 @@ jobs:
       github.event_name == 'schedule' ||
       github.event_name == 'workflow_dispatch' ||
       needs.changes.outputs.docs_only != 'true'
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.GAI_CI_RUNNER || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -433,7 +433,7 @@ jobs:
 
   gitleaks:
     name: Gitleaks full-history secret scan
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.GAI_CI_RUNNER || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -462,7 +462,7 @@ jobs:
       github.event_name == 'schedule' ||
       github.event_name == 'workflow_dispatch' ||
       (!github.event.pull_request.draft && needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.deps == 'true')
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.GAI_CI_RUNNER || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -520,7 +520,7 @@ jobs:
       github.event_name == 'schedule' ||
       github.event_name == 'workflow_dispatch' ||
       (!github.event.pull_request.draft && needs.changes.outputs.docs_only != 'true')
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.GAI_CI_RUNNER || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -550,7 +550,7 @@ jobs:
       github.event_name == 'schedule' ||
       github.event_name == 'workflow_dispatch' ||
       (!github.event.pull_request.draft && needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.restore == 'true')
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.GAI_CI_RUNNER || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -567,7 +567,7 @@ jobs:
       github.event_name == 'schedule' ||
       github.event_name == 'workflow_dispatch' ||
       (!github.event.pull_request.draft && needs.changes.outputs.docs_only != 'true' && needs.changes.outputs.load == 'true')
-    runs-on: ubuntu-24.04
+    runs-on: ${{ vars.GAI_CI_RUNNER || 'ubuntu-24.04' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
