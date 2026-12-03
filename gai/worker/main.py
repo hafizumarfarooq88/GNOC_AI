@@ -16,9 +16,21 @@ from temporalio.worker import Worker
 
 import gai.steps as steps_mod
 import gai.worker.allowlist as allowlist_mod
+from gai.backups.runner import MemoryBackupJobStore, PostgresBackupJobStore
 from gai.logging import configure_logging, get_logger, register_secret
 from gai.runs import DbRecorder
-from gai.worker.activities import WorkerRuntime, configure_default_runtime, run_script
+from gai.worker.activities import (
+    BackupWorkerRuntime,
+    WorkerRuntime,
+    configure_default_backup_runtime,
+    configure_default_runtime,
+    finalize_backup_job,
+    prepare_backup_job,
+    reconcile_schedules_activity,
+    reconcile_schedules_with_runtime,
+    run_backup_device,
+    run_script,
+)
 from gai.worker.ledger import PostgresExecutionLedger
 from gai.worker.metrics import (
     WorkerMetrics,
@@ -28,7 +40,7 @@ from gai.worker.metrics import (
 )
 from gai.worker.models import WorkerSettings
 from gai.worker.valkey_pub import NullStepPublisher, StepPublisher, ValkeyStepPublisher
-from gai.worker.workflows import ScriptRun
+from gai.worker.workflows import BackupJob, ReconcileBackupSchedules, ScriptRun
 
 logger = get_logger("gai.worker.main")
 
@@ -117,12 +129,36 @@ async def run_worker(
             run_recorder=run_recorder,
         )
     )
+    backup_store = (
+        PostgresBackupJobStore(cfg.database_url)
+        if cfg.database_url
+        else MemoryBackupJobStore()
+    )
+    backup_runtime = BackupWorkerRuntime(
+        store=backup_store,
+        database_url=cfg.database_url,
+        publisher=publisher,
+        run_recorder=run_recorder,
+        heartbeat_interval_seconds=cfg.heartbeat_interval_seconds,
+        temporal_address=cfg.temporal_address,
+        temporal_namespace=cfg.temporal_namespace,
+        gai_tz=cfg.gai_tz,
+        netbox_url=cfg.netbox_url,
+        netbox_token_ref=cfg.netbox_token_ref,
+    )
+    configure_default_backup_runtime(backup_runtime)
 
     client = await Client.connect(
         cfg.temporal_address,
         namespace=cfg.temporal_namespace,
         data_converter=pydantic_data_converter,
     )
+    if cfg.database_url:
+        try:
+            summary = await reconcile_schedules_with_runtime(backup_runtime, client=client)
+            logger.info("Reconciled backup schedules at startup: %s", summary)
+        except Exception as exc:  # noqa: BLE001, pragma: no cover - degraded startup path
+            logger.warning("Startup backup schedule reconciliation skipped/failed: %s", exc)
 
     shutdown_event = stop_event or asyncio.Event()
     loop = asyncio.get_running_loop()
@@ -133,8 +169,14 @@ async def run_worker(
     worker = Worker(
         client,
         task_queue=cfg.task_queue,
-        workflows=[ScriptRun],
-        activities=[run_script],
+        workflows=[ScriptRun, BackupJob, ReconcileBackupSchedules],
+        activities=[
+            run_script,
+            prepare_backup_job,
+            run_backup_device,
+            finalize_backup_job,
+            reconcile_schedules_activity,
+        ],
     )
 
     hb_stop = asyncio.Event()

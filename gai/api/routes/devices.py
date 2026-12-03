@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import json
 import pathlib
-from typing import Annotated, Protocol
+from typing import Annotated, Literal, Protocol
 
 import anyio.to_thread
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
@@ -12,6 +12,7 @@ from gai.api.config import ApiSettings
 from gai.api.models import Principal
 from gai.api.rbac import Permission, require
 from gai.api.read_store import (
+    ConfigVersionListPage,
     DeviceDetailData,
     DeviceSummary,
     NetBoxDeviceIpam,
@@ -159,28 +160,95 @@ async def list_device_snapshots(
     return items
 
 
+@router.get("/{device_id}/versions", response_model=ConfigVersionListPage)
+async def list_device_config_versions(
+    device_id: int,
+    request: Request,
+    _principal: Annotated[Principal, Depends(_REQUIRE_DEVICE_READ)],
+    kind: Literal["running", "startup", "fmc_policy_export", "fmc_system_backup"] | None = None,
+    limit: Annotated[int, Query(ge=1, le=200)] = 50,
+    offset: Annotated[int, Query(ge=0)] = 0,
+) -> ConfigVersionListPage:
+    """List paged stored configuration versions for one device."""
+    store: ReadStoreProtocol = request.app.state.read_store
+    page = await anyio.to_thread.run_sync(
+        lambda: store.list_device_config_versions(device_id, kind=kind, limit=limit, offset=offset)
+    )
+    if page is None:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Device {device_id} not found")
+    return page
+
+
 @router.get("/{device_id}/diff", response_model=SnapshotDiffData)
 async def get_device_snapshot_diff(
     device_id: int,
     request: Request,
     _principal: Annotated[Principal, Depends(_REQUIRE_DEVICE_READ)],
     _fcr_perm: Annotated[Principal, Depends(_REQUIRE_FCR_READ)],
-    from_id: Annotated[int, Query(alias="from", ge=1)],
-    to_id: Annotated[int, Query(alias="to", ge=1)],
+    from_ref: Annotated[int | str, Query(alias="from")],
+    to_ref: Annotated[int | str, Query(alias="to")],
+    kind: Literal["running", "startup", "fmc_policy_export", "fmc_system_backup"] | None = None,
+    source: Literal["auto", "snapshots", "versions"] = "auto",
 ) -> SnapshotDiffData:
-    """Compute a unified configuration diff between two snapshots belonging to one device."""
+    """Compute a configuration diff between two snapshots or stored config versions."""
     store: ReadStoreProtocol = request.app.state.read_store
     settings: ApiSettings = request.app.state.settings
-    try:
-        diff = await anyio.to_thread.run_sync(
-            lambda: store.get_snapshot_diff(
-                device_id,
-                from_id,
-                to_id,
-                snapshots_root=pathlib.Path(settings.snapshots_dir),
-                max_bytes=settings.snapshot_diff_max_bytes,
+
+    def _parse_pos_int(raw: int | str) -> int | None:
+        if isinstance(raw, int):
+            return raw if raw >= 1 else None
+        s = raw.strip()
+        if s.isdigit() and int(s) >= 1:
+            return int(s)
+        return None
+
+    from_int = _parse_pos_int(from_ref)
+    to_int = _parse_pos_int(to_ref)
+    from_str = str(from_ref).strip()
+    to_str = str(to_ref).strip()
+
+    if source == "snapshots":
+        if from_int is None or to_int is None:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="'from' and 'to' must be positive integers for snapshot diff",
             )
-        )
+    else:
+        valid_tokens = {"latest", "previous"}
+        if (from_int is None and from_str not in valid_tokens) or (
+            to_int is None and to_str not in valid_tokens
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+                detail="'from' and 'to' must be positive version/snapshot IDs or 'latest'/'previous'",
+            )
+
+    try:
+        diff: SnapshotDiffData | None = None
+        if source in {"auto", "snapshots"} and from_int is not None and to_int is not None:
+            f_i, t_i = from_int, to_int
+            diff = await anyio.to_thread.run_sync(
+                lambda: store.get_snapshot_diff(
+                    device_id,
+                    f_i,
+                    t_i,
+                    snapshots_root=pathlib.Path(settings.snapshots_dir),
+                    max_bytes=settings.snapshot_diff_max_bytes,
+                )
+            )
+        if diff is None and source in {"auto", "versions"}:
+            version_diff_fn = getattr(store, "get_config_version_diff", None)
+            if callable(version_diff_fn):
+                diff = await anyio.to_thread.run_sync(
+                    lambda: version_diff_fn(
+                        device_id,
+                        from_str,
+                        to_str,
+                        kind=kind,
+                        configs_root=pathlib.Path(settings.configs_dir),
+                        max_bytes=settings.snapshot_diff_max_bytes,
+                    )
+                )
     except SnapshotTooLargeError as exc:
         raise HTTPException(
             status_code=status.HTTP_413_CONTENT_TOO_LARGE,
@@ -190,11 +258,11 @@ async def get_device_snapshot_diff(
         raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
     except SnapshotMissingError as exc:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(exc)) from exc
-    except PermissionError as exc:
+    except (PermissionError, ValueError) as exc:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
     if diff is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
-            detail=f"Snapshots ({from_id}, {to_id}) not found for device {device_id}",
+            detail=f"Snapshots or config versions ({from_ref}, {to_ref}) not found for device {device_id}",
         )
     return diff

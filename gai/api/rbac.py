@@ -181,9 +181,34 @@ class _StepUpPermissionGuard(_BasePermissionGuard):
         return self._enforce(principal)
 
 
+class _AnyPermissionGuard:
+    """Permission check succeeding when the principal has at least one required permission."""
+
+    def __init__(self, *permissions: Permission) -> None:
+        if not permissions:
+            raise ValueError("require_any requires at least one Permission")
+        self._permissions = permissions
+        self._gai_required_permission = permissions[0]
+
+    def __call__(self, principal: Annotated[Principal, Depends(get_current_user)]) -> Principal:
+        granted = permissions_for_roles(principal.roles)
+        if not any(perm in granted for perm in self._permissions):
+            names = ", ".join(p.value for p in self._permissions)
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"Missing required permission (one of: {names})",
+            )
+        return principal
+
+
 def require(permission: Permission) -> Callable[..., Principal]:
     """Return a FastAPI dependency that enforces ``permission`` for the current principal."""
     return _PermissionGuard(permission)
+
+
+def require_any(*permissions: Permission) -> Callable[..., Principal]:
+    """Return a FastAPI dependency that enforces any one of ``permissions``."""
+    return _AnyPermissionGuard(*permissions)
 
 
 def require_step_up_permission(permission: Permission) -> Callable[..., Principal]:

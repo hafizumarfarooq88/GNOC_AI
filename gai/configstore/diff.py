@@ -10,8 +10,8 @@ from typing import Any, Literal
 import psycopg
 from pydantic import BaseModel, ConfigDict, Field
 
-from gai.drivers.common import normalise_platform_name
-from gai.fmc.export import canonical_json_dumps, canonicalise_fmc_value, mask_fmc_secrets
+from gai.device_names import normalise_platform_name
+from gai.fmc.canonical import canonical_json_dumps, canonicalise_fmc_value, mask_fmc_secrets
 
 
 class DiffLine(BaseModel):

@@ -2,8 +2,10 @@
 from __future__ import annotations
 
 import hashlib
+import io
 import os
 import pathlib
+import re
 from collections.abc import Iterator
 from typing import Any
 
@@ -183,3 +185,62 @@ async def serve_verified_file(
             "X-Content-Type-Options": "nosniff",
         },
     )
+
+
+class StreamingZipBuffer(io.RawIOBase):
+    """Non-seekable writable stream letting zipfile emit data descriptors in fixed chunks."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._buf = bytearray()
+        self._pos = 0
+
+    def writable(self) -> bool:
+        return True
+
+    def seekable(self) -> bool:
+        return False
+
+    def tell(self) -> int:
+        return self._pos
+
+    def write(self, b: Any) -> int:
+        view = memoryview(b)
+        self._buf.extend(view)
+        n = len(view)
+        self._pos += n
+        return n
+
+    def drain(self, chunk_size: int = 65536) -> Iterator[bytes]:
+        while len(self._buf) >= chunk_size:
+            out = bytes(self._buf[:chunk_size])
+            del self._buf[:chunk_size]
+            yield out
+
+    def drain_all(self, chunk_size: int = 65536) -> Iterator[bytes]:
+        yield from self.drain(chunk_size)
+        if self._buf:
+            yield bytes(self._buf)
+            self._buf.clear()
+
+
+def unique_arcname(candidate: str, used: set[str]) -> str:
+    """Return a collision-free ZIP archive member name inside ``used``."""
+    clean = candidate.lstrip("/") or "file"
+    if clean not in used:
+        used.add(clean)
+        return clean
+    stem, dot, ext = clean.rpartition(".")
+    base = stem if dot else clean
+    suffix = f".{ext}" if dot else ""
+    idx = 2
+    while f"{base}_{idx}{suffix}" in used:
+        idx += 1
+    unique = f"{base}_{idx}{suffix}"
+    used.add(unique)
+    return unique
+
+
+def safe_download_label(raw_label: str, *, fallback: str) -> str:
+    """Sanitize a filename label to plain ASCII safe for ``Content-Disposition`` headers."""
+    return re.sub(r"[^A-Za-z0-9._-]+", "_", raw_label).strip("._") or fallback

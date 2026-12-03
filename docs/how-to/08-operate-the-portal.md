@@ -1188,4 +1188,94 @@ from the preceding 24 hours, `gai.config_versions.drift` is set to `true` and
 - **If it fails:** check `--from` <= `--to` (`YYYY-MM-DD` UTC), verify `GAI_DATABASE_URL`, and ensure
   the output directory is writable.
 
+---
+
+## Part T: Run and schedule backups
+
+Use the multi-device fan-out scripts or Temporal schedules whenever collecting backups or operational
+show-command outputs across one site or the whole fleet. All collection is strictly read-only, verifies
+SSH host keys via `gai.sshkeys`, holds per-device locks (`gai.locks.device_lock`), and enforces bounded
+concurrency (`GAI_BACKUP_PARALLEL=20` globally and `GAI_BACKUP_PER_SITE=4` per site).
+
+### T1. Run backups and show-command sets by hand
+
+```bash
+# Back up all devices at site dc1 (running + startup configs):
+/var/lib/gai-jobs/venv/bin/python scripts/device-backups-run.py \
+  --select site=dc1 --kind all --parallel 20
+
+# Preview targets without connecting to firewalls (--dry-run --json):
+/var/lib/gai-jobs/venv/bin/python scripts/device-backups-run.py \
+  --all --dry-run --json
+
+# Run an allowlisted show-command set across IOS-XE switches:
+/var/lib/gai-jobs/venv/bin/python scripts/device-show-commands-run.py \
+  --select platform=iosxe --command-set l2-l3-state
+
+# Replay a multi-device test fixture directory offline:
+/var/lib/gai-jobs/venv/bin/python scripts/device-backups-run.py \
+  --all --replay tests/fixtures/replay/fleet --json
+```
+
+- **Target selection flags:** pass one of `--select site=..,platform=..,role=..`, `--devices a,b`,
+  or `--all`. For `device-backups-run.py`, `--kind` accepts `running`, `startup`, or `all` (default).
+  For `device-show-commands-run.py`, `--command-set NAME` selects the active per-platform command set
+  (for example `baseline` or `l2-l3-state`).
+- **Expected output:** prints one status line per device (`<device> [<platform>] <status>: <summary>`)
+  to stderr (or a single JSON summary document on stdout when `--json` is passed, with per-device
+  statuses and counts).
+- **Exit codes:**
+  - `0` — all targeted devices finished in `stored`, `unchanged`, or `unsupported`.
+  - `2` — partial success (at least one device finished, while one or more ended `failed` or `skipped_busy`).
+  - `1` — total failure (no devices succeeded, invalid arguments, or configuration/database error).
+
+### T2. Per-device status meanings and remediation
+
+| Device status | Meaning | What to do |
+| --- | --- | --- |
+| `stored` | New normalised configuration or show output saved in `$GAI_JOBS/configs` and `gai.config_versions` | No action unless `drift=true` appears (review in **Part S3**) |
+| `unchanged` | Normalised SHA-256 matches the latest stored version; no duplicate file written | Healthy — config did not change since the last run |
+| `skipped_busy` | Another backup or FCR change holds `gai.locks.device_lock` for this device | Wait for the active job to finish (`GET /api/v1/backups/{job}` or portal Runs) and re-run for that device |
+| `unsupported` | Platform does not support SSH backup (for example `cumulus`) or requested `startup` on a platform without startup config | Expected for `cumulus`; update NetBox platform metadata if the device platform changed |
+| `failed` (`error_class=platform_mismatch`) | Live device prompt / `show version` OS detection did not match its recorded NetBox platform | Fix the device platform in NetBox and run NetBox sync before retrying |
+| `failed` (`error_class=cancelled`) | Job was cancelled mid-run (`POST /api/v1/backups/{job}/cancel`); open sessions closed cleanly | Re-run when ready via CLI or `POST /api/v1/backups` |
+| `failed` (other `error_class`) | SSH auth failure, host-key mismatch, timeout, or command rejected by `gai.drivers.readonly.check` | Inspect the live run log (`/api/v1/runs/{run_id}/events`), verify `gai.sshkeys` (`known_hosts`) and device credentials, then retry |
+
+### T3. Default Temporal schedules
+
+Migration `0016` seeds two read-only command sets per platform (`baseline` and `l2-l3-state`, every
+command checked against `gai.show_command_allowed`) and three active schedules in `gai.backup_schedules`.
+At worker startup and after every schedule change, Temporal reconciles `gai.backup_schedules` into
+Temporal schedules (`site` resolves each site's NetBox `time_zone`, falling back to `GAI_TZ`, handling
+DST transitions automatically):
+
+| Schedule name | Kind / Command set | Frequency (`rrule`) | Time zone (`tz`) | Scope |
+| --- | --- | --- | --- | --- |
+| `daily-config-backup` | `config` (`running` + `startup`) | Daily `01:00` (`FREQ=DAILY;BYHOUR=1;BYMINUTE=0`) | `site` (per-site NetBox TZ) | All enabled devices |
+| `daily-baseline-show` | `show` / `baseline` | Daily `01:30` (`FREQ=DAILY;BYHOUR=1;BYMINUTE=30`) | `site` (per-site NetBox TZ) | All enabled devices |
+| `four-hourly-l2-l3-state` | `show` / `l2-l3-state` | Every 4 hours (`FREQ=HOURLY;INTERVAL=4;BYMINUTE=0`) | `UTC` | All enabled devices |
+
+### T4. View or change schedules, jobs, and versions (portal API / CLI)
+
+Dedicated portal pages for schedules, live backup runs, and config diffs ship in **WP-20 T10**. Until
+T10 lands, engineers (`BACKUP_SCHEDULE_MANAGE` / `SHOW_SET_MANAGE` for senior+ roles; `DEVICE_BACKUP`
+/ `DEVICE_SHOW` for all engineers) use the REST API behind Caddy or the CLI scripts above:
+
+- **List or inspect schedules:** `GET /api/v1/backup-schedules`, `GET /api/v1/command-sets`
+- **Create, edit, pause, resume, or delete a schedule:** `POST /api/v1/backup-schedules`,
+  `PUT /api/v1/backup-schedules/{id}`, `POST /api/v1/backup-schedules/{id}/pause`,
+  `POST /api/v1/backup-schedules/{id}/resume`, `DELETE /api/v1/backup-schedules/{id}` (each call
+  writes an immutable version row via narrow SQL `SECURITY DEFINER` functions, logs to `gai.audit_log`,
+  and triggers immediate Temporal schedule reconciliation).
+- **Manage command sets:** `POST /api/v1/command-sets`, `PUT /api/v1/command-sets/{id}`,
+  `DELETE /api/v1/command-sets/{id}` (non-read-only commands return HTTP `422` and are also blocked in SQL).
+- **Start, follow live, cancel, diff, or download backups:**
+  - Start: `POST /api/v1/backups` with `{"kind": "config", "selector": {"site": "dc1"}}` (returns `run_id` and `channel`).
+  - Poll status or follow live SSE output: `GET /api/v1/backups/{job_id_or_run_id}` and `/api/v1/runs/{run_id}/events`.
+  - Cancel in-flight workflow cleanly: `POST /api/v1/backups/{job}/cancel`.
+  - Browse versions, diff, download one file, or export a job ZIP with `manifest.json`:
+    `GET /api/v1/devices/{id}/versions`, `GET /api/v1/devices/{id}/diff?from=..&to=..&source=versions`,
+    `GET /api/v1/versions/{id}/download`, `POST /api/v1/backups/{job}/download`.
+
+
 

@@ -4,17 +4,24 @@ from __future__ import annotations
 import base64
 import fcntl
 import hashlib
+import importlib
 import os
 import socket
 from collections.abc import Mapping, Sequence
 from pathlib import Path
-from typing import Any, Final, Literal
-
-import paramiko  # type: ignore[import-untyped]  # paramiko==4.0.0 ships without PEP 561 stubs
+from typing import TYPE_CHECKING, Any, Final, Literal
 
 from gai.logging import get_logger
 
+if TYPE_CHECKING:
+    import paramiko  # type: ignore[import-untyped]  # paramiko==4.0.0 ships without PEP 561 stubs
+
 logger = get_logger("gai.sshkeys")
+
+
+def _paramiko() -> Any:
+    """Import Paramiko on first use: the API image imports this module but ships without it."""
+    return importlib.import_module("paramiko")
 
 HostKeyMode = Literal["tofu", "strict"]
 
@@ -98,10 +105,10 @@ def _load_host_keys(known_hosts: Path) -> paramiko.HostKeys:
                 f"GAI_SSH_KNOWN_HOSTS points to a directory, expected a file: {known_hosts}"
             )
         try:
-            return paramiko.HostKeys(str(known_hosts))
+            return _paramiko().HostKeys(str(known_hosts))
         except OSError as exc:
             raise SshHostKeyError(f"Cannot read known_hosts file {known_hosts}: {exc}") from exc
-    return paramiko.HostKeys()
+    return _paramiko().HostKeys()
 
 
 def _preferred_kex_key_types(existing_keys: Mapping[str, Any] | None) -> list[str]:
@@ -119,7 +126,7 @@ def _preferred_kex_key_types(existing_keys: Mapping[str, Any] | None) -> list[st
 
 
 def _open_transport(host: str, port: int, timeout: float) -> tuple[Any, socket.socket | None]:
-    transport_cls = paramiko.Transport
+    transport_cls = _paramiko().Transport
     if getattr(transport_cls, "__module__", "").startswith("paramiko"):
         sock = socket.create_connection((host, port), timeout=timeout)
         try:

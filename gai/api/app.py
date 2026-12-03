@@ -32,6 +32,7 @@ from gai.api.read_store import PostgresReadStore, ReadStoreProtocol
 from gai.api.routes import (
     actions_router,
     artifacts_router,
+    backups_router,
     dashboard_router,
     devices_router,
     fcrs_router,
@@ -39,6 +40,7 @@ from gai.api.routes import (
     search_router,
 )
 from gai.api.routes.actions import ActionRunnerProtocol, TemporalActionRunner
+from gai.api.routes.backups import BackupRunnerProtocol, TemporalBackupRunner
 from gai.api.routes.devices import LiveNetBoxDeviceReader, NetBoxDeviceReaderProtocol
 from gai.api.sse import RunEventPubSubProtocol, SseConnectionTracker, ValkeyRunEventPubSub
 from gai.integrations import (
@@ -98,6 +100,7 @@ def create_app(
     netbox_reader: NetBoxDeviceReaderProtocol | None = None,
     sse_tracker: SseConnectionTracker | None = None,
     action_runner: ActionRunnerProtocol | None = None,
+    backup_runner: BackupRunnerProtocol | None = None,
     metrics_registry: CollectorRegistry | None = None,
 ) -> FastAPI:
     """Build and configure the FastAPI application instance."""
@@ -125,6 +128,7 @@ def create_app(
     effective_netbox_reader = netbox_reader or LiveNetBoxDeviceReader(cfg)
     effective_sse_tracker = sse_tracker or SseConnectionTracker(max_per_user=cfg.sse_max_connections_per_user)
     effective_action_runner = action_runner or TemporalActionRunner(cfg)
+    effective_backup_runner = backup_runner or TemporalBackupRunner(cfg)
     api_metrics = (
         ApiMetrics(registry=metrics_registry)
         if metrics_registry is not None
@@ -172,6 +176,7 @@ def create_app(
     application.state.netbox_reader = effective_netbox_reader
     application.state.sse_tracker = effective_sse_tracker
     application.state.action_runner = effective_action_runner
+    application.state.backup_runner = effective_backup_runner
     application.state.metrics = api_metrics
 
     # Middleware order: MetricsMiddleware outermost, then CORSMiddleware, then AuditMiddleware.
@@ -189,6 +194,7 @@ def create_app(
     application.include_router(admin_integrations_router, prefix="/api/v1")
     application.include_router(dashboard_router, prefix="/api/v1")
     application.include_router(actions_router, prefix="/api/v1")
+    application.include_router(backups_router, prefix="/api/v1")
     application.include_router(fcrs_router, prefix="/api/v1")
     application.include_router(runs_router, prefix="/api/v1")
     application.include_router(artifacts_router, prefix="/api/v1")

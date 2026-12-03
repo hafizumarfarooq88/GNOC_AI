@@ -11,10 +11,11 @@ from contextlib import nullcontext
 from pathlib import Path
 from typing import Any, Protocol
 
-import yaml
-
 from gai.asa.session import command_filename
 from gai.db import connect as db_connect
+from gai.device_names import normalise_platform_name as normalise_platform_name
+from gai.device_names import sanitise_dir_segment as sanitise_dir_segment
+from gai.device_names import sha256_hex as sha256_hex
 from gai.drivers.base import (
     ChannelTransport,
     ConfigArtifact,
@@ -70,11 +71,6 @@ class NormaliserFn(Protocol):
 # ---------------------------------------------------------------------------
 # Normalisation primitives
 # ---------------------------------------------------------------------------
-
-
-def sha256_hex(text: str) -> str:
-    """Return lowercase SHA-256 hex digest of UTF-8 text."""
-    return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 def normalize_line_endings(text: str) -> str:
@@ -308,12 +304,6 @@ def add_platform_target_options(
     )
 
 
-def sanitise_dir_segment(name: str) -> str:
-    """Sanitise a device display name into a safe single directory segment."""
-    cleaned = re.sub(r"[^A-Za-z0-9._-]+", "_", name).strip("._")
-    return cleaned or "device"
-
-
 def device_output_dir(root: Path, device_name: str) -> Path:
     """Resolve and create a per-device output directory safely under ``root``."""
     base = root.resolve()
@@ -322,18 +312,6 @@ def device_output_dir(root: Path, device_name: str) -> Path:
         raise ValueError(f"Refused unsafe device output directory for {device_name!r}")
     candidate.mkdir(parents=True, exist_ok=True)
     return candidate
-
-
-def normalise_platform_name(raw: str) -> str:
-    """Normalise NetBox slugs (e.g. ``cisco-nxos``, ``mellanox-onyx``) to driver platform IDs."""
-    low = raw.strip().lower()
-    if low.startswith("cisco-"):
-        return low.removeprefix("cisco-")
-    if low in ("mellanox-onyx", "mellanox-mlnxos", "mlnx-os", "nvidia-onyx"):
-        return "onyx"
-    if low in ("nvidia-cumulus", "cumulus-linux"):
-        return "cumulus"
-    return low
 
 
 def resolve_platform_targets(
@@ -488,6 +466,8 @@ def load_show_commands(
         if suffix == ".json":
             raw_commands.extend(_extract_commands_from_structured(json.loads(text), path))
         elif suffix in (".yml", ".yaml"):
+            import yaml  # lazy: the API image imports this module but ships without PyYAML
+
             raw_commands.extend(_extract_commands_from_structured(yaml.safe_load(text), path))
         else:
             for line in text.splitlines():

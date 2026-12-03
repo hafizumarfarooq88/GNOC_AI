@@ -176,6 +176,14 @@ def _device_drift_evidence_report_parser() -> argparse.ArgumentParser:
     return _load_script_parser_factory("device-drift-evidence-report.py")()
 
 
+def _device_backups_run_parser() -> argparse.ArgumentParser:
+    return _load_script_parser_factory("device-backups-run.py")()
+
+
+def _device_show_commands_run_parser() -> argparse.ArgumentParser:
+    return _load_script_parser_factory("device-show-commands-run.py")()
+
+
 _NO_HELP_FLAGS = frozenset({"-h", "--help"})
 
 
@@ -382,6 +390,20 @@ ALLOWED_SCRIPTS: Mapping[str, AllowedScriptSpec] = MappingProxyType(
             retry_safe=True,
             blocked_flags=frozenset({"-h", "--help", "--database-url"}),
             path_flags=frozenset({"--output"}),
+        ),
+        "device-backups-run.py": AllowedScriptSpec(
+            filename="device-backups-run.py",
+            parser_factory=_device_backups_run_parser,
+            retry_safe=True,
+            blocked_flags=frozenset({"-h", "--help", "--database-url"}),
+            path_flags=frozenset({"--replay", "--inventory", "--configs-dir", "--output"}),
+        ),
+        "device-show-commands-run.py": AllowedScriptSpec(
+            filename="device-show-commands-run.py",
+            parser_factory=_device_show_commands_run_parser,
+            retry_safe=True,
+            blocked_flags=frozenset({"-h", "--help", "--database-url"}),
+            path_flags=frozenset({"--replay", "--inventory", "--configs-dir", "--output"}),
         ),
     }
 )
