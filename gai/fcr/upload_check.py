@@ -36,6 +36,12 @@ _EXEC_MAGICS: tuple[tuple[bytes, str], ...] = (
 )
 
 _MACRO_NAME_PARTS = ("vbaproject.bin", "vbadata.xml", "/macros/")
+# QA-H-5: embedded objects and controls run code or open other files in Word when a reviewer
+# opens the stored attachment. An FCR needs text and tables only.
+_ACTIVE_CONTENT_PARTS = ("word/embeddings/", "word/activex/", "oleobject", "/ctrlprops/")
+# Field codes that pull in outside files or run DDE commands when the document is opened.
+_ACTIVE_FIELD_RE = re.compile(rb"\b(INCLUDETEXT|INCLUDEPICTURE|DDEAUTO|DDE|LINK|IMPORT)\b", re.I)
+_FIELD_XML_RE = re.compile(rb"<w:instrText[^>]*>([^<]*)</w:instrText>|w:instr=\"([^\"]*)\"")
 _OWNER_LABEL_RE = re.compile(r"\b(rule\s+owner|owner|application\s+owner)\b", re.I)
 _UNTIL_LABEL_RE = re.compile(
     r"\b(access\s+(needed\s+)?until|expiry|expiration|valid\s+until|end\s+date|duration)\b",
@@ -128,6 +134,11 @@ def validate_docx_bytes(data: bytes, filename: str = "upload.docx") -> None:
                 raise UploadValidationError(
                     f"Word .docx '{clean_name}' contains macros ({info.filename}) and is refused."
                 )
+            if any(part in lower_name for part in _ACTIVE_CONTENT_PARTS):
+                raise UploadValidationError(
+                    f"Word .docx '{clean_name}' contains an embedded object or control "
+                    f"({info.filename}) and is refused. Save the FCR with text and tables only."
+                )
 
         if "[content_types].xml" not in names or "word/document.xml" not in names:
             raise UploadValidationError(
@@ -138,6 +149,15 @@ def validate_docx_bytes(data: bytes, filename: str = "upload.docx") -> None:
             lower_name = info.filename.replace("\\", "/").lower()
             if lower_name.endswith(".rels"):
                 _check_docx_relationships(zf.read(info.filename), info.filename)
+            elif lower_name.startswith("word/") and lower_name.endswith(".xml"):
+                xml = zf.read(info.filename)
+                parts = [m.group(1) or m.group(2) or b"" for m in _FIELD_XML_RE.finditer(xml)]
+                # A field code can be split over several runs ("INCLU" + "DETEXT"): check joined too.
+                if any(_ACTIVE_FIELD_RE.search(t) for t in (b" ".join(parts), b"".join(parts))):
+                    raise UploadValidationError(
+                        f"Word .docx '{clean_name}' contains a field that opens another file or "
+                        f"runs a command ({info.filename}) and is refused."
+                    )
 
 
 def validate_email_bytes(data: bytes, filename: str) -> str:
