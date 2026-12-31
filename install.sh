@@ -288,6 +288,8 @@ setup_keycloak() {
     | .ssoSessionMaxLifespan = 28800
     | .browserFlow = "gai-browser"
     | .bruteForceProtected = true
+    | .revokeRefreshToken = true
+    | .refreshTokenMaxReuse = 0
     | .browserSecurityHeaders = ((.browserSecurityHeaders // {}) + {
         xFrameOptions: "SAMEORIGIN",
         contentSecurityPolicy: $csp,
