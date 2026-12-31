@@ -330,7 +330,7 @@ Onyx, and production devices should always use SSH.
 2. Mark the device as a Telnet device. In `devices.toml` add `transport = "telnet"`:
 
    ```toml
-   [[devices]]
+   [[device]]
    name = "lab-sw-01"
    host = "192.0.2.111"
    platform = "cisco-ios"
