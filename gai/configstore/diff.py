@@ -261,22 +261,34 @@ def _diff_cli_lines(
     added: list[str] = []
     removed: list[str] = []
 
-    for group in grouped_chunks:
+    # QA-W-1: a hunk's context must never reach into another hunk's changed lines (it showed added
+    # lines of the previous hunk as unchanged context) nor repeat the previous hunk's context.
+    prev_end_i, prev_end_j = 0, 0
+    for g_idx, group in enumerate(grouped_chunks):
         section = group[0][5]
         first = group[0]
         last = group[-1]
-        lead_i = max(0, first[1] - context_lines)
-        lead_j = max(0, first[3] - context_lines)
+        nxt = grouped_chunks[g_idx + 1][0] if g_idx + 1 < len(grouped_chunks) else None
+        lead_i = max(prev_end_i, first[1] - context_lines)
+        lead_j = max(prev_end_j, first[3] - context_lines)
         # Keep leading/trailing context aligned and within the enclosing section when possible.
         lead_count = min(first[1] - lead_i, first[3] - lead_j)
         g_i1 = first[1] - lead_count
         g_j1 = first[3] - lead_count
 
-        trail_i = min(len(old_lines), last[2] + context_lines)
-        trail_j = min(len(new_lines), last[4] + context_lines)
-        trail_count = min(trail_i - last[2], trail_j - last[4])
+        trail_i = min(len(old_lines), last[2] + context_lines, nxt[1] if nxt else len(old_lines))
+        trail_j = min(len(new_lines), last[4] + context_lines, nxt[3] if nxt else len(new_lines))
+        trail_count = max(0, min(trail_i - last[2], trail_j - last[4]))
+        # Trailing context stays in this hunk's section: the next section's header belongs to the
+        # next hunk, so it is not shown twice.
+        if section is not None:
+            same = 0
+            while same < trail_count and new_sections[last[4] + same] == section:
+                same += 1
+            trail_count = same
         g_i2 = last[2] + trail_count
         g_j2 = last[4] + trail_count
+        prev_end_i, prev_end_j = g_i2, g_j2
 
         # Rebuild interleaved equal/change opcodes inside [g_i1:g_i2] / [g_j1:g_j2]
         inner_ops: list[tuple[str, int, int, int, int]] = []
@@ -303,11 +315,12 @@ def _diff_cli_lines(
                     (idx for idx in range(g_i1 - 1, -1, -1) if old_lines[idx].strip() == section),
                     None,
                 )
-                if hdr_j is not None:
+                # Only a header present on both sides is unchanged context (QA-W-1).
+                if hdr_j is not None and hdr_i is not None and old_lines[hdr_i] == new_lines[hdr_j]:
                     hunk_lines.append(
                         DiffLine(
                             op="equal",
-                            old_line_no=(hdr_i + 1) if hdr_i is not None else None,
+                            old_line_no=hdr_i + 1,
                             new_line_no=hdr_j + 1,
                             text=new_lines[hdr_j],
                             section=section,
