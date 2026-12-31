@@ -1,11 +1,13 @@
 """Single read-only CLI command guard shared by every GAI driver and script.
 
-Matches the PostgreSQL ``gai.show_command_allowed`` function (migration 0013, replaced in 0018)
+Matches the PostgreSQL ``gai.show_command_allowed`` function (migration 0013, replaced in 0018 and 0020)
 on every vector in ``tests/fixtures/show_command_vectors.json``.
 """
 from __future__ import annotations
 
 import re
+
+MAX_COMMAND_LENGTH = 512
 
 SUPPORTED_PLATFORMS: frozenset[str] = frozenset({"asa", "ftd", "ios", "iosxe", "nxos", "onyx"})
 
@@ -127,6 +129,12 @@ def check(platform: str, command: str) -> str:
         ch != " " and ch.isspace() for ch in command
     ):
         raise ReadOnlyViolation("Refused: control characters or line separators are not allowed")
+    # QA-C-20: device commands are plain printable ASCII. Zero-width, BOM, bidi and look-alike
+    # characters are refused, and so is a command longer than any real show command.
+    if any(not (" " <= ch <= "~") for ch in command):
+        raise ReadOnlyViolation("Refused: only plain printable ASCII characters are allowed in commands")
+    if len(command) > MAX_COMMAND_LENGTH:
+        raise ReadOnlyViolation(f"Refused: command longer than {MAX_COMMAND_LENGTH} characters")
 
     norm = re.sub(r" +", " ", command.strip(" "))
     if not norm:
