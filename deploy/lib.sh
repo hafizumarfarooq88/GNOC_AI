@@ -25,6 +25,7 @@ GAI_SECRETS=(
   NETBOX_ADMIN_PASSWORD KEYCLOAK_DB_PASSWORD TEMPORAL_DB_PASSWORD KEYCLOAK_ADMIN_PASSWORD
   KEYCLOAK_ADMIN_CLIENT_SECRET GAI_ADMIN_PASSWORD KEYCLOAK_API_CLIENT_SECRET
   GRAFANA_ADMIN_PASSWORD KEYCLOAK_GRAFANA_CLIENT_SECRET
+  GAI_MASK_KEY GAI_MASK_KEY_SINCE
 )
 
 GAI_ROLES=(gai-engineer gai-senior gai-principal gai-hod gai-change-manager gai-auditor gai-admin)
@@ -478,6 +479,8 @@ meets_kc_password_policy() {
 gen_named_secret() {
   case "$1" in
     GAI_ADMIN_PASSWORD) gen_policy_password ;;
+    # QA-C-9: key for masked-secret tags, and when it was created (not secret; kept with the key).
+    GAI_MASK_KEY_SINCE) date -u +%Y-%m-%dT%H:%M:%SZ ;;
     *) gen_secret "$(secret_length "$1")" ;;
   esac
 }

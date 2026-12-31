@@ -687,3 +687,39 @@ def test_missing_previous_file_is_not_read_as_empty_config(
             assert r2.status == "stored"
             assert r2.drift is False
             assert r2.changed_lines == 0
+
+
+def test_mask_key_introduction_does_not_report_drift_but_later_secret_change_does(
+    db: psycopg.Connection[tuple[Any, ...]],
+    tmp_path: pathlib.Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """QA-C-9: first backup after GAI_MASK_KEY arrives compares without tag values; later ones do."""
+    from gai.configstore.store import store_config_artifact
+    from gai.drivers.base import ConfigArtifact
+    from gai.drivers.ios import mask_ios_secrets
+
+    configs_root = tmp_path / "configs"
+    metrics_file = tmp_path / "metrics" / "config_drift.prom"
+    t0 = datetime.datetime(2026, 3, 1, 1, 0, tzinfo=datetime.UTC)
+    cfg = "hostname sw-c9-01\nenable secret 9 $9$labsecretone\nsnmp-server community labcomm RO\n"
+    with _clean_rows(db):
+        _insert_device(db, "sw-c9-01", platform="iosxe", role="switch", site="dc1")
+        with psycopg.connect(_role_url("gai_worker", _GAI_WORKER_TEST_PW)) as wconn:
+            def store(content: str, when: datetime.datetime) -> Any:
+                return store_config_artifact(
+                    wconn, device_name="sw-c9-01", platform="iosxe",
+                    artifact=ConfigArtifact(kind="running", content=mask_ios_secrets(content),
+                                            os_version="17.9.4", collected_at=when),
+                    configs_root=configs_root, metrics_file=metrics_file,
+                )
+
+            monkeypatch.delenv("GAI_MASK_KEY", raising=False)
+            assert store(cfg, t0).status == "stored"
+            monkeypatch.setenv("GAI_MASK_KEY", "installation-key-for-tests-only")
+            monkeypatch.setenv("GAI_MASK_KEY_SINCE", (t0 + datetime.timedelta(hours=1)).isoformat())
+            r2 = store(cfg, t0 + datetime.timedelta(days=1))
+            assert r2.drift is False and r2.changed_lines == 0
+            assert store(cfg, t0 + datetime.timedelta(days=2)).status == "unchanged"
+            r4 = store(cfg.replace("labcomm", "labcomm2"), t0 + datetime.timedelta(days=3))
+            assert r4.changed_lines > 0 and r4.drift is True

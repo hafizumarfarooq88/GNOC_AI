@@ -175,6 +175,16 @@ def execute_fanout_cli(
         per_site = default_backup_per_site()
 
         db_url = os.environ.get("GAI_DATABASE_URL", "").strip()
+        # QA-C-9: versions stored by hand must use the installation's masking key, or every masked
+        # line would differ from the scheduled backups and be reported as drift.
+        by_hand = not os.environ.get("GAI_TEMPORAL_ADDRESS")  # the worker container sets it
+        if db_url and by_hand and not os.environ.get("GAI_MASK_KEY") and \
+                os.environ.get("GAI_MASK_KEY_REQUIRED", "1") != "0":
+            raise ValueError(
+                "GAI_MASK_KEY is not set: export it before storing backups by hand, "
+                "export GAI_MASK_KEY=\"$(sudo gaictl secret GAI_MASK_KEY)\" "
+                "GAI_MASK_KEY_SINCE=\"$(sudo gaictl secret GAI_MASK_KEY_SINCE)\" (guide 11)"
+            )
         cmd_set_lookup: str | int | None = command_set_arg
         file_cmd_sets: dict[tuple[str, str], CommandSetSpec] | None = None
         if kind == "show":

@@ -55,6 +55,7 @@ from gai.drivers.onyx import (
 )
 from gai.fmc.canonical import canonical_json_dumps, canonicalise_fmc_value, mask_fmc_secrets
 from gai.logging import get_logger
+from gai.masking_key import blank_masked_tags, mask_key_since
 
 logger = get_logger("gai.configstore.store")
 if TYPE_CHECKING:
@@ -427,9 +428,17 @@ def store_config_artifact(
             )
             changed_line_texts: list[str] = []
         else:
+            prev_text = read_gzip_text(prev_path)
+            new_text = normalised_text
+            since = mask_key_since()
+            if since is not None and prev_collected_at < since:
+                # QA-C-9: the previous version was masked before GAI_MASK_KEY existed, so every masked
+                # tag differs. Compare without the tag values this once; a changed secret is
+                # detected again from the next backup on.
+                prev_text, new_text = blank_masked_tags(prev_text), blank_masked_tags(new_text)
             diff_res = diff_configs(
-                read_gzip_text(prev_path),
-                normalised_text,
+                prev_text,
+                new_text,
                 platform=norm_plat,
                 kind=artifact.kind,
             )

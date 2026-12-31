@@ -21,10 +21,14 @@ command is explained for a reader new to Linux and Docker.
   cd /opt/gai
   set -a; source /etc/gai-jobs/jobs.env; set +a
   export GAI_DATABASE_URL="postgresql+psycopg://gai_worker:$(sudo gaictl secret GAI_WORKER_DB_PASSWORD)@127.0.0.1:5432/gai"
+  export GAI_MASK_KEY="$(sudo gaictl secret GAI_MASK_KEY)" GAI_MASK_KEY_SINCE="$(sudo gaictl secret GAI_MASK_KEY_SINCE)"
   ```
   - **Purpose:** moves into `/opt/gai`, loads job defaults (`GAI_JOBS`, `NETBOX_URL`, `GAI_SSH_*`),
     and exports the least-privilege `gai_worker` database connection string from OpenBao without
-    saving any password to shell history.
+    saving any password to shell history. The last line loads the installation's masking key:
+    every hidden secret in a backup is shown as `<masked sha256:xxxxxxxx>`, and with the key that
+    tag cannot be used to guess the secret. Backups stored by hand must use the same key as the
+    scheduled ones; without it `device-backups-run.py` refuses to store and says so.
   - **If it fails:** if `OpenBao` is sealed, run `sudo gaictl unseal` first.
 
 ---

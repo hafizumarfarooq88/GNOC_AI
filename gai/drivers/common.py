@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import datetime
-import hashlib
 import json
 import os
 import re
@@ -30,6 +29,7 @@ from gai.drivers.readonly import check as readonly_check
 from gai.inventory import InventoryError, load_optional
 from gai.locks import DeviceBusyError
 from gai.logging import redact_text
+from gai.masking_key import masked_digest
 from gai.results import DeviceResult, RunResult
 from gai.secrets import SecretError
 
@@ -199,8 +199,7 @@ def normalise_lines(
 
 def format_masked_token(secret: str) -> str:
     """Format a masked secret replacement tag containing the first 8 hex chars of SHA-256."""
-    digest = hashlib.sha256(secret.encode("utf-8")).hexdigest()[:8]
-    return f"{MASKED_PREFIX}{digest}>"
+    return f"{MASKED_PREFIX}{masked_digest(secret)}>"
 
 
 def mask_token_at_end_or_middle(
