@@ -49,7 +49,7 @@ def main(args: argparse.Namespace) -> RunResult:
     fmc_names = list(args.fmcs or ())
     if not fmc_names and args.devices:
         fmc_names = list(args.devices)
-    verify: bool | str | None = False if args.insecure else None
+    verify: bool | str | None = args.ca_bundle or (False if args.insecure else None)
 
     try:
         targets, pre_results = resolve_fmc_targets(
@@ -110,6 +110,11 @@ def make_parser() -> argparse.ArgumentParser:
         action="store_true",
         default=False,
         help="Disable TLS certificate verification (lab use only)",
+    )
+    group.add_argument(
+        "--ca-bundle",
+        metavar="FILE",
+        help="PEM file of the CA that signed the FMC certificate (production alternative to --insecure)",
     )
     return parser
 

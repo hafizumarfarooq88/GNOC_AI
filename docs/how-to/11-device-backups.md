@@ -227,9 +227,9 @@ FMC connections:
 - **Plain explanation:** `--dry-run` plans without touching devices or PostgreSQL; `--kind` chooses
   `running`, `startup`, or `all` (default); `--json` prints one machine-readable JSON document on
   stdout while per-device progress lines print to stderr.
-- **Expected output:** exit code `0` when every device ends in `stored`, `unchanged`, or
-  `unsupported` (`2` if some devices failed or were `skipped_busy`, `1` if all failed or arguments
-  were invalid). Each device emits a status line on stderr and a result object in JSON:
+- **Expected output:** exit code `0` when no device failed (`stored`, `unchanged`, `unsupported`
+  and `skipped_busy` all count as success; a busy device is retried at the next run), `2` if some
+  devices failed and others worked, `1` if all failed or the arguments were invalid. Each device emits a status line on stderr and a result object in JSON:
   ```json
   {
     "collector": "device-backups-run",
