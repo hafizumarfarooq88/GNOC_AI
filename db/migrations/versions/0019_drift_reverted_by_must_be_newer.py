@@ -29,7 +29,9 @@ DECLARE
   v_cv  gai.config_versions%ROWTYPE;
   v_rev gai.config_versions%ROWTYPE;
 BEGIN
-  IF NEW.resolution <> 'reverted' THEN
+  -- A missing or identical id is rejected by the table's CHECK drift_resolutions_reverted_ver_chk.
+  IF NEW.resolution <> 'reverted' OR NEW.reverted_by_version_id IS NULL
+     OR NEW.reverted_by_version_id = NEW.config_version_id THEN
     RETURN NEW;
   END IF;
   SELECT * INTO v_cv FROM gai.config_versions WHERE id = NEW.config_version_id;
