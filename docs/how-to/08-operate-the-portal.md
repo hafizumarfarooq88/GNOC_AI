@@ -1297,3 +1297,58 @@ T10 lands, engineers (`BACKUP_SCHEDULE_MANAGE` / `SHOW_SET_MANAGE` for senior+ r
 
 
 
+
+## Part U: The VM's address changed
+
+GAI's web front door (Caddy) listens on the address in `GAI_BIND_ADDR` in `/etc/gai/gai.env`. If
+the VM gets a new address (for example from DHCP after a reboot), Caddy has nothing to listen on:
+the portal stops answering, but Docker can still show the containers as healthy.
+
+**How you notice it**
+
+- `sudo gaictl doctor` shows, as its first line:
+  `[WARN] Portal address GAI_BIND_ADDR=192.0.2.53 is NOT on this VM (it has: 192.0.2.52)  <-- FAILED`
+  followed by failed HTTPS checks.
+- `sudo ./install.sh --upgrade` stops at once, before changing anything:
+  `[FAIL] GAI_BIND_ADDR=192.0.2.53 in /etc/gai/gai.env is not an address of this VM (this VM has: 192.0.2.52) …`
+
+**Fix it**
+
+1. See the VM's addresses:
+
+   ```
+   ip -4 -br addr
+   ```
+
+   - **Purpose:** lists each network card and its address. The card that is `UP` and is not
+     `docker0`, `br-…` or `lo` is the VM's own (for example `ens160  UP  192.0.2.52/24`).
+
+2. See every setting that still has the old address, then replace it (change both addresses to
+   your old and new ones; the dots are written `\.` so they match only a dot):
+
+   ```
+   sudo grep -n '192.0.2.53' /etc/gai/gai.env
+   sudo sed -i 's/192\.0\.2\.53/192.0.2.52/g' /etc/gai/gai.env
+   sudo grep -n '192.0.2.52' /etc/gai/gai.env
+   ```
+
+   - **Purpose:** `grep` shows the lines with the old address; `sed -i` edits the file in place;
+     the last `grep` shows the same lines with the new address.
+   - **If it fails:** `Permission denied` means `sudo` was left out.
+
+3. Apply the change:
+
+   ```
+   sudo ./install.sh --upgrade
+   sudo gaictl doctor
+   ```
+
+   - **Expected output:** the upgrade ends with `Upgrade complete`; `doctor` shows
+     `[ OK ] Portal address GAI_BIND_ADDR=… is on this VM` and the HTTPS checks pass.
+   - **If it fails:** run `sudo gaictl logs caddy` and look for `cannot assign requested address`
+     (the address is still wrong) or `address already in use` (another program uses port 80 or
+     443: `sudo ss -ltnp | grep -E ':80 |:443 '` shows which).
+
+4. Tell people the new portal address, and give the VM a fixed address (a DHCP reservation or a
+   static address) so this does not happen again. If engineers open the portal by name, update the
+   DNS record too.
