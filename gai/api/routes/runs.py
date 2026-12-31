@@ -1,6 +1,7 @@
 """Read-only run metadata and live SSE event streaming routes."""
 from __future__ import annotations
 
+import time
 import uuid
 from typing import Annotated, Any
 
@@ -59,6 +60,17 @@ async def get_run_detail(
     if detail is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=f"Run {run_id} not found")
     return detail
+
+
+def _stream_budget(max_seconds: float, principal: Principal) -> float:
+    """Seconds a live stream may run: never past the token's expiry (QA-H-17).
+
+    The browser reconnects with a fresh token and ``Last-Event-ID``, so no line is lost, and a user
+    who signed out or was disabled stops receiving run output within the token lifetime.
+    """
+    if principal.expires_at is None:
+        return max_seconds
+    return max(1.0, min(max_seconds, principal.expires_at - time.time()))
 
 
 @router.get("/{run_id}/events")
@@ -132,7 +144,7 @@ async def stream_run_step_events(
             pubsub=pubsub,
             replay_fetcher=_fetch_replay,
             keepalive_seconds=settings.sse_keepalive_seconds,
-            max_duration_seconds=settings.sse_max_duration_seconds,
+            max_duration_seconds=_stream_budget(settings.sse_max_duration_seconds, principal),
             on_close=_release,
         )
         return StreamingResponse(
