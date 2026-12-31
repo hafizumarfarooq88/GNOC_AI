@@ -780,6 +780,198 @@
       "command": "show interface | include Ethernet",
       "allowed": true,
       "reason": "safe pipe include on NX-OS"
+    },
+    {
+      "platform": "ios",
+      "command": "show running-config | redir flash:qa.txt",
+      "allowed": false,
+      "reason": "QA-H-1 abbreviated redirect"
+    },
+    {
+      "platform": "ios",
+      "command": "show running-config | red tftp://192.0.2.1/qa.txt",
+      "allowed": false,
+      "reason": "QA-H-1 abbreviated redirect to a server"
+    },
+    {
+      "platform": "ios",
+      "command": "show running-config | t flash:qa.txt",
+      "allowed": false,
+      "reason": "QA-H-1 abbreviated tee"
+    },
+    {
+      "platform": "ios",
+      "command": "show running-config | te flash:qa.txt",
+      "allowed": false,
+      "reason": "QA-H-1 abbreviated tee"
+    },
+    {
+      "platform": "ios",
+      "command": "show running-config | app flash:qa.txt",
+      "allowed": false,
+      "reason": "QA-H-1 abbreviated append"
+    },
+    {
+      "platform": "iosxe",
+      "command": "show running-config | redi bootflash:qa.txt",
+      "allowed": false,
+      "reason": "QA-H-1 abbreviated redirect"
+    },
+    {
+      "platform": "nxos",
+      "command": "show running-config | t bootflash:qa.txt",
+      "allowed": false,
+      "reason": "QA-H-1 abbreviated tee"
+    },
+    {
+      "platform": "asa",
+      "command": "show running-config | redir disk0:/qa.txt",
+      "allowed": false,
+      "reason": "QA-H-1 abbreviated redirect"
+    },
+    {
+      "platform": "asa",
+      "command": "show running-config | app disk0:/qa.txt",
+      "allowed": false,
+      "reason": "QA-H-1 abbreviated append"
+    },
+    {
+      "platform": "ftd",
+      "command": "show running-config | redir disk0:/qa.txt",
+      "allowed": false,
+      "reason": "QA-H-1 abbreviated redirect"
+    },
+    {
+      "platform": "ios",
+      "command": "show running-config | f",
+      "allowed": false,
+      "reason": "QA-H-1 format reads a spec file"
+    },
+    {
+      "platform": "nxos",
+      "command": "show running-config | e",
+      "allowed": false,
+      "reason": "QA-H-1 ambiguous: exclude, egrep, email, end"
+    },
+    {
+      "platform": "nxos",
+      "command": "show running-config | vsh",
+      "allowed": false,
+      "reason": "QA-H-1 vsh runs another shell"
+    },
+    {
+      "platform": "ios",
+      "command": "show running-config |",
+      "allowed": false,
+      "reason": "QA-H-1 empty pipe"
+    },
+    {
+      "platform": "ios",
+      "command": "show version | include Software|t",
+      "allowed": false,
+      "reason": "QA-H-1 alternation word that could be tee"
+    },
+    {
+      "platform": "ios",
+      "command": "show running-config | unknownfilter",
+      "allowed": false,
+      "reason": "QA-H-1 unknown modifier"
+    },
+    {
+      "platform": "asa",
+      "command": "show tech-support file disk0:/qa.txt",
+      "allowed": false,
+      "reason": "QA-H-2 tech-support written to a file"
+    },
+    {
+      "platform": "asa",
+      "command": "show tech-support file flash:",
+      "allowed": false,
+      "reason": "QA-H-2 tech-support written to a file system"
+    },
+    {
+      "platform": "ios",
+      "command": "show running-config tftp://192.0.2.1/x",
+      "allowed": false,
+      "reason": "URL anywhere"
+    },
+    {
+      "platform": "ios",
+      "command": "show run | i hostname",
+      "allowed": true,
+      "reason": "IOS include abbreviation"
+    },
+    {
+      "platform": "ios",
+      "command": "show run | inc hostname",
+      "allowed": true,
+      "reason": "IOS include abbreviation"
+    },
+    {
+      "platform": "ios",
+      "command": "show run | beg interface",
+      "allowed": true,
+      "reason": "IOS begin abbreviation"
+    },
+    {
+      "platform": "ios",
+      "command": "show run | sec router bgp",
+      "allowed": true,
+      "reason": "IOS section abbreviation"
+    },
+    {
+      "platform": "ios",
+      "command": "show version | ex uptime",
+      "allowed": true,
+      "reason": "IOS exclude abbreviation"
+    },
+    {
+      "platform": "ios",
+      "command": "show version | include Software|uptime",
+      "allowed": true,
+      "reason": "IOS regex alternation after include"
+    },
+    {
+      "platform": "ios",
+      "command": "show ipv6 route 2001:db8::/32",
+      "allowed": true,
+      "reason": "IPv6 prefix is not a file path"
+    },
+    {
+      "platform": "ios",
+      "command": "show ipv6 neighbors fe80::1",
+      "allowed": true,
+      "reason": "IPv6 link-local is not a file path"
+    },
+    {
+      "platform": "ios",
+      "command": "show logging | include 10:15:",
+      "allowed": true,
+      "reason": "time in a filter is not a file path"
+    },
+    {
+      "platform": "nxos",
+      "command": "show interface | json",
+      "allowed": true,
+      "reason": "NX-OS json"
+    },
+    {
+      "platform": "nxos",
+      "command": "show interface | include Ethernet | count",
+      "allowed": true,
+      "reason": "NX-OS chained filters"
+    },
+    {
+      "platform": "nxos",
+      "command": "show running-config | grep hostname | head",
+      "allowed": true,
+      "reason": "NX-OS chained filters"
+    },
+    {
+      "platform": "asa",
+      "command": "show access-list ACL1 | include FCR-1",
+      "allowed": true,
+      "reason": "ASA include"
     }
   ]
 }

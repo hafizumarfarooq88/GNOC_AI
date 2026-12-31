@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import re
 
+from gai.drivers.readonly import pipe_or_path_violation
+
 _ALLOWED_PLATFORMS = frozenset({"asa", "ftd", "ios", "iosxe", "nxos", "onyx"})
 _CONTROL_OR_SEPARATOR_RE = re.compile(r"[\x00-\x1f\x7f\r\n\v\f]")
 _FORBIDDEN_WORD_RE = re.compile(
@@ -54,5 +56,8 @@ def check_show_command_allowed(platform: str, command: str) -> str:
 
     if _PIPE_WRITE_RE.search(norm):
         raise ShowCommandNotAllowedError(f"{norm!r} contains a forbidden output pipe destination")
+
+    if reason := pipe_or_path_violation(norm):
+        raise ShowCommandNotAllowedError(f"{norm!r} contains {reason}")
 
     return norm

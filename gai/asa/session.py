@@ -10,6 +10,7 @@ from pathlib import Path
 from types import TracebackType
 from typing import Any, Protocol
 
+from gai.drivers.readonly import pipe_or_path_violation
 from gai.logging import get_logger
 from gai.secrets import Credential
 
@@ -29,7 +30,12 @@ class AsaError(Exception):
 
 def check_read_only(command: str) -> str:
     cmd = " ".join(command.split())
-    if not cmd.lower().startswith(ALLOWED_PREFIXES) or _REDIRECT_RE.search(cmd) or "\n" in command:
+    if (
+        not cmd.lower().startswith(ALLOWED_PREFIXES)
+        or _REDIRECT_RE.search(cmd)
+        or any(ch in command for ch in "\n\r;<>")
+        or pipe_or_path_violation(cmd)
+    ):
         raise ReadOnlyViolation(f"Refused: {cmd!r} is not a read-only show or packet-tracer command")
     return cmd
 
