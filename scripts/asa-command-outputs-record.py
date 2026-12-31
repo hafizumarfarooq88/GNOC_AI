@@ -35,12 +35,14 @@ from pathlib import Path
 from gai.record import record_asa_outputs
 from gai.results import RunResult
 from gai.script_common import build_parser, run
+from gai.secrets import Credential
 from gai.secrets import get as get_credential
 
 
 def main(args: argparse.Namespace) -> RunResult:
-    cred = get_credential(args.cred_ref)
-    enable = get_credential(args.enable_ref) if args.enable_ref else None
+    # QA-C-22: a dry run contacts nothing, so it needs no credential.
+    cred = Credential("dry-run", "dry-run") if args.dry_run else get_credential(args.cred_ref)
+    enable = get_credential(args.enable_ref) if args.enable_ref and not args.dry_run else None
     return record_asa_outputs(
         host=args.host,
         credential=cred,
