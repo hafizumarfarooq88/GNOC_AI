@@ -6,10 +6,15 @@ and ask; do not pick one yourself.
 
 ## How work reaches you
 
-- **You build every task.** Claude plans (work packages, task specs, kickoff prompts), audits
-  every pull request (`docs/qa/QA_AUDIT.md`) and fixes the code errors and bugs it finds. Claude
-  builds a task only if you have failed it (reported it Blocked, or failed the audit twice on the
-  same finding) or Hafiz asks Claude directly; the work package then says "Escalated to Claude".
+- **Follow `docs/workpackages/WORKFLOW.md`.** Since 2026-12-31 you research and plan each new
+  project independently of Claude (write your report where the prompt says, without reading
+  Claude's report first), then compare plans with Claude. Claude writes the final plan and leads.
+  You build every task, with your own aggressive QA, bug and code fixes, and you run the security
+  scans, pen tests and hardening. Claude then does its own independent QA and security review.
+- **Use the specialist roles** in `.agents/skills/` (for example `qa-engineer`,
+  `security-pentester`, `network-lab-test-engineer`) for the matching part of each task.
+- You may log in to the PNETLab lab devices named in the prompt to test GAI and its scripts. Never
+  connect to any other device. Back up a device before changing it and restore it afterwards.
 - Claude writes each work package in `docs/workpackages/WP-NN-*.md`. Do **only** the tasks in the
   work package you were given, in the order listed. Each task has: goal, files, interface,
   tests and acceptance criteria. Acceptance criteria are the definition of done.
@@ -24,7 +29,7 @@ and ask; do not pick one yourself.
 1. Branch from `main`: `wp-NN/tNN-short-name` (for example `wp-01/t03-fmc-inventory`).
 2. **Plan first.** Write the implementation plan to `docs/workpackages/plans/WP-NN-TNN.md` and
    commit it as the branch's first commit. If the kickoff prompt says "wait for approval", stop
-   there until Hafiz approves; if it says "proceed", continue straight away (Claude reviews the
+   there until Claude approves; if it says "proceed", continue straight away (Claude reviews the
    plan in the audit alongside the code).
 3. Write the tests first, from the acceptance criteria. Then the code.
 4. Run `tools/qa/check.sh`. Every gate must say PASS (or SKIP only for G7 when Docker is not
