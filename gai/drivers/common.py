@@ -57,9 +57,55 @@ RE_ANY_PASSWORD = re.compile(
     re.IGNORECASE,
 )
 RE_ANY_TYPED_KEY = re.compile(
-    r"^(.*?\bkey\s+[0367]\s+)(\"[^\"]+\"|\S+)(.*)$",
+    r"^(.*?\bkey\s+[036789]\s+)(\"[^\"]+\"|\S+)(.*)$",
     re.IGNORECASE,
 )
+
+# QA-C-2/3/4: secret forms the platform rules missed. Applied FIRST by the IOS, NX-OS and ASA/FTD
+# maskers, because some older rules would otherwise mask the type digit or keyword ("md5", "8",
+# "hex") and leave the real secret in clear.
+_T = r"(?:\s+[0-9])?"  # optional encryption type
+TYPED_SECRET_RULES: tuple[re.Pattern[str], ...] = tuple(
+    re.compile(p, re.IGNORECASE)
+    for p in (
+        rf"^(.*?\bkey-string{_T}\s+)(\S+)(.*)$",  # VRRP/HSRP md5, key chains
+        rf"^(.*?\bkey-octet-string{_T}\s+)(\S+)(.*)$",  # NX-OS MACsec CAK
+        rf"^(\s*ip\s+nhrp\s+authentication{_T}\s+)(\S+)(.*)$",
+        rf"^(.*?\bpre-share\s+key{_T}\s+)(\S+)(.*)$",  # IKEv2 profile local/remote
+        rf"^(.*?\bpre-shared-key\s+(?:hex|ascii){_T}\s+)(\S+)(.*)$",
+        rf"^(.*?\bserver-key{_T}\s+)(\S+)(.*)$",  # RADIUS dynamic-author clients
+        rf"^(.*?\bipsec\s+spi\s+\d+\s+(?:md5|sha1){_T}\s+)(\S+)(.*)$",  # OSPFv3 IPsec
+        r"^(\s*VTP\s+Password\s*:\s*)(\S+)(.*)$",  # `show vtp password` output
+        r"^(.*?\bcommunity\s+8\s+)(\S+)(.*)$",  # ASA type-8 SNMP community
+        rf"^(.*?\bmessage-digest-key\s+\d+\s+md5{_T}\s+)(\S+)(.*)$",
+        rf"^(\s*ntp\s+authentication-key\s+\d+\s+\S+{_T}\s+)(\S+)(.*)$",  # id, algorithm, value
+        rf"^(.*?\bauthentication-key{_T}\s+)(\S+)(.*)$",
+        rf"^(\s*authentication\s+key\s+eigrp\s+\d+{_T}\s+)(\S+)(.*)$",
+        r"^(.*?\b(?:password|secret)\s+8\s+)(\S+)(.*)$",  # ASA type-8 (AES) values
+    )
+)
+
+_RE_PEM_PRIVATE_BEGIN = re.compile(r"^\s*-----BEGIN\s+(?:[A-Z0-9 ]*\s+)?PRIVATE\s+KEY-----\s*$")
+_RE_PEM_PRIVATE_END = re.compile(r"^\s*-----END\s+(?:[A-Z0-9 ]*\s+)?PRIVATE\s+KEY-----\s*$")
+
+
+def mask_pem_private_keys(text: str) -> str:
+    """Mask every body line of a PEM private-key block (QA-C-24); BEGIN/END lines are kept."""
+    if "PRIVATE KEY-----" not in text:
+        return text
+    out: list[str] = []
+    inside = False
+    for line in text.split("\n"):
+        if _RE_PEM_PRIVATE_BEGIN.match(line):
+            inside = True
+        elif inside and _RE_PEM_PRIVATE_END.match(line):
+            inside = False
+        elif inside and line.strip():
+            indent = line[: len(line) - len(line.lstrip(" \t"))]
+            out.append(f"{indent}{format_masked_token(line.strip())}")
+            continue
+        out.append(line)
+    return "\n".join(out)
 
 
 class NormaliserFn(Protocol):

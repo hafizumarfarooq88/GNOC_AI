@@ -26,6 +26,7 @@ from gai.asa.parse import (
     parse_show_version,
 )
 from gai.asa.session import AsaCommandRunner, AsaError, command_filename
+from gai.drivers.asa import mask_asa_secrets
 from gai.logging import get_logger
 
 logger = get_logger("gai.asa.discovery")
@@ -88,7 +89,8 @@ def collect(session: AsaCommandRunner, raw_dir: Path | None = None) -> Discovery
         outputs[cmd] = session.run(cmd)
         if raw_dir is not None:
             raw_dir.mkdir(parents=True, exist_ok=True)
-            (raw_dir / command_filename(cmd)).write_text(outputs[cmd], encoding="utf-8")
+            # QA-C-5: secrets are masked before the raw evidence is written (parsing uses the original).
+            (raw_dir / command_filename(cmd)).write_text(mask_asa_secrets(outputs[cmd]), encoding="utf-8")
     for cmd in OPTIONAL_COMMANDS:
         try:
             outputs[cmd] = session.run(cmd)
@@ -96,7 +98,8 @@ def collect(session: AsaCommandRunner, raw_dir: Path | None = None) -> Discovery
             logger.info("%s not available: %s", cmd, exc)
             continue
         if raw_dir is not None:
-            (raw_dir / command_filename(cmd)).write_text(outputs[cmd], encoding="utf-8")
+            # QA-C-5: secrets are masked before the raw evidence is written (parsing uses the original).
+            (raw_dir / command_filename(cmd)).write_text(mask_asa_secrets(outputs[cmd]), encoding="utf-8")
     config = parse_running_config(outputs["show running-config"])
     return Discovery(
         host=session.host,

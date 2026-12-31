@@ -20,9 +20,23 @@ REDACTED = "[REDACTED]"
 _REGISTERED_SECRETS: set[str] = set()
 _LOCK = threading.Lock()
 
+_SENSITIVE_FIELD_WORDS = (
+    r"password|passwd|pwd|passphrase|secret|client_secret|api_token|api_key|apikey|"
+    r"access_token|refresh_token|id_token|token|private_key|community"
+)
 _PATTERNS: list[tuple[re.Pattern[str], str]] = [
-    (re.compile(r"(?i)\b(password|passwd|secret|api_token|token)(\s*[:=]\s*)(['\"]?)[^'\"\s,;&]+\3"),
+    # QA-C-7: JSON / dict forms, "password": "x" and 'password': 'x'.
+    (re.compile(rf"(?i)(['\"])((?:\w*_)?(?:{_SENSITIVE_FIELD_WORDS}))\1(\s*:\s*)(['\"])[^'\"]*\4"),
+     rf"\1\2\1\3\4{REDACTED}\4"),
+    # key=value and key: value. No \b before the name, so access_token= and api_key= match too.
+    (re.compile(rf"(?i)(?<![A-Za-z0-9])((?:\w*_)?(?:{_SENSITIVE_FIELD_WORDS}))(\s*[:=]\s*)(['\"]?)[^'\"\s,;&]+\3"),
      rf"\1\2\3{REDACTED}\3"),
+    # Device config forms that reach logs in errors: tacacs-server key X, snmp-server community X.
+    (re.compile(r"(?i)\b((?:tacacs|radius)-server\s+(?:\S+\s+)*?key(?:\s+[0-9])?\s+)\S+"), rf"\1{REDACTED}"),
+    (re.compile(r"(?i)\b(snmp-server\s+community\s+)\S+"), rf"\1{REDACTED}"),
+    # Authorization: Token X (DRF / NetBox) and URL userinfo https://user:pass@host.
+    (re.compile(r"(?i)\b(Token)\s+[A-Za-z0-9._~+/=-]{8,}"), rf"\1 {REDACTED}"),
+    (re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://[^/\s:@]+:)[^@\s/]+@"), rf"\1{REDACTED}@"),
     (re.compile(r"(?i)\b(password|passwd)(\s+)(?!is\b|for\b|of\b)\S+"), rf"\1\2{REDACTED}"),
     (re.compile(r"(?i)(X-auth-access-token|X-auth-refresh-token|X-Vault-Token)(['\"]?\s*[:=]\s*['\"]?)"
                 r"[^'\"\s,}]+"), rf"\1\2{REDACTED}"),
