@@ -18,7 +18,7 @@ Examples:
         --cred-ref ios-ro --command "show version" --command "show ip bgp summary" \\
         --output output/ios-show --json
     scripts/ios-show-commands-run.py --host sw-acc-01.example.com --platform iosxe \\
-        --replay tests/fixtures/ios/cat9300-access --command-set baseline.txt \\
+        --replay tests/fixtures/ios/cat9300-access --command-set docs/examples/command-sets/ios-baseline.txt \\
         --output output/ios-show --json
 """
 from __future__ import annotations
