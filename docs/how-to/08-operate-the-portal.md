@@ -1412,3 +1412,17 @@ sudo gaictl secret GAI_MASK_KEY_SINCE
 - **Purpose:** shows when the key was created.
 - **Expected output:** a UTC time such as `2026-12-31T23:10:00Z`.
 - **If it fails:** an empty answer means the key was not created yet: run `sudo ./install.sh --upgrade`.
+
+## Part X: Security settings applied by the upgrade of 31 December 2026
+
+- **Error pages keep their security headers.** When a service is down, the portal's front door
+  (Caddy) answers `502` with the same security headers as normal pages, and no `Server` header.
+  Check: `curl -skI https://<api host>/api/v1/ready` while the API is stopped shows
+  `strict-transport-security` and `x-content-type-options`.
+- **Sign-in refresh tokens are used once.** Keycloak gives the portal a new refresh token each time
+  it renews a session and refuses an old one, so a stolen refresh token stops working. The upgrade
+  sets this on the existing `gai` realm. If an engineer has the portal open in two tabs and one tab
+  asks to sign in again, signing in fixes it.
+- **Log redaction keeps the field name.** In Loki, a hidden value now reads `password=[REDACTED]`.
+- **Readiness check retries once.** `/api/v1/ready` no longer reports `keycloak: fail` on the first
+  call after a quiet period.

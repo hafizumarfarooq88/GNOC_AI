@@ -46,6 +46,8 @@ class Principal(BaseModel):
     roles: tuple[str, ...] = ()
     acr: str | None = None
     auth_time: int | None = None
+    # Token expiry (Unix seconds); long-lived streams end here (QA-H-17).
+    expires_at: int | None = None
 
 
 class MeResponse(BaseModel):

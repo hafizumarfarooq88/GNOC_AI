@@ -44,22 +44,24 @@ loki.process "gai_redaction" {
   }
 
   // Belt-and-braces secret redaction in case third-party container output includes headers or tokens.
+  // stage.replace swaps every capture group for `replace`, so only the secret value is captured
+  // (QA-H-16: a dollar-1 template is not expanded, so capturing the prefix lost the field name).
   stage.replace {
     source     = "log"
-    expression = "(?i)((Authorization|Cookie|Set-Cookie)\\s*[:=]\\s*)(\\S+(?:\\s+\\S+)?)"
-    replace    = "${1}[REDACTED]"
+    expression = "(?i)(?:Authorization|Cookie|Set-Cookie)\\s*[:=]\\s*(\\S+(?:\\s+\\S+)?)"
+    replace    = "[REDACTED]"
   }
 
   stage.replace {
     source     = "log"
-    expression = "(?i)(Bearer\\s+)([A-Za-z0-9._~+/=-]{8,})"
-    replace    = "${1}[REDACTED]"
+    expression = "(?i)Bearer\\s+([A-Za-z0-9._~+/=-]{8,})"
+    replace    = "[REDACTED]"
   }
 
   stage.replace {
     source     = "log"
-    expression = "(?i)((password|passwd|secret|api_token|token)=)([^\\s\"'&]+)"
-    replace    = "${1}[REDACTED]"
+    expression = "(?i)(?:password|passwd|secret|api_token|token)=([^\\s\"'&]+)"
+    replace    = "[REDACTED]"
   }
 
   stage.output {

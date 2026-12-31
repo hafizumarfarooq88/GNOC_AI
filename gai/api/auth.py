@@ -151,19 +151,33 @@ class JwksClient:
             raise TokenValidationError("Unknown signing key id")
 
     def check_reachable(self, timeout: float = 2.0) -> bool:
-        """Probe Keycloak's JWKS endpoint for readiness checks."""
-        try:
-            resp = self._http.get(
-                self._jwks_url,
-                headers={"Accept": "application/json"},
-                timeout=timeout,
-            )
-            if resp.status_code != 200:
+        """Probe Keycloak's JWKS endpoint for readiness checks.
+
+        QA-H-22: the first probe after an idle period could fail on a keep-alive connection the
+        server had already closed; one retry on a transport error avoids a false "keycloak: fail".
+        """
+        for attempt in (1, 2):
+            try:
+                resp = self._http.get(
+                    self._jwks_url,
+                    headers={"Accept": "application/json"},
+                    timeout=timeout,
+                )
+                if resp.status_code != 200:
+                    return False
+                data = resp.json()
+                return isinstance(data, dict) and isinstance(data.get("keys"), list)
+            except httpx.TransportError:
+                if attempt == 2:
+                    return False
+            except (httpx.HTTPError, ValueError):
                 return False
-            data = resp.json()
-            return isinstance(data, dict) and isinstance(data.get("keys"), list)
-        except (httpx.HTTPError, ValueError):
-            return False
+        return False
+
+
+def _int_claim(value: Any) -> int | None:
+    """An integer JWT claim (``bool`` is not an int here), else None."""
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
 
 
 class OidcTokenVerifier:
@@ -262,6 +276,7 @@ class OidcTokenVerifier:
             roles=roles,
             acr=acr,
             auth_time=auth_time,
+            expires_at=_int_claim(claims.get("exp")),
         )
 
     @staticmethod

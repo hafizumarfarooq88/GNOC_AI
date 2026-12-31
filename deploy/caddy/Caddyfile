@@ -2,13 +2,25 @@
 # TLS mode snippet (gai_tls) is rendered to /run/gai/tls-mode.caddy at start-up.
 import /etc/caddy/tls-mode.caddy
 
-(gai_common_headers) {
+(gai_security_headers) {
 	header {
 		-Server
 		Strict-Transport-Security "max-age=31536000; includeSubDomains"
 		X-Content-Type-Options "nosniff"
 		Referrer-Policy "strict-origin-when-cross-origin"
 		Permissions-Policy "camera=(), microphone=(), geolocation=()"
+	}
+}
+
+(gai_common_headers) {
+	import gai_security_headers
+	# QA-H-14: error responses (for example a 502 when a service is down) skip the normal routes,
+	# so the same headers are set again for them.
+	handle_errors {
+		import gai_security_headers
+		header X-Frame-Options "DENY"
+		header Cache-Control "no-store"
+		respond "{err.status_code} {err.status_text}" {err.status_code}
 	}
 }
 

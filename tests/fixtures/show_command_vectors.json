@@ -972,6 +972,42 @@
       "command": "show access-list ACL1 | include FCR-1",
       "allowed": true,
       "reason": "ASA include"
+    },
+    {
+      "platform": "ios",
+      "command": "show\u200b run",
+      "allowed": false,
+      "reason": "QA-C-20 zero-width space"
+    },
+    {
+      "platform": "ios",
+      "command": "\ufeffshow run",
+      "allowed": false,
+      "reason": "QA-C-20 byte-order mark"
+    },
+    {
+      "platform": "ios",
+      "command": "show run \u202e| include x",
+      "allowed": false,
+      "reason": "QA-C-20 bidi override"
+    },
+    {
+      "platform": "ios",
+      "command": "show run | include caf\u00e9",
+      "allowed": false,
+      "reason": "QA-C-20 non-ASCII"
+    },
+    {
+      "platform": "ios",
+      "command": "show run | include xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "allowed": false,
+      "reason": "QA-C-20 longer than 512 characters"
+    },
+    {
+      "platform": "ios",
+      "command": "show run | include xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "allowed": true,
+      "reason": "QA-C-20 long but under 512"
     }
   ]
 }
