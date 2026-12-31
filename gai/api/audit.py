@@ -108,12 +108,20 @@ class AuditMiddleware:
 
                 principal = state.get("principal")
                 if status_code == 401 or not isinstance(principal, Principal):
+                    # QA-H-18: a request can fail (bad multipart, too large) before the token is
+                    # checked; say so instead of calling a signed-in user "unauthenticated".
+                    has_token = any(
+                        k.lower() == b"authorization" for k, _v in scope.get("headers", [])
+                    )
                     logger.warning(
-                        "Rejected unauthenticated %s %s with HTTP %s from %s",
+                        "Rejected %s %s with HTTP %s from %s (%s)",
                         method,
                         redact_text(path),
                         status_code,
                         client_ip,
+                        "unauthenticated"
+                        if status_code == 401 or not has_token
+                        else "before the token was checked; a bearer token was sent",
                     )
                     await send(message)
                     return

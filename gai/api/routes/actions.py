@@ -45,6 +45,9 @@ from gai.fcr.upload_check import (
 from gai.fcr.word import fcr_id_is_file_name, read_word_fcr
 from gai.worker.models import SCRIPT_TASK_QUEUE, ScriptRunInput
 
+# QA-H-11: one FCR needs a few approvals; bound the number of email files per upload.
+MAX_APPROVAL_EMAILS = 10
+
 router = APIRouter(tags=["actions"])
 
 _REQUIRE_FCR_SUBMIT = require(Permission.FCR_SUBMIT)
@@ -283,19 +286,19 @@ async def preview_word_upload(
 async def upload_approved_fcr(
     request: Request,
     principal: Annotated[Principal, Depends(_REQUIRE_FCR_SUBMIT)],
-    sd_ticket: Annotated[str, Form(...)],
-    email_subject: Annotated[str, Form(...)],
-    gcr_number: Annotated[str, Form(...)],
-    gnoc_cr_number: Annotated[str, Form(...)],
-    business_reason: Annotated[str, Form(...)],
-    rule_owner: Annotated[str, Form(...)],
+    sd_ticket: Annotated[str, Form(..., max_length=64)],
+    email_subject: Annotated[str, Form(..., max_length=255)],
+    gcr_number: Annotated[str, Form(..., max_length=64)],
+    gnoc_cr_number: Annotated[str, Form(..., max_length=64)],
+    business_reason: Annotated[str, Form(..., max_length=4000)],
+    rule_owner: Annotated[str, Form(..., max_length=255)],
     word_file: Annotated[UploadFile, File(...)],
     approval_emails: Annotated[list[UploadFile], File(...)],
-    access_until: Annotated[str | None, Form()] = None,
-    notes: Annotated[str | None, Form()] = None,
-    fcr_number: Annotated[str | None, Form()] = None,
-    summary: Annotated[str | None, Form()] = None,
-    requester: Annotated[str | None, Form()] = None,
+    access_until: Annotated[str | None, Form(max_length=32)] = None,
+    notes: Annotated[str | None, Form(max_length=4000)] = None,
+    fcr_number: Annotated[str | None, Form(max_length=64)] = None,
+    summary: Annotated[str | None, Form(max_length=500)] = None,
+    requester: Annotated[str | None, Form(max_length=255)] = None,
 ) -> ActionStartedResponse | JSONResponse:
     """Validate uploaded .docx and approval emails, persist intake, and start worker analysis."""
     store: ReadStoreProtocol = request.app.state.read_store
@@ -306,6 +309,11 @@ async def upload_approved_fcr(
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="At least one approval email (.msg, .eml, or .pdf) is required.",
+        )
+    if len(approval_emails) > MAX_APPROVAL_EMAILS:  # QA-H-11
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=f"At most {MAX_APPROVAL_EMAILS} approval emails can be attached to one FCR.",
         )
 
     word_name = pathlib.Path(word_file.filename or "fcr.docx").name
