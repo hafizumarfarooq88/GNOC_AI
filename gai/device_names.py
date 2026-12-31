@@ -15,9 +15,16 @@ def sha256_hex(text: str) -> str:
 
 
 def sanitise_dir_segment(name: str) -> str:
-    """Sanitise a device display name into a safe single directory segment."""
+    """Sanitise a device display name into a safe single directory segment.
+
+    A name that is already safe is returned unchanged (existing folders keep their path). A name
+    that had to change gets a short hash of the original, so ``sw/01`` and ``sw_01`` (or ``..`` and
+    ``.``) no longer share a folder and overwrite each other (QA-C-13).
+    """
     cleaned = re.sub(r"[^A-Za-z0-9._-]+", "_", name).strip("._")
-    return cleaned or "device"
+    if cleaned and cleaned == name:
+        return cleaned
+    return f"{cleaned or 'device'}-{hashlib.sha256(name.encode('utf-8')).hexdigest()[:6]}"
 
 
 def normalise_platform_name(raw: str) -> str:

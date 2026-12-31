@@ -64,7 +64,7 @@ def main(args: argparse.Namespace) -> RunResult:
         if len(checks) != 1:
             return result(NAME, disc.name, started, [], status="failed", error="--one-flow takes one --input")
         change = prepare(disc, checks[0], args.fcr, args.description, catalog)
-        if args.output:
+        if args.output and not args.dry_run:  # QA-C-14: a dry run writes nothing
             _write(Path(args.output), change.model_dump(), change.commands, change.rollback)
         changes = [f"{change.status}: {change.reason}"] + [f"  {c}" for c in change.commands]
         changes += [f"object: {o}" for o in change.objects] + [f"warning: {w}" for w in change.warnings]
@@ -76,7 +76,7 @@ def main(args: argparse.Namespace) -> RunResult:
     if len(set(numbers)) != len(numbers):
         numbers = list(range(1, len(checks) + 1))
     plan = plan_fcr(disc, checks, args.fcr, args.description, catalog, numbers)
-    if args.output:
+    if args.output and not args.dry_run:  # QA-C-14: a dry run writes nothing
         _write(Path(args.output), plan.model_dump(), plan.commands, plan.rollback)
     changes = [f"{plan.status}: {plan.reason}"]
     for fp in plan.flows:
