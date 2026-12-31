@@ -412,10 +412,18 @@ cryptography==50.0.2 \
     --hash=sha256:fa8f5efb344d6908a1ce62f4a24e2e5780f825d6f53f5f50ec5ffacac72936cb \
     --hash=sha256:fdd28f912fccfec1846a94e2e1e8f9b0012f557f0c46fe4f3eb0d7a87afcf90b
     # via paramiko
+defusedxml==0.7.1 \
+    --hash=sha256:1bb3032db185915b62d7c6209c5a8792be6a32ab2fedacc84e01b52c51aa3e69 \
+    --hash=sha256:a352e7e428770286cc899e2542b6cdaedb2b4953ff269a210103ec58f6198a61
+    # via -r deploy/worker/requirements.in
 dnspython==2.9.2 \
     --hash=sha256:8d4d39a513e649d634004ce4d39ade2352efcea472a0247535a5c2d18a9d7ba9 \
     --hash=sha256:af15f7d385a6ae2fb35a796fde2138004c8c42c7389090e2addc83e3b3340fd8
     # via -r deploy/worker/requirements.in
+et-xmlfile==2.0.0 \
+    --hash=sha256:7a91720bc756843502c3b7504c77b8fe44217c85c537d85037f0f536151b2caa \
+    --hash=sha256:dab3f4764309081ce75662649be815c4c9081e88f0837825f90fd28317d4da54
+    # via openpyxl
 idna==3.20 \
     --hash=sha256:a7db850025b95ded1eae8a46181a1a6c56c92c96f0e2b005d9ff8dc0210cab44 \
     --hash=sha256:ab7ae7122974553370f0bdb919e1a960b2cd1bc1ef0276416d896db81c14582c
@@ -609,10 +617,16 @@ nexus-rpc==1.6.0 \
 ntc-templates==9.4.0 \
     --hash=sha256:4c2301c669889f128507418543ee7d401719c31490656902880e09c0b57fbc14 \
     --hash=sha256:8f620c25de1b4d07fc4ff555eada639d27855ef51833154f7a75aaeab89a7785
-    # via netmiko
+    # via
+    #   -r deploy/worker/requirements.in
+    #   netmiko
 olefile==0.47 \
     --hash=sha256:543c7da2a7adadf21214938bb79c83ea12b473a4b6ee4ad4bf854e7715e13d1f \
     --hash=sha256:599383381a0bf3dfbd932ca0ca6515acd174ed48870cbf7fee123d698c192c1c
+    # via -r deploy/worker/requirements.in
+openpyxl==3.1.5 \
+    --hash=sha256:5282c12b107bffeef825f4617dc029afaf41d0ea60823bbb665ef3079dc79de2 \
+    --hash=sha256:cf0e3cf56142039133628b5acffe8ef0c12bc902d2aadd3e0fe5878dc08d1050
     # via -r deploy/worker/requirements.in
 packaging==26.4 \
     --hash=sha256:81383611a09c1bc0b08b76e0fd5829d7c6824c65b27a6aee339da133f4233ea2 \
@@ -1006,6 +1020,7 @@ textfsm==2.1.1 \
     --hash=sha256:78243c7dfd1848ddaf53602fb3634773d64002224077eea2c59239a90ca95c55 \
     --hash=sha256:bddc87e11b937474579c7e564b06f18a07e88f9eaed06f0e802d97bb8e9c5850
     # via
+    #   -r deploy/worker/requirements.in
     #   netmiko
     #   ntc-templates
 types-protobuf==7.35.1.20261122 \

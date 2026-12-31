@@ -78,3 +78,10 @@ packages:
     scope: test-only
     approved_by: "WP-11 T3 (transitive devDependency of locust)"
     reason: "Permissive Zope Public License 2.1 dependency of gevent used by locust load tests only"
+
+  - package: "defusedxml"
+    ecosystem: pypi
+    license: PSF-2.0
+    scope: runtime-worker
+    approved_by: "WP-22 T4 (worker-only Excel XML-bomb protection)"
+    reason: "Permissive Python Software Foundation License 2.0 (long-form classifier string not matched by _PERMISSIVE_RE); guards openpyxl XML parsing in gai-worker"

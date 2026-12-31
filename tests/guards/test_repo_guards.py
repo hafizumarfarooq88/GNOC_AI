@@ -12,14 +12,31 @@ import ipaddress
 import pathlib
 import re
 import subprocess
+from collections.abc import Iterable
 
 import pytest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 
-# Directories that make or validate firewall changes, or collect from firewalls.
-DETERMINISTIC_DIRS = ["fwexpert", "scripts", "fpa", "asa", "ftd", "collectors",
-                      "gai/fmc", "gai/asa", "gai/collectors", "gai/ipam_sync", "gai/ftd", "gai/fpa"]
+# Directories that make or validate firewall or switch/router changes, or collect from devices.
+DETERMINISTIC_DIRS = [
+    "fwexpert",
+    "scripts",
+    "fpa",
+    "asa",
+    "ftd",
+    "collectors",
+    "gai/fmc",
+    "gai/asa",
+    "gai/collectors",
+    "gai/ipam_sync",
+    "gai/ftd",
+    "gai/fpa",
+    "gai/netstate",
+    "gai/netchange",
+    "gai/vendors",
+    "gai/plans",
+]
 LLM_MODULES = {"openai", "anthropic", "langchain", "langchain_core", "langchain_community",
                "langgraph", "litellm", "ollama", "transformers", "llama_index", "vertexai",
                "google.generativeai", "google.genai", "mistralai", "cohere", "groq"}
@@ -52,13 +69,19 @@ def _imported_modules(tree):
             yield node.module
 
 
-def test_no_llm_imports_in_deterministic_path():
-    offenders = []
-    for path in _py_files(DETERMINISTIC_DIRS):
+def find_llm_import_violations(paths: Iterable[pathlib.Path], *, root: pathlib.Path = ROOT) -> list[str]:
+    """Return violations where any Python file imports a disallowed LLM module."""
+    offenders: list[str] = []
+    for path in paths:
         tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
         for mod in _imported_modules(tree):
             if any(mod == m or mod.startswith(m + ".") for m in LLM_MODULES):
-                offenders.append(f"{path.relative_to(ROOT)} imports {mod}")
+                offenders.append(f"{path.relative_to(root)} imports {mod}")
+    return offenders
+
+
+def test_no_llm_imports_in_deterministic_path():
+    offenders = find_llm_import_violations(_py_files(DETERMINISTIC_DIRS), root=ROOT)
     assert not offenders, "LLM imports in the deterministic path:\n" + "\n".join(offenders)
 
 
