@@ -5,6 +5,15 @@ name: gai
 x-restart: &restart
   restart: unless-stopped
 
+# QA-H-8: no process in these containers may gain privileges through setuid/setcap binaries.
+x-no-new-privileges: &nnp
+  security_opt: ["no-new-privileges:true"]
+
+# QA-H-8: GAI's own images run as the unprivileged user "gai" and need no Linux capabilities.
+x-gai-least-privilege: &gai_least_privilege
+  security_opt: ["no-new-privileges:true"]
+  cap_drop: [ALL]
+
 x-logging: &logging
   logging:
     driver: json-file
@@ -40,7 +49,7 @@ volumes:
 
 services:
   openbao:
-    <<: [*restart, *logging]
+    <<: [*restart, *logging, *nnp]
     image: ${OPENBAO_IMAGE}
     command: ["server"]
     environment:
@@ -56,7 +65,7 @@ services:
     ports: ["127.0.0.1:8200:8200"]
 
   postgres:
-    <<: [*restart, *logging]
+    <<: [*restart, *logging, *nnp]
     image: gai-postgres:local
     build:
       context: ../..
@@ -80,9 +89,17 @@ services:
       retries: 30
 
   valkey:
-    <<: [*restart, *logging]
+    <<: [*restart, *logging, *nnp]
     image: ${VALKEY_IMAGE}
-    command: ["sh", "-c", "exec valkey-server --appendonly yes --requirepass \"$$VALKEY_PASSWORD\""]
+    # QA-H-9: the password goes into a config file inside the container, not onto the command
+    # line, where `ps` on the host and in the container would show it.
+    command:
+      - sh
+      - -c
+      - |
+        umask 077
+        printf 'requirepass "%s"\n' "$$(printf %s "$$VALKEY_PASSWORD" | sed 's/[\\"]/\\&/g')" > /tmp/valkey.conf
+        exec valkey-server /tmp/valkey.conf --appendonly yes
     environment:
       VALKEY_PASSWORD: ${VALKEY_PASSWORD:?run via gaictl}
     volumes:
@@ -91,7 +108,7 @@ services:
     mem_limit: 512m
     cpus: 0.5
     healthcheck:
-      test: ["CMD-SHELL", "valkey-cli -a \"$$VALKEY_PASSWORD\" --no-auth-warning ping | grep -q PONG"]
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$VALKEY_PASSWORD\" valkey-cli --no-auth-warning ping | grep -q PONG"]
       interval: 5s
       timeout: 5s
       retries: 30
@@ -163,7 +180,7 @@ services:
     cpus: 2.0
 
   keycloak:
-    <<: [*restart, *logging]
+    <<: [*restart, *logging, *nnp]
     image: ${KEYCLOAK_IMAGE}
     command: ["start", "--import-realm"]
     depends_on:
@@ -235,7 +252,7 @@ services:
       retries: 10
 
   opa:
-    <<: [*restart, *logging]
+    <<: [*restart, *logging, *nnp]
     image: ${OPA_IMAGE}
     command: ["run", "--server", "--addr=0.0.0.0:8181", "--authorization=basic", "--skip-version-check", "--log-level=info", "/policies"]
     volumes:
@@ -251,7 +268,7 @@ services:
       retries: 10
 
   api:
-    <<: [*restart, *logging]
+    <<: [*restart, *logging, *gai_least_privilege]
     image: gai-api:local
     build:
       context: ../..
@@ -300,7 +317,7 @@ services:
       retries: 10
 
   worker:
-    <<: [*restart, *logging]
+    <<: [*restart, *logging, *gai_least_privilege]
     image: gai-worker:local
     build:
       context: ../..
@@ -354,7 +371,7 @@ services:
       retries: 10
 
   gai-recorder:
-    <<: [*restart, *logging]
+    <<: [*restart, *logging, *gai_least_privilege]
     # Same image the worker service builds; never pull it (it is not on any registry).
     image: gai-worker:local
     pull_policy: never
@@ -385,7 +402,7 @@ services:
       retries: 10
 
   caddy:
-    <<: [*restart, *logging]
+    <<: [*restart, *logging, *nnp]
     image: gai-caddy:local
     build:
       context: ../..

@@ -54,6 +54,16 @@ FcrSortOrder = Literal[
 ]
 
 
+
+def _like_escape(text: str) -> str:
+    """Escape LIKE wildcards so user text matches literally (QA-H-23); use with ESCAPE '\\'."""
+    return text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+
+def _is_db_id(text: str) -> bool:
+    """True for a plain ASCII number that fits a Postgres bigint (QA-H-15: '²' and 30 digits gave 500)."""
+    return text.isascii() and text.isdigit() and len(text) <= 18
+
 class FcrSummary(BaseModel):
     """Unified FCR queue row independent of intake source."""
 
@@ -1439,8 +1449,8 @@ class PostgresReadStore:
             where.append(sql.SQL("f.source = %s"))
             params.append(source)
         if requester:
-            where.append(sql.SQL("lower(coalesce(f.requester, '')) LIKE %s"))
-            params.append(f"%{requester.lower()}%")
+            where.append(sql.SQL("lower(coalesce(f.requester, '')) LIKE %s ESCAPE '\\'"))
+            params.append(f"%{_like_escape(requester.lower())}%")
         if date_from:
             where.append(sql.SQL("f.received_at >= %s::date"))
             params.append(date_from)
@@ -2488,7 +2498,7 @@ class PostgresReadStore:
         clean = query.strip()
         if not clean:
             return []
-        like_pat = f"%{clean}%"
+        like_pat = f"%{_like_escape(clean)}%"
         hits: list[SearchHit] = []
         seen: set[tuple[str, str]] = set()
 
@@ -2538,7 +2548,7 @@ class PostgresReadStore:
                        coalesce(gnoc_cr_number, '') || ' ' ||
                        coalesce(summary, '') || ' ' ||
                        coalesce(requester, '')
-                     ) ILIKE %s
+                     ) ILIKE %s ESCAPE '\\'
                      ORDER BY received_at DESC, id DESC
                      LIMIT %s
                     """,
@@ -2566,8 +2576,8 @@ class PostgresReadStore:
                     """
                     SELECT id, name, platform, coalesce(role, ''), coalesce(mgmt_host, '')
                       FROM gai.devices
-                     WHERE name ILIKE %s OR coalesce(mgmt_host, '') ILIKE %s
-                        OR coalesce(role, '') ILIKE %s
+                     WHERE name ILIKE %s ESCAPE '\\' OR coalesce(mgmt_host, '') ILIKE %s ESCAPE '\\'
+                        OR coalesce(role, '') ILIKE %s ESCAPE '\\'
                      ORDER BY name ASC
                      LIMIT %s
                     """,
@@ -2625,7 +2635,7 @@ class PostgresReadStore:
                            cr.verdict, cr.result->>'rule', f.source
                       FROM gai.coverage_results cr
                       JOIN gai.fcrs f ON f.id = cr.fcr_id
-                     WHERE coalesce(cr.result->>'rule', '') ILIKE %s
+                     WHERE coalesce(cr.result->>'rule', '') ILIKE %s ESCAPE '\\'
                      ORDER BY f.id DESC
                      LIMIT %s
                     """,
@@ -3346,7 +3356,7 @@ class PostgresReadStore:
         if not clean:
             return None
         with self._conn() as conn:
-            if clean.isdigit():
+            if _is_db_id(clean):
                 job_row = conn.execute(
                     """
                     SELECT id, kind, trigger, actor, schedule_id, command_set_id,
@@ -3742,7 +3752,7 @@ class PostgresReadStore:
 
             if to_selector == "latest":
                 v_to = _fetch_latest(kind)
-            elif to_selector.isdigit():
+            elif _is_db_id(to_selector):
                 v_to = _fetch_one_by_id(int(to_selector))
             else:
                 v_to = None
@@ -3773,7 +3783,7 @@ class PostgresReadStore:
                         (device_id, v_to.kind, v_to.id),
                     ).fetchone()
                     v_from = self._row_to_version_record(prev_row) if prev_row is not None else None
-            elif from_selector.isdigit():
+            elif _is_db_id(from_selector):
                 v_from = _fetch_one_by_id(int(from_selector))
             else:
                 v_from = None
@@ -4028,7 +4038,7 @@ class PostgresReadStore:
             clean = ref.strip()
             if not clean:
                 return None
-            if clean.isdigit():
+            if _is_db_id(clean):
                 d_row = conn.execute("SELECT id FROM gai.devices WHERE id = %s", (int(clean),)).fetchone()
                 ttype, tid = ("device", int(d_row[0])) if d_row else (None, None)
             else:
