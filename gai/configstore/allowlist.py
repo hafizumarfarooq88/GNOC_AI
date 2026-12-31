@@ -31,6 +31,11 @@ def check_show_command_allowed(platform: str, command: str) -> str:
     if _CONTROL_OR_SEPARATOR_RE.search(command) or any(ch != " " and ch.isspace() for ch in command):
         raise ShowCommandNotAllowedError("Control characters or line separators are not allowed")
 
+    if any(not (" " <= ch <= "~") for ch in command):  # QA-C-20
+        raise ShowCommandNotAllowedError("Only plain printable ASCII characters are allowed in commands")
+    if len(command) > 512:
+        raise ShowCommandNotAllowedError("Command longer than 512 characters")
+
     norm = re.sub(r" +", " ", command.strip(" "))
     if not norm:
         raise ShowCommandNotAllowedError("Empty command is not allowed")
