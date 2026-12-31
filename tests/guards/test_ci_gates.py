@@ -17,6 +17,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 sys.path.insert(0, str(ROOT / "tools" / "qa"))
 
+import check_caddy_binary  # type: ignore[import-not-found]  # noqa: E402
 import check_licenses  # type: ignore[import-not-found]  # noqa: E402
 import check_locks  # type: ignore[import-not-found]  # noqa: E402
 import check_trivy_allowlist  # type: ignore[import-not-found]  # noqa: E402
@@ -499,3 +500,115 @@ def test_scan_builds_never_retag_lab_images() -> None:
         offenders = re.findall(r"docker build[^\n]*-t\s+(gai-[a-z]+:local)\b", text)
         assert not offenders, f"{rel} builds under lab image tags: {offenders}"
         assert "gai-api:qa-scan" in text, f"{rel} lost the qa-scan image tags"
+
+
+# ---------------------------------------------------------------------------
+# Security fix: compiled patched Caddy v2.11.9 binary (empty Trivy allowlist)
+# ---------------------------------------------------------------------------
+def test_caddy_patched_build_pins_and_compose_args() -> None:
+    """deploy/versions.env, Dockerfile, compose, check.sh, and ci.yml pin and pass patched Caddy build args."""
+    versions = _load_versions()
+    for key in (
+        "CADDY_IMAGE",
+        "CADDY_GO_IMAGE",
+        "XCADDY_VERSION",
+        "CADDY_VERSION",
+        "CADDY_X_NET_VERSION",
+        "CADDY_COMPRESS_VERSION",
+    ):
+        assert key in versions, f"{key} missing from deploy/versions.env"
+        val = versions[key]
+        assert val and "latest" not in val.lower(), f"{key} must be an exact pinned version: {val!r}"
+
+    m = re.match(r"^golang:(\d+)\.(\d+)\.(\d+)-alpine$", versions["CADDY_GO_IMAGE"])
+    assert m is not None, f"Unexpected CADDY_GO_IMAGE format: {versions['CADDY_GO_IMAGE']!r}"
+    assert (int(m.group(1)), int(m.group(2)), int(m.group(3))) >= (1, 27, 5)
+    assert versions["CADDY_VERSION"] == "v2.11.9"
+
+    dockerfile = (ROOT / "deploy" / "caddy" / "Dockerfile").read_text(encoding="utf-8")
+    assert "FROM ${CADDY_GO_IMAGE} AS caddy-build" in dockerfile
+    assert "xcaddy@${XCADDY_VERSION}" in dockerfile
+    assert 'xcaddy build "${CADDY_VERSION}"' in dockerfile
+    assert "golang.org/x/net@${CADDY_X_NET_VERSION}" in dockerfile
+    assert "github.com/klauspost/compress@${CADDY_COMPRESS_VERSION}" in dockerfile
+    assert "--with" not in dockerfile, "Keep only standard Caddy modules (no extra --with plugins)"
+    assert "COPY --from=caddy-build" in dockerfile
+    assert "/usr/bin/caddy" in dockerfile
+    assert "FROM ${CADDY_IMAGE}" in dockerfile
+    assert "apk upgrade --no-cache" in dockerfile
+
+    compose = yaml.safe_load((ROOT / "deploy" / "compose" / "docker-compose.yml").read_text(encoding="utf-8"))
+    build_args = compose["services"]["caddy"]["build"]["args"]
+    for key in (
+        "CADDY_IMAGE",
+        "CADDY_GO_IMAGE",
+        "XCADDY_VERSION",
+        "CADDY_VERSION",
+        "CADDY_X_NET_VERSION",
+        "CADDY_COMPRESS_VERSION",
+    ):
+        assert build_args.get(key) == f"${{{key}}}", f"compose caddy build.args missing {key}"
+
+    for rel in ("tools/qa/check.sh", ".github/workflows/ci.yml"):
+        text = (ROOT / rel).read_text(encoding="utf-8")
+        assert "CADDY_GO_IMAGE" in text and "XCADDY_VERSION" in text, f"{rel} must pass Caddy build args"
+        assert "check_caddy_binary.py" in text, f"{rel} must run check_caddy_binary.py"
+
+
+def test_trivy_ignore_has_no_caddy_cves_and_empty_allowlist_is_valid(tmp_path: pathlib.Path) -> None:
+    """deploy/qa/trivy-ignore.yml has 0 entries and empty vulnerabilities: [] passes allowlist validation."""
+    issues, active_ids = check_trivy_allowlist.validate_trivy_allowlist(
+        ROOT / "deploy" / "qa" / "trivy-ignore.yml"
+    )
+    assert not issues, f"trivy-ignore.yml invalid: {issues}"
+    assert active_ids == [], f"Expected zero active CVEs after Caddy patched build, got: {active_ids}"
+
+    empty_file = tmp_path / "empty-ignore.yml"
+    empty_file.write_text("vulnerabilities: []\n", encoding="utf-8")
+    empty_issues, empty_ids = check_trivy_allowlist.validate_trivy_allowlist(empty_file)
+    assert empty_issues == []
+    assert empty_ids == []
+
+    bad_file = tmp_path / "bad-ignore.yml"
+    bad_file.write_text("{}\n", encoding="utf-8")
+    bad_issues, _ = check_trivy_allowlist.validate_trivy_allowlist(bad_file)
+    assert bad_issues
+
+
+def test_check_caddy_binary_accepts_patched_and_rejects_vulnerable() -> None:
+    """Planted-problem test: check_caddy_binary passes patched buildinfo and fails on vulnerable versions."""
+    patched_replace_info = """/usr/bin/caddy: go1.27.5
+\tdep\tgithub.com/caddyserver/caddy/v2\tv2.11.9\th1:abc=
+\tdep\tgithub.com/klauspost/compress\tv1.20.1
+\t=>\tgithub.com/klauspost/compress\tv1.20.2\th1:def=
+\tdep\tgolang.org/x/net\tv0.63.0
+\t=>\tgolang.org/x/net\tv0.64.0\th1:ghi=
+"""
+    assert check_caddy_binary.check_caddy_build_info(patched_replace_info, "v2.11.9 h1:abc=") == []
+
+    patched_direct_info = """/usr/bin/caddy: go1.27.6
+\tdep\tgithub.com/klauspost/compress\tv1.20.3\th1:def=
+\tdep\tgolang.org/x/net\tv0.65.0\th1:ghi=
+"""
+    assert check_caddy_binary.check_caddy_build_info(patched_direct_info, "v2.11.9") == []
+
+    vuln_go = patched_replace_info.replace("go1.27.5", "go1.27.3")
+    errs_go = check_caddy_binary.check_caddy_build_info(vuln_go, "v2.11.9")
+    assert any("1.27.5" in e for e in errs_go), errs_go
+
+    vuln_xnet = """/usr/bin/caddy: go1.27.5
+\tdep\tgithub.com/klauspost/compress\tv1.20.2\th1:def=
+\tdep\tgolang.org/x/net\tv0.60.0\th1:ghi=
+"""
+    errs_xnet = check_caddy_binary.check_caddy_build_info(vuln_xnet, "v2.11.9")
+    assert any("golang.org/x/net" in e for e in errs_xnet), errs_xnet
+
+    vuln_comp = """/usr/bin/caddy: go1.27.5
+\tdep\tgithub.com/klauspost/compress\tv1.20.1\th1:def=
+\tdep\tgolang.org/x/net\tv0.64.0\th1:ghi=
+"""
+    errs_comp = check_caddy_binary.check_caddy_build_info(vuln_comp, "v2.11.9")
+    assert any("github.com/klauspost/compress" in e for e in errs_comp), errs_comp
+
+    errs_caddy = check_caddy_binary.check_caddy_build_info(patched_replace_info, "v2.11.8")
+    assert any("v2.11.9" in e for e in errs_caddy), errs_caddy

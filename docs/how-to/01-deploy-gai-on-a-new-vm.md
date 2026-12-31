@@ -184,7 +184,7 @@ ls
 Besides the foundation services (`openbao` for secrets, `valkey` for caching/events, `netbox` and `netbox-worker` for IPAM, and `batfish` for offline config analysis), WP-10 runs the GAI portal platform:
 
 - **`postgres` (GAI-built PostgreSQL with pgBackRest):** stores GAI, NetBox, Keycloak, and Temporal data on one Postgres 16 cluster while encrypting base backups and 15-minute WAL archives when backups are enabled.
-- **`caddy` (and portal web shell):** serves the built React portal (`/` and `/config.json`), acts as the single HTTPS reverse proxy for Portal, Auth, API, NetBox, and Grafana, and blocks public access to Keycloak admin paths and internal `/metrics`.
+- **`caddy` (and portal web shell):** serves the built React portal (`/` and `/config.json`), acts as the single HTTPS reverse proxy for Portal, Auth, API, NetBox, and Grafana, and blocks public access to Keycloak admin paths and internal `/metrics`. GAI compiles Caddy `v2.11.9` from source on a patched Go release with updated Go networking libraries so security fixes ship without waiting for an upstream Caddy image release.
 - **`keycloak`:** handles human sign-in, single sign-on (SSO), multi-factor authentication (TOTP), and user role claims (`gai-engineer` through `gai-admin`).
 - **`temporal` and `temporal-ui`:** tracks long multi-step background workflows durably across restarts (`temporal-ui` gives engineers a read-only workflow viewer over SSH tunnel).
 - **`opa` (Open Policy Agent):** enforces GAI's approval and admin authorization rules (separation of duties and step-up MFA checks).
@@ -614,6 +614,20 @@ sudo ./install.sh --upgrade
   5. **Clears placeholder devices:** if `/etc/gai-jobs/devices.toml` is still the untouched example (the two placeholder firewalls `192.0.2.10` and `192.0.2.20` that made the NetBox sync fail every 30 minutes), it is replaced with an empty list and the upgrade prints `[ OK ] Removed the placeholder example devices from /etc/gai-jobs/devices.toml ...`. A list you have edited is never changed. Add your devices as in [07 – Process FCRs automatically](07-process-fcrs-automatically.md), A1.
 - **Expected:** ends with `[ OK ] All checks passed` and `[ OK ] Upgrade complete`.
 - **If it fails:** inspect `/var/log/gai/install-*.log` or run `sudo gaictl doctor` and `sudo gaictl support-bundle`.
+
+### Check the Caddy version after an upgrade
+
+Upstream `caddy:2.11.9-alpine` shipped a `/usr/bin/caddy` binary compiled with older Go libraries that contained fixed security flaws. To remove those flaws without changing Caddy's configuration or features, GAI compiles Caddy `v2.11.9` from source during the Docker build (`deploy/caddy/Dockerfile`) using the patched Go image and Go module versions pinned in `deploy/versions.env`.
+
+After an upgrade or fresh install, verify the running Caddy container:
+
+```bash
+sudo docker exec gai-caddy-1 caddy version
+```
+
+- **Purpose:** confirms the running Caddy container is using the GAI-compiled `v2.11.9` binary.
+- **Expected output:** `v2.11.9` followed by its hash (for example `v2.11.9 h1:...`).
+- **If it fails** (different version printed, or `gai-caddy-1` is not running): run `sudo ./install.sh --upgrade` to rebuild `gai-caddy:local` and restart Caddy, or check `sudo gaictl logs caddy` for startup errors.
 
 **Upgrading to the portal stack (WP-10 T1) from an older release.** NetBox now listens only on
 the VM itself (`127.0.0.1:8000`); from your laptop you open it at `https://netbox.<domain>`. If

@@ -336,11 +336,16 @@ else skip "G15 gitleaks history" "Docker daemon not available"; fi
 # G16. Trivy vulnerability scan (allowlist expiry always checked; images + fs when Docker available).
 gate "G16a trivy allowlist" python3 tools/qa/check_trivy_allowlist.py
 trivy_gate() {
-  local trivy_image py_image node_image caddy_image tmp_ign cache_dir rc=0
+  local trivy_image py_image node_image caddy_image caddy_go_image xcaddy_version caddy_version caddy_x_net_version caddy_compress_version tmp_ign cache_dir rc=0
   trivy_image=$(grep '^TRIVY_IMAGE=' deploy/versions.env | cut -d= -f2)
   py_image=$(grep '^PYTHON_BASE_IMAGE=' deploy/versions.env | cut -d= -f2)
   node_image=$(grep '^NODE_IMAGE=' deploy/versions.env | cut -d= -f2)
   caddy_image=$(grep '^CADDY_IMAGE=' deploy/versions.env | cut -d= -f2)
+  caddy_go_image=$(grep '^CADDY_GO_IMAGE=' deploy/versions.env | cut -d= -f2)
+  xcaddy_version=$(grep '^XCADDY_VERSION=' deploy/versions.env | cut -d= -f2)
+  caddy_version=$(grep '^CADDY_VERSION=' deploy/versions.env | cut -d= -f2)
+  caddy_x_net_version=$(grep '^CADDY_X_NET_VERSION=' deploy/versions.env | cut -d= -f2)
+  caddy_compress_version=$(grep '^CADDY_COMPRESS_VERSION=' deploy/versions.env | cut -d= -f2)
 
   tmp_ign="$(mktemp /tmp/gai-trivy-ign.XXXXXX)"
   cache_dir="${TRIVY_CACHE_DIR:-/tmp/gai-trivy-cache}"
@@ -351,7 +356,19 @@ trivy_gate() {
   docker build -q -t gai-api:qa-scan --build-arg "BASE_IMAGE=$py_image" -f deploy/api/Dockerfile . >/dev/null || rc=1
   docker build -q -t gai-worker:qa-scan --build-arg "BASE_IMAGE=$py_image" -f deploy/worker/Dockerfile . >/dev/null || rc=1
   docker build -q -t gai-tools:qa-scan --build-arg "BASE_IMAGE=$py_image" -f deploy/tools/Dockerfile deploy/tools >/dev/null || rc=1
-  docker build -q -t gai-caddy:qa-scan --build-arg "NODE_IMAGE=$node_image" --build-arg "CADDY_IMAGE=$caddy_image" -f deploy/caddy/Dockerfile . >/dev/null || rc=1
+  docker build -q -t gai-caddy:qa-scan \
+    --build-arg "NODE_IMAGE=$node_image" \
+    --build-arg "CADDY_IMAGE=$caddy_image" \
+    --build-arg "CADDY_GO_IMAGE=$caddy_go_image" \
+    --build-arg "XCADDY_VERSION=$xcaddy_version" \
+    --build-arg "CADDY_VERSION=$caddy_version" \
+    --build-arg "CADDY_X_NET_VERSION=$caddy_x_net_version" \
+    --build-arg "CADDY_COMPRESS_VERSION=$caddy_compress_version" \
+    -f deploy/caddy/Dockerfile . >/dev/null || rc=1
+
+  if (( rc == 0 )); then
+    python3 tools/qa/check_caddy_binary.py --image gai-caddy:qa-scan --go-image "$caddy_go_image" || rc=1
+  fi
 
   if (( rc == 0 )); then
     local fs_out

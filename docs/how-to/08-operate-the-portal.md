@@ -627,7 +627,7 @@ scripts/jira-fields-collect.py --input /tmp/jira-nonsecret.json --credential-ref
   - **When an exception expires (example: 31 December 2026).** CI turns red on the expiry day even when nothing in the code changed. That is on purpose: it forces someone to look again. On 31 December 2026 two exceptions had expired and a new flaw had been published in a portal library. They were handled like this:
     - DOMPurify (used by the config compare viewer) was moved to 3.5.2 with an `overrides` entry in `web/package.json`. Monaco, the editor that brings it in, has no fixed release yet. When a Monaco release ships DOMPurify 3.5.0 or later, upgrade Monaco and delete the override.
     - `temporalio` went from 1.37.0 to 1.38.0, which no longer contains the flawed Rust library, so its exception was deleted.
-    - Caddy has no fixed release yet. Its 7 flaws are accepted until **31 January 2027** in `deploy/qa/trivy-ignore.yml`, and a patched Caddy build is planned as a follow-up.
+    - Caddy previously carried 7 temporary exceptions while no upstream fix existed. GAI now compiles Caddy `v2.11.9` from source in `deploy/caddy/Dockerfile` on the patched Go toolchain and updated Go modules pinned in `deploy/versions.env`, removing all 7 flaws (`deploy/qa/trivy-ignore.yml` now holds `vulnerabilities: []`). After an upgrade, verify the running binary with `sudo docker exec gai-caddy-1 caddy version` (expected: `v2.11.9 ...`; if it fails, re-run `sudo ./install.sh --upgrade` or inspect `sudo gaictl logs caddy`).
 
     To take these fixes on a VM that is already installed:
 
