@@ -24,3 +24,6 @@ The full index, with the order to run them in, is in [docs/scripts/README.md](..
 - `device-drift-resolve.py`: append-only drift resolution (`--linked-fcr`, `--expected --reason`, `--reverted-by`) recorded via `gai.worker_resolve_drift`, audited, and reflected in `gai_config_drift_unresolved{device}`.
 - `device-config-retention-apply.py`: applies `gai.retention_policy` to `config_versions` and `show_outputs` (dry-run by default; `--execute` prunes DB rows and unreferenced `.txt.gz`/`.raw.txt.gz` files).
 - `device-drift-evidence-report.py`: generates per-device CSV or printable HTML config-integrity and drift evidence reports (`--from`, `--to`, `--site`).
+
+The step-by-step manual for every script, with examples you can replay without devices, is
+[docs/how-to/13-run-each-script.md](../docs/how-to/13-run-each-script.md).
