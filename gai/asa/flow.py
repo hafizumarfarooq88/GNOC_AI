@@ -24,7 +24,7 @@ from __future__ import annotations
 import ipaddress
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from gai.asa.parse import Ace, AsaInterface, PortSpec, Route, RouteMapEntry, RunningConfig, port_number
 
@@ -54,6 +54,24 @@ class Flow(BaseModel):
 
     def dst_net(self) -> ipaddress.IPv4Network:
         return ipaddress.IPv4Network(self.destination, strict=False)
+
+    @field_validator("port")
+    @classmethod
+    def _check_port(cls, value: str) -> str:
+        """QA-W-3: 'banana', 0, 70000 or 9000-8000 gave a verdict instead of an error."""
+        p = value.strip().lower()
+        if p in ("any", "", "*"):
+            return value
+        parts = p.split("-", 1)
+        try:
+            nums = [port_number(x.strip()) for x in parts]
+        except ValueError as exc:
+            raise ValueError(
+                f"port {value!r}: {exc}; use a number 1-65535, a range or an ASA port name"
+            ) from None
+        if not all(0 < n <= 65535 for n in nums) or (len(nums) == 2 and nums[0] > nums[1]):
+            raise ValueError(f"port {value!r} must be 1-65535, a range low-high, or any")
+        return value
 
     def port_range(self) -> tuple[int, int]:
         p = self.port.strip().lower()

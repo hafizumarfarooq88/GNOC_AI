@@ -1243,8 +1243,9 @@ concurrency (`GAI_BACKUP_PARALLEL=20` globally and `GAI_BACKUP_PER_SITE=4` per s
   to stderr (or a single JSON summary document on stdout when `--json` is passed, with per-device
   statuses and counts).
 - **Exit codes:**
-  - `0` — all targeted devices finished in `stored`, `unchanged`, or `unsupported`.
-  - `2` — partial success (at least one device finished, while one or more ended `failed` or `skipped_busy`).
+  - `0` — no device failed: every device finished in `stored`, `unchanged`, `unsupported` or
+    `skipped_busy` (busy devices are retried at the next run; the job row shows them).
+  - `2` — partial success (at least one device finished, while one or more ended `failed`).
   - `1` — total failure (no devices succeeded, invalid arguments, or configuration/database error).
 
 ### T2. Per-device status meanings and remediation

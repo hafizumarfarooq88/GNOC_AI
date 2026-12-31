@@ -52,6 +52,7 @@ from typing import Any
 from gai.asa.cli import now, read_json
 from gai.asa.review import VERDICT_TEXT
 from gai.fcr.intent import FcrIntent
+from gai.fcr.word import read_word_fcr
 from gai.results import DeviceResult, RunResult
 from gai.runs import default_spool_recorder_from_env, run_status_from_result
 from gai.script_common import build_parser, run
@@ -76,6 +77,19 @@ def _failed(started: Any, device: str, error: str) -> RunResult:
                      results=[DeviceResult(device=device, status="failed", error=error)])
 
 
+def _first_error(doc: dict[str, Any]) -> str:
+    """The first error a step reported, for the flow's ERROR column."""
+    for r in doc.get("results") or []:
+        if isinstance(r, dict) and r.get("error"):
+            return str(r["error"])
+    if doc.get("error"):
+        return str(doc["error"])
+    for r in doc.get("results") or []:
+        if isinstance(r, dict) and r.get("status") not in (None, "ok"):
+            return f"step ended {r.get('status')}: " + "; ".join(str(c) for c in r.get("changes") or [])[:300]
+    return "a step failed; see the step log above"
+
+
 def _read_intent(path: Path) -> FcrIntent | None:
     try:
         return FcrIntent.model_validate(read_json(path)) if path.exists() else None
@@ -86,6 +100,20 @@ def _read_intent(path: Path) -> FcrIntent | None:
 def _intake(args: argparse.Namespace, steps: Steps) -> tuple[FcrIntent | None, Path | None, str | None]:
     """(intent, intent file in the run folder, error) for --fcr-file."""
     src = Path(args.fcr_file)
+    if args.dry_run:
+        # QA-C-15: a dry run only prints the steps, so the import never wrote the intent file and
+        # the run always failed. Read the document in this process (read-only) and write nothing.
+        steps.run("Read the FCR Word document", "fcr-word-intent-import.py",
+                  ["--input", str(src), "--output", "<run folder>/intent.json"])
+        try:
+            intent = (read_word_fcr(src) if src.suffix.lower() == ".docx"
+                      else FcrIntent.model_validate(read_json(src)))
+        except (OSError, ValueError, KeyError) as exc:
+            return None, None, f"the FCR document could not be read: {exc}"
+        steps.run("Resolve names and classify destinations (internal or internet)",
+                  "fcr-destinations-check.py", ["--input", "<run folder>/intent.json"])
+        steps.run("Check the request", "fcr-intent-validate.py", ["--input", "<run folder>/intent.json"])
+        return intent, None, None
     if src.suffix.lower() == ".docx":
         staged = Path(args.out_dir or "output/fcr") / "_intake" / f"{src.stem}.json"
         ok, _ = steps.run("Read the FCR Word document", "fcr-word-intent-import.py",
@@ -150,7 +178,7 @@ def main(args: argparse.Namespace) -> RunResult:
             out.mkdir(parents=True, exist_ok=True)
             for old in [*out.glob("flow*-*.*"), *out.glob("change.*"), out / "locations.json"]:
                 old.unlink(missing_ok=True)
-        disc_path = out / f"discovery-{args.host}.json"
+        disc_path = out / f"discovery-{_folder(args.host)}.json"  # QA-C-26: --host is not a path
         dev = ["--host", args.host, "--port", str(args.port)]
         if args.replay:
             dev += ["--replay", args.replay]
@@ -190,12 +218,12 @@ def main(args: argparse.Namespace) -> RunResult:
             label = f"{f['src']} -> {f['dst']} {f['proto']}/{f['port']}"
             say(f"\n##### Flow {i}: {label}")
             check_p, trace_p = (out / f"flow{i}-{kind}.json" for kind in ("check", "trace"))
-            ok_c, _ = steps.run("Is it already allowed? Which rule?", "asa-fcr-coverage-check.py",
+            ok_c, doc_c = steps.run("Is it already allowed? Which rule?", "asa-fcr-coverage-check.py",
                                 ["--input", str(disc_path), "--src", f["src"], "--dst", f["dst"],
                                  "--proto", f["proto"], "--port", f["port"], "--output", str(check_p),
                                  *(["--name", f["name"]] if f.get("name") else []),
                                  *(["--scope", f["scope"]] if f.get("scope") else [])])
-            ok_t, _ = steps.run("Validate with packet-tracer on the ASA", "asa-packet-tracer-validate.py",
+            ok_t, doc_t = steps.run("Validate with packet-tracer on the ASA", "asa-packet-tracer-validate.py",
                                 [*dev, "--input", str(check_p), "--discovery", str(disc_path),
                                  "--output", str(trace_p)])
             if args.dry_run or not check_p.exists():
@@ -205,7 +233,10 @@ def main(args: argparse.Namespace) -> RunResult:
                 if trace_p.exists():
                     recorder.register_artifact(run_id, kind="trace", path=trace_p)
             check = read_json(check_p)
-            results.append(DeviceResult(device=label, status="ok" if ok_c and ok_t else "failed",
+            ok = ok_c and ok_t
+            # QA-W-9: a failed flow says why (the reason was only in the step log on stderr).
+            error = None if ok else (_first_error(doc_c) if not ok_c else _first_error(doc_t))
+            results.append(DeviceResult(device=label, status="ok" if ok else "failed", error=error,
                                         changes=[VERDICT_TEXT.get(check["verdict"], check["verdict"])]))
 
         say("\n#####")

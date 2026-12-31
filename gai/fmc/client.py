@@ -53,6 +53,21 @@ SESSION_LOST_WINDOW_S = 30 * 60
 SESSION_LOST_REAUTHS = 3
 
 
+
+def _auth_error_cause(exc: Exception, host: str, timeout: object) -> str:
+    """Plain-words cause of a failed FMC login request."""
+    text = str(exc)
+    if isinstance(exc, requests.exceptions.SSLError) or "CERTIFICATE_VERIFY_FAILED" in text:
+        return ("the FMC's TLS certificate could not be verified (self-signed or unknown CA): "
+                "pass --ca-bundle FILE, or --insecure on a lab FMC only")
+    if isinstance(exc, requests.exceptions.Timeout):
+        return f"no answer from {host} within {timeout} s (address, port or firewall?)"
+    if isinstance(exc, requests.exceptions.ConnectionError):
+        if "refused" in text.lower():
+            return f"connection refused by {host} (is HTTPS enabled on that port?)"
+        return f"cannot connect to {host}: {type(exc).__name__}"
+    return f"{type(exc).__name__}: {text[:200]}"
+
 class FmcError(Exception):
     """Base exception for FMC client errors."""
 
@@ -231,10 +246,12 @@ class FmcClient:
         self._credential = credential
 
         self._token: str | None = None
+        self.last_auth_error: str | None = None
         self._refresh_token: str | None = None
         self._domain_uuid: str | None = None
         self._reauth_times: deque[float] = deque()
-        self._rate_limiter = TokenBucket(capacity=100.0, refill_rate=1.5)
+        # Small burst so several exports in a row stay under FMC's per-minute limit (QA-D-7).
+        self._rate_limiter = TokenBucket(capacity=20.0, refill_rate=1.5)
 
         # FMCToolkit's constructor takes the password itself; it is never stored on this client.
         self._toolkit = FMCToolkit(
@@ -264,7 +281,12 @@ class FmcClient:
             fmc_toolkit.requests = original
 
     def authenticate(self) -> bool:
-        """Authenticate with FMC and store auth token and domain UUID."""
+        """Authenticate with FMC and store auth token and domain UUID.
+
+        On failure ``last_auth_error`` says why in plain words (QA-W-6: a certificate problem or a
+        refused port used to be reported as "authentication failed").
+        """
+        self.last_auth_error = None
         with _non_interactive():
             url = f"{self.base_url}{ENDPOINT_AUTH_GENERATE}"
             self._rate_limiter.acquire()
@@ -277,6 +299,10 @@ class FmcClient:
                 )
                 if not resp.ok:
                     logger.warning("FMC authentication returned HTTP %s", resp.status_code)
+                    self.last_auth_error = (
+                        "HTTP 401: the username or password is wrong" if resp.status_code == 401
+                        else f"the FMC refused the login (HTTP {resp.status_code})"
+                    )
                     return False
 
                 self._token = resp.headers.get("X-auth-access-token")
@@ -300,6 +326,7 @@ class FmcClient:
 
                 if not self._token:
                     logger.error("Failed to extract X-auth-access-token from FMC response")
+                    self.last_auth_error = "the FMC answered without an access token (is this an FMC?)"
                     return False
 
                 # Sync with toolkit
@@ -315,13 +342,14 @@ class FmcClient:
                 raise
             except Exception as exc:  # noqa: BLE001
                 logger.error("FMC authentication failed: %s", exc)
+                self.last_auth_error = _auth_error_cause(exc, self.host, self.timeout)
                 return False
 
     def domain_uuid(self) -> str:
         """Return the unique domain UUID for this FMC."""
         if not self._token or not self._domain_uuid:
             if not self.authenticate():
-                raise FmcError("Failed to authenticate to FMC to resolve domain UUID")
+                raise FmcError(f"FMC authentication failed: {self.last_auth_error or 'unknown reason'}")
         if not self._domain_uuid:
             raise FmcError("Domain UUID could not be determined from FMC")
         return self._domain_uuid
@@ -399,7 +427,9 @@ class FmcClient:
                 if not self.authenticate():
                     raise FmcError("FMC authentication failed")
 
-            max_retries = 3
+            # QA-D-7: FMC allows about 120 requests a minute per user. Three 2-second retries gave
+            # up inside the same minute; back off (honouring Retry-After) for up to ~2 minutes.
+            max_retries = 7
             status = 0
             for _attempt in range(max_retries):
                 self._rate_limiter.acquire()
@@ -411,9 +441,13 @@ class FmcClient:
                 status = resp.status_code
 
                 if status == 429:
-                    retry_after = int(resp.headers.get("Retry-After", 2))
-                    logger.warning("FMC rate limited (429). Retrying in %ds...", retry_after)
-                    time.sleep(retry_after)
+                    try:
+                        retry_after = int(resp.headers.get("Retry-After", 0))
+                    except ValueError:
+                        retry_after = 0
+                    wait = min(60, max(retry_after, 2 ** (_attempt + 1)))
+                    logger.warning("FMC rate limited (429). Retrying in %ds...", wait)
+                    time.sleep(wait)
                     continue
 
                 if status == 401:
@@ -544,7 +578,9 @@ class FmcClient:
         self._guard_ctx.__enter__()
         try:
             if not self.authenticate():
-                raise FmcError(f"FMC authentication to {self.host} failed")
+                raise FmcError(
+                    f"FMC authentication to {self.host} failed: {self.last_auth_error or 'unknown reason'}"
+                )
         except BaseException as exc:
             # __exit__ won't run when __enter__ raises: restore input/getpass here.
             self._guard_ctx.__exit__(type(exc), exc, exc.__traceback__)
