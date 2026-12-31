@@ -59,9 +59,14 @@ def _format_masked_value(secret: str) -> str:
     return f"<masked sha256:{digest}>"
 
 
+# QA-C-8: more secret field names, matched exactly or by a specific part, so "passive" or
+# "bypass..." policy fields are not hidden.
+_FMC_SECRET_FIELD_RE = re.compile(r"^(?:pass|pwd)$|passphrase|credential|pkcs12", re.IGNORECASE)
+
+
 def _is_secret_field_name(field_name: str) -> bool:
     low = field_name.lower()
-    return any(tok in low for tok in FMC_SECRET_KEY_SUBSTRINGS)
+    return any(tok in low for tok in FMC_SECRET_KEY_SUBSTRINGS) or bool(_FMC_SECRET_FIELD_RE.search(low))
 
 
 def _mask_scalar(value: Any) -> Any:

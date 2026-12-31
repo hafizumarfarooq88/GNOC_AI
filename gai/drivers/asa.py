@@ -22,9 +22,11 @@ from gai.drivers.common import (
     ALREADY_MASKED_RE,
     RE_ANY_PASSWORD,
     RE_ANY_TYPED_KEY,
+    TYPED_SECRET_RULES,
     add_platform_target_options,
     format_masked_token,
     load_show_commands,
+    mask_pem_private_keys,
     normalise_lines,
     normalize_line_endings,
     resolve_platform_targets,
@@ -328,6 +330,7 @@ _RE_NON_SECRET_ASA_LINE = re.compile(
 )
 
 _SINGLE_SECRET_LINE_RULES: tuple[re.Pattern[str], ...] = (
+    *TYPED_SECRET_RULES,
     _RE_ENABLE_PW,
     _RE_USERNAME_PW,
     _RE_PASSWD,
@@ -396,7 +399,7 @@ def mask_asa_secrets(text: str) -> str:
     in_aaa_server_block = False
     masked_lines: list[str] = []
 
-    for line in normalize_line_endings(text).split("\n"):
+    for line in mask_pem_private_keys(normalize_line_endings(text)).split("\n"):
         if line and not line[0].isspace():
             in_aaa_server_block = bool(_RE_AAA_SERVER_BLOCK_START.match(line))
         masked_lines.append(_mask_single_line(line, in_aaa_server_block=in_aaa_server_block))

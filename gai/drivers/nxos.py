@@ -17,11 +17,13 @@ from gai.drivers.common import (
     RE_ANY_PASSWORD,
     RE_ANY_TYPED_KEY,
     STANDARD_BACKUP_COMMANDS,
+    TYPED_SECRET_RULES,
     add_platform_target_options,
     apply_single_line_rules,
     collect_standard_backup,
     load_show_commands,
     mask_inline_regex,
+    mask_pem_private_keys,
     mask_token_at_end_or_middle,
     normalise_lines,
     normalize_line_endings,
@@ -175,6 +177,7 @@ _RE_BFD_KEY = re.compile(
 )
 
 _SINGLE_SECRET_LINE_RULES: tuple[re.Pattern[str], ...] = (
+    *TYPED_SECRET_RULES,
     _RE_USERNAME,
     _RE_SNMP_COMMUNITY,
     _RE_SNMP_HOST,
@@ -230,7 +233,7 @@ def mask_nxos_secrets(text: str) -> str:
     in_aaa_server_block = False
     masked_lines: list[str] = []
 
-    for line in normalize_line_endings(text).split("\n"):
+    for line in mask_pem_private_keys(normalize_line_endings(text)).split("\n"):
         if line and not line[0].isspace():
             in_aaa_server_block = bool(_RE_AAA_SERVER_BLOCK_START.match(line))
         masked_lines.append(_mask_single_line(line, in_aaa_server_block=in_aaa_server_block))
