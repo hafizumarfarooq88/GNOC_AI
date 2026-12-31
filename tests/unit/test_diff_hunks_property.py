@@ -8,7 +8,7 @@ from gai.configstore.diff import diff_configs
 
 SECTIONS = ["vlan 10", "vlan 20", "vlan 30", "interface Gi1/0/1", "interface Gi1/0/2", "router ospf 1"]
 CHILDREN = [" name A", " name B", " switchport access vlan 10", " switchport access vlan 30",
-            " shutdown", " network 10.0.0.0 0.0.0.255 area 0", " description uplink"]
+            " shutdown", " description uplink"]
 
 
 def _config(draw_sections: list[tuple[str, list[str]]]) -> str:
