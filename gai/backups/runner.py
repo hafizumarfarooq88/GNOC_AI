@@ -922,6 +922,7 @@ def _targets_from_toml(
                 site=td.site,
                 mgmt_host=td.host,
                 port=td.port,
+                transport=td.transport,
                 cred_ref=td.cred_ref,
                 enable_ref=td.enable_ref,
                 enabled=True,
@@ -972,6 +973,7 @@ def _to_driver_target(target: BackupTarget) -> DeviceTarget:
         enable_ref=target.enable_ref,
         name=target.name,
         replay_dir=target.replay_dir,
+        transport=target.transport,
     )
 
 

@@ -327,8 +327,12 @@ def resolve_platform_targets(
     enable_ref: str | None = None,
     replay: str | Path | None = None,
     inventory_path: str | None = None,
+    transport: str | None = None,
 ) -> tuple[list[DeviceTarget], list[DeviceResult]]:
-    """Resolve CLI target options into ``DeviceTarget`` objects plus any pre-check device errors."""
+    """Resolve CLI target options into ``DeviceTarget`` objects plus any pre-check device errors.
+
+    ``transport`` (``ssh`` or ``telnet``) overrides the inventory's per-device ``transport``.
+    """
     targets: list[DeviceTarget] = []
     errors: list[DeviceResult] = []
     replay_path = Path(replay) if replay else None
@@ -353,6 +357,7 @@ def resolve_platform_targets(
                 enable_ref=enable_ref,
                 name=display_name,
                 replay_dir=replay_path,
+                transport=transport or "ssh",  # type: ignore[arg-type]
             )
         )
         return targets, errors
@@ -378,6 +383,7 @@ def resolve_platform_targets(
                     enable_ref=enable_ref,
                     name=devices[0],
                     replay_dir=replay_path,
+                    transport=transport or "ssh",  # type: ignore[arg-type]
                 )
             )
             return targets, errors
@@ -427,6 +433,7 @@ def resolve_platform_targets(
                 enable_ref=enable_ref or dev.enable_ref,
                 name=dev.name or dev.host,
                 replay_dir=dev_replay,
+                transport=transport or dev.transport,  # type: ignore[arg-type]
             )
         )
 
@@ -559,10 +566,14 @@ def write_backup_artifacts(
         "device": target.display_name,
         "host": target.host,
         "platform": target.platform,
+        # QA-D-1: evidence of how the device was reached; telnet is unencrypted.
+        "transport": target.transport,
         "os_info": os_info.model_dump(mode="json") if os_info is not None else None,
         "artifacts": manifest_artifacts,
     }
     (dev_dir / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+    if target.transport == "telnet":
+        changes.append("transport=telnet (insecure)")
     changes.append(f"saved {dev_dir}")
     return changes
 

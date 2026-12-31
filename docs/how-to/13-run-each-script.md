@@ -677,6 +677,7 @@ What one device folder holds:
 | `--platform {ios,iosxe}` | Required with `--host`. With `--device` it overrides the inventory's platform. |
 | `--port PORT` | SSH port (default 22). |
 | `--cred-ref REF` | Credential reference for the SSH login. With `--device`, the inventory's `cred_ref` is used when this is not given. |
+| `--transport {ssh,telnet}` | IOS / IOS-XE only. `telnet` for lab switches without SSH: needs `GAI_ALLOW_TELNET=1`, uses port 23 unless `--port` is given, and logs an INSECURE warning. Default: the inventory's `transport`, else `ssh`. See guide 10, 'Telnet-only devices'. |
 | `--enable-ref REF` | Credential whose password is the enable secret, only if the user does not land in privileged mode. |
 | `--inventory FILE` | Inventory file (default `GAI_DEVICES` or `~/.config/gai/devices.toml`). |
 | `--replay DIR` | Answer from recorded outputs in `DIR` instead of SSH. With several `--device`, GAI uses `DIR/<device name>/` when that folder exists. |
@@ -980,7 +981,7 @@ outputs. **Changes devices:** no.
 | --- | --- |
 | `--command CMD` | One read-only command; repeat for several. Put it in quotes. |
 | `--command-set FILE` | A file of commands (text, `.json`, or `.yml`/`.yaml`). Can be combined with `--command`. |
-| `--host`, `--platform {ios,iosxe}`, `--port`, `--cred-ref`, `--enable-ref`, `--inventory`, `--replay`, `--output`, `--device` | As for [`ios-config-backup.py`](#ios-config-backuppy). |
+| `--host`, `--platform {ios,iosxe}`, `--port`, `--transport {ssh,telnet}`, `--cred-ref`, `--enable-ref`, `--inventory`, `--replay`, `--output`, `--device` | As for [`ios-config-backup.py`](#ios-config-backuppy). |
 
 **Exit codes and files:** `0`, `1` or `2` as usual; a refused command is `1` and nothing runs.
 Files: `<output>/<device>/<command>.txt` (masked) and `manifest.json`.

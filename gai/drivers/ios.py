@@ -318,6 +318,13 @@ def add_ios_target_options(parser: Any) -> None:
         platform_choices=("ios", "iosxe"),
         platform_help="Device platform (ios or iosxe; required with --host, optional override for --device)",
     )
+    parser.add_argument(
+        "--transport",
+        choices=("ssh", "telnet"),
+        default=None,
+        help="Connection type (default: the inventory's transport, else ssh). telnet is for lab switches "
+        "without SSH, needs GAI_ALLOW_TELNET=1 and uses port 23 unless --port is given",
+    )
 
 
 def resolve_ios_targets(
@@ -330,9 +337,11 @@ def resolve_ios_targets(
     enable_ref: str | None = None,
     replay: str | Path | None = None,
     inventory_path: str | None = None,
+    transport: str | None = None,
 ) -> tuple[list[DeviceTarget], list[DeviceResult]]:
     """Resolve CLI target options into ``DeviceTarget`` objects plus any per-device pre-check errors."""
     return resolve_platform_targets(
+        transport=transport,
         allowed_platforms=IOS_PLATFORMS,
         unsupported_label="an IOS/IOS-XE device",
         host=host,

@@ -57,6 +57,7 @@ def main(args: argparse.Namespace) -> RunResult:
             enable_ref=args.enable_ref,
             replay=args.replay,
             inventory_path=args.inventory,
+            transport=getattr(args, "transport", None),
         )
         return run_ios_show_batch(
             targets,
