@@ -370,3 +370,18 @@ DB is not the installed one.
   this run). `asa-command-outputs-record` and `fmc-api-responses-record` need live devices.
 - Disk-full (ENOSPC) was not simulated; unwritable output and a directory in place of a file were.
 - The full `tools/qa/check.sh` (with the DB gate) was not run; `--quick` was (see the report).
+
+## Commands and gate result
+
+- `tools/qa/check.sh --quick` in this worktree, with the three new test files: **RESULT: PASS**.
+  G1 to G6, G8, G9, G9a, G10, G13, G14 and G16a passed; the gates that need Docker, web or network
+  were skipped by `--quick`. The full gate was not run: other agents held `/tmp/gai-check.lock`
+  for their full runs, and this change adds only tests and docs.
+- New tests: `pytest -q tests/unit/test_qa_campaign_readonly.py tests/unit/test_qa_campaign_masking.py tests/unit/test_qa_campaign_scripts.py`
+  gives `44 passed, 183 xfailed`. With `--runxfail`, every xfail fails on its assertion (the defect),
+  not on test set-up. `ruff check` and `mypy` are clean on the three files.
+- Probes (scratch only, not committed): `--help` for all 40 scripts; replay runs on every
+  platform fixture; dry-run file and DB-row diffs on a throwaway Postgres; injected-secret runs; an
+  evasion matrix of 70 commands against `readonly.check` (6 platforms), `check_asa_command`,
+  `check_ftd_command` and `gai.asa.session.check_read_only`; SSH stubs for a refused connection,
+  a silent server and wrong or unknown host keys.
