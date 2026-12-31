@@ -166,6 +166,11 @@ class JwksClient:
             return False
 
 
+def _int_claim(value: Any) -> int | None:
+    """An integer JWT claim (``bool`` is not an int here), else None."""
+    return value if isinstance(value, int) and not isinstance(value, bool) else None
+
+
 class OidcTokenVerifier:
     """Verifies Keycloak OIDC JWT signatures, standard claims, GAI roles, and step-up state."""
 
@@ -262,6 +267,7 @@ class OidcTokenVerifier:
             roles=roles,
             acr=acr,
             auth_time=auth_time,
+            expires_at=_int_claim(claims.get("exp")),
         )
 
     @staticmethod
