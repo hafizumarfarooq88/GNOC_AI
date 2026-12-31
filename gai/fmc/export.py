@@ -146,6 +146,9 @@ class FmcPolicyExport(BaseModel):
     platform_settings: list[dict[str, Any]] = Field(default_factory=list)
     device_states: list[dict[str, Any]] = Field(default_factory=list)
     errors: list[FmcExportError] = Field(default_factory=list)
+    # QA-D-2/D-3: things the reader must know that are not failures (unsupported version,
+    # a section this FMC version does not offer through its API).
+    warnings: list[str] = Field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------
@@ -357,6 +360,21 @@ class ReplayFmcClient:
 # ---------------------------------------------------------------------------
 
 
+SUPPORTED_FMC_FAMILIES: frozenset[tuple[int, int]] = frozenset({(6, 6), (7, 0)})
+
+
+def _version_warning(version: FmcVersion) -> str | None:
+    """A warning when the FMC is outside the supported 6.6.x / 7.0.x (QA-D-3: 7.2.5 was silent)."""
+    try:
+        key = (int(version.major), int(version.minor))
+    except ValueError:
+        return f"FMC version {version.major}.{version.minor} could not be read; exported with the 7.0 rules"
+    if key in SUPPORTED_FMC_FAMILIES:
+        return None
+    return (f"FMC version {key[0]}.{key[1]} is outside the supported 6.6.x and 7.0.x; exported with the "
+            f"{_version_family(version)} rules, so check the result")
+
+
 def _version_family(version: FmcVersion) -> str:
     try:
         major = int(version.major)
@@ -423,6 +441,9 @@ def _export_with_client(
     family = _version_family(version)
     domain = client.domain_uuid()
     errors: list[FmcExportError] = []
+    warnings: list[str] = []
+    if (vw := _version_warning(version)) is not None:
+        warnings.append(vw)
 
     raw_devices = _safe_get_all(
         client, CONFIG_ENDPOINTS["devices"], section="devices", errors=errors, credential=credential
@@ -561,13 +582,23 @@ def _export_with_client(
         errors=errors,
         credential=credential,
     )
+    ps_errors: list[FmcExportError] = []
     platform_settings = _safe_get_all(
         client,
         POLICY_NAME_ENDPOINTS["platform_settings"],
         section="platform_settings",
-        errors=errors,
+        errors=ps_errors,
         credential=credential,
     )
+    # QA-D-2: some on-premises FMC versions (seen on 7.2.5) have no platform-settings API and
+    # answer HTTP 404 "Invalid URL". That is "not available here", not a failed export.
+    for err in ps_errors:
+        # A 404 on this list endpoint means the endpoint does not exist on this FMC version.
+        if "HTTP 404" in err.error or ("404" in err.error and "invalid url" in err.error.lower()):
+            warnings.append("FMC platform settings are not available through the API on this FMC "
+                            "version (HTTP 404 Invalid URL); that section is empty")
+        else:
+            errors.append(err)
 
     # Per-device interfaces and static routes (IPv4/IPv6) for WP-22
     device_states: list[dict[str, Any]] = []
@@ -766,6 +797,7 @@ def _export_with_client(
             _clean(device_states),
             key=lambda ds: (str(ds.get("device_name", "")), str(ds.get("device_id", ""))),
         ),
+        warnings=warnings,
         errors=sorted(
             errors,
             key=lambda e: (e.section, e.resource_id or "", e.resource_name or "", e.error),
@@ -866,6 +898,7 @@ def write_fmc_export_files(
             "errors": len(full_payload["errors"]),
         },
         "errors": full_payload["errors"],
+        "warnings": full_payload.get("warnings", []),
         "files": written_meta,
     }
     (target_dir / "manifest.json").write_text(canonical_json_dumps(manifest), encoding="utf-8")
@@ -1049,6 +1082,7 @@ def run_fmc_export_batch(
                     f"prefilter_policies={len(export.prefilter_policies)}",
                     f"objects={len(export.objects)}",
                 ]
+            changes.extend(f"warning: {w}" for w in export.warnings)
             if export.errors:
                 changes.append(f"partial_errors={len(export.errors)}")
             results.append(DeviceResult(device=fmc_name, status="ok", changes=changes))

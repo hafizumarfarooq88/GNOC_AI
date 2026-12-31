@@ -8,10 +8,16 @@ import signal
 import sys
 import threading
 from collections.abc import Callable
-from typing import Any
+from typing import Any, NoReturn
 
 from gai.logging import configure_logging, get_logger, redact_text
 from gai.results import RunResult
+from gai.secrets import SecretError
+
+# Errors caused by the input (options, credentials, inventory, files), shown as one line (QA-D-5).
+_USER_ERRORS: tuple[type[BaseException], ...] = (
+    SecretError, ValueError, FileNotFoundError, PermissionError, IsADirectoryError, NotADirectoryError,
+)
 
 _active_result: RunResult | None = None
 
@@ -35,9 +41,40 @@ def get_active_result() -> RunResult | None:
     return _active_result
 
 
+def _collector_name(prog: str) -> str:
+    """Script name without ``.py`` (QA-C-21: the error document said 'x.py', results said 'x')."""
+    return prog[:-3] if prog.endswith(".py") else prog
+
+
+def _error_document(prog: str, started_at: datetime.datetime, message: str) -> dict[str, Any]:
+    """A RunResult-shaped failure document (QA-C-21), plus the older ``status``/``error`` keys."""
+    now = datetime.datetime.now(datetime.UTC).isoformat()
+    return {
+        "collector": _collector_name(prog),
+        "started_at": started_at.isoformat(),
+        "finished_at": now,
+        "results": [{"device": "(script)", "status": "failed", "changes": [], "error": message}],
+        "cancelled": False,
+        "status": "error",
+        "error": message,
+    }
+
+
+class _GaiArgumentParser(argparse.ArgumentParser):
+    """Usage errors exit 1 (2 means 'some devices failed') and keep the --json promise (QA-C-11)."""
+
+    def error(self, message: str) -> NoReturn:
+        self.print_usage(sys.stderr)
+        sys.stderr.write(f"{self.prog}: error: {message}\n")
+        if "--json" in sys.argv[1:]:
+            doc = _error_document(self.prog, datetime.datetime.now(datetime.UTC), f"usage: {message}")
+            sys.stdout.write(json.dumps(doc, indent=2) + "\n")
+        raise SystemExit(1)
+
+
 def build_parser(description: str, epilog: str | None = None) -> argparse.ArgumentParser:
     """Build an ArgumentParser pre-populated with standard GAI script flags."""
-    parser = argparse.ArgumentParser(
+    parser = _GaiArgumentParser(
         description=description,
         epilog=epilog,
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -154,21 +191,16 @@ def run(
             sys.stdout.write(format_table(res) + "\n")
         return 1
     except Exception as exc:
-        logger.exception("Execution failed: %s", exc)
+        message = redact_text(f"{type(exc).__name__}: {exc}")
+        if isinstance(exc, _USER_ERRORS) and not args.verbose:
+            # QA-D-5: a wrong option or missing credential is one clear line, not a traceback.
+            logger.error("%s", message)
+            sys.stderr.write("(run again with -v to see the full details)\n")
+        else:
+            logger.exception("Execution failed: %s", exc)
         if args.json:
             # --json promises exactly one JSON document on stdout, even on failure.
-            sys.stdout.write(
-                json.dumps(
-                    {
-                        "collector": parser.prog,
-                        "status": "error",
-                        "error": redact_text(f"{type(exc).__name__}: {exc}"),
-                        "finished_at": datetime.datetime.now(datetime.UTC).isoformat(),
-                    },
-                    indent=2,
-                )
-                + "\n"
-            )
+            sys.stdout.write(json.dumps(_error_document(parser.prog, started_at, message), indent=2) + "\n")
         return 1
     finally:
         if old_sigint is not None:

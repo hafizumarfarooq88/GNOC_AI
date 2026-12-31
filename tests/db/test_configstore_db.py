@@ -687,3 +687,32 @@ def test_missing_previous_file_is_not_read_as_empty_config(
             assert r2.status == "stored"
             assert r2.drift is False
             assert r2.changed_lines == 0
+
+
+def test_reverted_by_must_be_a_newer_version_of_the_same_device(db: psycopg.Connection[tuple[Any, ...]]) -> None:
+    """QA-W-4: 'reverted' may only name a later version of the same device and kind."""
+    with _clean_rows(db):
+        _insert_device(db, "sw-w4-01", platform="nxos", role="switch")
+        _insert_device(db, "sw-w4-02", platform="nxos", role="switch")
+        with psycopg.connect(_role_url("gai_worker", _GAI_WORKER_TEST_PW), autocommit=True) as wconn:
+            def rec(dev: str, ch: str, days: int, drift: bool) -> int:
+                return int(wconn.execute(
+                    "SELECT version_id FROM gai.worker_record_config_version("
+                    "%s, 'running', %s, %s, 100, %s, '10.2', "
+                    "now() - make_interval(days => %s), 0, '{}'::bigint[], %s)",
+                    (dev, _sha(ch), _sha(ch), f"{dev}/running/2026/{ch}.txt.gz", days, drift),
+                ).fetchone()[0])
+
+            v_old = rec("sw-w4-01", "c", 3, False)
+            v_drift = rec("sw-w4-01", "d", 2, True)
+            v_new = rec("sw-w4-01", "e", 1, False)
+            v_other = rec("sw-w4-02", "f", 1, False)
+            with pytest.raises(errors.RaiseException, match="not newer"):
+                wconn.execute("SELECT gai.worker_resolve_drift(%s, 'reverted', NULL, %s, NULL, 'eng1')",
+                              (v_drift, v_old))
+            with pytest.raises(errors.RaiseException, match="same device"):
+                wconn.execute("SELECT gai.worker_resolve_drift(%s, 'reverted', NULL, %s, NULL, 'eng1')",
+                              (v_drift, v_other))
+            ok = wconn.execute("SELECT gai.worker_resolve_drift(%s, 'reverted', NULL, %s, NULL, 'eng1')",
+                               (v_drift, v_new)).fetchone()[0]
+            assert ok > 0
