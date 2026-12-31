@@ -88,6 +88,17 @@ Every CLI command passes `gai.drivers.readonly.check` (mirrored in PostgreSQL by
   `clear`, output pipes to `redirect` / `tee` / `append` / `save` / `email`, `;`, `<`, `>`,
   newlines, control characters, and non-ASCII whitespace. On FTD, `expert`, `system support`,
   `diagnostic-cli`, `enable`, and `configure` are also explicitly blocked.
+- **Output pipes (`|`):** the first word after `|` must be a read-only filter: `include`,
+  `exclude`, `begin`, `section`, `count`, `grep`, `egrep`, `head`, `last`, `sort`, `uniq`, `wc`,
+  `json`, `xml` or `no-more`. Short forms work when they can only mean one of these, for
+  example `| i`, `| inc`, `| ex`, `| beg`, `| sec`. Short forms that a device could read as a
+  writing keyword are refused, because Cisco devices accept any unambiguous short form:
+  `| red`, `| redir` (redirect), `| t` (tee), `| app` (append), `| f` (format), `| e`, `| s`.
+  A second `|` inside a pattern (`show version | include Software|uptime`) is allowed unless
+  the word after it could start a writing keyword.
+- **No file or server destinations:** any URL (`tftp://…`, `scp://…`) and any path on a device
+  file system (`flash:x`, `disk0:/x`, `show tech-support file disk0:/x`) is refused. Listing a
+  file system (`dir flash:`) stays allowed.
 - **Paging commands:** The only non-`show` commands GAI ever sends are fixed per-platform paging
   commands during login (`terminal width 511`, `terminal length 0`, `terminal pager 0`, or
   `no cli session paging enable`), never taken from user input.
@@ -328,8 +339,13 @@ Migration `0016` seeds two read-only sets across all six CLI platforms (`ios`, `
 3. As you type, the **Live allowlist check** panel calls `POST /api/v1/command-sets/validate` and
    checks every line against `gai.drivers.readonly.check`:
    - Valid `show` / `dir` commands turn green (**Allowed**).
-   - Disallowed commands (such as `configure terminal`, `reload`, `write`, `;`, `>`) show **Refused**
-     with the exact rule violated and disable **Save command set**.
+   - Disallowed commands (such as `configure terminal`, `reload`, `write`, `;`, `>`,
+     `| red tftp://…` or `show tech-support file disk0:/x`) show **Refused** with the exact rule
+     violated and disable **Save command set**.
+   - **If a command you need is refused:** read the reason. Write the filter in full
+     (`| include` instead of `| i` if it is refused) or remove the file path. Command sets saved
+     before 31 December 2026 that use a refused form now fail when they run; edit the set and
+     publish a new version.
 4. Click **Save command set**. (Seeded system sets are read-only; custom sets can be edited to
    publish a new version.)
 
