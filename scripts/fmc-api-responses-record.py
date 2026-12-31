@@ -23,11 +23,13 @@ from pathlib import Path
 from gai.record import record_fmc_api
 from gai.results import RunResult
 from gai.script_common import build_parser, run
+from gai.secrets import Credential
 from gai.secrets import get as get_credential
 
 
 def main(args: argparse.Namespace) -> RunResult:
-    cred = get_credential(args.cred_ref)
+    # QA-C-22: a dry run contacts nothing, so it needs no credential.
+    cred = Credential("dry-run", "dry-run") if args.dry_run else get_credential(args.cred_ref)
     out_dir = Path(args.out)
     # QA-D-6: same TLS options as fmc-policy-config-backup.py.
     verify: bool | str = args.ca_bundle or (not args.insecure)

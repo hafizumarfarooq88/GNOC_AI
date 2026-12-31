@@ -82,6 +82,14 @@ def main(args: argparse.Namespace) -> DriftResolveRunResult:
     metrics_path = Path(args.metrics_file) if args.metrics_file else None
 
     if args.dry_run:
+        # QA-C-18: report a missing version in the dry run, as the real run would.
+        if args.database_url or os.environ.get("GAI_DATABASE_URL", "").strip():
+            with db_connect(args.database_url) as conn:
+                found = conn.execute(
+                    "SELECT 1 FROM gai.config_versions WHERE id = %s", (args.version,)
+                ).fetchone()
+            if found is None:
+                raise ValueError(f"config version {args.version} does not exist")
         return DriftResolveRunResult(
             collector=NAME,
             started_at=started,

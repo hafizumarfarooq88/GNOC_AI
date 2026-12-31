@@ -107,6 +107,17 @@ def main(args: argparse.Namespace) -> RunResult:
         cred_ref = setting_row.credential_ref
 
     if args.dry_run:
+        # QA-C-18: a dry run checks the configuration exactly like the real run.
+        try:
+            config = provider_impl.validate_config(config, allowed_hosts=allowed_hosts)
+        except ValueError as exc:
+            return RunResult(
+                collector="jira-connection-check",
+                started_at=started,
+                finished_at=now(),
+                results=[DeviceResult(device=args.provider, status="failed",
+                                      error=f"invalid configuration: {exc}")],
+            )
         return RunResult(
             collector="jira-connection-check",
             started_at=started,

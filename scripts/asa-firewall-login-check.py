@@ -32,7 +32,12 @@ def main(args: argparse.Namespace) -> RunResult:
     if args.dry_run:
         return result(NAME, args.host, started, [f"would log in to {args.host} and run `show version`"])
     with open_session(args.host, args.cred_ref, args.enable_ref, args.replay, args.port) as asa:
-        v = parse_show_version(asa.run("show version"))
+        raw = asa.run("show version")
+        v = parse_show_version(raw)
+    # QA-W-10: another platform's output parsed as "ok, hostname None"; say it is not an ASA.
+    if not v.version or "Adaptive Security Appliance" not in raw and "Firepower" not in raw:
+        return result(NAME, args.host, started, [], status="failed",
+                      error=f"{args.host} did not answer like a Cisco ASA (show version has no ASA version)")
     return result(NAME, args.host, started, [
         f"logged in to {args.host}" + (" (replay)" if args.replay else ""),
         f"hostname {v.hostname}", f"ASA {v.version} on {v.model}", f"up {v.uptime}",

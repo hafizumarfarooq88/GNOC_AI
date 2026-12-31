@@ -1,0 +1,3 @@
+# Example read-only command set for the --help examples (works with the replay fixtures).
+show version
+show inventory

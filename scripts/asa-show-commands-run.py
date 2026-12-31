@@ -19,7 +19,7 @@ Examples:
         --cred-ref asa-ro --command "show version" --command "show failover" \\
         --output output/asa-show --json
     scripts/asa-show-commands-run.py --host fw-ctx-prod.example.com --platform asa \\
-        --replay tests/fixtures/asa/asa-ctx-prod --command-set baseline.txt \\
+        --replay tests/fixtures/asa/asa-ctx-prod --command-set docs/examples/command-sets/asa-baseline.txt \\
         --output output/asa-show --json
 """
 from __future__ import annotations
