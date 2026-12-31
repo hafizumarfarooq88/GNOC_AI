@@ -624,6 +624,21 @@ scripts/jira-fields-collect.py --input /tmp/jira-nonsecret.json --credential-ref
     `api` or `tools` for those locks.)
 - **Trivy image and dependency scans:**
   - **Blocking:** GAI-built images (`gai-api`, `gai-worker`, `gai-tools`, `gai-caddy`) plus `web/package-lock.json` and Python lockfiles fail CI on fixed `HIGH`/`CRITICAL` CVEs (`--ignore-unfixed`). Any temporary exception must be placed in `deploy/qa/trivy-ignore.yml` with a mitigation reason and an `expires` date (`YYYY-MM-DD`); expired allowlist entries fail CI immediately.
+  - **When an exception expires (example: 31 December 2026).** CI turns red on the expiry day even when nothing in the code changed. That is on purpose: it forces someone to look again. On 31 December 2026 two exceptions had expired and a new flaw had been published in a portal library. They were handled like this:
+    - DOMPurify (used by the config compare viewer) was moved to 3.5.2 with an `overrides` entry in `web/package.json`. Monaco, the editor that brings it in, has no fixed release yet. When a Monaco release ships DOMPurify 3.5.0 or later, upgrade Monaco and delete the override.
+    - `temporalio` went from 1.37.0 to 1.38.0, which no longer contains the flawed Rust library, so its exception was deleted.
+    - Caddy has no fixed release yet. Its 7 flaws are accepted until **31 January 2027** in `deploy/qa/trivy-ignore.yml`, and a patched Caddy build is planned as a follow-up.
+
+    To take these fixes on a VM that is already installed:
+
+    ```bash
+    cd ~/gai                     # your git checkout of GAI
+    git pull                     # fetch the fixed files
+    sudo ./install.sh --upgrade  # rebuild the GAI images and restart the containers
+    sudo gaictl doctor           # check that every part is healthy
+    ```
+
+    `git pull` downloads the new versions of the files. `install.sh --upgrade` rebuilds GAI's own Docker images from them (this takes a few minutes) and restarts the services. `gaictl doctor` checks each part. **Expected:** the upgrade ends without `[FAIL]` and every `doctor` line shows `OK`. **If it fails:** run `sudo gaictl logs <service>` for the service `doctor` named and see the troubleshooting part of guide 01.
   - **Report-only third-party images:** Pinned upstream images (`POSTGRES_IMAGE`, `KEYCLOAK_IMAGE`, `GRAFANA_IMAGE`, etc.) are scanned non-blocking in CI and uploaded as the `trivy-third-party-reports` build artifact so upstream CVEs are tracked cleanly during scheduled image pin bumps in `deploy/versions.env`.
 - **Licence allowlist & secret isolation:** `tools/qa/check_licenses.py` inspects the resolved transitive packages across `web/package-lock.json` and the Python lockfiles against `deploy/qa/license-allowlist.yml` (where test-only `@axe-core/playwright` under `MPL-2.0` is documented). `zricethezav/gitleaks:v8.30.1` scans full git commit history against `.gitleaksignore` (exact fingerprints only).
 - **Live Compose Playwright & OWASP ZAP baseline (`tools/qa/ci-compose-e2e.sh`):** Boots an isolated `-p gai-e2e` Compose project (`deploy/compose/docker-compose.e2e.yml`) with throwaway per-run secrets, separate Docker networks (`gai_e2e_*`), zero published host ports, and an ephemeral E2E OTP credential via Keycloak partial import, then runs Playwright (`web/e2e/compose/portal-compose.spec.ts`) and OWASP ZAP (`deploy/qa/zap-rules.tsv`) through Caddy without touching `/opt/gai` or running `sudo`.
