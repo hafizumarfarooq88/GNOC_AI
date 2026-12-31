@@ -310,6 +310,18 @@ PY
   check "Audit-log chain verified in the last 26 h (gai-audit-chain-verify)" audit_verify_recent_ok
   check "Prometheus ready (/-/ready)"      prometheus_ready_ok
   check "Prometheus active targets all up" prometheus_targets_up_ok
+  # QA-H-21: a container still running an image that was removed or re-tagged (an upgrade that did
+  # not recreate it) cannot be matched to deploy/versions.env.
+  local stale=() c img
+  for c in $(docker ps --format '{{.Names}}' | grep '^gai-'); do
+    img="$(docker inspect -f '{{.Image}}' "$c" 2>/dev/null)" || continue
+    docker image inspect "$img" >/dev/null 2>&1 || stale+=("$c")
+  done
+  if (( ${#stale[@]} == 0 )); then ok "Every container runs an image that is still installed"
+  else
+    warn "Containers running a removed or replaced image: ${stale[*]}  <-- FAILED (run: sudo ./install.sh --upgrade)"
+    fails=$((fails + 1))
+  fi
   check "Loki ready (/ready)"              loki_ready_ok
   check "HTTPS Grafana healthy & /metrics blocked externally" grafana_https_ok
 

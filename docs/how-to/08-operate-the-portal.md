@@ -1426,3 +1426,14 @@ sudo gaictl secret GAI_MASK_KEY_SINCE
 - **Log redaction keeps the field name.** In Loki, a hidden value now reads `password=[REDACTED]`.
 - **Readiness check retries once.** `/api/v1/ready` no longer reports `keycloak: fail` on the first
   call after a quiet period.
+
+## Part Y: "Containers running a removed or replaced image"
+
+`sudo gaictl doctor` checks that every GAI container still runs an image that is installed on the
+VM. If an upgrade replaced an image but a container was not recreated, the line reads
+`[WARN] Containers running a removed or replaced image: gai-caddy-1 <-- FAILED`.
+
+- **What it means:** that container runs an older image than the one in `deploy/versions.env`, and
+  its version can no longer be checked.
+- **Fix it:** `sudo ./install.sh --upgrade` recreates the containers from the pinned images.
+- **Expected output afterwards:** `[ OK ] Every container runs an image that is still installed`.
