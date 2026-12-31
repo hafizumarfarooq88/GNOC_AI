@@ -202,6 +202,7 @@ class ExportedDevice(BaseModel):
     site: str | None = None
     mgmt_host: str | None = None
     port: int = 22
+    transport: Literal["ssh", "telnet"] = "ssh"
     cred_ref: str | None = None
     enable_ref: str | None = None
     netbox_id: int | None = None
@@ -531,6 +532,9 @@ def export_netbox_inventory(
             mgmt_host = _extract_mgmt_host(raw, cf)
             cred_ref, cred_err = _validate_optional_ref(cf.get("gai_cred_ref"), "gai_cred_ref")
             enable_ref, enable_err = _validate_optional_ref(cf.get("gai_enable_ref"), "gai_enable_ref")
+            transport = str(cf.get("gai_transport") or "ssh").strip().lower()
+            if transport not in ("ssh", "telnet"):
+                transport = "ssh"
             gai_backup = _parse_bool_cf(cf.get("gai_backup"), default=True)
 
             if slug in NETBOX_MANAGER_SLUGS:
@@ -597,6 +601,7 @@ def export_netbox_inventory(
                     site=site_name,
                     mgmt_host=mgmt_host,
                     port=port,
+                    transport="telnet" if transport == "telnet" and platform in ("ios", "iosxe") else "ssh",
                     cred_ref=cred_ref,
                     enable_ref=enable_ref,
                     netbox_id=int(nb_id) if isinstance(nb_id, int) else None,
@@ -671,6 +676,7 @@ def export_netbox_inventory(
                         site=td.site,
                         mgmt_host=td.host.strip(),
                         port=port,
+                        transport=td.transport if platform in ("ios", "iosxe") else "ssh",
                         cred_ref=cred_ref,
                         enable_ref=enable_ref,
                         netbox_id=None,
@@ -801,6 +807,8 @@ def apply_inventory_export(
                             applied_at,
                         ),
                     )
+                    # QA-D-1 phase 2: the per-device transport (ssh | telnet) for scheduled backups.
+                    conn.execute("SELECT gai.worker_set_device_transport(%s, %s)", (dev.name, dev.transport))
                     report.devices_upserted += 1
             except psycopg.errors.CheckViolation as exc:
                 if "ftd_needs_manager" in str(exc):

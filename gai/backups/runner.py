@@ -272,6 +272,12 @@ class PostgresBackupJobStore:
                 (None, None, None, names),
             ).fetchall()
 
+        with self._connect() as conn:
+            # QA-D-1 phase 2: devices whose transport is not ssh (telnet lab IOS).
+            transports = dict(
+                conn.execute("SELECT name, transport FROM gai.worker_device_transports()").fetchall()
+            )
+
         targets: list[BackupTarget] = []
         for r in rows:
             t_type: Literal["device", "manager"] = "manager" if str(r[0]) == "manager" else "device"
@@ -300,6 +306,7 @@ class PostgresBackupJobStore:
                     site=str(r[5]) if r[5] is not None else None,
                     mgmt_host=str(r[6]) if r[6] is not None else None,
                     port=int(r[7]) if r[7] is not None else 22,
+                    transport="telnet" if transports.get(str(r[2])) == "telnet" else "ssh",
                     cred_ref=str(r[8]) if r[8] is not None else None,
                     enable_ref=str(r[9]) if r[9] is not None else None,
                     enabled=enabled,

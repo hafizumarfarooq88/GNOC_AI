@@ -752,3 +752,24 @@ def test_reverted_by_must_be_a_newer_version_of_the_same_device(db: psycopg.Conn
             ok = wconn.execute("SELECT gai.worker_resolve_drift(%s, 'reverted', NULL, %s, NULL, 'eng1')",
                                (v_drift, v_new)).fetchone()[0]
             assert ok > 0
+
+
+def test_device_transport_column_and_worker_helpers(db: psycopg.Connection[tuple[Any, ...]]) -> None:
+    """QA-D-1 phase 2: transport is ssh by default, telnet only for IOS/IOS-XE, listed for the runner."""
+    with _clean_rows(db):
+        _insert_device(db, "sw-tel-01", platform="ios", role="switch")
+        _insert_device(db, "fw-tel-01", platform="asa", role="perimeter")
+        with psycopg.connect(_role_url("gai_worker", _GAI_WORKER_TEST_PW), autocommit=True) as wconn:
+            assert wconn.execute("SELECT * FROM gai.worker_device_transports()").fetchall() == []
+            wconn.execute("SELECT gai.worker_set_device_transport('sw-tel-01', 'telnet')")
+            assert wconn.execute("SELECT * FROM gai.worker_device_transports()").fetchall() == [
+                ("sw-tel-01", "telnet")
+            ]
+            with pytest.raises(errors.CheckViolation):
+                wconn.execute("SELECT gai.worker_set_device_transport('fw-tel-01', 'telnet')")
+            with pytest.raises(errors.RaiseException, match="ssh or telnet"):
+                wconn.execute("SELECT gai.worker_set_device_transport('sw-tel-01', 'rsh')")
+            with pytest.raises(errors.RaiseException, match="does not exist"):
+                wconn.execute("SELECT gai.worker_set_device_transport('nope', 'ssh')")
+            wconn.execute("SELECT gai.worker_set_device_transport('sw-tel-01', 'ssh')")
+            assert wconn.execute("SELECT * FROM gai.worker_device_transports()").fetchall() == []

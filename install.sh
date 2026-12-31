@@ -584,7 +584,7 @@ ensure_netbox_custom_fields() {
   if PYTHONPATH="$GAI_ROOT" NETBOX_URL="$nb_url" GAI_SECRETS_BACKEND=env \
        GAI_CRED_NETBOX_USERNAME=api GAI_CRED_NETBOX_PASSWORD="$nb_token" \
        "$GAI_VENV/bin/python" "$GAI_ROOT/deploy/netbox/ensure_custom_fields.py" >/dev/null; then
-    ok "NetBox device custom fields ensured (gai_cred_ref, gai_enable_ref, gai_backup, gai_port, gai_mgmt_host)"
+    ok "NetBox device custom fields ensured (gai_cred_ref, gai_enable_ref, gai_backup, gai_port, gai_transport, gai_mgmt_host)"
   else
     warn "Could not add the NetBox custom fields automatically (see docs/how-to/10-add-devices-for-backup.md)."
   fi
