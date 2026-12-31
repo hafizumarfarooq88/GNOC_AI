@@ -269,6 +269,12 @@ PY
     (( ${count:-0} < max_backlog ))
   }
 
+  if bind_addr_on_host; then ok "Portal address GAI_BIND_ADDR=${GAI_BIND_ADDR:-127.0.0.1} is on this VM"
+  else
+    warn "Portal address GAI_BIND_ADDR=${GAI_BIND_ADDR} is NOT on this VM (it has: $(host_addresses))  <-- FAILED"
+    warn "  The portal cannot listen, so every HTTPS check below fails. See guide 08, 'The VM's address changed'."
+    fails=$((fails + 1))
+  fi
   check "Docker daemon running"            docker info
   check "OpenBao reachable"                bao_up
   check "OpenBao unsealed"                 bao_open

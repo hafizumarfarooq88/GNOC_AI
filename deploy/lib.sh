@@ -93,6 +93,22 @@ ok()   { printf '%s  %s[ OK ]%s %s\n' "$(date +%H:%M:%S)" "$c_grn" "$c_off" "$*"
 warn() { printf '%s  %s[WARN]%s %s\n' "$(date +%H:%M:%S)" "$c_ylw" "$c_off" "$*" >&2; }
 die()  { printf '%s  %s[FAIL]%s %s\n' "$(date +%H:%M:%S)" "$c_red" "$c_off" "$*" >&2; exit 1; }
 
+# The address Caddy publishes ports 80/443 on (GAI_BIND_ADDR) must belong to this host. QA-B-1: a
+# DHCP change left the portal with no listener for a week while every container said "healthy".
+host_addresses() {
+  ip -o -4 addr show scope global 2>/dev/null \
+    | awk '$2 !~ /^(docker|br-|veth)/ {split($4, a, "/"); print a[1]}' | paste -sd' ' -
+}
+bind_addr_on_host() {
+  local addr="${GAI_BIND_ADDR:-127.0.0.1}"
+  [[ "$addr" == "127.0.0.1" || "$addr" == "0.0.0.0" ]] && return 0
+  ip -o addr show 2>/dev/null | awk '{split($4, a, "/"); print a[1]}' | grep -qxF "$addr"
+}
+require_bind_addr_on_host() {
+  bind_addr_on_host && return 0
+  die "GAI_BIND_ADDR=${GAI_BIND_ADDR} in ${GAI_ETC}/gai.env is not an address of this VM (this VM has: $(host_addresses)). The VM's address probably changed. Nothing was changed. Fix: replace the old address in ${GAI_ETC}/gai.env (guide 08, section 'The VM's address changed'), then run this again."
+}
+
 require_root() { [[ $EUID -eq 0 ]] || die "Run as root (sudo)."; }
 
 load_config() {

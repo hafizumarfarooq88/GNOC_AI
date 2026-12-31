@@ -725,6 +725,7 @@ case "$MODE" in
     fi
     load_config
     preflight
+    require_bind_addr_on_host
     install_base
     setup_openbao
     setup_databases
@@ -736,6 +737,7 @@ case "$MODE" in
     ;;
   upgrade)
     load_config
+    require_bind_addr_on_host
     log "Upgrading to $(git -C "$GAI_ROOT" describe --tags --always 2>/dev/null || echo unknown)"
     ensure_firewall_ports
     # In this process, so OpenBao generates any newly added secrets and renders stack.env before DB setup.
