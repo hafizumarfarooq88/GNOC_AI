@@ -995,6 +995,9 @@ sudo gaictl doctor
   ([guide 08, Part X](08-operate-the-portal.md#part-x-security-settings-applied-by-the-upgrade-of-31-december-2026)).
 - **A changed VM address is caught.** `gaictl doctor` and the installer both check that the portal
   address is really on the VM (7.16).
+- **Old program versions are spotted.** `gaictl doctor` warns when a container still runs a program
+  version that an upgrade replaced, and says to run the upgrade again
+  ([guide 08, Part Y](08-operate-the-portal.md#part-y-containers-running-a-removed-or-replaced-image)).
 - **A tamper-evident audit log.** Every sign-in, settings change and drift resolution is chained to
   the one before it, and a daily check proves nothing was edited or removed (section 5.6).
 
