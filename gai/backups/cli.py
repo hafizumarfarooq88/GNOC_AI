@@ -159,6 +159,12 @@ def execute_fanout_cli(
     replay_root = Path(args.replay) if args.replay else None
 
     try:
+        # QA-C-25: replay data (test fixtures) must never land in the installed stack's store.
+        if replay_root is not None and not args.configs_dir and not os.environ.get("GAI_JOBS"):
+            raise ValueError(
+                "--replay needs --configs-dir DIR (or GAI_JOBS) so recorded test data is not stored "
+                f"in the live configuration store {configs_root}"
+            )
         selector = parse_select_expr(args.selectors)
         device_names = _flatten_device_names(args)
         if not args.all_targets and not selector and not device_names:

@@ -652,3 +652,38 @@ def test_end_to_end_configstore_drift_retention_diff_and_evidence_report_as_work
             assert ret_dry.dry_run is True and ret_dry.config_versions_evaluated >= 4
             ret_exec = apply_retention(wconn, configs_root=configs_root, dry_run=False)
             assert ret_exec.dry_run is False and ret_exec.config_versions_deleted == 0
+
+
+def test_missing_previous_file_is_not_read_as_empty_config(
+    db: psycopg.Connection[tuple[Any, ...]],
+    tmp_path: pathlib.Path,
+) -> None:
+    """QA-C-16: a deleted previous version file must not turn a one-line change into full drift."""
+    from gai.configstore.store import store_config_artifact
+    from gai.drivers.base import ConfigArtifact
+
+    configs_root = tmp_path / "configs"
+    metrics_file = tmp_path / "metrics" / "config_drift.prom"
+    with _clean_rows(db):
+        _insert_device(db, "sw-c16-01", platform="iosxe", role="switch", site="dc1")
+        t0 = datetime.datetime(2026, 2, 1, 1, 0, tzinfo=datetime.UTC)
+        t1 = datetime.datetime(2026, 2, 2, 1, 0, tzinfo=datetime.UTC)
+        base = "".join(f"interface GigabitEthernet1/0/{i}\n description port {i}\n" for i in range(1, 30))
+        with psycopg.connect(_role_url("gai_worker", _GAI_WORKER_TEST_PW)) as wconn:
+            r1 = store_config_artifact(
+                wconn, device_name="sw-c16-01", platform="iosxe",
+                artifact=ConfigArtifact(kind="running", content="hostname sw-c16-01\n" + base,
+                                        os_version="17.9.4", collected_at=t0),
+                configs_root=configs_root, metrics_file=metrics_file,
+            )
+            assert r1.status == "stored"
+            (configs_root / r1.storage_path).unlink()
+            r2 = store_config_artifact(
+                wconn, device_name="sw-c16-01", platform="iosxe",
+                artifact=ConfigArtifact(kind="running", content="hostname sw-c16-02\n" + base,
+                                        os_version="17.9.4", collected_at=t1),
+                configs_root=configs_root, metrics_file=metrics_file,
+            )
+            assert r2.status == "stored"
+            assert r2.drift is False
+            assert r2.changed_lines == 0

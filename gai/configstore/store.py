@@ -54,7 +54,9 @@ from gai.drivers.onyx import (
     normalise_onyx_version,
 )
 from gai.fmc.canonical import canonical_json_dumps, canonicalise_fmc_value, mask_fmc_secrets
+from gai.logging import get_logger
 
+logger = get_logger("gai.configstore.store")
 if TYPE_CHECKING:
     # Type only: gai.fmc.export needs the FMC client (fwexpert), which the API image does not ship.
     from gai.fmc.export import FmcPolicyExport
@@ -415,15 +417,24 @@ def store_config_artifact(
         prev_rel = str(latest[2])
         prev_collected_at: datetime.datetime = latest[3]
         prev_path = resolve_stored_path(root, prev_rel)
-        prev_text = read_gzip_text(prev_path) if prev_path.is_file() else ""
-        diff_res = diff_configs(
-            prev_text,
-            normalised_text,
-            platform=norm_plat,
-            kind=artifact.kind,
-        )
-        changed_lines_count = diff_res.changed_lines
-        changed_line_texts = [*diff_res.added_lines, *diff_res.removed_lines]
+        if not prev_path.is_file():
+            # QA-C-16: a missing previous file is not an empty config. Comparing with "" stored
+            # drift on every line; skip the comparison and say why.
+            logger.warning(
+                "Previous %s version of %s is missing on disk (%s); the change since then cannot "
+                "be computed, so no drift is recorded for this version",
+                artifact.kind, canonical_name, prev_rel,
+            )
+            changed_line_texts: list[str] = []
+        else:
+            diff_res = diff_configs(
+                read_gzip_text(prev_path),
+                normalised_text,
+                platform=norm_plat,
+                kind=artifact.kind,
+            )
+            changed_lines_count = diff_res.changed_lines
+            changed_line_texts = [*diff_res.added_lines, *diff_res.removed_lines]
         if target_type == "device" and changed_line_texts:
             drift_res = detect_drift_for_device(
                 conn,

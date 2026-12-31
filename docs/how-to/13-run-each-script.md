@@ -1216,7 +1216,7 @@ portal way.
 | `--all` | Every enabled device and FMC manager. |
 | `--kind {running,startup,all}` | Which configuration to store (default `all`). |
 | `--parallel N` | Devices at the same time (default `GAI_BACKUP_PARALLEL`, 20). The per-site cap is `GAI_BACKUP_PER_SITE` (4). |
-| `--replay DIR` | Recorded outputs instead of logins. For each device GAI uses `DIR/<device name>/` if it exists, else `DIR`. Without `--replay`, a device's own `replay` from the inventory is used. |
+| `--replay DIR` | Recorded outputs instead of logins. For each device GAI uses `DIR/<device name>/` if it exists, else `DIR`. Without `--replay`, a device's own `replay` from the inventory is used. With `--replay`, also give `--configs-dir DIR` (or set `GAI_JOBS`): GAI refuses to store recorded test data in the live store. |
 | `--inventory FILE` | Inventory file, used when `GAI_DATABASE_URL` is not set. |
 | `--configs-dir DIR` | Store root (default `$GAI_JOBS/configs`). |
 | `--output FILE` | Also write the full job report as JSON. |

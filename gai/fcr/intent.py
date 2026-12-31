@@ -224,6 +224,16 @@ def parse_service(value: str, protocol_hint: str = "") -> tuple[Services, Proble
     if v in ("", "any", "all", "ip", "any/any") and not proto_m and not hint:
         problems.append(("every port and protocol: confirm the requester means it", True))
         return [("ip", "any")], problems
+    # QA-H-20: never reinterpret text silently. Shell/CLI punctuation, a negative number or a
+    # number outside 1-65535 is an error for the engineer, not a guess.
+    if bad := re.search(r"[|;<>&$`\\\"'{}\[\]!]", v):
+        return [], [(f"{value!r}: unexpected character {bad.group(0)!r} in the service", False)]
+    if "," in v or re.search(r"\s+and\s+", v):  # callers split lists first (split_values)
+        return [], [(f"{value!r}: one service at a time; write each service on its own", False)]
+    if re.search(r"(?:^|[/\s(:=])-\s*\d", v):
+        return [], [(f"{value!r}: a port cannot be negative", False)]
+    if any(not 0 < int(n) <= 65535 for n in re.findall(r"\b\d+\b", v)):
+        return [], [(f"{value!r}: ports are 1 to 65535", False)]
     if proto == "icmp":
         return [("icmp", "any")], problems
     if m := re.search(r"\b(\d{1,5})\s*-\s*(\d{1,5})\b", v):
