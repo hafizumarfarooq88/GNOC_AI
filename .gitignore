@@ -33,3 +33,6 @@ web/*.tsbuildinfo
 
 # Real FCR documents and their results (real IPs): never commit
 input/
+
+# Local Claude Code settings (lab addresses): never commit
+.claude/settings.local.json
