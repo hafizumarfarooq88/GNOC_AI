@@ -393,6 +393,11 @@ services:
       args:
         NODE_IMAGE: ${NODE_IMAGE}
         CADDY_IMAGE: ${CADDY_IMAGE}
+        CADDY_GO_IMAGE: ${CADDY_GO_IMAGE}
+        XCADDY_VERSION: ${XCADDY_VERSION}
+        CADDY_VERSION: ${CADDY_VERSION}
+        CADDY_X_NET_VERSION: ${CADDY_X_NET_VERSION}
+        CADDY_COMPRESS_VERSION: ${CADDY_COMPRESS_VERSION}
     depends_on:
       keycloak: {condition: service_healthy}
       netbox: {condition: service_healthy}

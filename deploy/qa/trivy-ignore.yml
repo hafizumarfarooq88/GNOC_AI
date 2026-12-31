@@ -4,32 +4,4 @@
 #     target: "<image or package>"
 #     reason: "<why unfixed / mitigated in GAI (>= 15 chars)>"
 #     expires: "YYYY-MM-DD"   # UTC date; expired entries fail CI even with 0 CVEs
-vulnerabilities:
-  - id: CVE-2026-116591
-    target: "usr/bin/caddy in caddy:2.11.9-alpine (github.com/klauspost/compress v1.20.1)"
-    reason: "Compiled into the upstream caddy:2.11.9-alpine binary (latest release, no fixed build yet). Caddy only serves the static portal bundle and proxies TLS to the API on the internal network. Accepted by the product owner until 2027-01-31; a patched Caddy build is planned as a follow-up."
-    expires: "2027-01-31"
-  - id: CVE-2026-78661
-    target: "usr/bin/caddy in caddy:2.11.9-alpine (golang.org/x/net v0.60.0)"
-    reason: "Compiled into the upstream caddy:2.11.9-alpine binary (latest release, no fixed build yet). Caddy only serves the static portal bundle and proxies TLS to the API on the internal network. Accepted by the product owner until 2027-01-31; a patched Caddy build is planned as a follow-up."
-    expires: "2027-01-31"
-  - id: CVE-2026-97044
-    target: "usr/bin/caddy in caddy:2.11.9-alpine (golang.org/x/net v0.60.0 and Go stdlib 1.27.3)"
-    reason: "Compiled into the upstream caddy:2.11.9-alpine binary (latest release, no fixed build yet). Caddy only serves the static portal bundle and proxies TLS to the API on the internal network. Accepted by the product owner until 2027-01-31; a patched Caddy build is planned as a follow-up."
-    expires: "2027-01-31"
-  - id: CVE-2026-97048
-    target: "usr/bin/caddy in caddy:2.11.9-alpine (Go stdlib 1.27.3)"
-    reason: "Compiled into the upstream caddy:2.11.9-alpine binary (latest release, no fixed build yet). Caddy only serves the static portal bundle and proxies TLS to the API on the internal network. Accepted by the product owner until 2027-01-31; a patched Caddy build is planned as a follow-up."
-    expires: "2027-01-31"
-  - id: CVE-2026-97049
-    target: "usr/bin/caddy in caddy:2.11.9-alpine (Go stdlib 1.27.3)"
-    reason: "Compiled into the upstream caddy:2.11.9-alpine binary (latest release, no fixed build yet). Caddy only serves the static portal bundle and proxies TLS to the API on the internal network. Accepted by the product owner until 2027-01-31; a patched Caddy build is planned as a follow-up."
-    expires: "2027-01-31"
-  - id: CVE-2026-97050
-    target: "usr/bin/caddy in caddy:2.11.9-alpine (Go stdlib 1.27.3)"
-    reason: "Compiled into the upstream caddy:2.11.9-alpine binary (latest release, no fixed build yet). Caddy only serves the static portal bundle and proxies TLS to the API on the internal network. Accepted by the product owner until 2027-01-31; a patched Caddy build is planned as a follow-up."
-    expires: "2027-01-31"
-  - id: CVE-2026-97053
-    target: "usr/bin/caddy in caddy:2.11.9-alpine (Go stdlib 1.27.3)"
-    reason: "Compiled into the upstream caddy:2.11.9-alpine binary (latest release, no fixed build yet). Caddy only serves the static portal bundle and proxies TLS to the API on the internal network. Accepted by the product owner until 2027-01-31; a patched Caddy build is planned as a follow-up."
-    expires: "2027-01-31"
+vulnerabilities: []

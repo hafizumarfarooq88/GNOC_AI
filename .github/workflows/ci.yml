@@ -479,7 +479,16 @@ jobs:
           docker build -q -t gai-api:qa-scan --build-arg "BASE_IMAGE=$PYTHON_BASE_IMAGE" -f deploy/api/Dockerfile .
           docker build -q -t gai-worker:qa-scan --build-arg "BASE_IMAGE=$PYTHON_BASE_IMAGE" -f deploy/worker/Dockerfile .
           docker build -q -t gai-tools:qa-scan --build-arg "BASE_IMAGE=$PYTHON_BASE_IMAGE" -f deploy/tools/Dockerfile deploy/tools
-          docker build -q -t gai-caddy:qa-scan --build-arg "NODE_IMAGE=$NODE_IMAGE" --build-arg "CADDY_IMAGE=$CADDY_IMAGE" -f deploy/caddy/Dockerfile .
+          docker build -q -t gai-caddy:qa-scan \
+            --build-arg "NODE_IMAGE=$NODE_IMAGE" \
+            --build-arg "CADDY_IMAGE=$CADDY_IMAGE" \
+            --build-arg "CADDY_GO_IMAGE=$CADDY_GO_IMAGE" \
+            --build-arg "XCADDY_VERSION=$XCADDY_VERSION" \
+            --build-arg "CADDY_VERSION=$CADDY_VERSION" \
+            --build-arg "CADDY_X_NET_VERSION=$CADDY_X_NET_VERSION" \
+            --build-arg "CADDY_COMPRESS_VERSION=$CADDY_COMPRESS_VERSION" \
+            -f deploy/caddy/Dockerfile .
+          python3 tools/qa/check_caddy_binary.py --image gai-caddy:qa-scan --go-image "$CADDY_GO_IMAGE"
           docker run --rm -v "$PWD:/repo:ro" -v /tmp/trivy.ignore:/tmp/trivy.ignore:ro \
             "$TRIVY_IMAGE" fs --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 \
             --ignorefile /tmp/trivy.ignore /repo
