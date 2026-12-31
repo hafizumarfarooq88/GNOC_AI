@@ -24,6 +24,10 @@ gets the same result. Every script is in `scripts/` and explains itself with `--
 Every script supports `--dry-run`, `--json` and `--help`, and exits 0 (success), 1 (failure)
 or 2 (some devices failed).
 
+**Step-by-step manual:** [how-to 13 – Run each GAI script by hand](../how-to/13-run-each-script.md)
+covers every script below with worked examples (most replay recorded outputs, so they need no
+devices), every option, the files each one writes, and what every error message means.
+
 ## Index
 
 | Script | Changes firewalls | What it does | Run it when |
