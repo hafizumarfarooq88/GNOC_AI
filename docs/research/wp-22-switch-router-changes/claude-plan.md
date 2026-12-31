@@ -1,3 +1,5 @@
+> **Superseded by the final plan in WP-22:** [`docs/workpackages/WP-22-switch-and-router-changes.md`](../../workpackages/WP-22-switch-and-router-changes.md) (2026-12-31). This file is kept as the WORKFLOW step 3 record.
+
 # WP-22 combined plan (Claude, WORKFLOW step 3): switch and router changes
 
 | | |
