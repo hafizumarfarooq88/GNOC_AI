@@ -35,6 +35,7 @@ from gai.api.read_store import (
 )
 from gai.api.routes._download import (
     StreamingZipBuffer,
+    content_disposition,
     safe_download_label,
     unique_arcname,
     write_download_audit,
@@ -791,7 +792,7 @@ async def download_config_version(
         content=text_bytes,
         media_type="text/plain; charset=utf-8",
         headers={
-            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Content-Disposition": content_disposition(filename),
             "X-Content-Type-Options": "nosniff",
         },
     )
@@ -1176,7 +1177,7 @@ async def download_show_output(
         content=text_bytes,
         media_type="text/plain; charset=utf-8",
         headers={
-            "Content-Disposition": f'attachment; filename="{filename}"',
+            "Content-Disposition": content_disposition(filename),
             "X-Content-Type-Options": "nosniff",
         },
     )

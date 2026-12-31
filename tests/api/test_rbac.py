@@ -1,6 +1,9 @@
 """RBAC permission matrix and route policy guard tests across all 7 roles."""
 from __future__ import annotations
 
+from collections.abc import Iterator
+from typing import Any
+
 import pytest
 from fastapi import FastAPI
 from fastapi.routing import APIRoute
@@ -75,6 +78,26 @@ def test_auditor_is_strictly_readonly_and_admin_cannot_approve_firewalls() -> No
         assert forbidden not in admin_perms
 
 
+def _walk_routes(routes: Any, prefix: str = "") -> Iterator[tuple[str, APIRoute]]:
+    """Every APIRoute, including those inside included routers.
+
+    FastAPI 0.165 keeps included routers as ``_IncludedRouter`` entries in ``app.routes``; a flat
+    loop saw only ``/api/v1/me`` (QA-H-6).
+    """
+    for route in routes:
+        if hasattr(route, "original_router"):
+            ctx_prefix = str(getattr(getattr(route, "include_context", None), "prefix", "") or "")
+            yield from _walk_routes(route.original_router.routes, prefix + ctx_prefix)
+        elif isinstance(route, APIRoute):
+            yield prefix + route.path, route
+
+
+def _declares_permission(dependant: Any) -> bool:
+    if getattr(dependant.call, "_gai_required_permission", None) is not None:
+        return True
+    return any(_declares_permission(sub) for sub in dependant.dependencies)
+
+
 def test_every_registered_route_declares_auth_policy(api_app: FastAPI) -> None:
     # Approved public/auth-only exceptions (Q3): health, ready, me, openapi.json.
     unpermissioned_exceptions = {
@@ -83,17 +106,16 @@ def test_every_registered_route_declares_auth_policy(api_app: FastAPI) -> None:
         ("GET", "/api/v1/me"),
         ("GET", "/api/v1/openapi.json"),
     }
-    for route in api_app.routes:
-        if not isinstance(route, APIRoute):
-            continue
+    seen = 0
+    for path, route in _walk_routes(api_app.routes):
         for method in route.methods or ():
-            key = (method, route.path)
+            seen += 1
+            key = (method, path)
             if key in unpermissioned_exceptions:
                 continue
-            deps = [dep.call for dep in route.dependant.dependencies]
-            assert any(getattr(d, "_gai_required_permission", None) is not None for d in deps), (
-                f"Route {key} is missing require(<permission>)"
-            )
+            assert _declares_permission(route.dependant), f"Route {key} is missing require(<permission>)"
+    # The API has 58 operations (2026-12-31); fewer means the walk missed routers again.
+    assert seen >= 58, f"only {seen} routes seen: the route walk is broken"
 
 
 def test_non_gai_keycloak_roles_grant_zero_permissions(

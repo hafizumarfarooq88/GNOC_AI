@@ -193,6 +193,9 @@ def _sample_host(net: Net, avoid: set[str]) -> ipaddress.IPv4Address:
     return net.network_address + 1
 
 
+_NAMEIF_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:/-]{0,63}")
+
+
 def trace_command(check: FlowCheck, avoid: set[str] | None = None) -> str | None:
     """The packet-tracer command that simulates this flow on the ASA.
 
@@ -200,6 +203,9 @@ def trace_command(check: FlowCheck, avoid: set[str] | None = None) -> str | None
     """
     if not check.ingress_interface:
         return None
+    # QA-C-10: the interface comes from a check file; an ASA nameif is one word of these characters.
+    if not _NAMEIF_RE.fullmatch(check.ingress_interface):
+        raise ValueError(f"refused: {check.ingress_interface!r} is not an ASA interface name")
     flow = check.flow
     s = _sample_host(flow.src_net(), avoid or set())
     d = _sample_host(flow.dst_net(), avoid or set())
