@@ -1352,3 +1352,38 @@ the portal stops answering, but Docker can still show the containers as healthy.
 4. Tell people the new portal address, and give the VM a fixed address (a DHCP reservation or a
    static address) so this does not happen again. If engineers open the portal by name, update the
    DNS record too.
+
+## Part V: Container hardening (what is locked down and how to check it)
+
+GAI's own containers (`api`, `worker`, `gai-recorder`) run as the unprivileged user `gai`, with
+every Linux capability removed (`cap_drop: [ALL]`) and `no-new-privileges` set, so nothing inside
+them can become root. The core services (`openbao`, `postgres`, `valkey`, `caddy`, `keycloak`,
+`opa`) also have `no-new-privileges`. The Valkey password is written to a file inside the Valkey
+container at start-up instead of being passed on the command line, so `ps` does not show it.
+
+**Check it on the VM**
+
+```
+sudo docker inspect gai-api-1 gai-worker-1 gai-valkey-1 --format '{{.Name}} {{.HostConfig.SecurityOpt}} {{.HostConfig.CapDrop}}'
+```
+
+- **Purpose:** shows the security settings Docker applied to each container.
+- **Expected output:**
+  ```
+  /gai-api-1 [no-new-privileges:true] [ALL]
+  /gai-worker-1 [no-new-privileges:true] [ALL]
+  /gai-valkey-1 [no-new-privileges:true] []
+  ```
+- **If it fails:** an empty `[]` for the first list means the containers were started from an older
+  version: run `sudo ./install.sh --upgrade`.
+
+```
+ps -eo args | grep -c '[r]equirepass'
+```
+
+- **Purpose:** counts processes that show the Valkey password on their command line.
+- **Expected output:** `0`.
+
+**Known and accepted for now:** OpenBao listens without TLS on the private Docker network and its
+web page is on (published on `127.0.0.1` only, reached through an SSH tunnel, see guide 01 D3a).
+TLS for OpenBao is planned with the internal certificate work.
