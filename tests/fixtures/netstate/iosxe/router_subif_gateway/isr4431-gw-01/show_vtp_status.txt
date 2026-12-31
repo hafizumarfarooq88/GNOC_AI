@@ -1,0 +1,6 @@
+VTP Version capable             : 1 to 3
+VTP version running             : 1
+VTP Domain Name                 : example-campus
+VTP Operating Mode              : Transparent
+Maximum VLANs supported locally : 1005
+Number of existing VLANs        : 8

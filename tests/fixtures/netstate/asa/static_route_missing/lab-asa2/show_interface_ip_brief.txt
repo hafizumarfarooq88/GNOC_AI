@@ -1,0 +1,15 @@
+Interface                  IP-Address      OK? Method Status                Protocol
+GigabitEthernet0/0         10.208.0.105      YES CONFIG up                    up  
+GigabitEthernet0/1         unassigned      YES unset  administratively down down
+GigabitEthernet0/2         unassigned      YES unset  up                    up  
+GigabitEthernet0/2.41      10.22.241.1     YES CONFIG up                    up  
+GigabitEthernet0/2.47      10.22.247.1     YES CONFIG up                    up  
+GigabitEthernet0/2.169     10.22.169.1     YES CONFIG up                    up  
+GigabitEthernet0/2.411     10.22.241.33    YES CONFIG up                    up  
+GigabitEthernet0/2.412     10.22.241.65    YES CONFIG up                    up  
+GigabitEthernet0/2.413     10.22.241.97    YES CONFIG up                    up  
+GigabitEthernet0/3         unassigned      YES unset  administratively down down
+GigabitEthernet0/4         unassigned      YES unset  administratively down down
+GigabitEthernet0/5         unassigned      YES unset  administratively down down
+GigabitEthernet0/6         10.18.255.2   YES CONFIG up                    up  
+Management0/0              unassigned      YES unset  down                  down

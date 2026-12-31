@@ -1,0 +1,148 @@
+Building configuration...
+
+Current configuration : 2019 bytes
+!
+! Last configuration change at 19:39:21 UTC Thu Dec 31 2026 by REDACTED
+!
+version 15.4
+service timestamps debug datetime msec
+service timestamps log datetime msec
+no service password-encryption
+!
+hostname host-493.example.com
+!
+boot-start-marker
+boot-end-marker
+!
+!
+enable secret 5 REDACTED
+!
+no aaa new-model
+mmi polling-interval 60
+no mmi auto-configure
+no mmi pvc
+mmi snmp-timeout 180
+!
+!
+!
+!
+!
+!
+!
+!
+
+
+!
+ip vrf VRF_APP
+ rd 65000:110
+!
+ip vrf VRF_MGMT
+ rd 65000:120
+!
+!
+!
+!
+ip domain name example.com
+ip cef
+no ipv6 cef
+!
+multilink bundle-name authenticated
+!
+!
+!
+!
+!
+!
+!
+!
+username REDACTED privilege 15 secret 5 <masked sha256:10634b88>
+!
+redundancy
+!
+!
+ip ssh version 2
+! 
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+interface Loopback110
+ ip vrf forwarding VRF_APP
+ ip address 10.10.110.1 255.255.255.0
+!
+interface Ethernet0/0
+ ip address 10.28.0.100 255.255.255.0
+ ip nat outside
+ ip virtual-reassembly in
+!
+interface Ethernet0/1
+ ip address 172.30.167.5 255.255.255.252
+ ip nat inside
+ ip virtual-reassembly in
+!
+interface Ethernet0/2
+ ip address 172.30.167.1 255.255.255.252
+ ip nat inside
+ ip virtual-reassembly in
+!
+interface Ethernet0/3
+ no ip address
+!
+interface Ethernet0/3.110
+ encapsulation dot1Q 110
+ ip vrf forwarding VRF_APP
+ ip address 10.65.110.1 255.255.255.0
+ standby 110 ip 10.65.110.254
+ standby 110 priority 110
+ standby 110 preempt
+!
+interface Ethernet0/3.120
+ encapsulation dot1Q 120
+ ip vrf forwarding VRF_MGMT
+ ip address 10.65.120.1 255.255.255.0
+ standby 120 ip 10.65.120.254
+!
+ip forward-protocol nd
+!
+!
+no ip http server
+no ip http secure-server
+ip nat inside source list NAT interface Ethernet0/0 overload
+ip route 0.0.0.0 0.0.0.0 10.28.0.1
+ip route vrf VRF_APP 10.193.10.0 255.255.255.0 10.65.110.2
+ip route vrf VRF_MGMT 10.163.20.0 255.255.255.0 10.65.120.2
+!
+ip access-list standard NAT
+ permit 172.30.167.6
+ permit 172.30.167.2
+!
+!
+!
+!
+control-plane
+!
+!
+!
+!
+!
+!
+!
+!
+line con 0
+ logging synchronous
+line aux 0
+line vty 0 4
+ password <masked sha256:0acf9684>
+ login local
+ transport input all
+!
+!
+end

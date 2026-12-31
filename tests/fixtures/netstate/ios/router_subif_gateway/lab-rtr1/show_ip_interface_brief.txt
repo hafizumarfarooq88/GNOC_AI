@@ -1,0 +1,9 @@
+Interface                  IP-Address      OK? Method Status                Protocol
+Ethernet0/0                10.164.0.100      YES NVRAM  up                    up      
+Ethernet0/1                172.30.44.5    YES NVRAM  up                    up      
+Ethernet0/2                172.30.44.1    YES NVRAM  up                    up      
+Ethernet0/3                unassigned      YES NVRAM  up                    up      
+Ethernet0/3.110            10.120.110.1    YES manual up                    up      
+Ethernet0/3.120            10.120.120.1    YES manual up                    up      
+Loopback110                10.141.110.1    YES manual up                    up      
+NVI0                       10.164.0.100      YES unset  up                    up      

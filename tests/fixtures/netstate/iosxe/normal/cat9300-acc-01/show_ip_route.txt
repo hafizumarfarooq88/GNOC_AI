@@ -1,0 +1,6 @@
+Gateway of last resort is 10.253.10.1 to network 0.0.0.0
+
+S*    0.0.0.0/0 [1/0] via 10.253.10.1
+      10.101.0.0/8 is variably subnetted, 2 subnets, 2 masks
+C        10.253.10.0/24 is directly connected, Vlan10
+L        10.253.10.2/32 is directly connected, Vlan10

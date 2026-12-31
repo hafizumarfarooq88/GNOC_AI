@@ -1,0 +1,11 @@
+VLAN0110
+  Spanning tree enabled protocol rstp
+  Root ID    Priority    4206
+             Address     0023.04ee.be64
+             This bridge is the root
+
+Interface           Role Sts Cost      Prio.Nbr Type
+------------------- ---- --- --------- -------- --------------------------------
+Eth1/1              Desg FWD 4         128.1    P2p Edge
+Po10                Desg FWD 1         128.4105 (vPC peer-link) P2p Network
+Po101               Desg FWD 2         128.4196 (vPC) P2p

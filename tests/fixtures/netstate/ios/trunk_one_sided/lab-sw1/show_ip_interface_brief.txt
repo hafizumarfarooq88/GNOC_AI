@@ -1,0 +1,13 @@
+Interface              IP-Address      OK? Method Status                Protocol
+Ethernet0/0            unassigned      YES unset  up                    up      
+Ethernet0/1            unassigned      YES unset  up                    up      
+Ethernet0/2            unassigned      YES unset  up                    up      
+Ethernet0/3            unassigned      YES unset  up                    up      
+Ethernet1/0            unassigned      YES unset  up                    up      
+Ethernet1/1            unassigned      YES unset  up                    up      
+Ethernet1/2            unassigned      YES unset  down                  down    
+Ethernet1/3            unassigned      YES unset  down                  down    
+Port-channel1          unassigned      YES unset  up                    up      
+Port-channel1          unassigned      YES unset  down                  down    
+Vlan1                  10.194.0.111      YES manual up                    up      
+Vlan110                10.18.110.2    YES manual up                    up      

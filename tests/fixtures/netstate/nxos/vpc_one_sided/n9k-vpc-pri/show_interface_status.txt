@@ -1,0 +1,6 @@
+--------------------------------------------------------------------------------
+Port          Name               Status    Vlan      Duplex  Speed   Type
+--------------------------------------------------------------------------------
+Eth1/1        app-srv-01         connected 110       full    10G     10Gbase-SR
+Po10          vpc-peer-link      connected trunk     full    10G     --
+Po101         downlink-acc       connected trunk     full    10G     --

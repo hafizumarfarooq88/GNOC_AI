@@ -1,0 +1,58 @@
+!Command: show running-config
+version 10.2(6)
+hostname n9k-vpc-pri.example.com
+
+feature interface-vlan
+feature hsrp
+feature lacp
+feature vpc
+
+vlan 1,10,20,99,110,120
+vlan 110
+  name APP_110
+vlan 120
+  name MGMT_120
+
+vrf context VRF_APP
+  ip route 198.51.100.0/24 10.94.110.254
+
+vpc domain 10
+  peer-switch
+  role priority 10
+  peer-keepalive destination 192.0.2.21 source 192.0.2.21 vrf management
+
+interface port-channel10
+  switchport mode trunk
+  switchport trunk native vlan 99
+  switchport trunk allowed vlan 10,20,99,110
+  spanning-tree port type network
+  vpc peer-link
+
+interface port-channel101
+  switchport mode trunk
+  switchport trunk native vlan 99
+  switchport trunk allowed vlan 10,20,99,110
+  vpc 101
+
+interface Ethernet1/1
+  switchport mode access
+  switchport access vlan 110
+  spanning-tree port type edge
+  no shutdown
+
+interface Ethernet1/49
+  switchport mode trunk
+  switchport trunk native vlan 99
+  switchport trunk allowed vlan 10,20,99,110
+  channel-group 101 mode active
+
+interface Vlan110
+  no shutdown
+  vrf member VRF_APP
+  ip address 10.94.110.2/24
+  hsrp 110
+    ip 10.94.110.1
+
+interface mgmt0
+  vrf member management
+  ip address 192.0.2.21/24

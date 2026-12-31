@@ -1,0 +1,26 @@
+Building configuration...
+!
+version 17.9
+hostname isr4431-gw-01.example.com
+!
+vrf definition VRF_APP
+ rd 65000:110
+ !
+ address-family ipv4
+ exit-address-family
+!
+interface GigabitEthernet0/0/1
+ no ip address
+ negotiation auto
+!
+interface GigabitEthernet0/0/1.110
+ encapsulation dot1Q 110
+ vrf forwarding VRF_APP
+ ip address 10.213.110.2 255.255.255.0
+ standby 110 ip 10.213.110.1
+ standby 110 priority 110
+ standby 110 preempt
+!
+ip route vrf VRF_APP 198.51.100.0 255.255.255.0 10.213.110.254
+!
+end

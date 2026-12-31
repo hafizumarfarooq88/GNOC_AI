@@ -1,0 +1,6 @@
+Routing Table: VRF_APP
+Gateway of last resort is not set
+
+      10.101.0.0/8 is variably subnetted, 2 subnets, 2 masks
+C        10.253.110.0/24 is directly connected, GigabitEthernet0/0/1.110
+L        10.253.110.1/32 is directly connected, GigabitEthernet0/0/1.110

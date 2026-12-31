@@ -1,0 +1,11 @@
+
+Port      Name               Status       Vlan       Duplex  Speed Type
+Et0/0                        connected    1            auto   auto unknown
+Et0/1                        connected    1            auto   auto unknown
+Et0/2                        connected    1            auto   auto unknown
+Et0/3                        connected    trunk        auto   auto unknown
+Et1/0                        connected    1            auto   auto unknown
+Et1/1                        connected    1            auto   auto unknown
+Et1/2                        notconnect   trunk        auto   auto unknown
+Et1/3                        notconnect   trunk        auto   auto unknown
+Po1                          connected    unassigned   auto   auto 

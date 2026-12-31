@@ -1,0 +1,65 @@
+{
+  "platform": "asa",
+  "synthetic": false,
+  "source": "PNETLab live capture (sanitized via gai.sanitize.Sanitizer)",
+  "states": {
+    "normal": {
+      "devices": {
+        "lab-asa2": {
+          "files": {
+            "normal/lab-asa2/show_running-config.txt": {
+              "sha256": "69ceaf1840a99ad279f4f3d8d569d2ed6e03780a6de44dfe997bfee87272db26"
+            },
+            "normal/lab-asa2/show_arp.txt": {
+              "sha256": "86a34994bcf447c53eeaeedf5cdb28e87306b816ccb2534133ed7bc508e2e9ea"
+            },
+            "normal/lab-asa2/show_failover.txt": {
+              "sha256": "fde6061f499e306dc6289e7e076ef500125af0fd228de30e2d274139b0c84441"
+            },
+            "normal/lab-asa2/show_interface_ip_brief.txt": {
+              "sha256": "254b9550d1e586105eb8fcdc1e3c056b5f01ab96c511720ecdf1012a37dc21e7"
+            },
+            "normal/lab-asa2/show_nameif.txt": {
+              "sha256": "d4275183208a75cf190eefb3afb25badcd26d6241f4ca0835696a6f26956a650"
+            },
+            "normal/lab-asa2/show_route.txt": {
+              "sha256": "3a6d18c464ef78d7bddb259f09ef5a5ce5684171ffd3fe3884ef8f9a303a299a"
+            },
+            "normal/lab-asa2/show_version.txt": {
+              "sha256": "8916ec1f98387fe3f16da8c11c3271698bc96f58c4a37808ef87186013b5cda8"
+            }
+          }
+        }
+      }
+    },
+    "static_route_missing": {
+      "devices": {
+        "lab-asa2": {
+          "files": {
+            "static_route_missing/lab-asa2/show_running-config.txt": {
+              "sha256": "b5a1f0519adbdf823b4cf10842b871ab413fe143c11bb2da2018f4c2d85691a2"
+            },
+            "static_route_missing/lab-asa2/show_arp.txt": {
+              "sha256": "2cd6c268f10d2a0e254fe4eb9fcd0f04b5c919321de21545dc87f52bafa96590"
+            },
+            "static_route_missing/lab-asa2/show_failover.txt": {
+              "sha256": "fde6061f499e306dc6289e7e076ef500125af0fd228de30e2d274139b0c84441"
+            },
+            "static_route_missing/lab-asa2/show_interface_ip_brief.txt": {
+              "sha256": "d13738b4a4007ef9811e87a6903871200ba6fb7d0e102b49e37b41385036ea67"
+            },
+            "static_route_missing/lab-asa2/show_nameif.txt": {
+              "sha256": "d31eef07f24b903f5db564828295610eb1665c8dfdcf0ab5c985beefd26fda9f"
+            },
+            "static_route_missing/lab-asa2/show_route.txt": {
+              "sha256": "e242f071a650e76c312b5d429ae4f0bba2ab6d5edaf308c222aae0689d05db38"
+            },
+            "static_route_missing/lab-asa2/show_version.txt": {
+              "sha256": "f91e676d8a4a6b3331e204e38142cf4ba6124c3da9b836fc61094b38d6bd8009"
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,5 @@
+IP Route Table for VRF "VRF_APP"
+10.94.110.0/24, ubest/mbest: 1/0, attached
+    *via 10.94.110.2, Vlan110, [0/0], 5d12h, direct
+198.51.100.0/24, ubest/mbest: 1/0
+    *via 10.94.110.254, [1/0], 5d12h, static

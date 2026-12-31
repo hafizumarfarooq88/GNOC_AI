@@ -1,0 +1,295 @@
+{
+  "platform": "nxos",
+  "synthetic": true,
+  "source": "Synthetic NX-OS 10.2(6) vPC pair fallback based on WP-20 tests/fixtures/nxos and Cisco NX-OS command references (no NX-OS device in PNETLab)",
+  "states": {
+    "normal": {
+      "devices": {
+        "n9k-vpc-pri": {
+          "files": {
+            "normal/n9k-vpc-pri/show_running-config.txt": {
+              "sha256": "9ae433dce9b8382becc1226b1cab01b6ee5eeddbaa2306ac676a1e1f17469cb6"
+            },
+            "normal/n9k-vpc-pri/show_version.txt": {
+              "sha256": "640ab0eb9eba070134fb50b85b2a3b92dd39928a1298c76434d5d6d4d692ed66"
+            },
+            "normal/n9k-vpc-pri/show_vlan_brief.txt": {
+              "sha256": "7ce2bfa9f0931e9ec283cb991aa2e0220d424f6095c70a92d2d3eb94795bb362"
+            },
+            "normal/n9k-vpc-pri/show_vtp_status.txt": {
+              "sha256": "7375dca856e644fd7e4c9e2cb12b1a23eee276da2edf1d3da417b763fb7b9f39"
+            },
+            "normal/n9k-vpc-pri/show_interface_trunk.txt": {
+              "sha256": "7414289cc1bae92fea241075674eb067f317d96f1edaec762714efa21c0a8e10"
+            },
+            "normal/n9k-vpc-pri/show_interface_switchport.txt": {
+              "sha256": "cb0e38108361d30ceb72cddcafa68c53f08056190a30228385dcb5b8ec12a95c"
+            },
+            "normal/n9k-vpc-pri/show_port-channel_summary.txt": {
+              "sha256": "511b016217fdc0e3e61af674219de68bbe968a5ba5d96bf52e636651ff399271"
+            },
+            "normal/n9k-vpc-pri/show_vpc.txt": {
+              "sha256": "75d242ad153fdd8ae5c87a33f747c4e1a2eeb76fa92a2e551cbd57b90d99a1f4"
+            },
+            "normal/n9k-vpc-pri/show_vpc_brief.txt": {
+              "sha256": "d240ad24dffda3bec1137abe517e6058207d31da703fef45a714756e9de56eb7"
+            },
+            "normal/n9k-vpc-pri/show_vpc_consistency-parameters_global.txt": {
+              "sha256": "ce85aaab621310973850b16cf10a866988d21aaeef35fe7208b6b23c4585b22b"
+            },
+            "normal/n9k-vpc-pri/show_vpc_consistency-parameters_vlans.txt": {
+              "sha256": "53e41ef5cffcefb9b586e5a9187f01ec6f6fd3852e0da7be16ff7efdabe9a237"
+            },
+            "normal/n9k-vpc-pri/show_spanning-tree.txt": {
+              "sha256": "698c0316db283dda1a362c645fdbc294a443efc440c80df7a2df517fbdb9bb3c"
+            },
+            "normal/n9k-vpc-pri/show_spanning-tree_summary.txt": {
+              "sha256": "1d8f05177fb9d6e8137457fa805b79329356e77a94fcdf88809e41bce2587b6e"
+            },
+            "normal/n9k-vpc-pri/show_cdp_neighbors_detail.txt": {
+              "sha256": "751c6ec7936b5720dc30dfe2415292e075cd9d96356cf764c4038642b4c67333"
+            },
+            "normal/n9k-vpc-pri/show_lldp_neighbors_detail.txt": {
+              "sha256": "4782da80c89506f2c78366acc6069b7ca9d1e6d47dd8f0c8ff46700245645207"
+            },
+            "normal/n9k-vpc-pri/show_mac_address-table.txt": {
+              "sha256": "19b979dd943344451a5910cbec80814e7cbbef6d58a1fee3232091093a8cb746"
+            },
+            "normal/n9k-vpc-pri/show_ip_arp_detail_vrf_all.txt": {
+              "sha256": "b25d9aefc8e8227ffc17e72ce17e8077fef7bf3aa647cb03d35f703393653fd5"
+            },
+            "normal/n9k-vpc-pri/show_ip_interface_brief_vrf_all.txt": {
+              "sha256": "85492ff6efb58ecf5b3c5cb0369b75a7376a2fd25556e9bf35937ecf7aa037f3"
+            },
+            "normal/n9k-vpc-pri/show_interface_status.txt": {
+              "sha256": "bc277268fd02b01beea0f351cfe4cc017b6912b53619e1eab7608d41b480c51f"
+            },
+            "normal/n9k-vpc-pri/show_ip_route_vrf_all.txt": {
+              "sha256": "27b6926b9fe11eec0b7d63c6a92c10624a28474f6f0e4b36f969ef7a266f35de"
+            },
+            "normal/n9k-vpc-pri/show_hsrp_all.txt": {
+              "sha256": "0b06259e673bed0cc10a7ca4a8e49a7fa4a99b6b91ee27fe77088f4d0f024c59"
+            },
+            "normal/n9k-vpc-pri/show_vrrp.txt": {
+              "sha256": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b"
+            }
+          }
+        },
+        "n9k-vpc-sec": {
+          "files": {
+            "normal/n9k-vpc-sec/show_running-config.txt": {
+              "sha256": "9879090a493ba3b8c345ab28240b0f3da89c6a2e3bab39bc01746ed9795e0263"
+            },
+            "normal/n9k-vpc-sec/show_version.txt": {
+              "sha256": "f36ebe1d484b4376fadb4601915ef9850a3821e120d810ae302058fe04540f9f"
+            },
+            "normal/n9k-vpc-sec/show_vlan_brief.txt": {
+              "sha256": "7ce2bfa9f0931e9ec283cb991aa2e0220d424f6095c70a92d2d3eb94795bb362"
+            },
+            "normal/n9k-vpc-sec/show_vtp_status.txt": {
+              "sha256": "7375dca856e644fd7e4c9e2cb12b1a23eee276da2edf1d3da417b763fb7b9f39"
+            },
+            "normal/n9k-vpc-sec/show_interface_trunk.txt": {
+              "sha256": "7414289cc1bae92fea241075674eb067f317d96f1edaec762714efa21c0a8e10"
+            },
+            "normal/n9k-vpc-sec/show_interface_switchport.txt": {
+              "sha256": "cb0e38108361d30ceb72cddcafa68c53f08056190a30228385dcb5b8ec12a95c"
+            },
+            "normal/n9k-vpc-sec/show_port-channel_summary.txt": {
+              "sha256": "511b016217fdc0e3e61af674219de68bbe968a5ba5d96bf52e636651ff399271"
+            },
+            "normal/n9k-vpc-sec/show_vpc.txt": {
+              "sha256": "111e7c3b9124b6e537e95aeca8be5e744eb884baddc9ec9c88fbd4ae7fdbc6d5"
+            },
+            "normal/n9k-vpc-sec/show_vpc_brief.txt": {
+              "sha256": "30db1f750953ccd5f359193968d93ce78f4c111c3a9d687316b346ada1bd1b8b"
+            },
+            "normal/n9k-vpc-sec/show_vpc_consistency-parameters_global.txt": {
+              "sha256": "ce85aaab621310973850b16cf10a866988d21aaeef35fe7208b6b23c4585b22b"
+            },
+            "normal/n9k-vpc-sec/show_vpc_consistency-parameters_vlans.txt": {
+              "sha256": "53e41ef5cffcefb9b586e5a9187f01ec6f6fd3852e0da7be16ff7efdabe9a237"
+            },
+            "normal/n9k-vpc-sec/show_spanning-tree.txt": {
+              "sha256": "698c0316db283dda1a362c645fdbc294a443efc440c80df7a2df517fbdb9bb3c"
+            },
+            "normal/n9k-vpc-sec/show_spanning-tree_summary.txt": {
+              "sha256": "1d8f05177fb9d6e8137457fa805b79329356e77a94fcdf88809e41bce2587b6e"
+            },
+            "normal/n9k-vpc-sec/show_cdp_neighbors_detail.txt": {
+              "sha256": "751c6ec7936b5720dc30dfe2415292e075cd9d96356cf764c4038642b4c67333"
+            },
+            "normal/n9k-vpc-sec/show_lldp_neighbors_detail.txt": {
+              "sha256": "4782da80c89506f2c78366acc6069b7ca9d1e6d47dd8f0c8ff46700245645207"
+            },
+            "normal/n9k-vpc-sec/show_mac_address-table.txt": {
+              "sha256": "19b979dd943344451a5910cbec80814e7cbbef6d58a1fee3232091093a8cb746"
+            },
+            "normal/n9k-vpc-sec/show_ip_arp_detail_vrf_all.txt": {
+              "sha256": "b25d9aefc8e8227ffc17e72ce17e8077fef7bf3aa647cb03d35f703393653fd5"
+            },
+            "normal/n9k-vpc-sec/show_ip_interface_brief_vrf_all.txt": {
+              "sha256": "b7ab263873eed263a590a329d34bfd1a18a1bab31620fe704f3e72e40abd2547"
+            },
+            "normal/n9k-vpc-sec/show_interface_status.txt": {
+              "sha256": "bc277268fd02b01beea0f351cfe4cc017b6912b53619e1eab7608d41b480c51f"
+            },
+            "normal/n9k-vpc-sec/show_ip_route_vrf_all.txt": {
+              "sha256": "27b6926b9fe11eec0b7d63c6a92c10624a28474f6f0e4b36f969ef7a266f35de"
+            },
+            "normal/n9k-vpc-sec/show_hsrp_all.txt": {
+              "sha256": "0b06259e673bed0cc10a7ca4a8e49a7fa4a99b6b91ee27fe77088f4d0f024c59"
+            },
+            "normal/n9k-vpc-sec/show_vrrp.txt": {
+              "sha256": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b"
+            }
+          }
+        }
+      }
+    },
+    "vpc_one_sided": {
+      "devices": {
+        "n9k-vpc-pri": {
+          "files": {
+            "vpc_one_sided/n9k-vpc-pri/show_running-config.txt": {
+              "sha256": "feff10f658bf7693684468e02651422f5643191c565588c569fcfb4e01d8abe7"
+            },
+            "vpc_one_sided/n9k-vpc-pri/show_version.txt": {
+              "sha256": "640ab0eb9eba070134fb50b85b2a3b92dd39928a1298c76434d5d6d4d692ed66"
+            },
+            "vpc_one_sided/n9k-vpc-pri/show_vlan_brief.txt": {
+              "sha256": "7ce2bfa9f0931e9ec283cb991aa2e0220d424f6095c70a92d2d3eb94795bb362"
+            },
+            "vpc_one_sided/n9k-vpc-pri/show_vtp_status.txt": {
+              "sha256": "7375dca856e644fd7e4c9e2cb12b1a23eee276da2edf1d3da417b763fb7b9f39"
+            },
+            "vpc_one_sided/n9k-vpc-pri/show_interface_trunk.txt": {
+              "sha256": "bad2a50909d6a3de01c3464657c7f7a433c8bd2163ff0d1a93ea2dc74b1e8128"
+            },
+            "vpc_one_sided/n9k-vpc-pri/show_interface_switchport.txt": {
+              "sha256": "f6e39f5e76fad874179a33f916ddc31551fd76d34dca86ab4cface26ec5f53e2"
+            },
+            "vpc_one_sided/n9k-vpc-pri/show_port-channel_summary.txt": {
+              "sha256": "511b016217fdc0e3e61af674219de68bbe968a5ba5d96bf52e636651ff399271"
+            },
+            "vpc_one_sided/n9k-vpc-pri/show_vpc.txt": {
+              "sha256": "73941a586a922243ce1c114c41a0f9f2d4020d121e73a1b9d1aedc09d41a52de"
+            },
+            "vpc_one_sided/n9k-vpc-pri/show_vpc_brief.txt": {
+              "sha256": "1f27a8a619b8dd9647ec7c9c3b3144cdbf988a9d3bff1fae2282b522e3997ba7"
+            },
+            "vpc_one_sided/n9k-vpc-pri/show_vpc_consistency-parameters_global.txt": {
+              "sha256": "ce85aaab621310973850b16cf10a866988d21aaeef35fe7208b6b23c4585b22b"
+            },
+            "vpc_one_sided/n9k-vpc-pri/show_vpc_consistency-parameters_vlans.txt": {
+              "sha256": "fa27f6fa2f7f04bb43cd4bd1f47da4f0f7f7a7fd9b85fabe0033828acecae68c"
+            },
+            "vpc_one_sided/n9k-vpc-pri/show_spanning-tree.txt": {
+              "sha256": "698c0316db283dda1a362c645fdbc294a443efc440c80df7a2df517fbdb9bb3c"
+            },
+            "vpc_one_sided/n9k-vpc-pri/show_spanning-tree_summary.txt": {
+              "sha256": "1d8f05177fb9d6e8137457fa805b79329356e77a94fcdf88809e41bce2587b6e"
+            },
+            "vpc_one_sided/n9k-vpc-pri/show_cdp_neighbors_detail.txt": {
+              "sha256": "751c6ec7936b5720dc30dfe2415292e075cd9d96356cf764c4038642b4c67333"
+            },
+            "vpc_one_sided/n9k-vpc-pri/show_lldp_neighbors_detail.txt": {
+              "sha256": "4782da80c89506f2c78366acc6069b7ca9d1e6d47dd8f0c8ff46700245645207"
+            },
+            "vpc_one_sided/n9k-vpc-pri/show_mac_address-table.txt": {
+              "sha256": "19b979dd943344451a5910cbec80814e7cbbef6d58a1fee3232091093a8cb746"
+            },
+            "vpc_one_sided/n9k-vpc-pri/show_ip_arp_detail_vrf_all.txt": {
+              "sha256": "b8996832ba0bcb642e089942c11ea160a06d268f81104e95ed225244810c9876"
+            },
+            "vpc_one_sided/n9k-vpc-pri/show_ip_interface_brief_vrf_all.txt": {
+              "sha256": "d597858be8a8b41d480ba155cc4f055977ed6a9698a4772b9f79d974eb18a7fa"
+            },
+            "vpc_one_sided/n9k-vpc-pri/show_interface_status.txt": {
+              "sha256": "bc277268fd02b01beea0f351cfe4cc017b6912b53619e1eab7608d41b480c51f"
+            },
+            "vpc_one_sided/n9k-vpc-pri/show_ip_route_vrf_all.txt": {
+              "sha256": "bdb3a71892b89c3765b83df7350884e692796ba47aa650b3342c48f3ccf0199d"
+            },
+            "vpc_one_sided/n9k-vpc-pri/show_hsrp_all.txt": {
+              "sha256": "c77d4fe9ab357ad1f80b943278c6ba978b4c803be47422a2abd7be2e046f5286"
+            },
+            "vpc_one_sided/n9k-vpc-pri/show_vrrp.txt": {
+              "sha256": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b"
+            }
+          }
+        },
+        "n9k-vpc-sec": {
+          "files": {
+            "vpc_one_sided/n9k-vpc-sec/show_running-config.txt": {
+              "sha256": "119ca496623fdff5018744717f98941b44d4e058d09e08ef63f00935f645dddd"
+            },
+            "vpc_one_sided/n9k-vpc-sec/show_version.txt": {
+              "sha256": "f36ebe1d484b4376fadb4601915ef9850a3821e120d810ae302058fe04540f9f"
+            },
+            "vpc_one_sided/n9k-vpc-sec/show_vlan_brief.txt": {
+              "sha256": "7ce2bfa9f0931e9ec283cb991aa2e0220d424f6095c70a92d2d3eb94795bb362"
+            },
+            "vpc_one_sided/n9k-vpc-sec/show_vtp_status.txt": {
+              "sha256": "7375dca856e644fd7e4c9e2cb12b1a23eee276da2edf1d3da417b763fb7b9f39"
+            },
+            "vpc_one_sided/n9k-vpc-sec/show_interface_trunk.txt": {
+              "sha256": "7414289cc1bae92fea241075674eb067f317d96f1edaec762714efa21c0a8e10"
+            },
+            "vpc_one_sided/n9k-vpc-sec/show_interface_switchport.txt": {
+              "sha256": "cb0e38108361d30ceb72cddcafa68c53f08056190a30228385dcb5b8ec12a95c"
+            },
+            "vpc_one_sided/n9k-vpc-sec/show_port-channel_summary.txt": {
+              "sha256": "511b016217fdc0e3e61af674219de68bbe968a5ba5d96bf52e636651ff399271"
+            },
+            "vpc_one_sided/n9k-vpc-sec/show_vpc.txt": {
+              "sha256": "af2b3daaa24d4279d964e02a32bddd39ca6677cce7e73be1cef0decbea68ad88"
+            },
+            "vpc_one_sided/n9k-vpc-sec/show_vpc_brief.txt": {
+              "sha256": "21c4e1547948400bfa74f37e89e3e52e62affd458c7f217ed47c846c4db728cf"
+            },
+            "vpc_one_sided/n9k-vpc-sec/show_vpc_consistency-parameters_global.txt": {
+              "sha256": "ce85aaab621310973850b16cf10a866988d21aaeef35fe7208b6b23c4585b22b"
+            },
+            "vpc_one_sided/n9k-vpc-sec/show_vpc_consistency-parameters_vlans.txt": {
+              "sha256": "fa27f6fa2f7f04bb43cd4bd1f47da4f0f7f7a7fd9b85fabe0033828acecae68c"
+            },
+            "vpc_one_sided/n9k-vpc-sec/show_spanning-tree.txt": {
+              "sha256": "698c0316db283dda1a362c645fdbc294a443efc440c80df7a2df517fbdb9bb3c"
+            },
+            "vpc_one_sided/n9k-vpc-sec/show_spanning-tree_summary.txt": {
+              "sha256": "1d8f05177fb9d6e8137457fa805b79329356e77a94fcdf88809e41bce2587b6e"
+            },
+            "vpc_one_sided/n9k-vpc-sec/show_cdp_neighbors_detail.txt": {
+              "sha256": "751c6ec7936b5720dc30dfe2415292e075cd9d96356cf764c4038642b4c67333"
+            },
+            "vpc_one_sided/n9k-vpc-sec/show_lldp_neighbors_detail.txt": {
+              "sha256": "4782da80c89506f2c78366acc6069b7ca9d1e6d47dd8f0c8ff46700245645207"
+            },
+            "vpc_one_sided/n9k-vpc-sec/show_mac_address-table.txt": {
+              "sha256": "19b979dd943344451a5910cbec80814e7cbbef6d58a1fee3232091093a8cb746"
+            },
+            "vpc_one_sided/n9k-vpc-sec/show_ip_arp_detail_vrf_all.txt": {
+              "sha256": "b8996832ba0bcb642e089942c11ea160a06d268f81104e95ed225244810c9876"
+            },
+            "vpc_one_sided/n9k-vpc-sec/show_ip_interface_brief_vrf_all.txt": {
+              "sha256": "110d13f9286787e4578268a765cbe4aad109d1aa027481360ccb31d0286e81de"
+            },
+            "vpc_one_sided/n9k-vpc-sec/show_interface_status.txt": {
+              "sha256": "bc277268fd02b01beea0f351cfe4cc017b6912b53619e1eab7608d41b480c51f"
+            },
+            "vpc_one_sided/n9k-vpc-sec/show_ip_route_vrf_all.txt": {
+              "sha256": "bdb3a71892b89c3765b83df7350884e692796ba47aa650b3342c48f3ccf0199d"
+            },
+            "vpc_one_sided/n9k-vpc-sec/show_hsrp_all.txt": {
+              "sha256": "c77d4fe9ab357ad1f80b943278c6ba978b4c803be47422a2abd7be2e046f5286"
+            },
+            "vpc_one_sided/n9k-vpc-sec/show_vrrp.txt": {
+              "sha256": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b"
+            }
+          }
+        }
+      }
+    }
+  }
+}

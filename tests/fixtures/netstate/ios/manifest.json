@@ -1,0 +1,635 @@
+{
+  "platform": "ios",
+  "synthetic": false,
+  "source": "PNETLab live capture (sanitized via gai.sanitize.Sanitizer)",
+  "states": {
+    "normal": {
+      "devices": {
+        "lab-rtr1": {
+          "files": {
+            "normal/lab-rtr1/show_running-config.txt": {
+              "sha256": "f6ffbd56700a4fe918024c19f6ba1c9e7c8270f83e47c2e1a388aa81c558085a"
+            },
+            "normal/lab-rtr1/show_cdp_neighbors_detail.txt": {
+              "sha256": "4e5e9a54137a63ec951d583d29e6040339c326cbf7d810722de4ee44a558dd24"
+            },
+            "normal/lab-rtr1/show_etherchannel_summary.txt": {
+              "sha256": "de84e23fa01cfec52c0fb6b050672055570fbd6507034d704c2c1c7ea1bed07f"
+            },
+            "normal/lab-rtr1/show_interfaces_status.txt": {
+              "sha256": "c222d1b4a670df7ed2727bb94e82c11f514f6894e2dec0715498959db8753824"
+            },
+            "normal/lab-rtr1/show_interfaces_switchport.txt": {
+              "sha256": "63aa525b48a89f7006fb249d8ab0425e5fa26e1e396b0d97e9b420ae9fdc601e"
+            },
+            "normal/lab-rtr1/show_interfaces_trunk.txt": {
+              "sha256": "c01c57c10f44fefa7be05f4a65942e1e19ac357a470984200de2c0ac6351dfb1"
+            },
+            "normal/lab-rtr1/show_ip_arp.txt": {
+              "sha256": "509fe8e7c27b5def2fa69f74b40c92a513273a70f81d400a8205741f75154b77"
+            },
+            "normal/lab-rtr1/show_ip_arp_vrf_VRF_APP.txt": {
+              "sha256": "88e57ccb3de91aef0f3280957f5e50f0f0d1e8203ed65df3f479f44ae3f90a4e"
+            },
+            "normal/lab-rtr1/show_ip_arp_vrf_VRF_MGMT.txt": {
+              "sha256": "b872f9eb505c33ed045f9df833a28bc8cba52f709461748f2470c5e2f15bda46"
+            },
+            "normal/lab-rtr1/show_ip_interface_brief.txt": {
+              "sha256": "3b0a237250fe97c49a19db82beda50f0a899860d2889c7cab6aa2bfed2e26654"
+            },
+            "normal/lab-rtr1/show_ip_route.txt": {
+              "sha256": "789ce057ee99159fb93f1270628682f2dafd4bc22d2a77b4e546f108bf66502e"
+            },
+            "normal/lab-rtr1/show_ip_route_vrf_star.txt": {
+              "sha256": "7b64a9d8e6bfc86533943f2fd0607645533f7900ee13f6c2cb14cf54d767dc74"
+            },
+            "normal/lab-rtr1/show_lldp_neighbors_detail.txt": {
+              "sha256": "4c07d3bea5c60d93c0d08583adc08463be18b3b1bcfd91e735fef694d6ecdc4a"
+            },
+            "normal/lab-rtr1/show_mac_address-table.txt": {
+              "sha256": "fa67dea5365ce634b377d189c5c1b364ec018787438d9ea43c0f3c4cfd4672d6"
+            },
+            "normal/lab-rtr1/show_spanning-tree.txt": {
+              "sha256": "a63aafd1146f0b5139316cb9e619e6626733837811a1a50d24401a8ffec7f21d"
+            },
+            "normal/lab-rtr1/show_spanning-tree_summary.txt": {
+              "sha256": "3367e5da24bf62a4990a993e9f47c2947de7e083b82c1d7bbc664187ab9294f3"
+            },
+            "normal/lab-rtr1/show_standby_brief.txt": {
+              "sha256": "3cbeae3273935fc0dbc2a9e13a08e688252efbf8c155cb70e863a876733aa1c3"
+            },
+            "normal/lab-rtr1/show_startup-config.txt": {
+              "sha256": "2f4a8fbda650b425d4fa1e1a064f4be0388d3d7e92ec7bd1ff6ec9697a0dfeed"
+            },
+            "normal/lab-rtr1/show_version.txt": {
+              "sha256": "9835ab4be9279f632c83b471952a66f098606d9a6f223f350e911adaaa475f0a"
+            },
+            "normal/lab-rtr1/show_vlan_brief.txt": {
+              "sha256": "de84e23fa01cfec52c0fb6b050672055570fbd6507034d704c2c1c7ea1bed07f"
+            },
+            "normal/lab-rtr1/show_vrrp_brief.txt": {
+              "sha256": "9d0145d49829b946542f3277c17f652358f3c4ae120372974a869c3385e14689"
+            },
+            "normal/lab-rtr1/show_vtp_status.txt": {
+              "sha256": "c20109717e2ad41d4cd87562957786774c999b27c11a293303d3a0d223edfbc6"
+            }
+          }
+        },
+        "lab-sw1": {
+          "files": {
+            "normal/lab-sw1/show_running-config.txt": {
+              "sha256": "52920ecc93a1f022ad9ff1e96f4a6d5d639389e985dc050d2c2d0b58477d6fda"
+            },
+            "normal/lab-sw1/show_cdp_neighbors_detail.txt": {
+              "sha256": "51e60b688455af708fac4da938e726972eb2bc7f66b4aa105e1a5308548c0b9c"
+            },
+            "normal/lab-sw1/show_etherchannel_summary.txt": {
+              "sha256": "490aa027daa0d013a7badaef31466734da523381741903d565d82ccc29a59f2d"
+            },
+            "normal/lab-sw1/show_interfaces_status.txt": {
+              "sha256": "02bf30fe85e97a54d6fc7813e818bdc8677fd1cfae3ccb07a75dbf006fa9dc4d"
+            },
+            "normal/lab-sw1/show_interfaces_switchport.txt": {
+              "sha256": "285abf9dc1451518661c2c6fd3f0ff8f9b2cba948a9b3dc0aeaee123fc09a7c4"
+            },
+            "normal/lab-sw1/show_interfaces_trunk.txt": {
+              "sha256": "3999c8aa04a81c3aa56f9536df43c4d71b3b4d89235dd5831b438c4e896109a9"
+            },
+            "normal/lab-sw1/show_ip_arp.txt": {
+              "sha256": "c5019829ecf6050a56314551d672199c9c8be1c4548cf28dd6d68076fd75b067"
+            },
+            "normal/lab-sw1/show_ip_interface_brief.txt": {
+              "sha256": "8751b16378af944a9d5c7425e86d14cfec5b23319c180e0d7a0bbaac066988dd"
+            },
+            "normal/lab-sw1/show_ip_route.txt": {
+              "sha256": "992fea4f562fa96dbcb910471d901c5524de6bdff745e52a5964939555094ff1"
+            },
+            "normal/lab-sw1/show_ip_route_vrf_star.txt": {
+              "sha256": "992fea4f562fa96dbcb910471d901c5524de6bdff745e52a5964939555094ff1"
+            },
+            "normal/lab-sw1/show_lldp_neighbors_detail.txt": {
+              "sha256": "4c07d3bea5c60d93c0d08583adc08463be18b3b1bcfd91e735fef694d6ecdc4a"
+            },
+            "normal/lab-sw1/show_mac_address-table.txt": {
+              "sha256": "d123b233bf96f190947ea8af84b2aa694332c210b4c04929c4612dcf07f7a2e1"
+            },
+            "normal/lab-sw1/show_spanning-tree.txt": {
+              "sha256": "e66c3339f705d2f48bd4e63fff26a1e56007118d67d769b71a659b36c74f3017"
+            },
+            "normal/lab-sw1/show_spanning-tree_summary.txt": {
+              "sha256": "a99255edf49ec41bb006bd0ea5b9d7be6e2bc4d0d0d2b19a77b440c7a96248f7"
+            },
+            "normal/lab-sw1/show_standby_brief.txt": {
+              "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+            },
+            "normal/lab-sw1/show_startup-config.txt": {
+              "sha256": "2e286103d67429fc01ea1b3c1277140e5f8202abd2cdc927cac363b023d6de93"
+            },
+            "normal/lab-sw1/show_version.txt": {
+              "sha256": "cbd2fb9e39afcc525ea076bfc77ea55a685496c163f02316623d871fa4601f08"
+            },
+            "normal/lab-sw1/show_vlan_brief.txt": {
+              "sha256": "fbbdb3bcad51baebe9bd4381c685bcb8742911c85e0024c4f60bdd60ac1859af"
+            },
+            "normal/lab-sw1/show_vrrp_brief.txt": {
+              "sha256": "9d0145d49829b946542f3277c17f652358f3c4ae120372974a869c3385e14689"
+            },
+            "normal/lab-sw1/show_vtp_status.txt": {
+              "sha256": "2d25a214487ac9ef80b3d0513625a6d8f6c0b50f391a90c612b348ae79008015"
+            }
+          }
+        }
+      }
+    },
+    "port_channel": {
+      "devices": {
+        "lab-rtr1": {
+          "files": {
+            "port_channel/lab-rtr1/show_running-config.txt": {
+              "sha256": "96fa096c197cb177cbd1eb9a8638fc4dc76fc81eb11b81123c12f1c8bdcd6f75"
+            },
+            "port_channel/lab-rtr1/show_cdp_neighbors_detail.txt": {
+              "sha256": "47e86cd4de4a4d0b1d667e4e88c8efba2e7a49acfc5b9b5c665101579e0119e1"
+            },
+            "port_channel/lab-rtr1/show_etherchannel_summary.txt": {
+              "sha256": "de84e23fa01cfec52c0fb6b050672055570fbd6507034d704c2c1c7ea1bed07f"
+            },
+            "port_channel/lab-rtr1/show_interfaces_status.txt": {
+              "sha256": "c222d1b4a670df7ed2727bb94e82c11f514f6894e2dec0715498959db8753824"
+            },
+            "port_channel/lab-rtr1/show_interfaces_switchport.txt": {
+              "sha256": "63aa525b48a89f7006fb249d8ab0425e5fa26e1e396b0d97e9b420ae9fdc601e"
+            },
+            "port_channel/lab-rtr1/show_interfaces_trunk.txt": {
+              "sha256": "c01c57c10f44fefa7be05f4a65942e1e19ac357a470984200de2c0ac6351dfb1"
+            },
+            "port_channel/lab-rtr1/show_ip_arp.txt": {
+              "sha256": "d9682f5d54b8e3e231986ebc0ee6955c4aaea6b82e0b41accca26421d9f41a36"
+            },
+            "port_channel/lab-rtr1/show_ip_arp_vrf_VRF_APP.txt": {
+              "sha256": "d6633bc3ffc0ee933e15096bf98bb23b9c7c9ddf115ace943401ddbe77167f99"
+            },
+            "port_channel/lab-rtr1/show_ip_arp_vrf_VRF_MGMT.txt": {
+              "sha256": "3313cef4f12337adc7b7638014156c305486593fe7f87246afddb0cc516fd4d5"
+            },
+            "port_channel/lab-rtr1/show_ip_interface_brief.txt": {
+              "sha256": "36438cc3badfbb4b84bad42f1bae7a658c57348a035335ef33a2894b7a5abbda"
+            },
+            "port_channel/lab-rtr1/show_ip_route.txt": {
+              "sha256": "01ce193cf5dfbfddcb4a6eedf4f97693176788647ac1df486c666a7475e5d8ad"
+            },
+            "port_channel/lab-rtr1/show_ip_route_vrf_star.txt": {
+              "sha256": "7b5e047e428b37705677b88595ef3d9acba6c8ce1e7759fe81cac6c76bad2cf2"
+            },
+            "port_channel/lab-rtr1/show_lldp_neighbors_detail.txt": {
+              "sha256": "4c07d3bea5c60d93c0d08583adc08463be18b3b1bcfd91e735fef694d6ecdc4a"
+            },
+            "port_channel/lab-rtr1/show_mac_address-table.txt": {
+              "sha256": "fa67dea5365ce634b377d189c5c1b364ec018787438d9ea43c0f3c4cfd4672d6"
+            },
+            "port_channel/lab-rtr1/show_spanning-tree.txt": {
+              "sha256": "a63aafd1146f0b5139316cb9e619e6626733837811a1a50d24401a8ffec7f21d"
+            },
+            "port_channel/lab-rtr1/show_spanning-tree_summary.txt": {
+              "sha256": "3367e5da24bf62a4990a993e9f47c2947de7e083b82c1d7bbc664187ab9294f3"
+            },
+            "port_channel/lab-rtr1/show_standby_brief.txt": {
+              "sha256": "be221041b6d962b889d2c1e08be1e573d0e98935aac238b1a8a697e8505f2e52"
+            },
+            "port_channel/lab-rtr1/show_startup-config.txt": {
+              "sha256": "ee2d4db625edccb65014ac7495e12d14673154114b3eb5855982611384191696"
+            },
+            "port_channel/lab-rtr1/show_version.txt": {
+              "sha256": "9709af3d0021b8045adf4c61b9eaeee0be2a0ba3cea0aee386a6b45aae3c468b"
+            },
+            "port_channel/lab-rtr1/show_vlan_brief.txt": {
+              "sha256": "de84e23fa01cfec52c0fb6b050672055570fbd6507034d704c2c1c7ea1bed07f"
+            },
+            "port_channel/lab-rtr1/show_vrrp_brief.txt": {
+              "sha256": "9d0145d49829b946542f3277c17f652358f3c4ae120372974a869c3385e14689"
+            },
+            "port_channel/lab-rtr1/show_vtp_status.txt": {
+              "sha256": "c20109717e2ad41d4cd87562957786774c999b27c11a293303d3a0d223edfbc6"
+            }
+          }
+        },
+        "lab-sw1": {
+          "files": {
+            "port_channel/lab-sw1/show_running-config.txt": {
+              "sha256": "c84485c9d7e786ac30bb0e4eac793a489378ad88e26fa9f64a8a3f8327a9f210"
+            },
+            "port_channel/lab-sw1/show_cdp_neighbors_detail.txt": {
+              "sha256": "61416f4a02b48239532fb315b00dcb7cbf20396804278218e9684b6ad669c712"
+            },
+            "port_channel/lab-sw1/show_etherchannel_summary.txt": {
+              "sha256": "490aa027daa0d013a7badaef31466734da523381741903d565d82ccc29a59f2d"
+            },
+            "port_channel/lab-sw1/show_interfaces_status.txt": {
+              "sha256": "02bf30fe85e97a54d6fc7813e818bdc8677fd1cfae3ccb07a75dbf006fa9dc4d"
+            },
+            "port_channel/lab-sw1/show_interfaces_switchport.txt": {
+              "sha256": "285abf9dc1451518661c2c6fd3f0ff8f9b2cba948a9b3dc0aeaee123fc09a7c4"
+            },
+            "port_channel/lab-sw1/show_interfaces_trunk.txt": {
+              "sha256": "3999c8aa04a81c3aa56f9536df43c4d71b3b4d89235dd5831b438c4e896109a9"
+            },
+            "port_channel/lab-sw1/show_ip_arp.txt": {
+              "sha256": "25499df756478f2151078973bd451c0a4bbb476424c095e30a4b7350a3520775"
+            },
+            "port_channel/lab-sw1/show_ip_interface_brief.txt": {
+              "sha256": "85a432080c0a289194fd4745201156caaa70d6f38978cc92bd1e448548388558"
+            },
+            "port_channel/lab-sw1/show_ip_route.txt": {
+              "sha256": "bda82fbff60ea1d3eeb7e12b26314985d9ffee17b7b420f1d4b77f41b1e4b056"
+            },
+            "port_channel/lab-sw1/show_ip_route_vrf_star.txt": {
+              "sha256": "bda82fbff60ea1d3eeb7e12b26314985d9ffee17b7b420f1d4b77f41b1e4b056"
+            },
+            "port_channel/lab-sw1/show_lldp_neighbors_detail.txt": {
+              "sha256": "4c07d3bea5c60d93c0d08583adc08463be18b3b1bcfd91e735fef694d6ecdc4a"
+            },
+            "port_channel/lab-sw1/show_mac_address-table.txt": {
+              "sha256": "d123b233bf96f190947ea8af84b2aa694332c210b4c04929c4612dcf07f7a2e1"
+            },
+            "port_channel/lab-sw1/show_spanning-tree.txt": {
+              "sha256": "37449dcc1562510020a63d55c7f3e48b012126bfb97dd376afb1a8d76b7269c4"
+            },
+            "port_channel/lab-sw1/show_spanning-tree_summary.txt": {
+              "sha256": "b7ba8fc9f86e8446aa7b09db8c944b937102a63e6dab67ebe8f82a716fd9bc8d"
+            },
+            "port_channel/lab-sw1/show_standby_brief.txt": {
+              "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+            },
+            "port_channel/lab-sw1/show_startup-config.txt": {
+              "sha256": "a28f6da320f8d7c53fc67f0c16ce9ad9f90aa1bee523a4f14eae309684747288"
+            },
+            "port_channel/lab-sw1/show_version.txt": {
+              "sha256": "c6cf9e0c54272a25bc356468e5b7b3d9ddbd53e0350a4f0834506345c43302a8"
+            },
+            "port_channel/lab-sw1/show_vlan_brief.txt": {
+              "sha256": "fbbdb3bcad51baebe9bd4381c685bcb8742911c85e0024c4f60bdd60ac1859af"
+            },
+            "port_channel/lab-sw1/show_vrrp_brief.txt": {
+              "sha256": "9d0145d49829b946542f3277c17f652358f3c4ae120372974a869c3385e14689"
+            },
+            "port_channel/lab-sw1/show_vtp_status.txt": {
+              "sha256": "55925e8b1689df1a040ba34d274e37b346875fcf1df63c25a5074a5afbce8e30"
+            }
+          }
+        }
+      }
+    },
+    "router_subif_gateway": {
+      "devices": {
+        "lab-rtr1": {
+          "files": {
+            "router_subif_gateway/lab-rtr1/show_running-config.txt": {
+              "sha256": "a1f3829175f3b19c598567ca7b81ccd2c948f0bafa13c5f3d34e48d49fda9a01"
+            },
+            "router_subif_gateway/lab-rtr1/show_cdp_neighbors_detail.txt": {
+              "sha256": "6caa051904efe162d1b10491de925c399664664600f237230051596790c7e6b5"
+            },
+            "router_subif_gateway/lab-rtr1/show_etherchannel_summary.txt": {
+              "sha256": "de84e23fa01cfec52c0fb6b050672055570fbd6507034d704c2c1c7ea1bed07f"
+            },
+            "router_subif_gateway/lab-rtr1/show_interfaces_status.txt": {
+              "sha256": "c222d1b4a670df7ed2727bb94e82c11f514f6894e2dec0715498959db8753824"
+            },
+            "router_subif_gateway/lab-rtr1/show_interfaces_switchport.txt": {
+              "sha256": "63aa525b48a89f7006fb249d8ab0425e5fa26e1e396b0d97e9b420ae9fdc601e"
+            },
+            "router_subif_gateway/lab-rtr1/show_interfaces_trunk.txt": {
+              "sha256": "c01c57c10f44fefa7be05f4a65942e1e19ac357a470984200de2c0ac6351dfb1"
+            },
+            "router_subif_gateway/lab-rtr1/show_ip_arp.txt": {
+              "sha256": "c14c8b591caada13032cef65a428f4052db0ccee270e28ae1f45b4b6bb268f6b"
+            },
+            "router_subif_gateway/lab-rtr1/show_ip_arp_vrf_VRF_APP.txt": {
+              "sha256": "5613b968bc75f549855a13e601f5a4162ed116eaf9122fa3704504bdb5e3f29d"
+            },
+            "router_subif_gateway/lab-rtr1/show_ip_arp_vrf_VRF_MGMT.txt": {
+              "sha256": "a2fb2c4c4c72700aeee632f273b46fea4158bd25a3f6610635847e35dc16f181"
+            },
+            "router_subif_gateway/lab-rtr1/show_ip_interface_brief.txt": {
+              "sha256": "28ac657bb00cf3398bb7f03ddff1549e3b324366e3f03815d12ff670cbc31f67"
+            },
+            "router_subif_gateway/lab-rtr1/show_ip_route.txt": {
+              "sha256": "ae75852f76ad43eee64d3c93149566554e4f03d7ec1f64032169348cca597909"
+            },
+            "router_subif_gateway/lab-rtr1/show_ip_route_vrf_star.txt": {
+              "sha256": "ed668b6c30f7e41756a987e35578dc02eca9bc19fd14a6fae04df2885fb6b43f"
+            },
+            "router_subif_gateway/lab-rtr1/show_lldp_neighbors_detail.txt": {
+              "sha256": "4c07d3bea5c60d93c0d08583adc08463be18b3b1bcfd91e735fef694d6ecdc4a"
+            },
+            "router_subif_gateway/lab-rtr1/show_mac_address-table.txt": {
+              "sha256": "fa67dea5365ce634b377d189c5c1b364ec018787438d9ea43c0f3c4cfd4672d6"
+            },
+            "router_subif_gateway/lab-rtr1/show_spanning-tree.txt": {
+              "sha256": "a63aafd1146f0b5139316cb9e619e6626733837811a1a50d24401a8ffec7f21d"
+            },
+            "router_subif_gateway/lab-rtr1/show_spanning-tree_summary.txt": {
+              "sha256": "3367e5da24bf62a4990a993e9f47c2947de7e083b82c1d7bbc664187ab9294f3"
+            },
+            "router_subif_gateway/lab-rtr1/show_standby_brief.txt": {
+              "sha256": "a12ac51b471450bc44e6b5df9393742cdcfe095779957aa0060168e3eb2be050"
+            },
+            "router_subif_gateway/lab-rtr1/show_startup-config.txt": {
+              "sha256": "3fb844eb9ca44f1dcf8df9d823327b264be55b2d58a3e8f5e50c0d8b12d0a2d8"
+            },
+            "router_subif_gateway/lab-rtr1/show_version.txt": {
+              "sha256": "448f78a27ce96082ed8b5696a6995d6c7904d114d3c30c2ebf54520866332be3"
+            },
+            "router_subif_gateway/lab-rtr1/show_vlan_brief.txt": {
+              "sha256": "de84e23fa01cfec52c0fb6b050672055570fbd6507034d704c2c1c7ea1bed07f"
+            },
+            "router_subif_gateway/lab-rtr1/show_vrrp_brief.txt": {
+              "sha256": "9d0145d49829b946542f3277c17f652358f3c4ae120372974a869c3385e14689"
+            },
+            "router_subif_gateway/lab-rtr1/show_vtp_status.txt": {
+              "sha256": "c20109717e2ad41d4cd87562957786774c999b27c11a293303d3a0d223edfbc6"
+            }
+          }
+        }
+      }
+    },
+    "static_route_missing": {
+      "devices": {
+        "lab-rtr1": {
+          "files": {
+            "static_route_missing/lab-rtr1/show_running-config.txt": {
+              "sha256": "0f77c4cf38ce6ac2e1bfb482baab35238906354d8887ea89500f01741c52c83b"
+            },
+            "static_route_missing/lab-rtr1/show_cdp_neighbors_detail.txt": {
+              "sha256": "f44289682fe16f0ec2ac875728ad45d0ae01609b64d03efb524bd4ba82f9e407"
+            },
+            "static_route_missing/lab-rtr1/show_etherchannel_summary.txt": {
+              "sha256": "de84e23fa01cfec52c0fb6b050672055570fbd6507034d704c2c1c7ea1bed07f"
+            },
+            "static_route_missing/lab-rtr1/show_interfaces_status.txt": {
+              "sha256": "c222d1b4a670df7ed2727bb94e82c11f514f6894e2dec0715498959db8753824"
+            },
+            "static_route_missing/lab-rtr1/show_interfaces_switchport.txt": {
+              "sha256": "63aa525b48a89f7006fb249d8ab0425e5fa26e1e396b0d97e9b420ae9fdc601e"
+            },
+            "static_route_missing/lab-rtr1/show_interfaces_trunk.txt": {
+              "sha256": "c01c57c10f44fefa7be05f4a65942e1e19ac357a470984200de2c0ac6351dfb1"
+            },
+            "static_route_missing/lab-rtr1/show_ip_arp.txt": {
+              "sha256": "f513dc41fd5be933995f675c23dab3ca3520991e9e1db19afddc60bbf4cf7fb6"
+            },
+            "static_route_missing/lab-rtr1/show_ip_arp_vrf_VRF_APP.txt": {
+              "sha256": "19ab9ed77852c1f5c96e1615156ed6c79e64c1aeb447010ebbee4793ed906124"
+            },
+            "static_route_missing/lab-rtr1/show_ip_arp_vrf_VRF_MGMT.txt": {
+              "sha256": "8bbfdaeea9bdeea887d9fb541003ae0461b3858306774c2f9e03cf36b32f2da7"
+            },
+            "static_route_missing/lab-rtr1/show_ip_interface_brief.txt": {
+              "sha256": "831e87142adf7d7e4ce0c29f75701f09cc0d7fabd6ef7ed4bac8ded6f3aab6bb"
+            },
+            "static_route_missing/lab-rtr1/show_ip_route.txt": {
+              "sha256": "17e1467fd540e52532141c494d4bae1d1ec2a62cce3bdbf1f4a4bd5bb648cfb7"
+            },
+            "static_route_missing/lab-rtr1/show_ip_route_vrf_star.txt": {
+              "sha256": "618935d23d9a1f61c6d775119fdebb27817de8b1060c7196186a1a562005b511"
+            },
+            "static_route_missing/lab-rtr1/show_lldp_neighbors_detail.txt": {
+              "sha256": "4c07d3bea5c60d93c0d08583adc08463be18b3b1bcfd91e735fef694d6ecdc4a"
+            },
+            "static_route_missing/lab-rtr1/show_mac_address-table.txt": {
+              "sha256": "fa67dea5365ce634b377d189c5c1b364ec018787438d9ea43c0f3c4cfd4672d6"
+            },
+            "static_route_missing/lab-rtr1/show_spanning-tree.txt": {
+              "sha256": "a63aafd1146f0b5139316cb9e619e6626733837811a1a50d24401a8ffec7f21d"
+            },
+            "static_route_missing/lab-rtr1/show_spanning-tree_summary.txt": {
+              "sha256": "3367e5da24bf62a4990a993e9f47c2947de7e083b82c1d7bbc664187ab9294f3"
+            },
+            "static_route_missing/lab-rtr1/show_standby_brief.txt": {
+              "sha256": "ae18fb5005690153e458d582cf6afa6590eea6183f526f28ed6bad1ed619dc52"
+            },
+            "static_route_missing/lab-rtr1/show_startup-config.txt": {
+              "sha256": "e61f42b896bef0a11fcd5bb59df4b48b9b9604059850385ad5263c1c4f551529"
+            },
+            "static_route_missing/lab-rtr1/show_version.txt": {
+              "sha256": "1fb384e50cbff05147b867656dda35fd2aa359367ccaeff8728605686582f319"
+            },
+            "static_route_missing/lab-rtr1/show_vlan_brief.txt": {
+              "sha256": "de84e23fa01cfec52c0fb6b050672055570fbd6507034d704c2c1c7ea1bed07f"
+            },
+            "static_route_missing/lab-rtr1/show_vrrp_brief.txt": {
+              "sha256": "9d0145d49829b946542f3277c17f652358f3c4ae120372974a869c3385e14689"
+            },
+            "static_route_missing/lab-rtr1/show_vtp_status.txt": {
+              "sha256": "c20109717e2ad41d4cd87562957786774c999b27c11a293303d3a0d223edfbc6"
+            }
+          }
+        }
+      }
+    },
+    "stp_blocked": {
+      "devices": {
+        "lab-sw1": {
+          "files": {
+            "stp_blocked/lab-sw1/show_running-config.txt": {
+              "sha256": "7165bd7385de87234f474a73228b6a8c6f13e7723c25b083bfa34b19684dbce0"
+            },
+            "stp_blocked/lab-sw1/show_cdp_neighbors_detail.txt": {
+              "sha256": "6777d130c97fdc1e1018199133b7c36d1b612e9264a47db69425e00963994c74"
+            },
+            "stp_blocked/lab-sw1/show_etherchannel_summary.txt": {
+              "sha256": "77e21a122c870f13eb2876755fff28664e1c8c3f4a2ab3a30fcf7be6ca1335fd"
+            },
+            "stp_blocked/lab-sw1/show_interfaces_status.txt": {
+              "sha256": "1ebd76db2b5b2395792718b71b79c3dc6936e3947ebd52cbfeb03a9ce312a4fa"
+            },
+            "stp_blocked/lab-sw1/show_interfaces_switchport.txt": {
+              "sha256": "05517659384f0edc5f34916620ef66af0ca8f7f1ab80dcb653265fee0c9fc7a0"
+            },
+            "stp_blocked/lab-sw1/show_interfaces_trunk.txt": {
+              "sha256": "f941e3cd54bf8f979b37ba17b85c33049bd91ef656f79c67ad41c2fe4d7c3af7"
+            },
+            "stp_blocked/lab-sw1/show_ip_arp.txt": {
+              "sha256": "78b89496fe9189acdc449969e09d95df4405432373e32bf6c13c8c2f221a1782"
+            },
+            "stp_blocked/lab-sw1/show_ip_interface_brief.txt": {
+              "sha256": "71978d9be45e0b3df4fd179956c595870cc676e324b41c3292bb03aa081b0319"
+            },
+            "stp_blocked/lab-sw1/show_ip_route.txt": {
+              "sha256": "5dd41129382e20cfd1b9fddebc6baa76e685ea49640cde92467a9d462dc24170"
+            },
+            "stp_blocked/lab-sw1/show_ip_route_vrf_star.txt": {
+              "sha256": "5dd41129382e20cfd1b9fddebc6baa76e685ea49640cde92467a9d462dc24170"
+            },
+            "stp_blocked/lab-sw1/show_lldp_neighbors_detail.txt": {
+              "sha256": "4c07d3bea5c60d93c0d08583adc08463be18b3b1bcfd91e735fef694d6ecdc4a"
+            },
+            "stp_blocked/lab-sw1/show_mac_address-table.txt": {
+              "sha256": "d123b233bf96f190947ea8af84b2aa694332c210b4c04929c4612dcf07f7a2e1"
+            },
+            "stp_blocked/lab-sw1/show_spanning-tree.txt": {
+              "sha256": "58186e562aca8163232a72d59e0b26c67ed277f24b0e56fabe5774aed75d1bc5"
+            },
+            "stp_blocked/lab-sw1/show_spanning-tree_summary.txt": {
+              "sha256": "4f2e834ccf05cf30cba5ddf222b5ff4c0ead2fe704ddd1398c460dac3d0d7a89"
+            },
+            "stp_blocked/lab-sw1/show_standby_brief.txt": {
+              "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+            },
+            "stp_blocked/lab-sw1/show_startup-config.txt": {
+              "sha256": "6d87226d436598dc7a77a67b5c20af9c80c18a14739aa080c6d7582f7ba31e6c"
+            },
+            "stp_blocked/lab-sw1/show_version.txt": {
+              "sha256": "0e19d99d14c7e74787ef0c57fa4786ad2d972f9bf5b03e94a44e94baf1081fbc"
+            },
+            "stp_blocked/lab-sw1/show_vlan_brief.txt": {
+              "sha256": "cd2a717d473fea57cfe04dbe43407f27cf424ba750231597ca2e0d3e1526b179"
+            },
+            "stp_blocked/lab-sw1/show_vrrp_brief.txt": {
+              "sha256": "9d0145d49829b946542f3277c17f652358f3c4ae120372974a869c3385e14689"
+            },
+            "stp_blocked/lab-sw1/show_vtp_status.txt": {
+              "sha256": "ba513b7c607aeaff6b136a9da50c79cf24a520522817ebf56a33abaef421ddd1"
+            }
+          }
+        }
+      }
+    },
+    "trunk_one_sided": {
+      "devices": {
+        "lab-sw1": {
+          "files": {
+            "trunk_one_sided/lab-sw1/show_running-config.txt": {
+              "sha256": "a71e86e228aa9888ebfde24cc63fcc4ca57fcd7cbe4f51cb575bb872719f43b8"
+            },
+            "trunk_one_sided/lab-sw1/show_cdp_neighbors_detail.txt": {
+              "sha256": "4f821d3b9b6d753690b03d9bd7d29b273c0e4bc326bd34ba6aa3b2299fc99010"
+            },
+            "trunk_one_sided/lab-sw1/show_etherchannel_summary.txt": {
+              "sha256": "490aa027daa0d013a7badaef31466734da523381741903d565d82ccc29a59f2d"
+            },
+            "trunk_one_sided/lab-sw1/show_interfaces_status.txt": {
+              "sha256": "02bf30fe85e97a54d6fc7813e818bdc8677fd1cfae3ccb07a75dbf006fa9dc4d"
+            },
+            "trunk_one_sided/lab-sw1/show_interfaces_switchport.txt": {
+              "sha256": "36f925bfd9c770f467e885f94152fa96419cdb89e09b87a1a13c3b0925315c5f"
+            },
+            "trunk_one_sided/lab-sw1/show_interfaces_trunk.txt": {
+              "sha256": "8696a95577b3237cd1a667623701fd1e4db1cfe38ad8d89a5dc56d5c4b5c6123"
+            },
+            "trunk_one_sided/lab-sw1/show_ip_arp.txt": {
+              "sha256": "aa579fee2e19384f6e7dce4b9b26e744870e9f7d197428293d39c05adc81a1bf"
+            },
+            "trunk_one_sided/lab-sw1/show_ip_interface_brief.txt": {
+              "sha256": "ab66bc2633b33c169c7ffdebc14a49dfedfbe7a7f6a20cd80244d8dd64ee4be7"
+            },
+            "trunk_one_sided/lab-sw1/show_ip_route.txt": {
+              "sha256": "692be0903323ddac8880ab440ecd1c5a95112ceb70abec5d41f9335b0c900b98"
+            },
+            "trunk_one_sided/lab-sw1/show_ip_route_vrf_star.txt": {
+              "sha256": "692be0903323ddac8880ab440ecd1c5a95112ceb70abec5d41f9335b0c900b98"
+            },
+            "trunk_one_sided/lab-sw1/show_lldp_neighbors_detail.txt": {
+              "sha256": "4c07d3bea5c60d93c0d08583adc08463be18b3b1bcfd91e735fef694d6ecdc4a"
+            },
+            "trunk_one_sided/lab-sw1/show_mac_address-table.txt": {
+              "sha256": "d123b233bf96f190947ea8af84b2aa694332c210b4c04929c4612dcf07f7a2e1"
+            },
+            "trunk_one_sided/lab-sw1/show_spanning-tree.txt": {
+              "sha256": "b0b4fe6664967d5ece7031e3d6989adc56fe816f6b12147d0cb95be7f641a596"
+            },
+            "trunk_one_sided/lab-sw1/show_spanning-tree_summary.txt": {
+              "sha256": "d4d5b9e0fa4769145ff553d5fa3943e2d2c91fc8aca03ebe62cba25f80c0bd74"
+            },
+            "trunk_one_sided/lab-sw1/show_standby_brief.txt": {
+              "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+            },
+            "trunk_one_sided/lab-sw1/show_startup-config.txt": {
+              "sha256": "06bc74a2b936592b96fd8374f252207c642e908b96fcc87fbf8b999bb15d5847"
+            },
+            "trunk_one_sided/lab-sw1/show_version.txt": {
+              "sha256": "81593105593ede3720532b31c1c6c09f8bbe7af28d2c8c60939c98ce76bd38cb"
+            },
+            "trunk_one_sided/lab-sw1/show_vlan_brief.txt": {
+              "sha256": "fbbdb3bcad51baebe9bd4381c685bcb8742911c85e0024c4f60bdd60ac1859af"
+            },
+            "trunk_one_sided/lab-sw1/show_vrrp_brief.txt": {
+              "sha256": "9d0145d49829b946542f3277c17f652358f3c4ae120372974a869c3385e14689"
+            },
+            "trunk_one_sided/lab-sw1/show_vtp_status.txt": {
+              "sha256": "960d400be0c31cea3576987396d17d5d017dbc9e8682f17aeed2dc097a1418af"
+            }
+          }
+        }
+      }
+    },
+    "vlan_missing": {
+      "devices": {
+        "lab-sw1": {
+          "files": {
+            "vlan_missing/lab-sw1/show_running-config.txt": {
+              "sha256": "9b2c30bca0662655faa34a059e27f3404c902092f192aa909095794f43f00370"
+            },
+            "vlan_missing/lab-sw1/show_cdp_neighbors_detail.txt": {
+              "sha256": "e0fe09a35ea38dbc02765fb0ebb0f0de753d71d7f7172906251a002800a34323"
+            },
+            "vlan_missing/lab-sw1/show_etherchannel_summary.txt": {
+              "sha256": "490aa027daa0d013a7badaef31466734da523381741903d565d82ccc29a59f2d"
+            },
+            "vlan_missing/lab-sw1/show_interfaces_status.txt": {
+              "sha256": "02bf30fe85e97a54d6fc7813e818bdc8677fd1cfae3ccb07a75dbf006fa9dc4d"
+            },
+            "vlan_missing/lab-sw1/show_interfaces_switchport.txt": {
+              "sha256": "285abf9dc1451518661c2c6fd3f0ff8f9b2cba948a9b3dc0aeaee123fc09a7c4"
+            },
+            "vlan_missing/lab-sw1/show_interfaces_trunk.txt": {
+              "sha256": "0ecd88f901872118be41a2f365c211dbdfa5596ee2e1f2ef59a59a5606aef5fa"
+            },
+            "vlan_missing/lab-sw1/show_ip_arp.txt": {
+              "sha256": "0f874de7ed55416eead1104ea00be602815d1fab91e6ad5d363617b8996c2a02"
+            },
+            "vlan_missing/lab-sw1/show_ip_interface_brief.txt": {
+              "sha256": "a5911ee39aec70808721b461ec52a9bd91aa010e5177ec1fc2428b7417e0b794"
+            },
+            "vlan_missing/lab-sw1/show_ip_route.txt": {
+              "sha256": "4ef239214105a4da25c77f409e08e33863b4dbb3da0549abd581139af07320aa"
+            },
+            "vlan_missing/lab-sw1/show_ip_route_vrf_star.txt": {
+              "sha256": "4ef239214105a4da25c77f409e08e33863b4dbb3da0549abd581139af07320aa"
+            },
+            "vlan_missing/lab-sw1/show_lldp_neighbors_detail.txt": {
+              "sha256": "4c07d3bea5c60d93c0d08583adc08463be18b3b1bcfd91e735fef694d6ecdc4a"
+            },
+            "vlan_missing/lab-sw1/show_mac_address-table.txt": {
+              "sha256": "d123b233bf96f190947ea8af84b2aa694332c210b4c04929c4612dcf07f7a2e1"
+            },
+            "vlan_missing/lab-sw1/show_spanning-tree.txt": {
+              "sha256": "b0b4fe6664967d5ece7031e3d6989adc56fe816f6b12147d0cb95be7f641a596"
+            },
+            "vlan_missing/lab-sw1/show_spanning-tree_summary.txt": {
+              "sha256": "4ef8c5017441352cb6fe97164ac642692eccb483c1df00fa1d7040dce29f7a6d"
+            },
+            "vlan_missing/lab-sw1/show_standby_brief.txt": {
+              "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+            },
+            "vlan_missing/lab-sw1/show_startup-config.txt": {
+              "sha256": "ba0d92c5cca8b58b7e3e811787fd00978042d7fc3b36c3204f9f89e19ed90e06"
+            },
+            "vlan_missing/lab-sw1/show_version.txt": {
+              "sha256": "0279cad579a9ce3b368a8cdb6536008a8898e94fc9e43688ab4bfb9eaf46482c"
+            },
+            "vlan_missing/lab-sw1/show_vlan_brief.txt": {
+              "sha256": "150291f654cb2749f4134024c24f31c6ac83569046aa6860ac17814674c574a5"
+            },
+            "vlan_missing/lab-sw1/show_vrrp_brief.txt": {
+              "sha256": "9d0145d49829b946542f3277c17f652358f3c4ae120372974a869c3385e14689"
+            },
+            "vlan_missing/lab-sw1/show_vtp_status.txt": {
+              "sha256": "a47511c91a51e00cde001290717f6f75d8f476ad1b4623d76f2dbb4a1e162527"
+            }
+          }
+        }
+      }
+    }
+  }
+}

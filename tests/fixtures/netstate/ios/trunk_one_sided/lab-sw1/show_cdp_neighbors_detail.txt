@@ -1,0 +1,51 @@
+-------------------------
+Device ID: MikroTik
+Entry address(es): 
+  IP address: 10.194.0.1
+Platform: MikroTik,  Capabilities: Router 
+Interface: Ethernet0/0,  Port ID (outgoing port): VLAN10
+Holdtime : 116 sec
+
+Version :
+7.24.3 (stable) 2026-09-14 07:40:48
+
+advertisement version: 1
+Management address(es): 
+
+-------------------------
+Device ID: host-471.example.com
+Entry address(es): 
+  IP address: 10.194.0.100
+Platform: Linux Unix,  Capabilities: Router Source-Route-Bridge 
+Interface: Ethernet0/1,  Port ID (outgoing port): Ethernet0/0
+Holdtime : 174 sec
+
+Version :
+Cisco IOS Software, Linux Software (I86BI_LINUX-ADVENTERPRISEK9-M), Version 15.4(2)T4, DEVELOPMENT TEST SOFTWARE
+Technical Support: http://www.cisco.com/techsupport
+Copyright (c) 1986-2015 by Cisco Systems, Inc.
+Compiled Thu 08-Oct-15 21:21 by prod_rel_team
+
+advertisement version: 2
+Duplex: half
+Management address(es): 
+  IP address: 10.194.0.100
+
+-------------------------
+Device ID: ios-sw-02.afi.local
+Entry address(es): 
+  IP address: 10.194.0.112
+Platform: Linux Unix,  Capabilities: Router host-971.example.com IGMP 
+Interface: Ethernet0/3,  Port ID (outgoing port): Ethernet0/0
+Holdtime : 146 sec
+
+Version :
+Cisco IOS Software, Solaris Software (I86BI_LINUXL2-ADVENTERPRISE-M), Experimental Version 15.1(20131216:211730) [mmen 106]
+Copyright (c) 1986-2013 by Cisco Systems, Inc.
+Compiled Mon 16-Dec-13 13:50 by mmen
+
+advertisement version: 2
+VTP Management Domain: ''
+Duplex: half
+Management address(es): 
+  IP address: 10.194.0.112
