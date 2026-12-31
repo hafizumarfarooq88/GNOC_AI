@@ -47,7 +47,7 @@ Severity per `docs/qa/QA_AUDIT.md`: S1 blocker, S2 major, S3 minor, S4 note.
 | QA-H-10 | OpenBao TLS off and UI on | **Accepted for now**: UI on 127.0.0.1 only (guide 01 D3a); TLS planned with internal certificates (guide 08 Part V) |
 | QA-H-11 | Upload form fields unlimited | Fixed #70 |
 | QA-H-12 | OPA policies never queried; roles enforced only in Python | **Open (design decision)**: roles are enforced and tested in `gai/api/rbac.py` on every route (#67 made the route test cover all 58); wiring OPA in or removing it is a product/architecture choice for the WP-12 approvals work |
-| QA-H-13 | Portal CSP keeps `style-src 'unsafe-inline'` | **Open**: removing it needs the web build to stop using inline styles; planned with the next portal work |
+| QA-H-13 | Portal CSP keeps `style-src 'unsafe-inline'` | **Accepted for now**: Radix dialogs (scroll-lock style singleton) and the Monaco editor inject `<style>` tags at run time, so removing it breaks the portal without per-request nonces; `script-src 'self'` (no inline scripts) is the XSS control and stays strict |
 | QA-H-20 | FCR service parser reinterpreted text silently | Fixed #71 |
 | QA-C-8 | FMC passphrase/pass/pwd/credential/pkcs12 fields | Fixed #75 |
 | QA-C-12 | Partial backup files after a failed write | Fixed #85 |
@@ -77,7 +77,7 @@ Severity per `docs/qa/QA_AUDIT.md`: S1 blocker, S2 major, S3 minor, S4 note.
 |---|---|---|
 | QA-D-5 | Traceback for a user input error | Fixed #76 |
 | QA-C-20 | Zero-width/BOM/bidi characters; unlimited length | Fixed #79 (migration 0020) |
-| QA-C-22 | Documented `--dry-run` examples need credentials | Open (minor) |
+| QA-C-22 | Documented `--dry-run` examples need credentials | Fixed #87 |
 | QA-C-24 | PEM private-key bodies in IOS/NX-OS/ASA maskers | Fixed #75 |
 | QA-C-26 | `discovery-{--host}.json` unsanitised | Fixed #77 |
 | QA-H-14 | Caddy error pages lost security headers | Fixed #80 (checked live: a 502 carries every header) |
@@ -86,10 +86,10 @@ Severity per `docs/qa/QA_AUDIT.md`: S1 blocker, S2 major, S3 minor, S4 note.
 | QA-H-17 | Live streams outlived the token | Fixed #81 |
 | QA-H-18 | Signed-in pre-auth errors logged as "unauthenticated" | Fixed #70 |
 | QA-H-19 | Refresh-token rotation off | Fixed #80 |
-| QA-H-21 | Running Caddy/Postgres images not traceable by ID | Open: `gaictl doctor` should compare running image digests with `deploy/versions.env` |
+| QA-H-21 | Running Caddy/Postgres images not traceable by ID | Fixed #86 (`gaictl doctor` reports containers on a removed or replaced image) |
 | QA-H-22 | Readiness reported Keycloak down after idle | Fixed #80 |
 | QA-H-23 | `%`/`_` acted as wildcards in filters | Fixed #70 |
-| QA-W-10 | Replay of another platform reported ok; mismatch failed vs skipped | Open (minor) |
+| QA-W-10 | Replay of another platform reported ok | Fixed #87 (login check refuses non-ASA output) |
 
 ## Live lab results (2026-12-31)
 
