@@ -65,6 +65,17 @@ CUSTOM_FIELDS: tuple[dict[str, Any], ...] = (
         "description": "Optional SSH/API TCP port override (defaults to 22 for devices, 443 for FMC).",
     },
     {
+        "name": "gai_transport",
+        "label": "GAI transport",
+        "type": "text",
+        "object_types": ["dcim.device"],
+        "group_name": "GAI",
+        "required": False,
+        "validation_regex": r"^(ssh|telnet)$",
+        "description": "ssh (default) or telnet. telnet only for IOS/IOS-XE lab devices without SSH; "
+        "needs GAI_ALLOW_TELNET=1.",
+    },
+    {
         "name": "gai_mgmt_host",
         "label": "GAI management host",
         "type": "text",

@@ -405,13 +405,14 @@ def test_ensure_custom_fields_idempotent_against_mock_netbox() -> None:
         "gai_enable_ref",
         "gai_backup",
         "gai_port",
+        "gai_transport",
         "gai_mgmt_host",
     ]
     assert first.existing == []
-    assert nb.posts == 5
+    assert nb.posts == 6
     assert nb.patches == 0
 
-    # Second run: all 5 exist -> zero POSTs/PATCHes, succeeds cleanly.
+    # Second run: all 6 exist -> zero POSTs/PATCHes, succeeds cleanly.
     second = mod.ensure_custom_fields(nb)
     assert second.created == []
     assert second.existing == [
@@ -419,19 +420,20 @@ def test_ensure_custom_fields_idempotent_against_mock_netbox() -> None:
         "gai_enable_ref",
         "gai_backup",
         "gai_port",
+        "gai_transport",
         "gai_mgmt_host",
     ]
-    assert nb.posts == 5
+    assert nb.posts == 6
     assert nb.patches == 0
 
-    # Partial existing: 2 exist, 3 missing -> creates only the 3 missing fields.
+    # Partial existing: 2 exist, 4 missing -> creates only the 4 missing fields.
     nb_partial = _MockNetBox()
     nb_partial.fields["gai_cred_ref"] = {"id": 1, "name": "gai_cred_ref"}
     nb_partial.fields["gai_backup"] = {"id": 2, "name": "gai_backup"}
     partial = mod.ensure_custom_fields(nb_partial)
-    assert partial.created == ["gai_enable_ref", "gai_port", "gai_mgmt_host"]
+    assert partial.created == ["gai_enable_ref", "gai_port", "gai_transport", "gai_mgmt_host"]
     assert partial.existing == ["gai_cred_ref", "gai_backup"]
-    assert nb_partial.posts == 3
+    assert nb_partial.posts == 4
 
 
 def _empty_device_list(tmp_path: pathlib.Path) -> pathlib.Path:

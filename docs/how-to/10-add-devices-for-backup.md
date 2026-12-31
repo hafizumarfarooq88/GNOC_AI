@@ -362,5 +362,16 @@ Onyx, and production devices should always use SSH.
 | `Telnet connection ... failed (NetmikoAuthenticationException)` | Wrong username or password, or the device asks only for a password (no `Username:` prompt). | Check the credential with `sudo gaictl cred-put <ref>`; on the device use `login local` on the vty lines. |
 | Backup works but `enable` fails | The enable password is wrong or `enable_ref` is missing. | Set `enable_ref` to a credential whose password is the enable secret. |
 
-Not yet in this release: marking a device as Telnet in NetBox and in the portal (the setting is read
-from `devices.toml` and the `--transport` option). Scheduled backups from the database use SSH.
+**Mark the device in NetBox (scheduled and portal backups).** In NetBox open the device, and in the
+**GAI** group of custom fields set **GAI transport** (`gai_transport`) to `telnet`. Then run the
+inventory export so GAI's database learns it (guide 10, section 6):
+
+```
+/var/lib/gai-jobs/venv/bin/python scripts/netbox-device-inventory-export.py --apply --json
+```
+
+- **Expected output:** the device is listed with `"transport": "telnet"`; the next scheduled or
+  **Back up now** backup of that device uses Telnet and its job line shows `transport=telnet (insecure)`.
+- **If it fails:** `gai_transport` must be exactly `ssh` or `telnet` (NetBox refuses anything else);
+  for a non-IOS device GAI ignores `telnet` and keeps SSH. The NetBox field is created by
+  `sudo ./install.sh --upgrade`; if it is missing, see section 4 (custom fields).
