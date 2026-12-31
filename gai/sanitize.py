@@ -135,6 +135,39 @@ SECRET_PATTERNS = [
     re.compile(r"(?i)\b(password|passwd|secret|api_token)\s*[:=]\s*['\"][^'\"\s]{6,}['\"]"),
 ]
 
+# A device config line that still carries a secret value (not masked, REDACTED or starred).
+PLAIN_DEVICE_SECRET_RE = re.compile(
+    r"(?im)^\s*(?:(?:enable\s+)?(?:password|secret)|key-string|key-octet-string|"
+    r"username\s+\S+\s+(?:password|secret)|snmp-server\s+community)(?:\s+\d)?\s+"
+    r"(?!<masked|REDACTED\b|\*{3,}|encryption\b|level\b|\d\s)(\S+)"
+)
+
+
+_MASKED_TAG_RE = re.compile(r"<masked sha256:([0-9a-f]{8})>")
+_PLACEHOLDER_RE = re.compile(r"GAIMASKEDTAG([0-9a-f]{8})")
+
+
+_REDACTED_AS_MASKED = "<masked sha256:00000000>"
+
+
+def _restore_masked_tags(text: str) -> str:
+    return _PLACEHOLDER_RE.sub(lambda m: f"<masked sha256:{m.group(1)}>", text)
+
+
+def _mask_all_platforms(text: str) -> str:
+    """Apply the IOS, NX-OS, ASA and Onyx maskers (a fixture may come from any of them)."""
+    from gai.drivers.asa import mask_asa_secrets
+    from gai.drivers.ios import mask_ios_secrets
+    from gai.drivers.nxos import mask_nxos_secrets
+    from gai.drivers.onyx import mask_onyx_secrets
+
+    # A value the sanitiser already wrote as REDACTED counts as masked (keeps a second pass stable).
+    text = re.sub(r"\bREDACTED\b", _REDACTED_AS_MASKED, text)
+    for masker in (mask_ios_secrets, mask_nxos_secrets, mask_asa_secrets, mask_onyx_secrets):
+        text = masker(text)
+    return text.replace(_REDACTED_AS_MASKED, "REDACTED")
+
+
 SECRET_ALLOW = re.compile(
     r"(?i)(example|changeme|placeholder|dummy|fake|test|qa|ci|redacted|unused|"
     r"s3cr3t|['\"]password['\"]|\*\*\*|<.*>|:\s*'[a-z_]+'$)"
@@ -304,6 +337,12 @@ class Sanitizer:
         return TOKEN_RE.sub(lambda m: self.asa_names.get(m.group(0), m.group(0)), line)
 
     def sanitize_text(self, text: str) -> str:
+        # QA-C-29: the line rules below were written for ASA output and let IOS 'line vty'
+        # passwords through. The platform maskers GAI uses for every backup run first.
+        text = _mask_all_platforms(text)
+        # Keep each masked tag as one word while the older line rules run, so "community \S+"
+        # cannot split "<masked sha256:x>" in two; restored at the end.
+        text = _MASKED_TAG_RE.sub(lambda m: f"GAIMASKEDTAG{m.group(1)}", text)
         self.learn_asa_names(text)
         if m := re.search(r"(?m)^(\S+) up \d+ (?:sec|min|hour|day|week|year)", text):  # show version
             if not m.group(1).lower().endswith(".example.com") and m.group(1) not in self.asa_names:
@@ -362,7 +401,7 @@ class Sanitizer:
         result = "\n".join(lines)
         if text.endswith("\n"):
             result += "\n"
-        return result
+        return _restore_masked_tags(result)
 
     def sanitize_json_obj(self, obj: Any) -> Any:
         if isinstance(obj, dict):
@@ -403,6 +442,11 @@ class Sanitizer:
                     raise SanitizationRefusalError(
                         f"Refusing output: possible unredacted secret found: {m.group(0)!r}"
                     )
+
+        if m := PLAIN_DEVICE_SECRET_RE.search(text):
+            raise SanitizationRefusalError(
+                f"Refusing output: a device secret is still in clear text ({m.group(0).split()[0]} ...)"
+            )
 
         if self.asa_names:
             for token in TOKEN_RE.findall(text):
