@@ -42,5 +42,6 @@ def test_only_the_driver_transport_opens_telnet_and_only_for_cisco_ios() -> None
                     continue
                 hits.append(str(f.relative_to(ROOT)))
             assert not re.search(r"\b(?!CiscoIosTelnet\b)\w+Telnet\(", text), f
-            assert "cisco_ios_telnet" not in text or f.name in ("base.py",), f
+            assert "cisco_ios_telnet" not in text or str(f.relative_to(ROOT)) in (
+                "gai/drivers/base.py", "gai/drivers/ssh.py"), f
     assert set(hits) == {"gai/drivers/ssh.py"}, hits
