@@ -251,7 +251,15 @@ def _cross_checks(intent: FcrIntent) -> None:
                 problem="this asset is NATed: check which address the firewall rule needs"))
 
 
-def read_word_fcr(path: str | Path) -> FcrIntent:
+FCR_ID_FROM_FILE_NAME = "no FCR number in the document (the service desk fills it in): using the file name"
+
+
+def fcr_id_is_file_name(intent: FcrIntent) -> bool:
+    """True when ``intent.fcr_id`` is only the file name (no FCR number in the document)."""
+    return any(i.field == "fcr_id" and i.problem == FCR_ID_FROM_FILE_NAME for i in intent.issues)
+
+
+def read_word_fcr(path: str | Path, *, source_name: str | None = None) -> FcrIntent:
     """The FCR in ``path`` as an intent: fields, flows (one per source x destination x service) and issues."""
     doc = Document(str(path))
     intent = FcrIntent(source_file=Path(path).name)
@@ -308,13 +316,16 @@ def read_word_fcr(path: str | Path) -> FcrIntent:
                 intent.notes.append(text)
     close_heading()
     if not intent.fcr_id:
-        everything = "\n".join([*intent.fields.values(), *intent.notes, Path(path).stem])
+        # The name the person gave the file, not a server temp name (QA-H-4: the portal saved
+        # uploads under a temp file and used "gai-intake-xxxx" as the FCR number).
+        stem = Path(source_name).stem if source_name is not None else Path(path).stem
+        everything = "\n".join([*intent.fields.values(), *intent.notes, stem])
         if m := _FCR_ID.search(everything):
             intent.fcr_id = m.group(0).upper().replace(" ", "-").replace("_", "-")
             problem = "no 'FCR number' field; taken from the document text"
         else:
-            intent.fcr_id = Path(path).stem
-            problem = "no FCR number in the document (the service desk fills it in): using the file name"
+            intent.fcr_id = stem
+            problem = FCR_ID_FROM_FILE_NAME
         intent.issues.append(FcrIssue(severity="warning", field="fcr_id", text=intent.fcr_id,
                                       problem=problem))
     if not found_table:

@@ -8,6 +8,7 @@ import pathlib
 import re
 from collections.abc import Iterator
 from typing import Any
+from urllib.parse import quote
 
 import anyio.to_thread
 from fastapi import HTTPException, Request, status
@@ -180,7 +181,7 @@ async def serve_verified_file(
         chunk_iter,
         media_type="application/octet-stream",
         headers={
-            "Content-Disposition": f'attachment; filename="{final_name}"',
+            "Content-Disposition": content_disposition(final_name),
             "Content-Length": str(size),
             "X-Content-Type-Options": "nosniff",
         },
@@ -239,6 +240,26 @@ def unique_arcname(candidate: str, used: set[str]) -> str:
     unique = f"{base}_{idx}{suffix}"
     used.add(unique)
     return unique
+
+
+def content_disposition(filename: str) -> str:
+    """``Content-Disposition: attachment`` value safe for any file name (RFC 6266 / RFC 5987).
+
+    HTTP header values must be Latin-1, so a name such as an Arabic attachment name made the
+    response fail with HTTP 500 (QA-H-3). The quoted ``filename`` is an ASCII fallback; the
+    real name travels percent-encoded in ``filename*``.
+    """
+    name = pathlib.Path(filename.replace("\\", "/")).name
+    name = "".join(ch for ch in name if ch.isprintable() and ch not in "\r\n")
+    if not name:
+        return 'attachment; filename="download"'
+    stem, dot, ext = name.rpartition(".") if "." in name.lstrip(".") else (name, "", "")
+    ascii_stem = re.sub(r"[^A-Za-z0-9._ ()-]+", "_", stem).strip(" ._") or "download"
+    ascii_ext = re.sub(r"[^A-Za-z0-9]+", "", ext)
+    ascii_name = f"{ascii_stem}.{ascii_ext}" if dot and ascii_ext else ascii_stem
+    if ascii_name == name:
+        return f'attachment; filename="{ascii_name}"'
+    return f"attachment; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(name, safe='')}"
 
 
 def safe_download_label(raw_label: str, *, fallback: str) -> str:

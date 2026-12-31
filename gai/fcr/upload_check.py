@@ -14,7 +14,7 @@ from xml.etree import ElementTree as ET
 
 from pydantic import BaseModel, ConfigDict
 
-from gai.fcr.word import read_word_fcr
+from gai.fcr.word import fcr_id_is_file_name, read_word_fcr
 
 MAX_WORD_BYTES = 10 * 1024 * 1024  # 10 MB
 MAX_EMAIL_BYTES = 25 * 1024 * 1024  # 25 MB
@@ -208,9 +208,13 @@ def _normalize_date_str(raw: str | None) -> str | None:
     return None
 
 
-def extract_word_prefill(path: Path) -> WordPrefill:
-    """Import a validated Word .docx deterministically and return portal form prefill values."""
-    intent = read_word_fcr(path)
+def extract_word_prefill(path: Path, *, source_name: str | None = None) -> WordPrefill:
+    """Import a validated Word .docx deterministically and return portal form prefill values.
+
+    ``source_name`` is the name of the uploaded file. With no FCR number in the document the
+    prefill leaves it empty for the engineer, never a file name (QA-H-4).
+    """
+    intent = read_word_fcr(path, source_name=source_name)
 
     business_reason = intent.purpose.strip() or None
     if not business_reason:
@@ -233,7 +237,7 @@ def extract_word_prefill(path: Path) -> WordPrefill:
                 break
 
     return WordPrefill(
-        fcr_number=(intent.fcr_id or "").strip() or None,
+        fcr_number=None if fcr_id_is_file_name(intent) else (intent.fcr_id or "").strip() or None,
         summary=(intent.title or "").strip() or None,
         requester=(intent.requester or "").strip() or None,
         business_reason=business_reason,

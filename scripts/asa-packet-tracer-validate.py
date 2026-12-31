@@ -28,7 +28,7 @@ from gai.asa.discovery import load
 from gai.asa.flow import FlowCheck
 from gai.asa.parse import parse_packet_tracer
 from gai.asa.prepare import own_addresses, trace_command
-from gai.asa.session import open_session
+from gai.asa.session import ReadOnlyViolation, check_read_only, open_session
 from gai.asa.validate import compare
 from gai.results import RunResult
 from gai.script_common import build_parser, run
@@ -41,7 +41,12 @@ def main(args: argparse.Namespace) -> RunResult:
     data = read_json(args.input)
     check = FlowCheck.model_validate({k: v for k, v in data.items() if k not in ("firewall", "host")})
     avoid = own_addresses(load(args.discovery)) if args.discovery else set()
-    cmd = trace_command(check, avoid)
+    try:
+        cmd = trace_command(check, avoid)
+        if cmd is not None:
+            check_read_only(cmd)  # QA-C-10: refuse before connecting, also in a dry run
+    except (ValueError, ReadOnlyViolation) as exc:
+        return result(NAME, args.host, started, [], status="failed", error=str(exc))
     if cmd is None or check.verdict in ("not_in_path", "no_route"):
         return result(NAME, args.host, started, [f"no trace: {check.reason}"], status="skipped")
     if args.dry_run:

@@ -42,7 +42,7 @@ from gai.fcr.upload_check import (
     validate_docx_bytes,
     validate_email_bytes,
 )
-from gai.fcr.word import read_word_fcr
+from gai.fcr.word import fcr_id_is_file_name, read_word_fcr
 from gai.worker.models import SCRIPT_TASK_QUEUE, ScriptRunInput
 
 router = APIRouter(tags=["actions"])
@@ -271,7 +271,7 @@ async def preview_word_upload(
         try:
             with os.fdopen(fd, "wb") as fh:
                 fh.write(data)
-            return extract_word_prefill(pathlib.Path(tmp_name))
+            return extract_word_prefill(pathlib.Path(tmp_name), source_name=filename)
         finally:
             with suppress(OSError):
                 os.unlink(tmp_name)
@@ -351,8 +351,10 @@ async def upload_approved_fcr(
         try:
             with os.fdopen(fd, "wb") as fh:
                 fh.write(word_bytes)
-            intent = read_word_fcr(pathlib.Path(tmp_name))
-            return intent, intent.fcr_id or None, intent.title or None, intent.requester or None
+            intent = read_word_fcr(pathlib.Path(tmp_name), source_name=word_name)
+            # A file-name fallback is not an FCR number: use the form or the GNOC CR number (QA-H-4).
+            doc_fcr = None if fcr_id_is_file_name(intent) else intent.fcr_id or None
+            return intent, doc_fcr, intent.title or None, intent.requester or None
         finally:
             with suppress(OSError):
                 os.unlink(tmp_name)

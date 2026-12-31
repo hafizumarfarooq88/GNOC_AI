@@ -146,9 +146,10 @@ def main(args: argparse.Namespace) -> RunResult:
             return final_result
         description = args.description or (intent.title or intent.purpose if intent else "")
         out = intent_file.parent if intent_file else Path(args.out_dir or f"output/fcr/{_folder(fcr)}")
-        out.mkdir(parents=True, exist_ok=True)
-        for old in [*out.glob("flow*-*.*"), *out.glob("change.*"), out / "locations.json"]:  # an earlier run
-            old.unlink(missing_ok=True)
+        if not args.dry_run:  # QA-C-6: a dry run must not delete an earlier run's results
+            out.mkdir(parents=True, exist_ok=True)
+            for old in [*out.glob("flow*-*.*"), *out.glob("change.*"), out / "locations.json"]:
+                old.unlink(missing_ok=True)
         disc_path = out / f"discovery-{args.host}.json"
         dev = ["--host", args.host, "--port", str(args.port)]
         if args.replay:
