@@ -96,11 +96,6 @@ def test_preview_without_fcr_number_does_not_leak_temp_name(tmp_path: pathlib.Pa
     assert not (resp.json()["fcr_number"] or "").startswith("gai-preview-")
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="QA-H-5: .docx with embedded OLE objects or ActiveX controls is accepted and later "
-    "served to reviewers",
-)
 @pytest.mark.parametrize(
     "member",
     ["word/embeddings/oleObject1.bin", "word/activeX/activeX1.bin"],
