@@ -304,3 +304,63 @@ port/credential override during testing), add a `[[device]]` block to `/etc/gai-
 with the same `host` or `name` (see `deploy/devices.example.toml`). `devices.toml` overrides NetBox
 for matching devices, and any extra `[[device]]` blocks in `devices.toml` are included in the
 merged export too.
+
+## Telnet-only devices (lab switches without SSH)
+
+Some lab switch images (for example IOS L2 images in PNETLab) cannot do SSH. GAI can reach IOS and
+IOS-XE devices over Telnet instead, but only when you ask for it twice: once for the whole
+installation and once per device. Telnet sends the username, password and every configuration
+line unencrypted, so use it only on lab networks. GAI refuses Telnet for ASA, FTD, FMC, NX-OS and
+Onyx, and production devices should always use SSH.
+
+1. Allow Telnet for this installation:
+
+   ```
+   echo 'GAI_ALLOW_TELNET=1' | sudo tee -a /etc/gai/gai.env
+   sudo ./install.sh --upgrade
+   ```
+
+   - **Purpose:** `tee -a` adds the setting to the end of GAI's settings file; the upgrade passes
+     it to the worker.
+   - **Expected output:** the upgrade ends with `Upgrade complete`, and `sudo gaictl doctor` shows
+     `[WARN] Telnet is allowed (GAI_ALLOW_TELNET=1) ...` as a reminder.
+   - **If it fails:** run `sudo grep -n GAI_ALLOW_TELNET /etc/gai/gai.env`; the line must read
+     exactly `GAI_ALLOW_TELNET=1`, once.
+
+2. Mark the device as a Telnet device. In `devices.toml` add `transport = "telnet"`:
+
+   ```toml
+   [[devices]]
+   name = "lab-sw-01"
+   host = "192.0.2.111"
+   platform = "cisco-ios"
+   site = "Lab"
+   cred_ref = "lab-switch"
+   enable_ref = "lab-switch-enable"
+   transport = "telnet"   # port 23 is used unless you set port = ...
+   ```
+
+   For a one-off run by hand, use the option instead (example: a show command):
+
+   ```
+   GAI_ALLOW_TELNET=1 scripts/ios-show-commands-run.py --host 192.0.2.111 --platform ios \
+       --transport telnet --cred-ref lab-switch --enable-ref lab-switch-enable \
+       --command "show vlan brief" --output output/ios-show --json
+   ```
+
+   - **Expected output:** `"status": "ok"` for the device, and on the screen a line
+     `[WARNING] ... INSECURE transport: Telnet session to 192.0.2.111 (192.0.2.111:23) ...`. The
+     backup's `manifest.json` records `"transport": "telnet"`.
+
+**If it fails**
+
+| Message | Meaning | What to do |
+|---|---|---|
+| `Telnet to <device> refused: ... off unless GAI_ALLOW_TELNET=1 is set` | Step 1 is missing (or, by hand, the variable is not set in your shell). | Do step 1, or put `GAI_ALLOW_TELNET=1` in front of the command for a lab test. |
+| `Telnet is allowed only for IOS / IOS-XE devices, not 'asa'` | `transport = "telnet"` on a firewall, FMC, NX-OS or Onyx device. | Remove the line; enable SSH on that device. |
+| `Telnet connection to <host>:23 failed (ConnectionRefusedError)` | Nothing listens on port 23 (Telnet is off on the device, or a firewall blocks it). | On the device check `line vty 0 4` has `transport input telnet` (or `all`); check the path with `nc -vz <host> 23`. |
+| `Telnet connection ... failed (NetmikoAuthenticationException)` | Wrong username or password, or the device asks only for a password (no `Username:` prompt). | Check the credential with `sudo gaictl cred-put <ref>`; on the device use `login local` on the vty lines. |
+| Backup works but `enable` fails | The enable password is wrong or `enable_ref` is missing. | Set `enable_ref` to a credential whose password is the enable secret. |
+
+Not yet in this release: marking a device as Telnet in NetBox and in the portal (the setting is read
+from `devices.toml` and the `--transport` option). Scheduled backups from the database use SSH.

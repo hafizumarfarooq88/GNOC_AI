@@ -347,6 +347,8 @@ services:
       GAI_DEVICES: /etc/gai-jobs/devices.toml
       GAI_SSH_KNOWN_HOSTS: ${GAI_SSH_KNOWN_HOSTS:-/var/lib/gai-jobs/ssh/known_hosts}
       GAI_SSH_HOST_KEY_MODE: ${GAI_SSH_HOST_KEY_MODE:-tofu}
+      # QA-D-1: Telnet for IOS lab devices without SSH; off unless set to 1 in gai.env.
+      GAI_ALLOW_TELNET: ${GAI_ALLOW_TELNET:-0}
       GAI_TZ: ${GAI_TZ:-UTC}
       GAI_BACKUP_PARALLEL: ${GAI_BACKUP_PARALLEL:-20}
       GAI_BACKUP_PER_SITE: ${GAI_BACKUP_PER_SITE:-4}

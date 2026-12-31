@@ -20,6 +20,7 @@ class BackupTarget(BaseModel):
     site: str | None = None
     mgmt_host: str | None = None
     port: int = Field(default=22, ge=1, le=65535)
+    transport: Literal["ssh", "telnet"] = "ssh"
     cred_ref: str | None = None
     enable_ref: str | None = None
     enabled: bool = True

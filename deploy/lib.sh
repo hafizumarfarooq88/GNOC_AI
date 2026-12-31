@@ -84,6 +84,7 @@ portal_env_defaults() {
   GAI_BACKUP_RETENTION_DAYS="${GAI_BACKUP_RETENTION_DAYS:-14}"
   GAI_BACKUP_AGE_RECIPIENT="${GAI_BACKUP_AGE_RECIPIENT:-}"
   GAI_SSH_HOST_KEY_MODE="${GAI_SSH_HOST_KEY_MODE:-tofu}"
+  GAI_ALLOW_TELNET="${GAI_ALLOW_TELNET:-0}"
   GAI_SSH_KNOWN_HOSTS="${GAI_SSH_KNOWN_HOSTS:-/var/lib/gai-jobs/ssh/known_hosts}"
 }
 
@@ -300,6 +301,7 @@ compose() {
       echo "GAI_BACKUP_DIR=${GAI_BACKUP_DIR}"
       echo "GAI_JOBS_GID=${GAI_JOBS_GID:-1000}"
       echo "GAI_SSH_HOST_KEY_MODE=${GAI_SSH_HOST_KEY_MODE}"
+      echo "GAI_ALLOW_TELNET=${GAI_ALLOW_TELNET}"
       echo "GAI_SSH_KNOWN_HOSTS=${GAI_SSH_KNOWN_HOSTS}"
       echo "BATFISH_HEAP=${BATFISH_HEAP:-6g}"
       local s
@@ -584,6 +586,7 @@ render_stack_env() {
     echo "GAI_BACKUP_DIR=${GAI_BACKUP_DIR}"
     echo "GAI_JOBS_GID=${jobs_gid}"
     echo "GAI_SSH_HOST_KEY_MODE=${GAI_SSH_HOST_KEY_MODE}"
+    echo "GAI_ALLOW_TELNET=${GAI_ALLOW_TELNET}"
     echo "GAI_SSH_KNOWN_HOSTS=${GAI_SSH_KNOWN_HOSTS}"
     echo "BATFISH_HEAP=${BATFISH_HEAP:-6g}"
     local name val

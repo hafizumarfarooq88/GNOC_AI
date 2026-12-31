@@ -7,7 +7,7 @@ from pathlib import Path
 from types import TracebackType
 from typing import Literal, Protocol, runtime_checkable
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from gai.logging import redact_text
 from gai.secrets import Credential, validate_ref
@@ -35,6 +35,20 @@ NETMIKO_DEVICE_TYPES: dict[str, str] = {
     "ftd": "cisco_ftd",
     "onyx": "mellanox_mlnxos",
 }
+
+# QA-D-1: Telnet is an opt-in transport for IOS / IOS-XE only (lab switches whose images have no
+# SSH). Never for firewalls, FMC, NX-OS or Onyx. Also needs GAI_ALLOW_TELNET=1 (see telnet_allowed).
+TELNET_PLATFORMS: frozenset[str] = frozenset({"ios", "iosxe"})
+NETMIKO_TELNET_DEVICE_TYPES: dict[str, str] = {"ios": "cisco_ios_telnet", "iosxe": "cisco_ios_telnet"}
+DEFAULT_TELNET_PORT = 23
+
+
+def telnet_allowed() -> bool:
+    """True only when the installation opted in with ``GAI_ALLOW_TELNET=1`` (gai.env)."""
+    import os
+
+    return os.environ.get("GAI_ALLOW_TELNET", "0").strip().lower() in ("1", "true", "yes", "on")
+
 
 _RUNNING_CONFIG_COMMANDS: frozenset[str] = frozenset(
     {
@@ -189,6 +203,7 @@ class DeviceTarget(BaseModel):
     enable_ref: str | None = None
     name: str | None = None
     replay_dir: Path | None = None
+    transport: Literal["ssh", "telnet"] = "ssh"
 
     @field_validator("cred_ref", "enable_ref")
     @classmethod
@@ -196,6 +211,18 @@ class DeviceTarget(BaseModel):
         if value is None:
             return None
         return validate_ref(value)
+
+    @model_validator(mode="after")
+    def _check_transport(self) -> DeviceTarget:
+        if self.transport == "telnet":
+            plat = self.platform.strip().lower()
+            if plat not in TELNET_PLATFORMS:
+                raise ValueError(
+                    f"Telnet is allowed only for IOS / IOS-XE devices, not {self.platform!r}; use SSH"
+                )
+            if "port" not in self.model_fields_set or self.port == 22:
+                self.port = DEFAULT_TELNET_PORT
+        return self
 
     @property
     def display_name(self) -> str:

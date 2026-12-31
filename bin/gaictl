@@ -275,6 +275,10 @@ PY
     warn "  The portal cannot listen, so every HTTPS check below fails. See guide 08, 'The VM's address changed'."
     fails=$((fails + 1))
   fi
+  case "${GAI_ALLOW_TELNET:-0}" in
+    1|true|yes|on)
+      warn "Telnet is allowed (GAI_ALLOW_TELNET=1): IOS devices marked transport=telnet send passwords unencrypted. Lab only; see guide 10, section 'Telnet-only devices'." ;;
+  esac
   check "Docker daemon running"            docker info
   check "OpenBao reachable"                bao_up
   check "OpenBao unsealed"                 bao_open

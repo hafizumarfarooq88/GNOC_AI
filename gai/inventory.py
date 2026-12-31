@@ -81,6 +81,8 @@ class Device(BaseModel):
     cred_ref: str  # credential reference of the SSH user (GAI_CRED_<REF>_USERNAME / _PASSWORD)
     enable_ref: str | None = None
     port: int = 22
+    # "telnet" only for IOS / IOS-XE lab devices without SSH (QA-D-1); needs GAI_ALLOW_TELNET=1.
+    transport: Literal["ssh", "telnet"] = "ssh"
     replay: str | None = None  # recorded outputs instead of SSH (tests and offline demos)
     name: str | None = None  # the hostname it reports; filled from the sync state when known
     role: str | None = None  # optional explicit gai.devices.role override

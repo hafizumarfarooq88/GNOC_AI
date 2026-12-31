@@ -9,6 +9,8 @@ from typing import Any
 
 from gai.drivers.base import (
     NETMIKO_DEVICE_TYPES,
+    NETMIKO_TELNET_DEVICE_TYPES,
+    TELNET_PLATFORMS,
     ChannelTransport,
     ConfigArtifact,
     DeviceTarget,
@@ -20,6 +22,7 @@ from gai.drivers.base import (
     DriverTimeouts,
     OsInfo,
     UnsupportedPlatformError,
+    telnet_allowed,
 )
 from gai.drivers.detect import detect_os
 from gai.drivers.readonly import ALL_PAGING_COMMANDS, PAGING_COMMANDS, ReadOnlyViolation, check
@@ -53,6 +56,42 @@ def _is_timeout_exception(exc: BaseException) -> bool:
     return False
 
 
+INSECURE_SESSIONS: dict[str, int] = {}
+
+
+def _count_insecure_session(platform: str) -> None:
+    """Count Telnet sessions per platform for ``gai_insecure_transport_sessions_total``."""
+    INSECURE_SESSIONS[platform] = INSECURE_SESSIONS.get(platform, 0) + 1
+
+
+def _open_telnet(
+    *,
+    host: str,
+    port: int,
+    credential: Credential,
+    enable: Credential | None,
+    conn_timeout: float,
+    timeout: float,
+) -> Any:
+    """Open a Cisco IOS Telnet session (the only Telnet GAI allows) and enter enable mode."""
+    from netmiko.cisco import CiscoIosTelnet
+
+    conn = CiscoIosTelnet(
+        device_type="cisco_ios_telnet",  # Netmiko picks the protocol from this name
+        host=host,
+        port=port,
+        username=credential.username,
+        password=credential.password,
+        secret=enable.password if enable is not None else "",
+        conn_timeout=conn_timeout,
+        timeout=int(timeout),
+        fast_cli=False,
+    )
+    if enable is not None:
+        conn.enable()
+    return conn
+
+
 class NetmikoTransport:
     """Production ``ChannelTransport`` backed by ``netmiko.ConnectHandler``."""
 
@@ -82,7 +121,20 @@ class NetmikoTransport:
     ) -> None:
         import netmiko
 
+        is_telnet = device_type.endswith("_telnet")
+        label = "Telnet" if is_telnet else "SSH"
         try:
+            if is_telnet:
+                # QA-D-1: Telnet has no host key to verify; the driver allows it only for IOS /
+                # IOS-XE with GAI_ALLOW_TELNET=1 (BaseSshDriver.connect).
+                self._conn = _open_telnet(
+                    host=host, port=port, credential=credential, enable=enable,
+                    conn_timeout=conn_timeout, timeout=timeout,
+                )
+                self._prompt = str(getattr(self._conn, "base_prompt", "") or "")
+                self._banner = ""
+                return
+
             known_hosts = get_ssh_known_hosts()
             mode = get_ssh_host_key_mode()
             verify_host_key(
@@ -123,7 +175,7 @@ class NetmikoTransport:
         except Exception as exc:  # noqa: BLE001
             self.close()
             safe_msg = _scrub_message(
-                f"SSH connection to {host}:{port} failed ({type(exc).__name__}): {exc}",
+                f"{label} connection to {host}:{port} failed ({type(exc).__name__}): {exc}",
                 credential,
                 enable,
             )
@@ -245,11 +297,35 @@ class BaseSshDriver:
                 f"Credential reference (cred_ref) is required to connect to {self.target.display_name}"
             )
 
+        if self.target.transport == "telnet":
+            # Refused before any connection or lock (QA-D-1).
+            if self.platform not in TELNET_PLATFORMS:
+                raise DriverConnectionError(
+                    f"Telnet is allowed only for IOS / IOS-XE, not {self.platform}; use SSH"
+                )
+            if not telnet_allowed():
+                raise DriverConnectionError(
+                    f"Telnet to {self.target.display_name} refused: Telnet sends passwords and "
+                    "configurations unencrypted, so it is off unless GAI_ALLOW_TELNET=1 is set in "
+                    "gai.env (lab devices without SSH only; guide 10)"
+                )
+
         self._acquire_lock()
         try:
             credential = get_credential(self.target.cred_ref)
             enable_cred = get_credential(self.target.enable_ref) if self.target.enable_ref else None
-            device_type = NETMIKO_DEVICE_TYPES[self.platform]
+            if self.target.transport == "telnet":
+                device_type = NETMIKO_TELNET_DEVICE_TYPES[self.platform]
+                logger.warning(
+                    "INSECURE transport: Telnet session to %s (%s:%s); credentials and output cross "
+                    "the network unencrypted",
+                    self.target.display_name,
+                    self.target.host,
+                    self.target.port,
+                )
+                _count_insecure_session(self.platform)
+            else:
+                device_type = NETMIKO_DEVICE_TYPES[self.platform]
             max_attempts = 1 + self.timeouts.connect_retries
 
             last_exc: Exception | None = None
@@ -281,7 +357,8 @@ class BaseSshDriver:
                     if isinstance(exc, DriverError):
                         raise
                     safe_msg = _scrub_message(
-                        f"SSH connection to {self.target.host}:{self.target.port} failed "
+                        f"{'Telnet' if self.target.transport == 'telnet' else 'SSH'} "
+                        f"connection to {self.target.host}:{self.target.port} failed "
                         f"({type(exc).__name__}): {exc}",
                         credential,
                         enable_cred,
