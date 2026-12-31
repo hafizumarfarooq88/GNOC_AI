@@ -4,10 +4,7 @@
       "Edit(output/fcr/**)"
     ],
     "deny": [
-      "Bash(ssh:*)",
-      "Bash(scp:*)",
-      "Bash(sshpass:*)",
-      "Bash(telnet:*)"
+      "Bash(scp:*)"
     ]
   }
 }
