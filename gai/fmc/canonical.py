@@ -5,10 +5,11 @@ export and its client stay in ``gai.fmc.export``.
 """
 from __future__ import annotations
 
-import hashlib
 import json
 import re
 from typing import Any, Final
+
+from gai.masking_key import masked_digest
 
 # Single constant listing every volatile field dropped during canonical JSON normalisation.
 VOLATILE_FIELDS: Final[frozenset[str]] = frozenset(
@@ -55,8 +56,7 @@ _SORTABLE_REF_LIST_KEYS: frozenset[str] = frozenset(
 
 
 def _format_masked_value(secret: str) -> str:
-    digest = hashlib.sha256(secret.encode("utf-8")).hexdigest()[:8]
-    return f"<masked sha256:{digest}>"
+    return f"<masked sha256:{masked_digest(secret)}>"
 
 
 # QA-C-8: more secret field names, matched exactly or by a specific part, so "passive" or

@@ -1389,6 +1389,30 @@ ps -eo args | grep -c '[r]equirepass'
 web page is on (published on `127.0.0.1` only, reached through an SSH tunnel, see guide 01 D3a).
 TLS for OpenBao is planned with the internal certificate work.
 
+## Part W: Masked secrets and the masking key
+
+Every secret GAI finds in a configuration (passwords, keys, SNMP communities) is replaced before
+anything is written with a tag such as `<masked sha256:3f9a01c2>`. The same secret always gets the
+same tag, so a changed password still shows up as a change. Since 31 December 2026 the tag is made
+with a key that only this installation knows (`GAI_MASK_KEY`, created by `install.sh` and kept in
+OpenBao). Without the key, someone holding a backup file could test guesses such as `public`
+against a tag.
+
+**After the upgrade that adds the key:** the first backup of each device compares the previous
+version without its tag values (the old tags were made without the key), so no false drift is
+reported. From the second backup on, a changed secret is reported as usual. Older backups keep
+their old tags.
+
+**Check it**
+
+```
+sudo gaictl secret GAI_MASK_KEY_SINCE
+```
+
+- **Purpose:** shows when the key was created.
+- **Expected output:** a UTC time such as `2026-12-31T23:10:00Z`.
+- **If it fails:** an empty answer means the key was not created yet: run `sudo ./install.sh --upgrade`.
+
 ## Part X: Security settings applied by the upgrade of 31 December 2026
 
 - **Error pages keep their security headers.** When a service is down, the portal's front door
