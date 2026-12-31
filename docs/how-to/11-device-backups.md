@@ -71,8 +71,11 @@ clean, deduplicated history you can search, compare, audit, and download.
 Every driver masks passwords, shared secrets, and keys **in memory before anything is written to
 disk or the database** (and `gai.configstore` re-runs masking as a safety net):
 
-- A secret value is replaced with `<masked sha256:8>`, where `8` is the first 8 lowercase hex
-  characters of that secret's SHA-256 hash — for example:
+- A secret value is replaced with `<masked sha256:8>`, where `8` is 8 lowercase hex characters
+  made from the secret with this installation's masking key (HMAC-SHA256 with `GAI_MASK_KEY`, see
+  guide 08 Part W). The same secret always gives the same tag, so a changed password still shows
+  as a change, but the tag cannot be used to guess the secret. A script run by hand without the
+  key uses a plain SHA-256 prefix and warns once. For example:
   ```text
   enable secret 5 <masked sha256:9f86d081>
   snmp-server community <masked sha256:3a7bd3e2> RO
