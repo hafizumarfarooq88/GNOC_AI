@@ -61,4 +61,7 @@ Compile Caddy `v2.11.9` from source inside `deploy/caddy/Dockerfile` using a pin
 
 ## Blocked
 
-None.
+The patched Caddy implementation, empty `deploy/qa/trivy-ignore.yml`, `tools/qa/check_caddy_binary.py`, guard tests, fresh `--no-cache` Trivy scan (`G16`), `tools/qa/check.sh --quick`, and live compose Playwright + ZAP (`G17`) all pass. Full `tools/qa/check.sh` returned `RESULT: FAIL` on two unrelated pre-existing gates on this lab VM:
+
+1. **`G7 database` (`tests/db/test_audit_chain.py::test_trigger_fills_chain_and_overwrites_spoofed_values` and `test_repeatable_read_blocks_fork_with_unique_error`):** both tests call `verify_audit_chain(db, dry_run=True)` without an `anchor_path` override, so `gai/db.py` falls back to `/var/lib/gai-jobs/audit-chain-anchor.json` (present on this host from the running lab stack) and fails against the ephemeral 2-row `gai_test` database. Setting an isolated `GAI_AUDIT_ANCHOR_FILE` in `tools/qa/check.sh` (`db_gate`) or removing the host file is outside this task's Caddy scope and host rules.
+2. **`G18 restore round-trip` (`tools/qa/ci-restore-test.sh`):** fails at `wait_healthy netbox 360` (`[FAIL] netbox not healthy after 360s (state: starting)`) both inside `tools/qa/check.sh` and when `ci-restore-test.sh` is run standalone, because NetBox `v4.7.2` initial Django migrations (`Removing stale content types`, `Running trace_paths`) take more than 360s while the 20-container installed `gai-*` lab stack is running on this VM. Raising `ci-restore-test.sh`'s NetBox timeout or touching the lab stack is outside this task's scope.
