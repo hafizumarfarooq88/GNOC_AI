@@ -193,7 +193,7 @@ def test_trigger_fills_chain_and_overwrites_spoofed_values(db: psycopg.Connectio
     assert row2[2] == row1[3]
     assert row2[3] == entry2.row_hash
 
-    v = verify_audit_chain(db, dry_run=True)
+    v = verify_audit_chain(db, anchor_path=None, dry_run=True)
     assert v.ok is True
     assert v.row_count == 2
 
@@ -464,7 +464,7 @@ def test_repeatable_read_blocks_fork_with_unique_error(db: psycopg.Connection[An
             audit(conn_rr, "writer-rr", "action.rr")
         conn_rr.rollback()
 
-    v = verify_audit_chain(db, dry_run=True)
+    v = verify_audit_chain(db, anchor_path=None, dry_run=True)
     assert v.ok is True
     assert v.row_count == 2
 
