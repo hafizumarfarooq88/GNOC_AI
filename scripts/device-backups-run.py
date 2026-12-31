@@ -19,7 +19,8 @@ Before running:
 Examples:
     scripts/device-backups-run.py --all --kind all --parallel 20 --json
     scripts/device-backups-run.py --select site=DC1,platform=nxos --kind running --dry-run --json
-    scripts/device-backups-run.py --devices sw-acc-01,asa-edge-01 --replay tests/fixtures --json
+    scripts/device-backups-run.py --devices sw-acc-01,asa-edge-01 --replay tests/fixtures \\
+        --configs-dir output/configs --json
 """
 from __future__ import annotations
 

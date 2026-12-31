@@ -363,10 +363,32 @@ def build_evidence_report(
     )
 
 
+_FORMULA_START = ("=", "+", "-", "@", "\t", "\r")
+
+
+def csv_safe(value: object) -> object:
+    """Neutralise a text cell a spreadsheet would run as a formula (QA-C-17, OWASP CSV injection).
+
+    Device names come from NetBox and reasons from engineers; ``=HYPERLINK(...)`` must open as text.
+    Numbers are left as they are.
+    """
+    if isinstance(value, str) and value.startswith(_FORMULA_START):
+        return "'" + value
+    return value
+
+
+class _SafeCsvWriter:
+    def __init__(self, buf: io.StringIO) -> None:
+        self._w = csv.writer(buf, lineterminator="\n")
+
+    def writerow(self, row: list[object]) -> None:
+        self._w.writerow([csv_safe(v) for v in row])
+
+
 def render_evidence_csv(report: EvidenceReport) -> str:
-    """Render an ``EvidenceReport`` as deterministic RFC-4180 CSV."""
+    """Render an ``EvidenceReport`` as deterministic RFC-4180 CSV, with formula cells neutralised."""
     buf = io.StringIO()
-    writer = csv.writer(buf, lineterminator="\n")
+    writer = _SafeCsvWriter(buf)
     writer.writerow(
         [
             "device",
