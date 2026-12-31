@@ -5,7 +5,7 @@ and Docker. They are updated with every release that changes how GAI is installe
 
 | Guide | Use it to |
 | --- | --- |
-| [00 – GAI in plain words](00-gai-in-plain-words.md) | Start here: what GAI is, what the portal does in plain language, what every script does, and how to do each task by hand ([Word copy](00-gai-in-plain-words.docx)) |
+| [00 – GAI in plain words](00-gai-in-plain-words.md) | Start here: what GAI does (firewall change requests, and backups, compare and drift for firewalls, switches and routers), the words you will see, the portal, how GAI keeps devices and secrets safe, all 40 scripts in plain words, what is coming next, and everyday tasks ([Word copy](00-gai-in-plain-words.docx)) |
 | [01 – Deploy GAI on a new VM](01-deploy-gai-on-a-new-vm.md) | Build a GAI server from an empty VM: prepare Ubuntu, configure `gai.env`, certificates, backups, first admin login, `doctor` checks, and upgrades |
 | 02 – Run the collectors in the lab | *Written in WP-01 task T10* |
 | [03 – Set up the coding agents on the lab VM](03-set-up-coding-agents-on-the-lab-vm.md) | Install Antigravity CLI, Claude Code and their tools under a restricted user, lab VM only |
