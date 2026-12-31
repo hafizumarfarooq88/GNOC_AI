@@ -139,7 +139,7 @@ the message that matters. With `--json`, standard output still gets one JSON doc
 | Code | Meaning |
 | --- | --- |
 | `0` | Success: no device or item failed. `skipped` and `skipped_busy` lines count as success. |
-| `1` | Failure: every item failed, the script stopped on an error, or you pressed Ctrl+C (the table then says `(CANCELLED)`). |
+| `1` | Failure: every item failed, the script stopped on an error, a wrong option or value was given (usage error; with `--json` you still get one JSON document), or you pressed Ctrl+C (the table then says `(CANCELLED)`). An input error (for example a credential reference in capitals) prints one line; add `-v` to see the full details. |
 | `2` | Partial: some items failed and some worked. |
 
 A check that finds a problem in the network (for example "this flow is denied") is a successful

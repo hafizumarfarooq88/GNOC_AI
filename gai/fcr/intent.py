@@ -343,6 +343,16 @@ def flows_from_row(row: int, source: str, destination: str, service: str, protoc
     return flows, issues
 
 
+def _valid_port_text(port: str) -> bool:
+    """1-65535, or a range low-high inside it (QA-W-2: 0, 99999 and 9000-8000 passed)."""
+    m = re.fullmatch(r"(\d{1,5})(?:-(\d{1,5}))?", port)
+    if not m:
+        return False
+    lo = int(m.group(1))
+    hi = int(m.group(2)) if m.group(2) else lo
+    return 0 < lo <= hi <= 65535
+
+
 def validate(intent: FcrIntent) -> list[FcrIssue]:
     """Problems with an intent file (from the import, or edited by a person or the agent)."""
     issues: list[FcrIssue] = []
@@ -365,9 +375,10 @@ def validate(intent: FcrIntent) -> list[FcrIssue]:
         if f.protocol not in PROTOCOLS:
             issues.append(FcrIssue(severity="error", row=f.row, field="protocol", text=f.protocol,
                                    problem=f"protocol must be one of {', '.join(PROTOCOLS)}"))
-        if f.port != "any" and not re.fullmatch(r"\d{1,5}(-\d{1,5})?", f.port):
+        if f.port != "any" and not _valid_port_text(f.port):
             issues.append(FcrIssue(severity="error", row=f.row, field="port", text=f.port,
-                                   problem="port must be a number, a range like 8000-8080, or any"))
+                                   problem="port must be 1-65535, a range like 8000-8080 (low to high), "
+                                           "or any"))
         key = (f.source, f.destination, f.protocol, f.port)
         if key in seen:
             issues.append(FcrIssue(severity="warning", row=f.row, field="flows", text=f.flow_arg(),

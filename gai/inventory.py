@@ -689,6 +689,20 @@ def export_netbox_inventory(
             if d.name.lower() in wanted or (d.mgmt_host or "").lower() in wanted
         ]
 
+    # QA-W-5: an FTD row needs its FMC (database constraint ftd_needs_manager). Say so in the
+    # preview, exactly as --apply would fail, instead of reporting it as ok.
+    fmc_sites: dict[str, int] = {}
+    for m in managers:
+        if m.site:
+            fmc_sites[m.site.lower()] = fmc_sites.get(m.site.lower(), 0) + 1
+    for d in devices:
+        if d.platform == "ftd" and fmc_sites.get((d.site or "").lower(), 0) != 1:
+            count = fmc_sites.get((d.site or "").lower(), 0)
+            why = (f"missing_manager: no FMC in NetBox for site {d.site!r}" if count == 0
+                   else f"missing_manager: {count} FMCs at site {d.site!r}; GAI needs exactly one")
+            d.not_configured_reason = "; ".join(x for x in (d.not_configured_reason, why) if x)
+            d.configured_for_backup = False
+
     by_platform: dict[str, int] = {}
     for d in devices:
         by_platform[d.platform] = by_platform.get(d.platform, 0) + 1
@@ -786,6 +800,14 @@ def apply_inventory_export(
                         ),
                     )
                     report.devices_upserted += 1
+            except psycopg.errors.CheckViolation as exc:
+                if "ftd_needs_manager" in str(exc):
+                    report.failed_devices.append(
+                        f"{dev.name}: an FTD needs exactly one FMC at its site ({dev.site!r}) in NetBox; "
+                        "add the FMC (platform cisco-fmc) to that site and run the export again"
+                    )
+                else:
+                    report.failed_devices.append(f"{dev.name}: {type(exc).__name__}: {exc}")
             except (psycopg.Error, InventoryError, ValueError) as exc:
                 report.failed_devices.append(f"{dev.name}: {type(exc).__name__}: {exc}")
 

@@ -38,11 +38,15 @@ NAME = "asa-fcr-coverage-check"
 
 def main(args: argparse.Namespace) -> RunResult:
     started = now()
-    flow = Flow(source=args.src, destination=args.dst, protocol=args.proto.lower(), port=args.port,
-                name=args.name or "", scope=args.scope or "")
+    try:
+        flow = Flow(source=args.src, destination=args.dst, protocol=args.proto.lower(), port=args.port,
+                    name=args.name or "", scope=args.scope or "")
+    except ValueError as exc:  # pydantic ValidationError is a ValueError
+        msg = "; ".join(e["msg"] for e in exc.errors()) if hasattr(exc, "errors") else str(exc)
+        return result(NAME, args.src, started, [], status="failed", error=msg)
     disc = load(args.input)
     check = check_flow(flow, disc.config, disc.routes, disc.acls)
-    if args.output:
+    if args.output and not args.dry_run:  # QA-W-3: a dry run writes nothing
         write_json(args.output, {"firewall": disc.name, "host": disc.host, **check.model_dump()})
         art_file = os.environ.get("GAI_WORKER_ARTIFACTS_FILE", "").strip()
         if art_file:
