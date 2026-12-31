@@ -20,7 +20,7 @@ Examples:
         --cred-ref ftd-ro --command "show version" --command "show failover" \\
         --output output/ftd-show --json
     scripts/ftd-show-commands-run.py --host ftd-dc1-pri.example.com --platform ftd \\
-        --replay tests/fixtures/ftd/ftd-ha-pri --command-set baseline.txt \\
+        --replay tests/fixtures/ftd/ftd-ha-pri --command-set docs/examples/command-sets/ftd-baseline.txt \\
         --output output/ftd-show --json
 """
 from __future__ import annotations

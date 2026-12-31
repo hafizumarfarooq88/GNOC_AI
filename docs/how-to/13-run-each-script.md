@@ -911,8 +911,10 @@ What all five have in common:
 - **Database and platform check:** as for the backups (section 6). If a replay folder has no
   `show_version.txt`, the platform check is skipped.
 
-**Create a command-set file first.** The `--help` examples name `baseline.txt`, which is not in
-the repository; create your own:
+**Command-set files.** The repository has a small example set per platform in
+`docs/examples/command-sets/` (`ios-baseline.txt`, `nxos-baseline.txt`, `onyx-baseline.txt`,
+`asa-baseline.txt`, `ftd-baseline.txt`); the `--help` examples use them and work with the replay
+fixtures. For your own set, write one read-only command per line:
 
 ```bash
 printf '# my baseline\nshow version\nshow inventory\n' > baseline.txt
@@ -937,10 +939,10 @@ outputs. **Changes devices:** no.
 
    ```bash
    scripts/ios-show-commands-run.py --host sw-acc-01.example.com --platform iosxe \
-     --replay tests/fixtures/ios/cat9300-access --command-set baseline.txt --output output/ios-show
+     --replay tests/fixtures/ios/cat9300-access --command-set docs/examples/command-sets/ios-baseline.txt --output output/ios-show
    ```
 
-   - **Purpose (plain words):** runs the two commands from `baseline.txt` against recorded outputs
+   - **Purpose (plain words):** runs the two commands from the example set against recorded outputs
      and saves them.
    - **Expected output:**
      `sw-acc-01.example.com   ok   show version (08883b69), show inventory (987b375b), saved <repo>/output/ios-show/sw-acc-01.example.com -`.
@@ -1005,7 +1007,7 @@ Files: `<output>/<device>/<command>.txt` (masked) and `manifest.json`.
 
    ```bash
    scripts/nxos-show-commands-run.py --host n9k-leaf-01.example.com \
-     --replay tests/fixtures/nxos/n9k-leaf-01 --command-set baseline.txt --output output/nxos-show
+     --replay tests/fixtures/nxos/n9k-leaf-01 --command-set docs/examples/command-sets/nxos-baseline.txt --output output/nxos-show
    ```
 
    - **Purpose (plain words):** runs the set against the recorded leaf switch.
@@ -1032,7 +1034,7 @@ are reported `unsupported`. **Changes devices:** no.
 
    ```bash
    scripts/onyx-show-commands-run.py --host sn2700-leaf-01.example.com \
-     --replay tests/fixtures/onyx/sn2700-leaf-01 --command-set baseline.txt --output output/onyx-show
+     --replay tests/fixtures/onyx/sn2700-leaf-01 --command-set docs/examples/command-sets/onyx-baseline.txt --output output/onyx-show
    ```
 
    - **Purpose (plain words):** runs the set against the recorded Onyx leaf.

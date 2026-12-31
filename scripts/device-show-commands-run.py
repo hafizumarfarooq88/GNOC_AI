@@ -19,7 +19,7 @@ Examples:
     scripts/device-show-commands-run.py --all --command-set baseline --parallel 20 --json
     scripts/device-show-commands-run.py --select site=DC1,role=switch \\
         --command-set l2-l3-state --dry-run --json
-    scripts/device-show-commands-run.py --devices sw-acc-01 --command-set baseline.txt \\
+    scripts/device-show-commands-run.py --devices sw-acc-01 --command-set docs/examples/command-sets/ios-baseline.txt \\
         --replay tests/fixtures/ios/cat9300-access --json
 """
 from __future__ import annotations

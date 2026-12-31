@@ -5,6 +5,8 @@ import datetime
 import json
 import os
 import re
+import shutil
+import tempfile
 from collections.abc import Callable, Sequence
 from contextlib import nullcontext
 from pathlib import Path
@@ -571,8 +573,43 @@ def write_backup_artifacts(
     normalise_output_fn: NormaliserFn,
     normalise_failover_fn: NormaliserFn | None = None,
 ) -> list[str]:
-    """Write masked raw artifacts, normalised copies, and ``manifest.json`` under ``output_dir``."""
-    dev_dir = device_output_dir(output_dir, target.display_name)
+    """Write masked raw artifacts, normalised copies, and ``manifest.json`` under ``output_dir``.
+
+    QA-C-12: files are written to a temporary folder next to the device folder and moved in only
+    when every file is written, manifest last; a failed write leaves the previous backup as it was
+    and no half-written set.
+    """
+    final_dir = device_output_dir(output_dir, target.display_name)
+    dev_dir = Path(tempfile.mkdtemp(prefix=f".{final_dir.name}.partial-", dir=final_dir.parent))
+    try:
+        changes = _write_backup_files(dev_dir, target, artifacts, os_info,
+                                      normalise_config_fn=normalise_config_fn,
+                                      normalise_version_fn=normalise_version_fn,
+                                      normalise_output_fn=normalise_output_fn,
+                                      normalise_failover_fn=normalise_failover_fn)
+        names = sorted(p.name for p in dev_dir.iterdir())
+        for name in names:  # check every destination before moving anything
+            dest = final_dir / name
+            if dest.is_dir() or (dest.exists() and not os.access(dest, os.W_OK)):
+                raise OSError(f"cannot replace {dest}: it is a folder or not writable")
+        for name in [n for n in names if n != "manifest.json"] + ["manifest.json"]:
+            os.replace(dev_dir / name, final_dir / name)
+    finally:
+        shutil.rmtree(dev_dir, ignore_errors=True)
+    return [c.replace(str(dev_dir), str(final_dir)) for c in changes]
+
+
+def _write_backup_files(
+    dev_dir: Path,
+    target: DeviceTarget,
+    artifacts: Sequence[ConfigArtifact],
+    os_info: OsInfo | None,
+    *,
+    normalise_config_fn: NormaliserFn,
+    normalise_version_fn: NormaliserFn,
+    normalise_output_fn: NormaliserFn,
+    normalise_failover_fn: NormaliserFn | None = None,
+) -> list[str]:
     manifest_artifacts: list[dict[str, Any]] = []
     changes: list[str] = []
 

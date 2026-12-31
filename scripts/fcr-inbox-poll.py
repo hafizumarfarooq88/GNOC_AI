@@ -149,7 +149,9 @@ def process(
     if args.dry_run:
         return DeviceResult(device=f.name, changes=["dry run"])
     if not ok or not staged.exists():
-        err = next((r.get("error") for r in doc.get("results", []) if r.get("error")), None)
+        err = next((r.get("error") for r in doc.get("results", []) if r.get("error")), None) \
+            or doc.get("error") \
+            or "the Word import ended without a result (file too large, damaged, or not a .docx)"
         return DeviceResult(device=f.name, status="failed", error=f"the document could not be read: {err}")
     intent = FcrIntent.model_validate(read_json(staged))
     folder = _run_folder(base, intent, f)

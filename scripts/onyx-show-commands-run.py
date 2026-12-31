@@ -19,7 +19,7 @@ Examples:
         --cred-ref onyx-ro --command "show version" --command "show vlan" \\
         --output output/onyx-show --json
     scripts/onyx-show-commands-run.py --host sn2700-leaf-01.example.com --platform onyx \\
-        --replay tests/fixtures/onyx/sn2700-leaf-01 --command-set baseline.txt \\
+        --replay tests/fixtures/onyx/sn2700-leaf-01 --command-set docs/examples/command-sets/onyx-baseline.txt \\
         --output output/onyx-show --json
 """
 from __future__ import annotations

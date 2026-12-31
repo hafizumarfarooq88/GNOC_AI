@@ -18,7 +18,7 @@ Examples:
         --cred-ref nxos-ro --command "show version" --command "show vpc" \\
         --output output/nxos-show --json
     scripts/nxos-show-commands-run.py --host n9k-leaf-01.example.com --platform nxos \\
-        --replay tests/fixtures/nxos/n9k-leaf-01 --command-set baseline.txt \\
+        --replay tests/fixtures/nxos/n9k-leaf-01 --command-set docs/examples/command-sets/nxos-baseline.txt \\
         --output output/nxos-show --json
 """
 from __future__ import annotations
