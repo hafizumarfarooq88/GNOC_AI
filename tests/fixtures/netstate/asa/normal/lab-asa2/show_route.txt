@@ -1,0 +1,31 @@
+
+Codes: L - local, C - connected, S - static, R - RIP, M - mobile, B - BGP
+       D - EIGRP, EX - EIGRP external, O - OSPF, IA - OSPF inter area 
+       N1 - OSPF NSSA external type 1, N2 - OSPF NSSA external type 2
+       E1 - OSPF external type 1, E2 - OSPF external type 2, V - VPN
+       i - IS-IS, su - IS-IS summary, L1 - IS-IS level-1, L2 - IS-IS level-2
+       ia - IS-IS inter area, * - candidate default, U - per-user static route
+       o - ODR, P - periodic downloaded static route, + - replicated route
+Gateway of last resort is 10.74.0.1 to network 0.0.0.0
+
+S*       0.0.0.0 0.0.0.0 [1/0] via 10.74.0.1, INSIDE
+C        10.74.0.0 255.255.255.0 is directly connected, INSIDE
+L        10.74.0.105 255.255.255.255 is directly connected, INSIDE
+S        10.80.0.0 255.255.0.0 [1/0] via 10.170.255.1, ZONE_cd11ea
+C        10.181.169.0 255.255.255.0 is directly connected, ZONE_bced47
+L        10.181.169.1 255.255.255.255 is directly connected, ZONE_bced47
+C        10.181.241.0 255.255.255.248 is directly connected, ZONE_5c81c2
+L        10.181.241.1 255.255.255.255 is directly connected, ZONE_5c81c2
+C        10.181.241.32 255.255.255.224 is directly connected, ZONE_4fd303
+L        10.181.241.33 255.255.255.255 is directly connected, ZONE_4fd303
+C        10.181.241.64 255.255.255.224 
+           is directly connected, ZONE_e5ffdc
+L        10.181.241.65 255.255.255.255 
+           is directly connected, ZONE_e5ffdc
+C        10.181.241.96 255.255.255.224 is directly connected, ZONE_c3cb4a
+L        10.181.241.97 255.255.255.255 is directly connected, ZONE_c3cb4a
+C        10.181.247.0 255.255.255.224 is directly connected, ZONE_3e83d2
+L        10.181.247.1 255.255.255.255 is directly connected, ZONE_3e83d2
+S        10.113.99.0 255.255.255.0 [1/0] via 10.181.241.6, ZONE_5c81c2
+C        10.170.255.0 255.255.255.252 is directly connected, ZONE_cd11ea
+L        10.170.255.2 255.255.255.255 is directly connected, ZONE_cd11ea

@@ -1,0 +1,6 @@
+Legend:
+        * - primary entry, G - Gateway MAC, (R) - Routed MAC, O - Overlay MAC
+   VLAN     MAC Address      Type      age     Secure NTFY Ports
+---------+-----------------+--------+---------+------+----+------------------
+*  110     0050.5680.1101   dynamic  0         F      F    Eth1/1
+*  110     0023.04ee.be64   static   -         F      F    Po101

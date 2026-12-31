@@ -1,0 +1,17 @@
+VTP Version capable             : 1 to 3
+VTP version running             : 1
+VTP Domain Name                 : 
+VTP Pruning Mode                : Disabled
+VTP Traps Generation            : Disabled
+Device ID                       : aabb.cc00.0200
+Configuration last modified by REDACTED at 12-31-26 19:39:18
+Local updater ID is 10.28.0.111 on interface Vl1 (lowest numbered VLAN interface found)
+
+Feature VLAN:
+--------------
+VTP Operating Mode                : Server
+Maximum VLANs supported locally   : 1005
+Number of existing VLANs          : 7
+Configuration Revision            : 8
+MD5 digest                        : 0x08 0x93 0xAE 0xD3 0x52 0xBF 0x65 0x5B 
+                                    0x0D 0xB3 0x8A 0x0A 0x08 0xEF 0x7F 0xF9 

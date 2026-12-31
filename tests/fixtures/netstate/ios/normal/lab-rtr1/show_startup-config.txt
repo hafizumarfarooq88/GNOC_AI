@@ -1,0 +1,121 @@
+Using 1398 out of 524288 bytes
+!
+! Last configuration change at 19:03:49 UTC Thu Dec 31 2026
+!
+version 15.4
+service timestamps debug datetime msec
+service timestamps log datetime msec
+no service password-encryption
+!
+hostname host-389.example.com
+!
+boot-start-marker
+boot-end-marker
+!
+!
+enable secret 5 REDACTED
+!
+no aaa new-model
+mmi polling-interval 60
+no mmi auto-configure
+no mmi pvc
+mmi snmp-timeout 180
+!
+!
+!
+!
+!
+!
+!
+!
+
+
+!
+!
+!
+!
+ip domain name example.com
+ip cef
+no ipv6 cef
+!
+multilink bundle-name authenticated
+!
+!
+!
+!
+!
+!
+!
+!
+username REDACTED privilege 15 secret 5 <masked sha256:10634b88>
+!
+redundancy
+!
+!
+ip ssh version 2
+! 
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+!
+interface Ethernet0/0
+ ip address 10.223.0.100 255.255.255.0
+ ip nat outside
+ ip virtual-reassembly in
+!
+interface Ethernet0/1
+ ip address 172.29.130.5 255.255.255.252
+ ip nat inside
+ ip virtual-reassembly in
+!
+interface Ethernet0/2
+ ip address 172.29.130.1 255.255.255.252
+ ip nat inside
+ ip virtual-reassembly in
+!
+interface Ethernet0/3
+ no ip address
+ shutdown
+!
+ip forward-protocol nd
+!
+!
+no ip http server
+no ip http secure-server
+ip nat inside source list NAT interface Ethernet0/0 overload
+ip route 0.0.0.0 0.0.0.0 10.223.0.1
+!
+ip access-list standard NAT
+ permit 172.29.130.6
+ permit 172.29.130.2
+!
+!
+!
+!
+control-plane
+!
+!
+!
+!
+!
+!
+!
+!
+line con 0
+ logging synchronous
+line aux 0
+line vty 0 4
+ password <masked sha256:0acf9684>
+ login local
+ transport input all
+!
+!
+end

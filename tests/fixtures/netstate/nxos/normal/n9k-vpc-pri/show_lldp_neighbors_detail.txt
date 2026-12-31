@@ -1,0 +1,4 @@
+Chassis id: 0023.04ee.be65
+Port id: Ethernet1/47
+Local Port id: Eth1/47
+System Name: n9k-vpc-sec.example.com

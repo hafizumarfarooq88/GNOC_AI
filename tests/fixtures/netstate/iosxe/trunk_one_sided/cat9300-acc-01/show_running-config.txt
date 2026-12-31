@@ -1,0 +1,47 @@
+Building configuration...
+
+Current configuration : 2650 bytes
+!
+version 17.9
+service password-encryption
+!
+hostname cat9300-acc-01.example.com
+!
+vtp mode transparent
+!
+vlan 10
+ name SERVERS
+!
+vlan 110
+ name APP_110
+!
+vlan 120
+ name MGMT_120
+!
+interface Port-channel1
+ switchport trunk native vlan 99
+ switchport trunk allowed vlan 10,110,120
+ switchport mode trunk
+!
+interface GigabitEthernet1/0/1
+ switchport access vlan 110
+ switchport mode access
+ spanning-tree portfast
+!
+interface GigabitEthernet1/0/47
+ switchport trunk native vlan 99
+ switchport trunk allowed vlan 10,110,120
+ switchport mode trunk
+ channel-group 1 mode active
+!
+interface GigabitEthernet1/0/48
+ switchport trunk native vlan 99
+ switchport trunk allowed vlan 10,110,120
+ switchport mode trunk
+ channel-group 1 mode active
+!
+interface Vlan10
+ ip address 10.132.10.2 255.255.255.0
+ no shutdown
+!
+end

@@ -1,0 +1,7 @@
+Flags: * - Adjacencies learnt on non-active FHRP router
+       + - Adjacencies synced via CFSoE
+
+IP ARP Table for all contexts
+Total number of entries: 1
+Address         Age       MAC Address     Interface       Physical Interface Flags
+10.94.110.10   00:05:12  0050.5680.1101  Vlan110         Ethernet1/1

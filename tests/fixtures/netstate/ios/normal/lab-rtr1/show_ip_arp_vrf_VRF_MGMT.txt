@@ -1,0 +1,3 @@
+Protocol  Address          Age (min)  Hardware Addr   Type   Interface
+Internet  10.172.120.1            -   aabb.cc00.0330  ARPA   Ethernet0/3.120
+Internet  10.172.120.2            0   Incomplete      ARPA   

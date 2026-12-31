@@ -1,0 +1,397 @@
+{
+  "platform": "iosxe",
+  "synthetic": true,
+  "source": "Synthetic IOS-XE 17.9 fallback based on WP-20 tests/fixtures/ios and Cisco IOS-XE command references (no IOS-XE device in PNETLab)",
+  "states": {
+    "normal": {
+      "devices": {
+        "cat9300-acc-01": {
+          "files": {
+            "normal/cat9300-acc-01/show_running-config.txt": {
+              "sha256": "38e6acbcb89ef9894034373e7428a9e75c6c0a19723ca3d929364859d235a984"
+            },
+            "normal/cat9300-acc-01/show_version.txt": {
+              "sha256": "c40d768853d1aef4909b5e2e9a384e5bdd3444c4ef68c139b4272db0401ac589"
+            },
+            "normal/cat9300-acc-01/show_vlan_brief.txt": {
+              "sha256": "7198b343bd3cbf75834614d281d7a15cb85c7765b2d19fc757f61e51eda2fc5c"
+            },
+            "normal/cat9300-acc-01/show_vtp_status.txt": {
+              "sha256": "2237295bbbbadcf86e9ebd126d7084914a4d6016483487b67b35a706310403bb"
+            },
+            "normal/cat9300-acc-01/show_interfaces_trunk.txt": {
+              "sha256": "103ab56dd29405630b9119aa984948546b424135c81f9dbe261251fc2393b62e"
+            },
+            "normal/cat9300-acc-01/show_interfaces_switchport.txt": {
+              "sha256": "60f93be9f0f4a31cfb9fc4f1b5f58b508a5747279026c42c9aa46f2511e0c31c"
+            },
+            "normal/cat9300-acc-01/show_etherchannel_summary.txt": {
+              "sha256": "00aff80f204abe4987dc56d6133423ae66e83b27a5819d05a1e1a5137cd9ae4f"
+            },
+            "normal/cat9300-acc-01/show_spanning-tree.txt": {
+              "sha256": "5232014ce40d4773459b1ffbf00b32833b4b5eec324906596c498eb2aee34409"
+            },
+            "normal/cat9300-acc-01/show_spanning-tree_summary.txt": {
+              "sha256": "a82ae4586d77c9b2a8b5efd59b2ba2aee2a43978603d6c7b4fd623f8504e9495"
+            },
+            "normal/cat9300-acc-01/show_cdp_neighbors_detail.txt": {
+              "sha256": "1a4440f1bc4ddf219873db8191cbb1982cbf7f67c3fa42912a6d07fa6459608d"
+            },
+            "normal/cat9300-acc-01/show_lldp_neighbors_detail.txt": {
+              "sha256": "4348f516dfd9a9f70724d206fed3696a39fb0f43cba79bb361fab2c301b46c68"
+            },
+            "normal/cat9300-acc-01/show_mac_address-table.txt": {
+              "sha256": "09a9038d226f5fd73679b86c6f34faa0f13cc0b7f997bda69609dc0711cd60fd"
+            },
+            "normal/cat9300-acc-01/show_ip_arp.txt": {
+              "sha256": "468b7a358dcfab70af3ec2aca602eb41bb653ed273f5128aed8f692e6e5deeec"
+            },
+            "normal/cat9300-acc-01/show_ip_interface_brief.txt": {
+              "sha256": "c41b641f8e961ac0c8454696437396cfd2a9b5f15b19242683379c6d626e4445"
+            },
+            "normal/cat9300-acc-01/show_interfaces_status.txt": {
+              "sha256": "c6ed2e2ffff900d0bb34b6bb928a20f400ec3da83e18557c5534429155f39725"
+            },
+            "normal/cat9300-acc-01/show_ip_route.txt": {
+              "sha256": "785c57ba004727b42cbdea9f780f994c09015472cddb545ee45518dd1bd7a788"
+            },
+            "normal/cat9300-acc-01/show_ip_route_vrf_star.txt": {
+              "sha256": "2079025bec1763429c1e3af2fe91c0dc2110c0b73219d18d4cb7e51be1f62c32"
+            },
+            "normal/cat9300-acc-01/show_standby_brief.txt": {
+              "sha256": "765aa1aba577eb12fc7badf18fc049b29df433d1a9b9fed2dfbfb2018ee71e81"
+            },
+            "normal/cat9300-acc-01/show_vrrp_brief.txt": {
+              "sha256": "83a0d170306903a529db20b94a76871ec9562348128079c06c5e99955ad7a609"
+            }
+          }
+        }
+      }
+    },
+    "vlan_missing": {
+      "devices": {
+        "cat9300-acc-01": {
+          "files": {
+            "vlan_missing/cat9300-acc-01/show_running-config.txt": {
+              "sha256": "f1b9f796c09628a2ee29ce0fa53ea8138ac56b95e0d6b7edc10420ba5c2df2bb"
+            },
+            "vlan_missing/cat9300-acc-01/show_version.txt": {
+              "sha256": "c40d768853d1aef4909b5e2e9a384e5bdd3444c4ef68c139b4272db0401ac589"
+            },
+            "vlan_missing/cat9300-acc-01/show_vlan_brief.txt": {
+              "sha256": "fabcb59b39cc85b25c5ee9bb60fe13a82cbb926c8e018ffb952485cce0f536d6"
+            },
+            "vlan_missing/cat9300-acc-01/show_vtp_status.txt": {
+              "sha256": "2237295bbbbadcf86e9ebd126d7084914a4d6016483487b67b35a706310403bb"
+            },
+            "vlan_missing/cat9300-acc-01/show_interfaces_trunk.txt": {
+              "sha256": "103ab56dd29405630b9119aa984948546b424135c81f9dbe261251fc2393b62e"
+            },
+            "vlan_missing/cat9300-acc-01/show_interfaces_switchport.txt": {
+              "sha256": "60f93be9f0f4a31cfb9fc4f1b5f58b508a5747279026c42c9aa46f2511e0c31c"
+            },
+            "vlan_missing/cat9300-acc-01/show_etherchannel_summary.txt": {
+              "sha256": "00aff80f204abe4987dc56d6133423ae66e83b27a5819d05a1e1a5137cd9ae4f"
+            },
+            "vlan_missing/cat9300-acc-01/show_spanning-tree.txt": {
+              "sha256": "5232014ce40d4773459b1ffbf00b32833b4b5eec324906596c498eb2aee34409"
+            },
+            "vlan_missing/cat9300-acc-01/show_spanning-tree_summary.txt": {
+              "sha256": "a82ae4586d77c9b2a8b5efd59b2ba2aee2a43978603d6c7b4fd623f8504e9495"
+            },
+            "vlan_missing/cat9300-acc-01/show_cdp_neighbors_detail.txt": {
+              "sha256": "a9a36817bf5075c3d88649a7effe8eba263b941ec18356784ce0036a5c643ab7"
+            },
+            "vlan_missing/cat9300-acc-01/show_lldp_neighbors_detail.txt": {
+              "sha256": "4348f516dfd9a9f70724d206fed3696a39fb0f43cba79bb361fab2c301b46c68"
+            },
+            "vlan_missing/cat9300-acc-01/show_mac_address-table.txt": {
+              "sha256": "09a9038d226f5fd73679b86c6f34faa0f13cc0b7f997bda69609dc0711cd60fd"
+            },
+            "vlan_missing/cat9300-acc-01/show_ip_arp.txt": {
+              "sha256": "86d5583aace720e79e495ff62fecdb6ab0f8666f35edce093eb45eae5a180982"
+            },
+            "vlan_missing/cat9300-acc-01/show_ip_interface_brief.txt": {
+              "sha256": "3481c9e37a72f88ef91957d69f113282fc29a89c52c5a7dd09a1a6629d2f4303"
+            },
+            "vlan_missing/cat9300-acc-01/show_interfaces_status.txt": {
+              "sha256": "c6ed2e2ffff900d0bb34b6bb928a20f400ec3da83e18557c5534429155f39725"
+            },
+            "vlan_missing/cat9300-acc-01/show_ip_route.txt": {
+              "sha256": "6eadee789078afef2693868d6b47debc2edbd0511ca14d5e06eaf3ffe582fc78"
+            },
+            "vlan_missing/cat9300-acc-01/show_ip_route_vrf_star.txt": {
+              "sha256": "58e3780313f8a324391eab55212ad6d282cde908014d4c157277201fd279b98d"
+            },
+            "vlan_missing/cat9300-acc-01/show_standby_brief.txt": {
+              "sha256": "e0ec2fc7246693843ed840f9623f46fa1899345ef9185e46f28131c25392af86"
+            },
+            "vlan_missing/cat9300-acc-01/show_vrrp_brief.txt": {
+              "sha256": "83a0d170306903a529db20b94a76871ec9562348128079c06c5e99955ad7a609"
+            }
+          }
+        }
+      }
+    },
+    "trunk_one_sided": {
+      "devices": {
+        "cat9300-acc-01": {
+          "files": {
+            "trunk_one_sided/cat9300-acc-01/show_running-config.txt": {
+              "sha256": "753cec58b9c963492f4379b7f6581b2c455b6950a67a971ec2172b4c2b5cc69e"
+            },
+            "trunk_one_sided/cat9300-acc-01/show_version.txt": {
+              "sha256": "c40d768853d1aef4909b5e2e9a384e5bdd3444c4ef68c139b4272db0401ac589"
+            },
+            "trunk_one_sided/cat9300-acc-01/show_vlan_brief.txt": {
+              "sha256": "7198b343bd3cbf75834614d281d7a15cb85c7765b2d19fc757f61e51eda2fc5c"
+            },
+            "trunk_one_sided/cat9300-acc-01/show_vtp_status.txt": {
+              "sha256": "2237295bbbbadcf86e9ebd126d7084914a4d6016483487b67b35a706310403bb"
+            },
+            "trunk_one_sided/cat9300-acc-01/show_interfaces_trunk.txt": {
+              "sha256": "a42d9ed630d97e1664650142a15418e16458e01ae11576cfd136b81fe533d7fc"
+            },
+            "trunk_one_sided/cat9300-acc-01/show_interfaces_switchport.txt": {
+              "sha256": "60f93be9f0f4a31cfb9fc4f1b5f58b508a5747279026c42c9aa46f2511e0c31c"
+            },
+            "trunk_one_sided/cat9300-acc-01/show_etherchannel_summary.txt": {
+              "sha256": "00aff80f204abe4987dc56d6133423ae66e83b27a5819d05a1e1a5137cd9ae4f"
+            },
+            "trunk_one_sided/cat9300-acc-01/show_spanning-tree.txt": {
+              "sha256": "5232014ce40d4773459b1ffbf00b32833b4b5eec324906596c498eb2aee34409"
+            },
+            "trunk_one_sided/cat9300-acc-01/show_spanning-tree_summary.txt": {
+              "sha256": "a82ae4586d77c9b2a8b5efd59b2ba2aee2a43978603d6c7b4fd623f8504e9495"
+            },
+            "trunk_one_sided/cat9300-acc-01/show_cdp_neighbors_detail.txt": {
+              "sha256": "0592229fa9adf9f553e317867d5f1bd8275a73e4a5b318271c338df9c67ee078"
+            },
+            "trunk_one_sided/cat9300-acc-01/show_lldp_neighbors_detail.txt": {
+              "sha256": "4348f516dfd9a9f70724d206fed3696a39fb0f43cba79bb361fab2c301b46c68"
+            },
+            "trunk_one_sided/cat9300-acc-01/show_mac_address-table.txt": {
+              "sha256": "09a9038d226f5fd73679b86c6f34faa0f13cc0b7f997bda69609dc0711cd60fd"
+            },
+            "trunk_one_sided/cat9300-acc-01/show_ip_arp.txt": {
+              "sha256": "08f3f1a87c37a91dfe2b78f43f392dd24801d25ecf1604a98092712e44b93b8d"
+            },
+            "trunk_one_sided/cat9300-acc-01/show_ip_interface_brief.txt": {
+              "sha256": "7ee78a579faf1e9b1037f2be364fc2e58e7062ffdaf41689ebc6f514ca0e3ec4"
+            },
+            "trunk_one_sided/cat9300-acc-01/show_interfaces_status.txt": {
+              "sha256": "c6ed2e2ffff900d0bb34b6bb928a20f400ec3da83e18557c5534429155f39725"
+            },
+            "trunk_one_sided/cat9300-acc-01/show_ip_route.txt": {
+              "sha256": "58de37a682f07cea1484742ed4e38d33b63c4b01b4f5a19d78de73d75ea884bc"
+            },
+            "trunk_one_sided/cat9300-acc-01/show_ip_route_vrf_star.txt": {
+              "sha256": "01c95a615ec973c894780615c90cdcafc260c1b5913ae82fd99a5fc0ed317fcb"
+            },
+            "trunk_one_sided/cat9300-acc-01/show_standby_brief.txt": {
+              "sha256": "4fb69a7527e4b28fd25cacfb1a6a3816e591641bae1a6095d29ca739303848f3"
+            },
+            "trunk_one_sided/cat9300-acc-01/show_vrrp_brief.txt": {
+              "sha256": "83a0d170306903a529db20b94a76871ec9562348128079c06c5e99955ad7a609"
+            }
+          }
+        }
+      }
+    },
+    "port_channel": {
+      "devices": {
+        "cat9300-acc-01": {
+          "files": {
+            "port_channel/cat9300-acc-01/show_running-config.txt": {
+              "sha256": "07090ab342657d9b8a960922b7ce07725340576d30c58dfbfc425cd2caabb716"
+            },
+            "port_channel/cat9300-acc-01/show_version.txt": {
+              "sha256": "c40d768853d1aef4909b5e2e9a384e5bdd3444c4ef68c139b4272db0401ac589"
+            },
+            "port_channel/cat9300-acc-01/show_vlan_brief.txt": {
+              "sha256": "7198b343bd3cbf75834614d281d7a15cb85c7765b2d19fc757f61e51eda2fc5c"
+            },
+            "port_channel/cat9300-acc-01/show_vtp_status.txt": {
+              "sha256": "2237295bbbbadcf86e9ebd126d7084914a4d6016483487b67b35a706310403bb"
+            },
+            "port_channel/cat9300-acc-01/show_interfaces_trunk.txt": {
+              "sha256": "103ab56dd29405630b9119aa984948546b424135c81f9dbe261251fc2393b62e"
+            },
+            "port_channel/cat9300-acc-01/show_interfaces_switchport.txt": {
+              "sha256": "60f93be9f0f4a31cfb9fc4f1b5f58b508a5747279026c42c9aa46f2511e0c31c"
+            },
+            "port_channel/cat9300-acc-01/show_etherchannel_summary.txt": {
+              "sha256": "00aff80f204abe4987dc56d6133423ae66e83b27a5819d05a1e1a5137cd9ae4f"
+            },
+            "port_channel/cat9300-acc-01/show_spanning-tree.txt": {
+              "sha256": "5232014ce40d4773459b1ffbf00b32833b4b5eec324906596c498eb2aee34409"
+            },
+            "port_channel/cat9300-acc-01/show_spanning-tree_summary.txt": {
+              "sha256": "a82ae4586d77c9b2a8b5efd59b2ba2aee2a43978603d6c7b4fd623f8504e9495"
+            },
+            "port_channel/cat9300-acc-01/show_cdp_neighbors_detail.txt": {
+              "sha256": "0ffe5e8bf249cb4e935999cd3c663f63e0b8088882fd0c7e313c4021d2dc4b46"
+            },
+            "port_channel/cat9300-acc-01/show_lldp_neighbors_detail.txt": {
+              "sha256": "4348f516dfd9a9f70724d206fed3696a39fb0f43cba79bb361fab2c301b46c68"
+            },
+            "port_channel/cat9300-acc-01/show_mac_address-table.txt": {
+              "sha256": "09a9038d226f5fd73679b86c6f34faa0f13cc0b7f997bda69609dc0711cd60fd"
+            },
+            "port_channel/cat9300-acc-01/show_ip_arp.txt": {
+              "sha256": "d7169220a64e85b47843dfa5d9764cd1b49c656499557f57546b37b86e2f5d23"
+            },
+            "port_channel/cat9300-acc-01/show_ip_interface_brief.txt": {
+              "sha256": "54c1cbf4e23a9921b4180d29a9828d5a30a614265410d62a6a9a3705a2c08a68"
+            },
+            "port_channel/cat9300-acc-01/show_interfaces_status.txt": {
+              "sha256": "c6ed2e2ffff900d0bb34b6bb928a20f400ec3da83e18557c5534429155f39725"
+            },
+            "port_channel/cat9300-acc-01/show_ip_route.txt": {
+              "sha256": "1f9ae4389af630e8fae834f474e15c3a40c6efe8f4e6f04908b0e44b907081fb"
+            },
+            "port_channel/cat9300-acc-01/show_ip_route_vrf_star.txt": {
+              "sha256": "f03133188a0c036e8c43df0808a5432e18f68d34ab8f7b186cd0229bee081de5"
+            },
+            "port_channel/cat9300-acc-01/show_standby_brief.txt": {
+              "sha256": "f81537fffbd7264cf434f9b2523958a3da0e222d61cf6e7477f49dbe1d385b99"
+            },
+            "port_channel/cat9300-acc-01/show_vrrp_brief.txt": {
+              "sha256": "83a0d170306903a529db20b94a76871ec9562348128079c06c5e99955ad7a609"
+            }
+          }
+        }
+      }
+    },
+    "router_subif_gateway": {
+      "devices": {
+        "isr4431-gw-01": {
+          "files": {
+            "router_subif_gateway/isr4431-gw-01/show_running-config.txt": {
+              "sha256": "d15ff8f55c874629d7d1f003ef4de69b80e855e86996becfb283c00cb9d853b9"
+            },
+            "router_subif_gateway/isr4431-gw-01/show_version.txt": {
+              "sha256": "c40d768853d1aef4909b5e2e9a384e5bdd3444c4ef68c139b4272db0401ac589"
+            },
+            "router_subif_gateway/isr4431-gw-01/show_vlan_brief.txt": {
+              "sha256": "7198b343bd3cbf75834614d281d7a15cb85c7765b2d19fc757f61e51eda2fc5c"
+            },
+            "router_subif_gateway/isr4431-gw-01/show_vtp_status.txt": {
+              "sha256": "2237295bbbbadcf86e9ebd126d7084914a4d6016483487b67b35a706310403bb"
+            },
+            "router_subif_gateway/isr4431-gw-01/show_interfaces_trunk.txt": {
+              "sha256": "103ab56dd29405630b9119aa984948546b424135c81f9dbe261251fc2393b62e"
+            },
+            "router_subif_gateway/isr4431-gw-01/show_interfaces_switchport.txt": {
+              "sha256": "60f93be9f0f4a31cfb9fc4f1b5f58b508a5747279026c42c9aa46f2511e0c31c"
+            },
+            "router_subif_gateway/isr4431-gw-01/show_etherchannel_summary.txt": {
+              "sha256": "00aff80f204abe4987dc56d6133423ae66e83b27a5819d05a1e1a5137cd9ae4f"
+            },
+            "router_subif_gateway/isr4431-gw-01/show_spanning-tree.txt": {
+              "sha256": "5232014ce40d4773459b1ffbf00b32833b4b5eec324906596c498eb2aee34409"
+            },
+            "router_subif_gateway/isr4431-gw-01/show_spanning-tree_summary.txt": {
+              "sha256": "a82ae4586d77c9b2a8b5efd59b2ba2aee2a43978603d6c7b4fd623f8504e9495"
+            },
+            "router_subif_gateway/isr4431-gw-01/show_cdp_neighbors_detail.txt": {
+              "sha256": "bc3655912e48252efbd20e104334612f4f5eab5c8447e7e6dd77fc400217068f"
+            },
+            "router_subif_gateway/isr4431-gw-01/show_lldp_neighbors_detail.txt": {
+              "sha256": "4348f516dfd9a9f70724d206fed3696a39fb0f43cba79bb361fab2c301b46c68"
+            },
+            "router_subif_gateway/isr4431-gw-01/show_mac_address-table.txt": {
+              "sha256": "09a9038d226f5fd73679b86c6f34faa0f13cc0b7f997bda69609dc0711cd60fd"
+            },
+            "router_subif_gateway/isr4431-gw-01/show_ip_arp.txt": {
+              "sha256": "d3b9ddcbc23e38954ced79256d2264c18056300b0a189b18bf10972eb0f0d544"
+            },
+            "router_subif_gateway/isr4431-gw-01/show_ip_interface_brief.txt": {
+              "sha256": "90745c9703f419094a652534200840db6f642c605cf4e15b44710b861c6ce5ad"
+            },
+            "router_subif_gateway/isr4431-gw-01/show_interfaces_status.txt": {
+              "sha256": "c6ed2e2ffff900d0bb34b6bb928a20f400ec3da83e18557c5534429155f39725"
+            },
+            "router_subif_gateway/isr4431-gw-01/show_ip_route.txt": {
+              "sha256": "be7655b45520b22252bded0d0cc8572e7ae9b19d370b20a2743a37e4574f0e04"
+            },
+            "router_subif_gateway/isr4431-gw-01/show_ip_route_vrf_star.txt": {
+              "sha256": "34c7e213eb09edf1fa85f46b7e77f25fdff6d6f5447a20548bf58ccc09b04eb9"
+            },
+            "router_subif_gateway/isr4431-gw-01/show_standby_brief.txt": {
+              "sha256": "6237ede2963a037aa821198539bf5ada56a0c3e521ec0982def2bb7fd8c5ae9a"
+            },
+            "router_subif_gateway/isr4431-gw-01/show_vrrp_brief.txt": {
+              "sha256": "83a0d170306903a529db20b94a76871ec9562348128079c06c5e99955ad7a609"
+            }
+          }
+        }
+      }
+    },
+    "static_route_missing": {
+      "devices": {
+        "isr4431-gw-01": {
+          "files": {
+            "static_route_missing/isr4431-gw-01/show_running-config.txt": {
+              "sha256": "685be7b597d171a0a485fd5da9a0e635ca20888f86e676366c3f666df1c00953"
+            },
+            "static_route_missing/isr4431-gw-01/show_version.txt": {
+              "sha256": "c40d768853d1aef4909b5e2e9a384e5bdd3444c4ef68c139b4272db0401ac589"
+            },
+            "static_route_missing/isr4431-gw-01/show_vlan_brief.txt": {
+              "sha256": "7198b343bd3cbf75834614d281d7a15cb85c7765b2d19fc757f61e51eda2fc5c"
+            },
+            "static_route_missing/isr4431-gw-01/show_vtp_status.txt": {
+              "sha256": "2237295bbbbadcf86e9ebd126d7084914a4d6016483487b67b35a706310403bb"
+            },
+            "static_route_missing/isr4431-gw-01/show_interfaces_trunk.txt": {
+              "sha256": "103ab56dd29405630b9119aa984948546b424135c81f9dbe261251fc2393b62e"
+            },
+            "static_route_missing/isr4431-gw-01/show_interfaces_switchport.txt": {
+              "sha256": "60f93be9f0f4a31cfb9fc4f1b5f58b508a5747279026c42c9aa46f2511e0c31c"
+            },
+            "static_route_missing/isr4431-gw-01/show_etherchannel_summary.txt": {
+              "sha256": "00aff80f204abe4987dc56d6133423ae66e83b27a5819d05a1e1a5137cd9ae4f"
+            },
+            "static_route_missing/isr4431-gw-01/show_spanning-tree.txt": {
+              "sha256": "5232014ce40d4773459b1ffbf00b32833b4b5eec324906596c498eb2aee34409"
+            },
+            "static_route_missing/isr4431-gw-01/show_spanning-tree_summary.txt": {
+              "sha256": "a82ae4586d77c9b2a8b5efd59b2ba2aee2a43978603d6c7b4fd623f8504e9495"
+            },
+            "static_route_missing/isr4431-gw-01/show_cdp_neighbors_detail.txt": {
+              "sha256": "57e23a9c002cec2a32c94cba736f71e7c336a58681994d10a0ef2c9296766312"
+            },
+            "static_route_missing/isr4431-gw-01/show_lldp_neighbors_detail.txt": {
+              "sha256": "4348f516dfd9a9f70724d206fed3696a39fb0f43cba79bb361fab2c301b46c68"
+            },
+            "static_route_missing/isr4431-gw-01/show_mac_address-table.txt": {
+              "sha256": "09a9038d226f5fd73679b86c6f34faa0f13cc0b7f997bda69609dc0711cd60fd"
+            },
+            "static_route_missing/isr4431-gw-01/show_ip_arp.txt": {
+              "sha256": "d7781e1d10e99232245f7d5ef5b452b7cbf463b5b5fe94f12228e3ee62998384"
+            },
+            "static_route_missing/isr4431-gw-01/show_ip_interface_brief.txt": {
+              "sha256": "f3c62102eeca15f510185cb429abb91684217229fe1bbc1cd8db9dd23ed4ef5c"
+            },
+            "static_route_missing/isr4431-gw-01/show_interfaces_status.txt": {
+              "sha256": "c6ed2e2ffff900d0bb34b6bb928a20f400ec3da83e18557c5534429155f39725"
+            },
+            "static_route_missing/isr4431-gw-01/show_ip_route.txt": {
+              "sha256": "3ccdde1ad8fd63f4fe0bb81d07884e3e57444cc37f225f632cb76e65f24eb7c9"
+            },
+            "static_route_missing/isr4431-gw-01/show_ip_route_vrf_star.txt": {
+              "sha256": "531d81ab73d4361839a4e9ea2aef3875a261d1899ebecd3e0a229214eee12451"
+            },
+            "static_route_missing/isr4431-gw-01/show_standby_brief.txt": {
+              "sha256": "3178819d3d86412a9b8c9333826845dbc8f794d8b6d32cdedf37fae356c5aa15"
+            },
+            "static_route_missing/isr4431-gw-01/show_vrrp_brief.txt": {
+              "sha256": "83a0d170306903a529db20b94a76871ec9562348128079c06c5e99955ad7a609"
+            }
+          }
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,8 @@
+VLAN Name                             Status    Ports
+---- -------------------------------- --------- -------------------------------
+1    default                          active    Eth1/2
+10   SERVERS                          active    Po10, Po101
+20   USERS                            active    Po10, Po101
+99   MGMT                             active    Po10, Po101
+110  APP_110                          active    Eth1/1, Po10, Po101
+120  MGMT_120                         active    Po10

@@ -1,0 +1,7 @@
+Cisco Nexus Operating System (NX-OS) Software
+Software
+  BIOS: version 05.47
+  NXOS: version 10.2(6) [Feature Release]
+Hardware
+  cisco Nexus9000 C93180YC-FX3 Chassis
+  Device name: n9k-vpc-sec.example.com

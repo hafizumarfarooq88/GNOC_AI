@@ -1,0 +1,6 @@
+----------------------------------------
+Device ID:n9k-vpc-sec.example.com
+Interface address(es):
+    IPv4 Address: 192.0.2.22
+Platform: N9K-C93180YC-FX3, Capabilities: Router Switch CVTA phone port
+Interface: Ethernet1/47, Port ID (outgoing port): Ethernet1/47

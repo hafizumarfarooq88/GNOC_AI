@@ -1,0 +1,9 @@
+Interface                Name                     Security
+GigabitEthernet0/0       INSIDE                   100
+GigabitEthernet0/2.41    ZONE_5c81c2                     10
+GigabitEthernet0/2.47    ZONE_3e83d2                    1
+GigabitEthernet0/2.169   ZONE_bced47           9
+GigabitEthernet0/2.411   ZONE_4fd303            11
+GigabitEthernet0/2.412   ZONE_e5ffdc        12
+GigabitEthernet0/2.413   ZONE_c3cb4a            13
+GigabitEthernet0/6       ZONE_cd11ea                  0

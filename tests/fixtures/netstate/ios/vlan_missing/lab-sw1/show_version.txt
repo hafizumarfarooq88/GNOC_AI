@@ -1,0 +1,19 @@
+Cisco IOS Software, Solaris Software (I86BI_LINUXL2-ADVENTERPRISE-M), Experimental Version 15.1(20131216:211730) [mmen 106]
+Copyright (c) 1986-2013 by Cisco Systems, Inc.
+Compiled Mon 16-Dec-13 13:50 by mmen
+
+ROM: Bootstrap program is Linux
+
+host-82.example.com uptime is 9 hours, 14 minutes
+System returned to ROM by reload at 0
+System image file is "unix:/opt/unetlab/tmp/1/2/i86bi_linux_l2-adventerprise-ms.nov11-2013-"
+Last reload reason: Unknown reason
+
+
+Linux Unix (Intel-x86) processor with 981578K bytes of memory.
+Processor board ID 67112962
+8 Ethernet interfaces
+2 Virtual Ethernet interfaces
+1024K bytes of NVRAM.
+
+Configuration register is 0x0

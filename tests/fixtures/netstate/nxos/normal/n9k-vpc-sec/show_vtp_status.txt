@@ -1,0 +1,3 @@
+VTP Status Information
+----------------------
+VTP Operating Mode              : Off

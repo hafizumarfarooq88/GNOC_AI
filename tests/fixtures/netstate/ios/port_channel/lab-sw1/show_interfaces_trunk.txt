@@ -1,0 +1,12 @@
+
+Port        Mode             Encapsulation  Status        Native vlan
+Et0/3       desirable        n-isl          trunking      1
+
+Port        Vlans allowed on trunk
+Et0/3       1,110,120
+
+Port        Vlans allowed and active in management domain
+Et0/3       1,110,120
+
+Port        Vlans in spanning tree forwarding state and not pruned
+Et0/3       1

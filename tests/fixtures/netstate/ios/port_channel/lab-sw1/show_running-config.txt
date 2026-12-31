@@ -1,0 +1,112 @@
+Building configuration...
+
+Current configuration : 1773 bytes
+!
+! Last configuration change at 19:39:19 UTC Thu Dec 31 2026 by REDACTED
+!
+version 15.1
+service timestamps debug datetime msec
+service timestamps log datetime msec
+no service password-encryption
+service compress-config
+!
+hostname host-488.example.com
+!
+boot-start-marker
+boot-end-marker
+!
+!
+enable secret 5 REDACTED
+!
+username REDACTED privilege 15 secret 4 <masked sha256:46a5e4c4>
+username REDACTED privilege 15 secret 4 <masked sha256:2bc387fa>
+no aaa new-model
+!
+ip cef
+!
+!
+no ipv6 cef
+ipv6 multicast rpf use-bgp
+!
+spanning-tree mode pvst
+spanning-tree extend system-id
+spanning-tree vlan 1-109,111-1000 priority 4096
+!
+!
+!
+!
+!
+!
+vlan internal allocation policy ascending
+!
+!
+!
+!
+!
+interface Port-channel1
+ switchport
+!
+interface Port-channel1
+!
+interface Ethernet0/0
+ duplex auto
+ no keepalive
+ spanning-tree portfast
+ spanning-tree bpdufilter enable
+!
+interface Ethernet0/1
+ duplex auto
+!
+interface Ethernet0/2
+ duplex auto
+!
+interface Ethernet0/3
+ switchport trunk allowed vlan 1,110,120
+ duplex auto
+!
+interface Ethernet1/0
+ duplex auto
+!
+interface Ethernet1/1
+ duplex auto
+!
+interface Ethernet1/2
+ switchport trunk encapsulation dot1q
+ switchport trunk allowed vlan 110,120
+ switchport mode trunk
+ duplex auto
+ channel-group 1 mode active
+!
+interface Ethernet1/3
+ switchport trunk encapsulation dot1q
+ switchport trunk allowed vlan 110,120
+ switchport mode trunk
+ duplex auto
+ channel-group 1 mode active
+!
+interface Vlan1
+ ip address 10.28.0.111 255.255.255.0
+!
+interface Vlan110
+ ip address 10.106.110.2 255.255.255.0
+!
+ip default-gateway 10.28.0.1
+!
+!
+no ip http server
+!
+!
+!
+!
+control-plane
+!
+!
+line con 0
+ logging synchronous
+line aux 0
+line vty 0 4
+ password <masked sha256:0acf9684>
+ login local
+ transport input all
+!
+end
