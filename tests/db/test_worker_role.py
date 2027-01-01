@@ -40,6 +40,11 @@ EXPECTED_GAI_WORKER_TABLE_PRIVILEGES: dict[str, frozenset[str]] = {
     "fcr_attachments": frozenset(),
     "fcr_attachment_metadata": frozenset({"SELECT", "INSERT", "UPDATE"}),
     "change_items": frozenset({"SELECT"}),  # plus column-level INSERT and UPDATE (status, error) (AUDIT-T2-1)
+    "netstate_snapshots": frozenset({"SELECT", "INSERT"}),
+    "topology_links": frozenset({"SELECT", "INSERT"}),
+    "multichassis_pairs": frozenset({"SELECT", "INSERT"}),
+    "topology_drift": frozenset({"SELECT"}),
+    "network_check_results": frozenset({"SELECT", "INSERT"}),
     "coverage_results": frozenset(),
     "plans": frozenset(),
     "plan_changes": frozenset(),
@@ -184,9 +189,13 @@ def test_gai_worker_exact_privileges_match_expected_table() -> None:
         ("config_versions_id_seq", "USAGE"),
         ("drift_resolutions_id_seq", "USAGE"),
         ("integration_checks_id_seq", "USAGE"),
+        ("multichassis_pairs_id_seq", "USAGE"),
+        ("netstate_snapshots_id_seq", "USAGE"),
+        ("network_check_results_id_seq", "USAGE"),
         ("run_step_lines_id_seq", "USAGE"),
         ("run_steps_id_seq", "USAGE"),
         ("show_outputs_id_seq", "USAGE"),
+        ("topology_links_id_seq", "USAGE"),
     }
 
 
@@ -301,6 +310,10 @@ def test_gai_worker_refused_destructive_audit_log_and_ddl_operations() -> None:
         ("SELECT count(*) FROM gai.alembic_version", None),
         ("SELECT count(*) FROM gai.approvals", None),
         ("UPDATE gai.plans SET status = 'approved' WHERE id = 1", None),
+        ("INSERT INTO gai.plans (fcr_id, intent_id, version, schema_version, plan, plan_sha256) VALUES (1, 1, 1, '1', '{}'::jsonb, '00')", None),
+        ("INSERT INTO gai.plan_changes (plan_id, device_id, seq, change_type, payload) VALUES (1, 1, 1, 'switch_cli_block', '{}'::jsonb)", None),
+        ("UPDATE gai.network_check_results SET verdict = 'ok' WHERE id = 1", None),
+        ("DELETE FROM gai.network_check_results WHERE id = 1", None),
     ]
     for stmt, params in statements:
         with _connect_as_worker() as conn, pytest.raises(errors.InsufficientPrivilege):

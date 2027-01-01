@@ -130,7 +130,7 @@ def test_migration_0022_single_head_and_up_down_up_roundtrip(
     heads = _alembic("heads")
     head_lines = [ln for ln in heads.stdout.splitlines() if ln.strip()]
     assert len(head_lines) == 1
-    assert head_lines[0].startswith("0022")
+    assert int(head_lines[0].split()[0]) >= 22
 
     with _clean_fcrs(db):
         _alembic("downgrade", "0021")
