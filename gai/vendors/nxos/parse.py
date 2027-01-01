@@ -17,6 +17,7 @@ from gai.netstate.ifnames import normalize_interface_name
 from gai.netstate.metrics import record_parse_failure
 from gai.netstate.model import (
     MAX_LIST_ITEMS,
+    MAX_RECORDS,
     ArpEntry,
     FhrpGroup,
     InterfaceAddress,
@@ -36,6 +37,7 @@ from gai.netstate.model import (
     VpcState,
     VpcVlanConsistency,
     VtpState,
+    one_line,
 )
 from gai.netstate.vlanset import VlanSet
 from gai.sanitize import Sanitizer
@@ -209,21 +211,20 @@ def _record_failure(
     parse_errors: list[ParseErrorRecord],
 ) -> None:
     record_parse_failure("nxos", show.command)
-    parse_errors.append(
-        ParseErrorRecord(
-            command=show.command,
-            message=message[:512],
-            show_output_id=show.show_output_id,
-            artifact_id=show.artifact_id,
+    # One line, bounded and capped: a raw validation message has newlines and would make the
+    # record itself fail, losing every fact of the device (AUDIT-T8-3, same pattern as IOS).
+    msg = one_line(message)
+    if len(parse_errors) < MAX_RECORDS:
+        parse_errors.append(
+            ParseErrorRecord(
+                command=show.command,
+                message=msg,
+                show_output_id=show.show_output_id,
+                artifact_id=show.artifact_id,
+            )
         )
-    )
-    unknown_facts.append(
-        UnknownFact(
-            aspect=aspect[:64],
-            reason=message[:512],
-            command=show.command,
-        )
-    )
+    if len(unknown_facts) < MAX_RECORDS:
+        unknown_facts.append(UnknownFact(aspect=one_line(aspect, 64), reason=msg, command=show.command))
 
 
 def _map_vlan_status(raw: str) -> Literal["active", "suspended", "act/unsup", "shutdown", "unknown"]:
@@ -2260,31 +2261,52 @@ def _parse_nxos_state(inputs: StateInputs, deadline: float) -> NetState:
     ]
     oldest_at = min(timestamps) if timestamps else None
 
-    return NetState(
-        device=inputs.hostname,
-        device_id=inputs.device_id,
-        vendor_id="nxos",
-        platform=inputs.platform,
-        os_version=os_version,
-        oldest_input_at=oldest_at,
-        config_version_id=inputs.config_version_id,
-        show_output_ids=show_ids,
-        artifact_ids=art_ids,
-        has_archive=cfg_data.has_archive,
-        archive_evidence=cfg_data.archive_evidence,
-        vlans=vlans,
-        reserved_vlans=cfg_data.reserved_vlans,
-        vtp=vtp_state,
-        interfaces=interfaces,
-        port_channels=port_channels,
-        stp=stp_state,
-        vpc=vpc_state,
-        fhrp=fhrp_groups,
-        neighbors=neighbors,
-        mac_table=mac_table,
-        arp_table=arp_table,
-        routes=routes,
-        redistributions=cfg_data.redistributions,
-        unknown_facts=unknown_facts,
-        parse_errors=parse_errors,
-    )
+    try:
+        return NetState(
+            device=inputs.hostname,
+            device_id=inputs.device_id,
+            vendor_id="nxos",
+            platform=inputs.platform,
+            os_version=os_version,
+            oldest_input_at=oldest_at,
+            config_version_id=inputs.config_version_id,
+            show_output_ids=show_ids,
+            artifact_ids=art_ids,
+            has_archive=cfg_data.has_archive,
+            archive_evidence=cfg_data.archive_evidence,
+            vlans=vlans,
+            reserved_vlans=cfg_data.reserved_vlans,
+            vtp=vtp_state,
+            interfaces=interfaces,
+            port_channels=port_channels,
+            stp=stp_state,
+            vpc=vpc_state,
+            fhrp=fhrp_groups,
+            neighbors=neighbors,
+            mac_table=mac_table,
+            arp_table=arp_table,
+            routes=routes,
+            redistributions=cfg_data.redistributions,
+            unknown_facts=unknown_facts,
+            parse_errors=parse_errors,
+        )
+    except ValueError as exc:
+        # Never lose the whole device to one oversized or invalid list (AUDIT-T8-3).
+        record_parse_failure("nxos", "netstate-build")
+        del unknown_facts[MAX_RECORDS:]
+        del parse_errors[MAX_RECORDS:]
+        unknown_facts.append(UnknownFact(aspect="netstate", reason=one_line(str(exc))))
+        parse_errors.append(ParseErrorRecord(command="netstate-build", message=one_line(str(exc))))
+        return NetState(
+            device=inputs.hostname,
+            device_id=inputs.device_id,
+            vendor_id="nxos",
+            platform=inputs.platform,
+            os_version=os_version,
+            oldest_input_at=oldest_at,
+            config_version_id=inputs.config_version_id,
+            show_output_ids=show_ids,
+            artifact_ids=art_ids,
+            unknown_facts=unknown_facts,
+            parse_errors=parse_errors,
+        )

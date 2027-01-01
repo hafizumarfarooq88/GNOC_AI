@@ -1,7 +1,3 @@
-          Mac Address Table
--------------------------------------------
-
-Vlan    Mac Address       Type        Ports
-----    -----------       --------    -----
- 110    0050.5680.1101    DYNAMIC     Gi1/0/1
- 110    0011.2233.4455    DYNAMIC     Po1
+show mac address-table
+                       ^
+% Invalid input detected at '^' marker.

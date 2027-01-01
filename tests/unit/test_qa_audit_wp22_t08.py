@@ -1,8 +1,7 @@
 """QA audit tests for WP-22 T8 (IOS / IOS-XE vendor parsers, PR #104).
 
-Each test asserts the fixed behaviour of one audit finding and is marked
-``xfail(strict=True)`` until that finding is fixed. Remove the marker in the same commit as the
-fix (strict-xfail merge rule). All addresses are RFC 5737 or RFC 1918; all device names are
+Each test asserts the fixed behaviour of one audit finding. The strict-xfail markers were removed
+in the fix commit (strict-xfail merge rule). All addresses are RFC 5737 or RFC 1918; all device names are
 synthetic.
 """
 
@@ -71,7 +70,6 @@ def _subnetted_rib(rows: int) -> str:
 # --- AUDIT-T8-1 (S2): route evidence search is quadratic -------------------------------------
 
 
-@pytest.mark.xfail(strict=True, reason="AUDIT-T8-1: quadratic evidence search on subnetted RIB rows")
 def test_audit_t8_1_subnetted_route_table_parses_in_linear_time() -> None:
     rib = _subnetted_rib(1_000)  # about 73 KB, an ordinary OSPF table
     started = time.perf_counter()
@@ -100,7 +98,6 @@ def _five_mb_route_table() -> str:
     return "".join(lines)
 
 
-@pytest.mark.xfail(strict=True, reason="AUDIT-T8-2: one TextFSM call runs past the budget (about 8 s)")
 def test_audit_t8_2_five_mb_route_table_finishes_within_five_seconds() -> None:
     rib = _five_mb_route_table()
     assert len(rib) <= 5 * 1024 * 1024
@@ -121,9 +118,6 @@ _HSRP_VIP_UNKNOWN = (
 )
 
 
-@pytest.mark.xfail(
-    strict=True, reason="AUDIT-T8-3: str(ValidationError) has newlines; ParseErrorRecord/UnknownFact raise"
-)
 @pytest.mark.parametrize(
     ("case", "cfg", "shows", "aspects"),
     [
@@ -149,7 +143,6 @@ def test_audit_t8_3_bad_values_never_raise_out_of_parse(
 # --- AUDIT-T8-4 (S2): banner text parsed as configuration --------------------------------------
 
 
-@pytest.mark.xfail(strict=True, reason="AUDIT-T8-4: banner body lines become routes, VLANs, interfaces")
 def test_audit_t8_4_banner_body_is_not_configuration() -> None:
     cfg = (
         "hostname sw-audit-01\n"
@@ -182,7 +175,6 @@ def _lab_sw1_dtp_only_config() -> str:
     return cfg.replace(" switchport mode trunk\n", "")
 
 
-@pytest.mark.xfail(strict=True, reason="AUDIT-T8-5: zero-byte output accepted as a complete empty answer")
 @pytest.mark.parametrize(
     ("case", "cfg", "command", "aspect_prefix"),
     [
@@ -243,9 +235,6 @@ _MAC_CAT6500 = (
 )
 
 
-@pytest.mark.xfail(
-    strict=True, reason="AUDIT-T8-6: 'All ... CPU' rows and Cat6500 layout mark mac_table unknown"
-)
 @pytest.mark.parametrize("text", [_MAC_CATALYST, _MAC_CAT6500], ids=["catalyst_all_cpu", "cat6500"])
 def test_audit_t8_6_standard_mac_table_layouts_parse(text: str) -> None:
     state = _parse(None, {"show mac address-table": text})
@@ -278,9 +267,6 @@ _STP_SUMMARY_XE = (
 )
 
 
-@pytest.mark.xfail(
-    strict=True, reason="AUDIT-T8-7: PVST Simulation / Bridge Assurance lines fail the template"
-)
 def test_audit_t8_7_iosxe_spanning_tree_summary_parses() -> None:
     state = _parse(
         "spanning-tree mode rapid-pvst\n", {"show spanning-tree summary": _STP_SUMMARY_XE}, platform="iosxe"
@@ -307,9 +293,6 @@ _HSRP_WRAPPED = (
 )
 
 
-@pytest.mark.xfail(
-    strict=True, reason="AUDIT-T8-8: subnet header / first ECMP path quoted; wrapped HSRP row unfound"
-)
 def test_audit_t8_8_evidence_quotes_the_rows_own_line() -> None:
     state = _parse(None, {"show ip route": _RIB_EVIDENCE})
     by_key = {(r.prefix, r.next_hop): r for r in state.routes}
@@ -323,7 +306,6 @@ def test_audit_t8_8_evidence_quotes_the_rows_own_line() -> None:
 # --- AUDIT-T8-9 (S3): Unicode / control line breaks shift evidence line numbers -----------------
 
 
-@pytest.mark.xfail(strict=True, reason="AUDIT-T8-9: str.splitlines() splits on U+2028, NEL, FF, FS, lone CR")
 @pytest.mark.parametrize("sep", ["\u2028", "\x85", "\x0c", "\r"], ids=["U+2028", "NEL", "FF", "CR"])
 def test_audit_t8_9_config_evidence_line_numbers_follow_newlines(sep: str) -> None:
     cfg = (
@@ -345,7 +327,6 @@ def test_audit_t8_9_config_evidence_line_numbers_follow_newlines(sep: str) -> No
 # --- AUDIT-T8-10 (S3): cross-VRF next hop dropped in the subnetted RIB form ---------------------
 
 
-@pytest.mark.xfail(strict=True, reason="AUDIT-T8-10: '(RED)' next-hop VRF ignored without a mask on the line")
 def test_audit_t8_10_next_hop_vrf_in_subnetted_row_is_not_dropped() -> None:
     rib = _ROUTE_HEADER + (
         "      172.16.0.0/24 is subnetted, 1 subnets\n"
@@ -361,7 +342,6 @@ def test_audit_t8_10_next_hop_vrf_in_subnetted_row_is_not_dropped() -> None:
 # --- AUDIT-T8-11 (S3): RIB replaces configured static routes ------------------------------------
 
 
-@pytest.mark.xfail(strict=True, reason="AUDIT-T8-11: configured but uninstalled static route disappears")
 def test_audit_t8_11_configured_static_route_not_in_rib_is_kept_or_unknown() -> None:
     cfg = "ip route 198.51.100.0 255.255.255.0 192.0.2.9\n"
     rib = _ROUTE_HEADER + (
@@ -376,9 +356,6 @@ def test_audit_t8_11_configured_static_route_not_in_rib_is_kept_or_unknown() -> 
 # --- AUDIT-T8-12 (S3): err-disabled overwritten -------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True, reason="AUDIT-T8-12: show ip interface brief overwrites err_disabled with down"
-)
 def test_audit_t8_12_err_disabled_survives_ip_interface_brief() -> None:
     cfg = "interface GigabitEthernet0/5\n switchport mode access\n switchport access vlan 10\n!\n"
     status = (
@@ -416,7 +393,6 @@ _STP_NON_ROOT = (
 )
 
 
-@pytest.mark.xfail(strict=True, reason="AUDIT-T8-13: priorities[vlan] takes the root bridge's priority")
 def test_audit_t8_13_stp_priority_is_this_bridges_priority() -> None:
     state = _parse("spanning-tree vlan 10 priority 32768\n", {"show spanning-tree": _STP_NON_ROOT})
     assert state.stp is not None
@@ -426,7 +402,6 @@ def test_audit_t8_13_stp_priority_is_this_bridges_priority() -> None:
 # --- AUDIT-T8-14 (S3): 'spanning-tree portfast disable' -----------------------------------------
 
 
-@pytest.mark.xfail(strict=True, reason="AUDIT-T8-14: 'spanning-tree portfast disable' read as portfast on")
 def test_audit_t8_14_portfast_disable_is_not_portfast() -> None:
     state = _parse(
         "interface GigabitEthernet0/2\n switchport mode access\n spanning-tree portfast disable\n!\n"
@@ -437,9 +412,6 @@ def test_audit_t8_14_portfast_disable_is_not_portfast() -> None:
 # --- AUDIT-T8-15 (S3): VRF on the router line ---------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True, reason="AUDIT-T8-15: 'router ospf 1 vrf BLUE' redistribution stored in global"
-)
 def test_audit_t8_15_router_ospf_vrf_redistribution_keeps_vrf() -> None:
     state = _parse("ip vrf BLUE\n!\nrouter ospf 1 vrf BLUE\n redistribute static subnets\n!\n")
     assert [(r.vrf, r.target_protocol) for r in state.redistributions] == [("BLUE", "ospf")]
@@ -448,7 +420,6 @@ def test_audit_t8_15_router_ospf_vrf_redistribution_keeps_vrf() -> None:
 # --- AUDIT-T8-16 (S3): nested interface sub-blocks ignored or applied to the interface ----------
 
 
-@pytest.mark.xfail(strict=True, reason="AUDIT-T8-16: indentation depth ignored inside interface blocks")
 @pytest.mark.parametrize("case", ["vrrpv3_group", "vrrpv3_shutdown", "evc_service_instance"])
 def test_audit_t8_16_interface_sub_blocks_are_scoped(case: str) -> None:
     if case == "vrrpv3_group":
@@ -480,7 +451,6 @@ def test_audit_t8_16_interface_sub_blocks_are_scoped(case: str) -> None:
 # --- AUDIT-T8-17 (S3): valid global lines mark a whole aspect unknown ---------------------------
 
 
-@pytest.mark.xfail(strict=True, reason="AUDIT-T8-17: valid IOS/IOS-XE lines treated as parse failures")
 @pytest.mark.parametrize(
     "cfg",
     [
@@ -498,9 +468,6 @@ def test_audit_t8_17_valid_global_lines_are_not_failures(cfg: str) -> None:
 # --- AUDIT-T8-18 (S3): standard IOS-XE / ISR interface names -----------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True, reason="AUDIT-T8-18: Ap/AppGigabitEthernet, Bluetooth names mark whole aspects unknown"
-)
 def test_audit_t8_18_cat9300_special_interfaces_do_not_taint_aspects() -> None:
     cfg = (
         "interface GigabitEthernet1/0/1\n switchport access vlan 10\n switchport mode access\n!\n"
@@ -544,7 +511,6 @@ _STP_MST = (
 )
 
 
-@pytest.mark.xfail(strict=True, reason="AUDIT-T8-19: MST instances and glued 'BKN*4' make stp unknown")
 @pytest.mark.parametrize("case", ["mst", "bkn"])
 def test_audit_t8_19_mst_and_broken_port_rows_parse(case: str) -> None:
     if case == "mst":
@@ -562,9 +528,6 @@ def test_audit_t8_19_mst_and_broken_port_rows_parse(case: str) -> None:
 # --- AUDIT-T8-20 (S3): a command that was not collected gives no unknown ------------------------
 
 
-@pytest.mark.xfail(
-    strict=True, reason="AUDIT-T8-20: missing state command indistinguishable from empty answer"
-)
 def test_audit_t8_20_missing_state_commands_are_unknown() -> None:
     cfg = (IOS_T1 / "normal" / "lab-sw1" / "show_running-config.txt").read_text(encoding="utf-8")
     state = _parse(cfg, {})
@@ -574,12 +537,16 @@ def test_audit_t8_20_missing_state_commands_are_unknown() -> None:
 # --- AUDIT-T8-21 (S3): IOS-XE router fixture inconsistent with its config -----------------------
 
 
-@pytest.mark.xfail(strict=True, reason="AUDIT-T8-21: isr4431 show ip interface brief copied from a Cat9300")
 def test_audit_t8_21_iosxe_router_on_a_stick_fixture_proves_state() -> None:
     dev = IOSXE_T1 / "router_subif_gateway" / "isr4431-gw-01"
+    # Every captured output of the device, not only show ip interface brief: the whole fixture
+    # must be consistent with its config (a missing command is itself an unknown, AUDIT-T8-20).
     shows = {
-        "show ip interface brief": (dev / "show_ip_interface_brief.txt").read_text(encoding="utf-8"),
+        f.stem.replace("_", " "): f.read_text(encoding="utf-8")
+        for f in sorted(dev.glob("show_*.txt"))
+        if f.name not in ("show_running-config.txt", "show_startup-config.txt")
     }
+    shows["show ip route vrf *"] = shows.pop("show ip route vrf star")
     state = _parse((dev / "show_running-config.txt").read_text(encoding="utf-8"), shows, platform="iosxe")
     sub = state.interfaces["GigabitEthernet0/0/1.110"]
     assert sub.status != "unknown"
@@ -589,9 +556,6 @@ def test_audit_t8_21_iosxe_router_on_a_stick_fixture_proves_state() -> None:
 # --- AUDIT-T8-22 (S3): the 'stp_blocked' fixture has no blocked port ----------------------------
 
 
-@pytest.mark.xfail(
-    strict=True, reason="AUDIT-T8-22: ios/stp_blocked holds only FWD/LIS ports (lab-sw2 unreachable in T1)"
-)
 def test_audit_t8_22_stp_blocked_fixture_contains_a_blocking_port() -> None:
     dev = IOS_T1 / "stp_blocked" / "lab-sw1"
     shows = {"show spanning-tree": (dev / "show_spanning-tree.txt").read_text(encoding="utf-8")}
@@ -603,7 +567,6 @@ def test_audit_t8_22_stp_blocked_fixture_contains_a_blocking_port() -> None:
 # --- AUDIT-T8-23 (S3): MAC rows that fail validation are dropped without an unknown --------------
 
 
-@pytest.mark.xfail(strict=True, reason="AUDIT-T8-23: row_error_msg only recorded when another row parsed")
 def test_audit_t8_23_invalid_mac_rows_are_recorded() -> None:
     text = (
         "Vlan    Mac Address       Type        Ports\n"

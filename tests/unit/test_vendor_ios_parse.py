@@ -201,6 +201,7 @@ def test_ios_meta_discovery_leaves_parsers_unloaded_in_subprocess() -> None:
         ("ios", "router_subif_gateway", "lab-rtr1"),
         ("ios", "static_route_missing", "lab-rtr1"),
         ("ios", "stp_blocked", "lab-sw1"),
+        ("ios", "stp_priorities", "lab-sw1"),
         ("ios", "trunk_one_sided", "lab-sw1"),
         ("ios", "vlan_missing", "lab-sw1"),
         ("iosxe", "normal", "cat9300-acc-01"),
@@ -227,10 +228,10 @@ def test_t8_1_all_t1_fixtures_parse_cleanly_and_secret_free(
     assert state.device == device_name
     assert state.config_version_id == 77
     assert state.parse_errors == []
-    if device_name == "isr4431-gw-01":
-        # T1 synthetic isr4431-gw-01 show_ip_interface_brief lists Vlan10 absent from running-config;
-        # parser must mark prefix length unknown rather than inventing /32.
-        assert [u.aspect for u in state.unknown_facts] == ["interface:Vlan10"]
+    if (platform, state_name) == ("iosxe", "static_route_missing"):
+        # The configured VRF_APP static route is not in the RIB: kept from the config and
+        # marked as not installed, never dropped (AUDIT-T8-11).
+        assert [u.aspect for u in state.unknown_facts] == ["route:VRF_APP:198.51.100.0/24"]
     else:
         assert state.unknown_facts == []
     assert vendor.parse(inputs).state_sha256() == state.state_sha256()
@@ -855,3 +856,22 @@ def test_ios_unparsable_allowed_vlan_does_not_keep_stale_set_and_global_lines_cl
     assert len(state.redistributions) == 1
     assert state.redistributions[0].vrf == "VRF_APP"
     assert state.redistributions[0].route_map == "RM_STATIC"
+
+
+def test_t8_live_stp_blocked_and_priorities_fixtures() -> None:
+    """AUDIT-T8-22 / T8-13: the live blocked port and the configured per-VLAN priorities."""
+    vendor = get_vendor("ios")
+    blocked = vendor.parse(_load_t1_inputs("ios", "stp_blocked", "lab-sw1"))
+    assert blocked.stp is not None
+    by_key = {(p.vlan, p.port): p for p in blocked.stp.port_states}
+    assert by_key[(1, "Ethernet0/3")].state == "blocking"  # BKN*100 ... *ROOT_Inc
+    assert by_key[(1, "Ethernet0/0")].state == "forwarding"
+    assert blocked.stp.priorities[1] == 61440  # this bridge's configured priority, not the root's
+    assert blocked.interfaces["Ethernet0/3"].active_vlans is not None
+    assert blocked.interfaces["Ethernet0/3"].active_vlans.to_list() == []
+
+    prios = vendor.parse(_load_t1_inputs("ios", "stp_priorities", "lab-sw1"))
+    assert prios.stp is not None
+    assert (prios.stp.priorities[110], prios.stp.priorities[120], prios.stp.priorities[1]) == (8192, 16384, 4096)
+    et13 = prios.interfaces["Ethernet1/3"]
+    assert (et13.portfast, et13.bpduguard, et13.access_vlan) == (True, True, 110)

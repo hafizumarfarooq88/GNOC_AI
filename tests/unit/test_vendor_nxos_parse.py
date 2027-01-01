@@ -1058,3 +1058,29 @@ def test_audit_t9_17_per_protocol_fhrp_config_fallback() -> None:
     }
 
 
+
+
+def test_nxos_bad_values_and_record_overflow_never_raise() -> None:
+    """AUDIT-T8-3 (same pattern in NX-OS): multi-line validation messages and more than
+    100,000 unknown facts must end as unknown facts, never as an exception."""
+    from gai.vendors.nxos.parse import parse_nxos_state
+
+    overflow = parse_nxos_state(
+        StateInputs(hostname="n9k-audit-01", platform="nxos", running_config="ip route x\n" * 100_001)
+    )
+    assert {u.aspect for u in overflow.unknown_facts} & {"routes", "netstate", "running_config"}
+    assert len(overflow.unknown_facts) <= 100_000
+
+    hsrp = (
+        "Interface   Grp  Prio P State    Active addr      Standby addr     Group addr\n"
+        "Vlan10      10   100    Init     unknown          unknown          unknown\n"
+    )
+    state = parse_nxos_state(
+        StateInputs(
+            hostname="n9k-audit-01",
+            platform="nxos",
+            running_config="feature hsrp\n",
+            show_outputs={"show hsrp brief": ShowOutputInput(command="show hsrp brief", text=hsrp)},
+        )
+    )
+    assert isinstance(state, NetState)

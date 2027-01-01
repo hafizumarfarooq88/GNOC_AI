@@ -1,5 +1,5 @@
-host-703.example.com is in pvst mode
-Root bridge for: VLAN0001, VLAN0110, VLAN0120
+Switch is in pvst mode
+Root bridge for: VLAN0001
 EtherChannel misconfig guard is enabled
 Extended system ID           is enabled
 Portfast Default             is disabled
@@ -12,8 +12,6 @@ Configured Pathcost method used is short
 
 Name                   Blocking Listening Learning Forwarding STP Active
 ---------------------- -------- --------- -------- ---------- ----------
-VLAN0001                     0         0        0          6          6
-VLAN0110                     0         0        0          1          1
-VLAN0120                     0         1        0          0          1
+VLAN0001                     1         0        0          5          6
 ---------------------- -------- --------- -------- ---------- ----------
-3 vlans                      0         1        0          7          8
+1 vlan                       1         0        0          5          6

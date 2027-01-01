@@ -1,6 +1,3 @@
-VLAN Name                             Status    Ports
----- -------------------------------- --------- -------------------------------
-1    default                          active    Gi1/0/2
-10   SERVERS                          active
-110  APP_110                          active    Gi1/0/1
-120  MGMT_120                         active
+show vlan brief
+                       ^
+% Invalid input detected at '^' marker.

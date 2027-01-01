@@ -626,7 +626,7 @@
       "remote_platform": "Linux Unix",
       "capabilities": [
         "Router",
-        "host-870.example.com",
+        "Switch",
         "IGMP"
       ],
       "evidence": [
@@ -638,7 +638,7 @@
           "command": "show cdp neighbors detail",
           "line_no": 2,
           "text": "Device ID: host-870.example.com",
-          "sha256": "6caa051904efe162d1b10491de925c399664664600f237230051596790c7e6b5",
+          "sha256": "de0c83a10efec26e177f3261c2b381655123919197c3672e29740d0f8b50b1b3",
           "collected_at": "2027-01-01T02:00:00Z"
         }
       ]

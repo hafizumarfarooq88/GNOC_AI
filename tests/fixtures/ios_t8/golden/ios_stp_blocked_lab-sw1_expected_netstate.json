@@ -43,27 +43,7 @@
         "Ethernet0/2",
         "Ethernet1/0",
         "Ethernet1/1",
-        "Ethernet1/2"
-      ],
-      "evidence": [
-        {
-          "source_kind": "show_output",
-          "config_version_id": null,
-          "show_output_id": 2,
-          "artifact_id": null,
-          "command": "show vlan brief",
-          "line_no": 4,
-          "text": "1    default                          active    Et0/0, Et0/1, Et0/2, Et1/0, Et1/1, Et1/2",
-          "sha256": "cd2a717d473fea57cfe04dbe43407f27cf424ba750231597ca2e0d3e1526b179",
-          "collected_at": "2027-01-01T02:00:00Z"
-        }
-      ]
-    },
-    "110": {
-      "vlan_id": 110,
-      "name": "APP_SERVERS",
-      "status": "active",
-      "ports": [
+        "Ethernet1/2",
         "Ethernet1/3"
       ],
       "evidence": [
@@ -73,28 +53,9 @@
           "show_output_id": 2,
           "artifact_id": null,
           "command": "show vlan brief",
-          "line_no": 5,
-          "text": "110  APP_SERVERS                      active    Et1/3",
-          "sha256": "cd2a717d473fea57cfe04dbe43407f27cf424ba750231597ca2e0d3e1526b179",
-          "collected_at": "2027-01-01T02:00:00Z"
-        }
-      ]
-    },
-    "120": {
-      "vlan_id": 120,
-      "name": "DB_TIER",
-      "status": "active",
-      "ports": [],
-      "evidence": [
-        {
-          "source_kind": "show_output",
-          "config_version_id": null,
-          "show_output_id": 2,
-          "artifact_id": null,
-          "command": "show vlan brief",
-          "line_no": 6,
-          "text": "120  DB_TIER                          active",
-          "sha256": "cd2a717d473fea57cfe04dbe43407f27cf424ba750231597ca2e0d3e1526b179",
+          "line_no": 4,
+          "text": "1    default                          active    Et0/0, Et0/1, Et0/2, Et1/0",
+          "sha256": "4de8711063dee5c3a2e6f3a07c9817926b178625ba63d0b91108a44c1257a3fa",
           "collected_at": "2027-01-01T02:00:00Z"
         }
       ]
@@ -111,9 +72,9 @@
           "show_output_id": 2,
           "artifact_id": null,
           "command": "show vlan brief",
-          "line_no": 7,
+          "line_no": 6,
           "text": "1002 fddi-default                     act/unsup",
-          "sha256": "cd2a717d473fea57cfe04dbe43407f27cf424ba750231597ca2e0d3e1526b179",
+          "sha256": "4de8711063dee5c3a2e6f3a07c9817926b178625ba63d0b91108a44c1257a3fa",
           "collected_at": "2027-01-01T02:00:00Z"
         }
       ]
@@ -130,9 +91,9 @@
           "show_output_id": 2,
           "artifact_id": null,
           "command": "show vlan brief",
-          "line_no": 8,
+          "line_no": 7,
           "text": "1003 token-ring-default               act/unsup",
-          "sha256": "cd2a717d473fea57cfe04dbe43407f27cf424ba750231597ca2e0d3e1526b179",
+          "sha256": "4de8711063dee5c3a2e6f3a07c9817926b178625ba63d0b91108a44c1257a3fa",
           "collected_at": "2027-01-01T02:00:00Z"
         }
       ]
@@ -149,9 +110,9 @@
           "show_output_id": 2,
           "artifact_id": null,
           "command": "show vlan brief",
-          "line_no": 9,
+          "line_no": 8,
           "text": "1004 fddinet-default                  act/unsup",
-          "sha256": "cd2a717d473fea57cfe04dbe43407f27cf424ba750231597ca2e0d3e1526b179",
+          "sha256": "4de8711063dee5c3a2e6f3a07c9817926b178625ba63d0b91108a44c1257a3fa",
           "collected_at": "2027-01-01T02:00:00Z"
         }
       ]
@@ -168,9 +129,9 @@
           "show_output_id": 2,
           "artifact_id": null,
           "command": "show vlan brief",
-          "line_no": 10,
+          "line_no": 9,
           "text": "1005 trnet-default                    act/unsup",
-          "sha256": "cd2a717d473fea57cfe04dbe43407f27cf424ba750231597ca2e0d3e1526b179",
+          "sha256": "4de8711063dee5c3a2e6f3a07c9817926b178625ba63d0b91108a44c1257a3fa",
           "collected_at": "2027-01-01T02:00:00Z"
         }
       ]
@@ -181,7 +142,7 @@
     "mode": "server",
     "version": 1,
     "domain": null,
-    "revision": 10,
+    "revision": 20,
     "primary_server": null,
     "pruning_mode": false,
     "evidence": [
@@ -193,7 +154,7 @@
         "command": "show vtp status",
         "line_no": 12,
         "text": "VTP Operating Mode                : Server",
-        "sha256": "ba513b7c607aeaff6b136a9da50c79cf24a520522817ebf56a33abaef421ddd1",
+        "sha256": "8d330b959c0eac8d4a320697b870b139ceb2b73170967820e42c7c65586e3c59",
         "collected_at": "2027-01-01T02:00:00Z"
       }
     ]
@@ -235,9 +196,9 @@
           "show_output_id": null,
           "artifact_id": null,
           "command": null,
-          "line_no": 48,
+          "line_no": 47,
           "text": "interface Port-channel1",
-          "sha256": "7165bd7385de87234f474a73228b6a8c6f13e7723c25b083bfa34b19684dbce0",
+          "sha256": "8ba367fed5df08fcae23626e934d87e509f4b248422a697e43460c8c9687db60",
           "collected_at": "2027-01-01T02:00:00Z"
         },
         {
@@ -248,7 +209,7 @@
           "command": "show ip interface brief",
           "line_no": 10,
           "text": "Port-channel1          unassigned      YES unset  down                  down",
-          "sha256": "71978d9be45e0b3df4fd179956c595870cc676e324b41c3292bb03aa081b0319",
+          "sha256": "fc2937f5671c7e77f9e755b0c9599fc33ac96006f72b6347fab685d557d68c49",
           "collected_at": "2027-01-01T02:00:00Z"
         }
       ]
@@ -289,9 +250,9 @@
           "show_output_id": null,
           "artifact_id": null,
           "command": null,
-          "line_no": 50,
+          "line_no": 49,
           "text": "interface Ethernet0/0",
-          "sha256": "7165bd7385de87234f474a73228b6a8c6f13e7723c25b083bfa34b19684dbce0",
+          "sha256": "8ba367fed5df08fcae23626e934d87e509f4b248422a697e43460c8c9687db60",
           "collected_at": "2027-01-01T02:00:00Z"
         },
         {
@@ -300,9 +261,9 @@
           "show_output_id": null,
           "artifact_id": null,
           "command": null,
-          "line_no": 53,
+          "line_no": 52,
           "text": "spanning-tree portfast",
-          "sha256": "7165bd7385de87234f474a73228b6a8c6f13e7723c25b083bfa34b19684dbce0",
+          "sha256": "8ba367fed5df08fcae23626e934d87e509f4b248422a697e43460c8c9687db60",
           "collected_at": "2027-01-01T02:00:00Z"
         },
         {
@@ -313,7 +274,7 @@
           "command": "show interfaces status",
           "line_no": 3,
           "text": "Et0/0                        connected    1            auto   auto unknown",
-          "sha256": "1ebd76db2b5b2395792718b71b79c3dc6936e3947ebd52cbfeb03a9ce312a4fa",
+          "sha256": "fffb712f1159f0c6216b92958ac011161b43019aeda8a2545b453fcc5ea8b50b",
           "collected_at": "2027-01-01T02:00:00Z"
         },
         {
@@ -324,7 +285,7 @@
           "command": "show interfaces switchport",
           "line_no": 1,
           "text": "Name: Et0/0",
-          "sha256": "05517659384f0edc5f34916620ef66af0ca8f7f1ab80dcb653265fee0c9fc7a0",
+          "sha256": "11c34cedfbf30dd54801fdc9b4896b4c007e46b9019fce717ef7a6d3825fa066",
           "collected_at": "2027-01-01T02:00:00Z"
         },
         {
@@ -335,7 +296,7 @@
           "command": "show ip interface brief",
           "line_no": 2,
           "text": "Ethernet0/0            unassigned      YES unset  up                    up",
-          "sha256": "71978d9be45e0b3df4fd179956c595870cc676e324b41c3292bb03aa081b0319",
+          "sha256": "fc2937f5671c7e77f9e755b0c9599fc33ac96006f72b6347fab685d557d68c49",
           "collected_at": "2027-01-01T02:00:00Z"
         }
       ]
@@ -376,9 +337,9 @@
           "show_output_id": null,
           "artifact_id": null,
           "command": null,
-          "line_no": 56,
+          "line_no": 55,
           "text": "interface Ethernet0/1",
-          "sha256": "7165bd7385de87234f474a73228b6a8c6f13e7723c25b083bfa34b19684dbce0",
+          "sha256": "8ba367fed5df08fcae23626e934d87e509f4b248422a697e43460c8c9687db60",
           "collected_at": "2027-01-01T02:00:00Z"
         },
         {
@@ -389,7 +350,7 @@
           "command": "show interfaces status",
           "line_no": 4,
           "text": "Et0/1                        connected    1            auto   auto unknown",
-          "sha256": "1ebd76db2b5b2395792718b71b79c3dc6936e3947ebd52cbfeb03a9ce312a4fa",
+          "sha256": "fffb712f1159f0c6216b92958ac011161b43019aeda8a2545b453fcc5ea8b50b",
           "collected_at": "2027-01-01T02:00:00Z"
         },
         {
@@ -400,7 +361,7 @@
           "command": "show interfaces switchport",
           "line_no": 28,
           "text": "Name: Et0/1",
-          "sha256": "05517659384f0edc5f34916620ef66af0ca8f7f1ab80dcb653265fee0c9fc7a0",
+          "sha256": "11c34cedfbf30dd54801fdc9b4896b4c007e46b9019fce717ef7a6d3825fa066",
           "collected_at": "2027-01-01T02:00:00Z"
         },
         {
@@ -411,7 +372,7 @@
           "command": "show ip interface brief",
           "line_no": 3,
           "text": "Ethernet0/1            unassigned      YES unset  up                    up",
-          "sha256": "71978d9be45e0b3df4fd179956c595870cc676e324b41c3292bb03aa081b0319",
+          "sha256": "fc2937f5671c7e77f9e755b0c9599fc33ac96006f72b6347fab685d557d68c49",
           "collected_at": "2027-01-01T02:00:00Z"
         }
       ]
@@ -452,9 +413,9 @@
           "show_output_id": null,
           "artifact_id": null,
           "command": null,
-          "line_no": 59,
+          "line_no": 58,
           "text": "interface Ethernet0/2",
-          "sha256": "7165bd7385de87234f474a73228b6a8c6f13e7723c25b083bfa34b19684dbce0",
+          "sha256": "8ba367fed5df08fcae23626e934d87e509f4b248422a697e43460c8c9687db60",
           "collected_at": "2027-01-01T02:00:00Z"
         },
         {
@@ -465,7 +426,7 @@
           "command": "show interfaces status",
           "line_no": 5,
           "text": "Et0/2                        connected    1            auto   auto unknown",
-          "sha256": "1ebd76db2b5b2395792718b71b79c3dc6936e3947ebd52cbfeb03a9ce312a4fa",
+          "sha256": "fffb712f1159f0c6216b92958ac011161b43019aeda8a2545b453fcc5ea8b50b",
           "collected_at": "2027-01-01T02:00:00Z"
         },
         {
@@ -476,7 +437,7 @@
           "command": "show interfaces switchport",
           "line_no": 55,
           "text": "Name: Et0/2",
-          "sha256": "05517659384f0edc5f34916620ef66af0ca8f7f1ab80dcb653265fee0c9fc7a0",
+          "sha256": "11c34cedfbf30dd54801fdc9b4896b4c007e46b9019fce717ef7a6d3825fa066",
           "collected_at": "2027-01-01T02:00:00Z"
         },
         {
@@ -487,7 +448,7 @@
           "command": "show ip interface brief",
           "line_no": 4,
           "text": "Ethernet0/2            unassigned      YES unset  up                    up",
-          "sha256": "71978d9be45e0b3df4fd179956c595870cc676e324b41c3292bb03aa081b0319",
+          "sha256": "fc2937f5671c7e77f9e755b0c9599fc33ac96006f72b6347fab685d557d68c49",
           "collected_at": "2027-01-01T02:00:00Z"
         }
       ]
@@ -502,8 +463,8 @@
       "access_vlan": 1,
       "voice_vlan": null,
       "native_vlan": 1,
-      "allowed_vlans": "1,110,120",
-      "active_vlans": "1,110",
+      "allowed_vlans": "1-4094",
+      "active_vlans": "none",
       "pruned_vlans": null,
       "trunk_encapsulation": null,
       "dtp_mode": null,
@@ -528,20 +489,9 @@
           "show_output_id": null,
           "artifact_id": null,
           "command": null,
-          "line_no": 62,
+          "line_no": 61,
           "text": "interface Ethernet0/3",
-          "sha256": "7165bd7385de87234f474a73228b6a8c6f13e7723c25b083bfa34b19684dbce0",
-          "collected_at": "2027-01-01T02:00:00Z"
-        },
-        {
-          "source_kind": "config_version",
-          "config_version_id": 77,
-          "show_output_id": null,
-          "artifact_id": null,
-          "command": null,
-          "line_no": 63,
-          "text": "switchport trunk allowed vlan 1,110,120",
-          "sha256": "7165bd7385de87234f474a73228b6a8c6f13e7723c25b083bfa34b19684dbce0",
+          "sha256": "8ba367fed5df08fcae23626e934d87e509f4b248422a697e43460c8c9687db60",
           "collected_at": "2027-01-01T02:00:00Z"
         },
         {
@@ -552,7 +502,7 @@
           "command": "show interfaces status",
           "line_no": 6,
           "text": "Et0/3                        connected    trunk        auto   auto unknown",
-          "sha256": "1ebd76db2b5b2395792718b71b79c3dc6936e3947ebd52cbfeb03a9ce312a4fa",
+          "sha256": "fffb712f1159f0c6216b92958ac011161b43019aeda8a2545b453fcc5ea8b50b",
           "collected_at": "2027-01-01T02:00:00Z"
         },
         {
@@ -563,7 +513,7 @@
           "command": "show interfaces switchport",
           "line_no": 82,
           "text": "Name: Et0/3",
-          "sha256": "05517659384f0edc5f34916620ef66af0ca8f7f1ab80dcb653265fee0c9fc7a0",
+          "sha256": "11c34cedfbf30dd54801fdc9b4896b4c007e46b9019fce717ef7a6d3825fa066",
           "collected_at": "2027-01-01T02:00:00Z"
         },
         {
@@ -574,7 +524,7 @@
           "command": "show interfaces trunk",
           "line_no": 3,
           "text": "Et0/3       desirable        n-isl          trunking      1",
-          "sha256": "f941e3cd54bf8f979b37ba17b85c33049bd91ef656f79c67ad41c2fe4d7c3af7",
+          "sha256": "5a0788017c8e05e1da44ee2dd2714fd6d7fff40f86c0b52352f924505117b705",
           "collected_at": "2027-01-01T02:00:00Z"
         },
         {
@@ -584,8 +534,8 @@
           "artifact_id": null,
           "command": "show interfaces trunk",
           "line_no": 6,
-          "text": "Et0/3       1,110,120",
-          "sha256": "f941e3cd54bf8f979b37ba17b85c33049bd91ef656f79c67ad41c2fe4d7c3af7",
+          "text": "Et0/3       1-4094",
+          "sha256": "5a0788017c8e05e1da44ee2dd2714fd6d7fff40f86c0b52352f924505117b705",
           "collected_at": "2027-01-01T02:00:00Z"
         },
         {
@@ -595,8 +545,8 @@
           "artifact_id": null,
           "command": "show interfaces trunk",
           "line_no": 9,
-          "text": "Et0/3       1,110,120",
-          "sha256": "f941e3cd54bf8f979b37ba17b85c33049bd91ef656f79c67ad41c2fe4d7c3af7",
+          "text": "Et0/3       1",
+          "sha256": "5a0788017c8e05e1da44ee2dd2714fd6d7fff40f86c0b52352f924505117b705",
           "collected_at": "2027-01-01T02:00:00Z"
         },
         {
@@ -606,8 +556,8 @@
           "artifact_id": null,
           "command": "show interfaces trunk",
           "line_no": 12,
-          "text": "Et0/3       1,110",
-          "sha256": "f941e3cd54bf8f979b37ba17b85c33049bd91ef656f79c67ad41c2fe4d7c3af7",
+          "text": "Et0/3       none",
+          "sha256": "5a0788017c8e05e1da44ee2dd2714fd6d7fff40f86c0b52352f924505117b705",
           "collected_at": "2027-01-01T02:00:00Z"
         },
         {
@@ -618,7 +568,7 @@
           "command": "show ip interface brief",
           "line_no": 5,
           "text": "Ethernet0/3            unassigned      YES unset  up                    up",
-          "sha256": "71978d9be45e0b3df4fd179956c595870cc676e324b41c3292bb03aa081b0319",
+          "sha256": "fc2937f5671c7e77f9e755b0c9599fc33ac96006f72b6347fab685d557d68c49",
           "collected_at": "2027-01-01T02:00:00Z"
         }
       ]
@@ -659,9 +609,9 @@
           "show_output_id": null,
           "artifact_id": null,
           "command": null,
-          "line_no": 66,
+          "line_no": 65,
           "text": "interface Ethernet1/0",
-          "sha256": "7165bd7385de87234f474a73228b6a8c6f13e7723c25b083bfa34b19684dbce0",
+          "sha256": "8ba367fed5df08fcae23626e934d87e509f4b248422a697e43460c8c9687db60",
           "collected_at": "2027-01-01T02:00:00Z"
         },
         {
@@ -672,7 +622,7 @@
           "command": "show interfaces status",
           "line_no": 7,
           "text": "Et1/0                        connected    1            auto   auto unknown",
-          "sha256": "1ebd76db2b5b2395792718b71b79c3dc6936e3947ebd52cbfeb03a9ce312a4fa",
+          "sha256": "fffb712f1159f0c6216b92958ac011161b43019aeda8a2545b453fcc5ea8b50b",
           "collected_at": "2027-01-01T02:00:00Z"
         },
         {
@@ -683,7 +633,7 @@
           "command": "show interfaces switchport",
           "line_no": 109,
           "text": "Name: Et1/0",
-          "sha256": "05517659384f0edc5f34916620ef66af0ca8f7f1ab80dcb653265fee0c9fc7a0",
+          "sha256": "11c34cedfbf30dd54801fdc9b4896b4c007e46b9019fce717ef7a6d3825fa066",
           "collected_at": "2027-01-01T02:00:00Z"
         },
         {
@@ -694,7 +644,7 @@
           "command": "show ip interface brief",
           "line_no": 6,
           "text": "Ethernet1/0            unassigned      YES unset  up                    up",
-          "sha256": "71978d9be45e0b3df4fd179956c595870cc676e324b41c3292bb03aa081b0319",
+          "sha256": "fc2937f5671c7e77f9e755b0c9599fc33ac96006f72b6347fab685d557d68c49",
           "collected_at": "2027-01-01T02:00:00Z"
         }
       ]
@@ -735,9 +685,9 @@
           "show_output_id": null,
           "artifact_id": null,
           "command": null,
-          "line_no": 69,
+          "line_no": 68,
           "text": "interface Ethernet1/1",
-          "sha256": "7165bd7385de87234f474a73228b6a8c6f13e7723c25b083bfa34b19684dbce0",
+          "sha256": "8ba367fed5df08fcae23626e934d87e509f4b248422a697e43460c8c9687db60",
           "collected_at": "2027-01-01T02:00:00Z"
         },
         {
@@ -748,7 +698,7 @@
           "command": "show interfaces status",
           "line_no": 8,
           "text": "Et1/1                        connected    1            auto   auto unknown",
-          "sha256": "1ebd76db2b5b2395792718b71b79c3dc6936e3947ebd52cbfeb03a9ce312a4fa",
+          "sha256": "fffb712f1159f0c6216b92958ac011161b43019aeda8a2545b453fcc5ea8b50b",
           "collected_at": "2027-01-01T02:00:00Z"
         },
         {
@@ -759,7 +709,7 @@
           "command": "show interfaces switchport",
           "line_no": 136,
           "text": "Name: Et1/1",
-          "sha256": "05517659384f0edc5f34916620ef66af0ca8f7f1ab80dcb653265fee0c9fc7a0",
+          "sha256": "11c34cedfbf30dd54801fdc9b4896b4c007e46b9019fce717ef7a6d3825fa066",
           "collected_at": "2027-01-01T02:00:00Z"
         },
         {
@@ -770,16 +720,16 @@
           "command": "show ip interface brief",
           "line_no": 7,
           "text": "Ethernet1/1            unassigned      YES unset  up                    up",
-          "sha256": "71978d9be45e0b3df4fd179956c595870cc676e324b41c3292bb03aa081b0319",
+          "sha256": "fc2937f5671c7e77f9e755b0c9599fc33ac96006f72b6347fab685d557d68c49",
           "collected_at": "2027-01-01T02:00:00Z"
         }
       ]
     },
     "Ethernet1/2": {
       "name": "Ethernet1/2",
-      "admin_up": false,
+      "admin_up": true,
       "oper_up": false,
-      "status": "admin_down",
+      "status": "down",
       "description": null,
       "switchport_mode": "unknown",
       "access_vlan": 1,
@@ -811,20 +761,9 @@
           "show_output_id": null,
           "artifact_id": null,
           "command": null,
-          "line_no": 72,
+          "line_no": 71,
           "text": "interface Ethernet1/2",
-          "sha256": "7165bd7385de87234f474a73228b6a8c6f13e7723c25b083bfa34b19684dbce0",
-          "collected_at": "2027-01-01T02:00:00Z"
-        },
-        {
-          "source_kind": "config_version",
-          "config_version_id": 77,
-          "show_output_id": null,
-          "artifact_id": null,
-          "command": null,
-          "line_no": 73,
-          "text": "shutdown",
-          "sha256": "7165bd7385de87234f474a73228b6a8c6f13e7723c25b083bfa34b19684dbce0",
+          "sha256": "8ba367fed5df08fcae23626e934d87e509f4b248422a697e43460c8c9687db60",
           "collected_at": "2027-01-01T02:00:00Z"
         },
         {
@@ -834,8 +773,8 @@
           "artifact_id": null,
           "command": "show interfaces status",
           "line_no": 9,
-          "text": "Et1/2                        disabled     1            auto   auto unknown",
-          "sha256": "1ebd76db2b5b2395792718b71b79c3dc6936e3947ebd52cbfeb03a9ce312a4fa",
+          "text": "Et1/2                        notconnect   1            auto   auto unknown",
+          "sha256": "fffb712f1159f0c6216b92958ac011161b43019aeda8a2545b453fcc5ea8b50b",
           "collected_at": "2027-01-01T02:00:00Z"
         },
         {
@@ -846,7 +785,7 @@
           "command": "show interfaces switchport",
           "line_no": 163,
           "text": "Name: Et1/2",
-          "sha256": "05517659384f0edc5f34916620ef66af0ca8f7f1ab80dcb653265fee0c9fc7a0",
+          "sha256": "11c34cedfbf30dd54801fdc9b4896b4c007e46b9019fce717ef7a6d3825fa066",
           "collected_at": "2027-01-01T02:00:00Z"
         },
         {
@@ -856,20 +795,20 @@
           "artifact_id": null,
           "command": "show ip interface brief",
           "line_no": 8,
-          "text": "Ethernet1/2            unassigned      YES unset  administratively down down",
-          "sha256": "71978d9be45e0b3df4fd179956c595870cc676e324b41c3292bb03aa081b0319",
+          "text": "Ethernet1/2            unassigned      YES unset  down                  down",
+          "sha256": "fc2937f5671c7e77f9e755b0c9599fc33ac96006f72b6347fab685d557d68c49",
           "collected_at": "2027-01-01T02:00:00Z"
         }
       ]
     },
     "Ethernet1/3": {
       "name": "Ethernet1/3",
-      "admin_up": false,
+      "admin_up": true,
       "oper_up": false,
-      "status": "admin_down",
+      "status": "down",
       "description": null,
-      "switchport_mode": "access",
-      "access_vlan": 110,
+      "switchport_mode": "unknown",
+      "access_vlan": 1,
       "voice_vlan": null,
       "native_vlan": 1,
       "allowed_vlans": null,
@@ -877,8 +816,8 @@
       "pruned_vlans": null,
       "trunk_encapsulation": null,
       "dtp_mode": null,
-      "portfast": true,
-      "bpduguard": true,
+      "portfast": null,
+      "bpduguard": null,
       "port_security": false,
       "port_security_lines": [],
       "channel_group": null,
@@ -898,64 +837,9 @@
           "show_output_id": null,
           "artifact_id": null,
           "command": null,
-          "line_no": 76,
+          "line_no": 74,
           "text": "interface Ethernet1/3",
-          "sha256": "7165bd7385de87234f474a73228b6a8c6f13e7723c25b083bfa34b19684dbce0",
-          "collected_at": "2027-01-01T02:00:00Z"
-        },
-        {
-          "source_kind": "config_version",
-          "config_version_id": 77,
-          "show_output_id": null,
-          "artifact_id": null,
-          "command": null,
-          "line_no": 77,
-          "text": "switchport access vlan 110",
-          "sha256": "7165bd7385de87234f474a73228b6a8c6f13e7723c25b083bfa34b19684dbce0",
-          "collected_at": "2027-01-01T02:00:00Z"
-        },
-        {
-          "source_kind": "config_version",
-          "config_version_id": 77,
-          "show_output_id": null,
-          "artifact_id": null,
-          "command": null,
-          "line_no": 78,
-          "text": "switchport mode access",
-          "sha256": "7165bd7385de87234f474a73228b6a8c6f13e7723c25b083bfa34b19684dbce0",
-          "collected_at": "2027-01-01T02:00:00Z"
-        },
-        {
-          "source_kind": "config_version",
-          "config_version_id": 77,
-          "show_output_id": null,
-          "artifact_id": null,
-          "command": null,
-          "line_no": 79,
-          "text": "shutdown",
-          "sha256": "7165bd7385de87234f474a73228b6a8c6f13e7723c25b083bfa34b19684dbce0",
-          "collected_at": "2027-01-01T02:00:00Z"
-        },
-        {
-          "source_kind": "config_version",
-          "config_version_id": 77,
-          "show_output_id": null,
-          "artifact_id": null,
-          "command": null,
-          "line_no": 81,
-          "text": "spanning-tree portfast",
-          "sha256": "7165bd7385de87234f474a73228b6a8c6f13e7723c25b083bfa34b19684dbce0",
-          "collected_at": "2027-01-01T02:00:00Z"
-        },
-        {
-          "source_kind": "config_version",
-          "config_version_id": 77,
-          "show_output_id": null,
-          "artifact_id": null,
-          "command": null,
-          "line_no": 82,
-          "text": "spanning-tree bpduguard enable",
-          "sha256": "7165bd7385de87234f474a73228b6a8c6f13e7723c25b083bfa34b19684dbce0",
+          "sha256": "8ba367fed5df08fcae23626e934d87e509f4b248422a697e43460c8c9687db60",
           "collected_at": "2027-01-01T02:00:00Z"
         },
         {
@@ -965,8 +849,8 @@
           "artifact_id": null,
           "command": "show interfaces status",
           "line_no": 10,
-          "text": "Et1/3                        disabled     110          auto   auto unknown",
-          "sha256": "1ebd76db2b5b2395792718b71b79c3dc6936e3947ebd52cbfeb03a9ce312a4fa",
+          "text": "Et1/3                        notconnect   1            auto   auto unknown",
+          "sha256": "fffb712f1159f0c6216b92958ac011161b43019aeda8a2545b453fcc5ea8b50b",
           "collected_at": "2027-01-01T02:00:00Z"
         },
         {
@@ -977,7 +861,7 @@
           "command": "show interfaces switchport",
           "line_no": 189,
           "text": "Name: Et1/3",
-          "sha256": "05517659384f0edc5f34916620ef66af0ca8f7f1ab80dcb653265fee0c9fc7a0",
+          "sha256": "11c34cedfbf30dd54801fdc9b4896b4c007e46b9019fce717ef7a6d3825fa066",
           "collected_at": "2027-01-01T02:00:00Z"
         },
         {
@@ -987,8 +871,8 @@
           "artifact_id": null,
           "command": "show ip interface brief",
           "line_no": 9,
-          "text": "Ethernet1/3            unassigned      YES unset  administratively down down",
-          "sha256": "71978d9be45e0b3df4fd179956c595870cc676e324b41c3292bb03aa081b0319",
+          "text": "Ethernet1/3            unassigned      YES unset  down                  down",
+          "sha256": "fc2937f5671c7e77f9e755b0c9599fc33ac96006f72b6347fab685d557d68c49",
           "collected_at": "2027-01-01T02:00:00Z"
         }
       ]
@@ -1019,7 +903,7 @@
       "vrf": null,
       "ip_addresses": [
         {
-          "address": "10.8.0.111/24",
+          "address": "10.161.0.111/24",
           "secondary": false
         }
       ],
@@ -1034,9 +918,9 @@
           "show_output_id": null,
           "artifact_id": null,
           "command": null,
-          "line_no": 84,
+          "line_no": 77,
           "text": "interface Vlan1",
-          "sha256": "7165bd7385de87234f474a73228b6a8c6f13e7723c25b083bfa34b19684dbce0",
+          "sha256": "8ba367fed5df08fcae23626e934d87e509f4b248422a697e43460c8c9687db60",
           "collected_at": "2027-01-01T02:00:00Z"
         },
         {
@@ -1045,9 +929,9 @@
           "show_output_id": null,
           "artifact_id": null,
           "command": null,
-          "line_no": 85,
-          "text": "ip address 10.8.0.111 255.255.255.0",
-          "sha256": "7165bd7385de87234f474a73228b6a8c6f13e7723c25b083bfa34b19684dbce0",
+          "line_no": 78,
+          "text": "ip address 10.161.0.111 255.255.255.0",
+          "sha256": "8ba367fed5df08fcae23626e934d87e509f4b248422a697e43460c8c9687db60",
           "collected_at": "2027-01-01T02:00:00Z"
         },
         {
@@ -1057,78 +941,8 @@
           "artifact_id": null,
           "command": "show ip interface brief",
           "line_no": 11,
-          "text": "Vlan1                  10.8.0.111      YES manual up                    up",
-          "sha256": "71978d9be45e0b3df4fd179956c595870cc676e324b41c3292bb03aa081b0319",
-          "collected_at": "2027-01-01T02:00:00Z"
-        }
-      ]
-    },
-    "Vlan110": {
-      "name": "Vlan110",
-      "admin_up": true,
-      "oper_up": true,
-      "status": "up",
-      "description": null,
-      "switchport_mode": "routed",
-      "access_vlan": null,
-      "voice_vlan": null,
-      "native_vlan": null,
-      "allowed_vlans": null,
-      "active_vlans": null,
-      "pruned_vlans": null,
-      "trunk_encapsulation": null,
-      "dtp_mode": null,
-      "portfast": null,
-      "bpduguard": null,
-      "port_security": false,
-      "port_security_lines": [],
-      "channel_group": null,
-      "channel_members": [],
-      "vpc_id": null,
-      "is_vpc_peer_link": false,
-      "vrf": null,
-      "ip_addresses": [
-        {
-          "address": "10.129.110.2/24",
-          "secondary": false
-        }
-      ],
-      "encapsulation_vlan": null,
-      "nameif": null,
-      "security_level": null,
-      "pbr_route_map": null,
-      "evidence": [
-        {
-          "source_kind": "config_version",
-          "config_version_id": 77,
-          "show_output_id": null,
-          "artifact_id": null,
-          "command": null,
-          "line_no": 87,
-          "text": "interface Vlan110",
-          "sha256": "7165bd7385de87234f474a73228b6a8c6f13e7723c25b083bfa34b19684dbce0",
-          "collected_at": "2027-01-01T02:00:00Z"
-        },
-        {
-          "source_kind": "config_version",
-          "config_version_id": 77,
-          "show_output_id": null,
-          "artifact_id": null,
-          "command": null,
-          "line_no": 88,
-          "text": "ip address 10.129.110.2 255.255.255.0",
-          "sha256": "7165bd7385de87234f474a73228b6a8c6f13e7723c25b083bfa34b19684dbce0",
-          "collected_at": "2027-01-01T02:00:00Z"
-        },
-        {
-          "source_kind": "show_output",
-          "config_version_id": null,
-          "show_output_id": 13,
-          "artifact_id": null,
-          "command": "show ip interface brief",
-          "line_no": 12,
-          "text": "Vlan110                10.129.110.2    YES manual up                    up",
-          "sha256": "71978d9be45e0b3df4fd179956c595870cc676e324b41c3292bb03aa081b0319",
+          "text": "Vlan1                  10.161.0.111      YES manual up                    up",
+          "sha256": "fc2937f5671c7e77f9e755b0c9599fc33ac96006f72b6347fab685d557d68c49",
           "collected_at": "2027-01-01T02:00:00Z"
         }
       ]
@@ -1148,9 +962,9 @@
           "show_output_id": null,
           "artifact_id": null,
           "command": null,
-          "line_no": 48,
+          "line_no": 47,
           "text": "interface Port-channel1",
-          "sha256": "7165bd7385de87234f474a73228b6a8c6f13e7723c25b083bfa34b19684dbce0",
+          "sha256": "8ba367fed5df08fcae23626e934d87e509f4b248422a697e43460c8c9687db60",
           "collected_at": "2027-01-01T02:00:00Z"
         }
       ]
@@ -1159,12 +973,10 @@
   "stp": {
     "mode": "pvst",
     "root_bridges": {
-      "1": "aabb.cc00.0200",
-      "110": "aabb.cc00.0200",
-      "120": "aabb.cc00.0200"
+      "1": "aabb.cc00.0200"
     },
     "priorities": {
-      "1": 4097,
+      "1": 61440,
       "2": 4096,
       "3": 4096,
       "4": 4096,
@@ -1273,6 +1085,7 @@
       "107": 4096,
       "108": 4096,
       "109": 4096,
+      "110": 4096,
       "111": 4096,
       "112": 4096,
       "113": 4096,
@@ -1282,6 +1095,7 @@
       "117": 4096,
       "118": 4096,
       "119": 4096,
+      "120": 4096,
       "121": 4096,
       "122": 4096,
       "123": 4096,
@@ -2161,9 +1975,7 @@
       "997": 4096,
       "998": 4096,
       "999": 4096,
-      "1000": 4096,
-      "110": 8302,
-      "120": 16504
+      "1000": 4096
     },
     "port_states": [
       {
@@ -2180,7 +1992,7 @@
             "command": "show spanning-tree",
             "line_no": 16,
             "text": "Et0/0               Desg FWD 100       128.1    Shr Edge",
-            "sha256": "58186e562aca8163232a72d59e0b26c67ed277f24b0e56fabe5774aed75d1bc5",
+            "sha256": "66eca78285847ca03de161c31d587152c337f3a4e4ed93f1feccf5615af4e6ae",
             "collected_at": "2027-01-01T02:00:00Z"
           }
         ]
@@ -2199,7 +2011,7 @@
             "command": "show spanning-tree",
             "line_no": 17,
             "text": "Et0/1               Desg FWD 100       128.2    Shr",
-            "sha256": "58186e562aca8163232a72d59e0b26c67ed277f24b0e56fabe5774aed75d1bc5",
+            "sha256": "66eca78285847ca03de161c31d587152c337f3a4e4ed93f1feccf5615af4e6ae",
             "collected_at": "2027-01-01T02:00:00Z"
           }
         ]
@@ -2218,7 +2030,7 @@
             "command": "show spanning-tree",
             "line_no": 18,
             "text": "Et0/2               Desg FWD 100       128.3    Shr",
-            "sha256": "58186e562aca8163232a72d59e0b26c67ed277f24b0e56fabe5774aed75d1bc5",
+            "sha256": "66eca78285847ca03de161c31d587152c337f3a4e4ed93f1feccf5615af4e6ae",
             "collected_at": "2027-01-01T02:00:00Z"
           }
         ]
@@ -2227,7 +2039,7 @@
         "vlan": 1,
         "port": "Ethernet0/3",
         "role": "Desg",
-        "state": "forwarding",
+        "state": "blocking",
         "evidence": [
           {
             "source_kind": "show_output",
@@ -2236,8 +2048,8 @@
             "artifact_id": null,
             "command": "show spanning-tree",
             "line_no": 19,
-            "text": "Et0/3               Desg FWD 100       128.4    Shr",
-            "sha256": "58186e562aca8163232a72d59e0b26c67ed277f24b0e56fabe5774aed75d1bc5",
+            "text": "Et0/3               Desg BKN*100       128.4    Shr *ROOT_Inc",
+            "sha256": "66eca78285847ca03de161c31d587152c337f3a4e4ed93f1feccf5615af4e6ae",
             "collected_at": "2027-01-01T02:00:00Z"
           }
         ]
@@ -2256,7 +2068,7 @@
             "command": "show spanning-tree",
             "line_no": 20,
             "text": "Et1/0               Desg FWD 100       128.5    Shr",
-            "sha256": "58186e562aca8163232a72d59e0b26c67ed277f24b0e56fabe5774aed75d1bc5",
+            "sha256": "66eca78285847ca03de161c31d587152c337f3a4e4ed93f1feccf5615af4e6ae",
             "collected_at": "2027-01-01T02:00:00Z"
           }
         ]
@@ -2275,45 +2087,7 @@
             "command": "show spanning-tree",
             "line_no": 21,
             "text": "Et1/1               Desg FWD 100       128.6    Shr",
-            "sha256": "58186e562aca8163232a72d59e0b26c67ed277f24b0e56fabe5774aed75d1bc5",
-            "collected_at": "2027-01-01T02:00:00Z"
-          }
-        ]
-      },
-      {
-        "vlan": 110,
-        "port": "Ethernet0/3",
-        "role": "Desg",
-        "state": "forwarding",
-        "evidence": [
-          {
-            "source_kind": "show_output",
-            "config_version_id": null,
-            "show_output_id": 7,
-            "artifact_id": null,
-            "command": "show spanning-tree",
-            "line_no": 39,
-            "text": "Et0/3               Desg FWD 100       128.4    Shr",
-            "sha256": "58186e562aca8163232a72d59e0b26c67ed277f24b0e56fabe5774aed75d1bc5",
-            "collected_at": "2027-01-01T02:00:00Z"
-          }
-        ]
-      },
-      {
-        "vlan": 120,
-        "port": "Ethernet0/3",
-        "role": "Desg",
-        "state": "listening",
-        "evidence": [
-          {
-            "source_kind": "show_output",
-            "config_version_id": null,
-            "show_output_id": 7,
-            "artifact_id": null,
-            "command": "show spanning-tree",
-            "line_no": 57,
-            "text": "Et0/3               Desg LIS 100       128.4    Shr",
-            "sha256": "58186e562aca8163232a72d59e0b26c67ed277f24b0e56fabe5774aed75d1bc5",
+            "sha256": "66eca78285847ca03de161c31d587152c337f3a4e4ed93f1feccf5615af4e6ae",
             "collected_at": "2027-01-01T02:00:00Z"
           }
         ]
@@ -2328,7 +2102,7 @@
         "command": null,
         "line_no": 31,
         "text": "spanning-tree mode pvst",
-        "sha256": "7165bd7385de87234f474a73228b6a8c6f13e7723c25b083bfa34b19684dbce0",
+        "sha256": "8ba367fed5df08fcae23626e934d87e509f4b248422a697e43460c8c9687db60",
         "collected_at": "2027-01-01T02:00:00Z"
       },
       {
@@ -2338,8 +2112,8 @@
         "artifact_id": null,
         "command": null,
         "line_no": 33,
-        "text": "spanning-tree vlan 1-109,111-119,121-1000 priority 4096",
-        "sha256": "7165bd7385de87234f474a73228b6a8c6f13e7723c25b083bfa34b19684dbce0",
+        "text": "spanning-tree vlan 1 priority 61440",
+        "sha256": "8ba367fed5df08fcae23626e934d87e509f4b248422a697e43460c8c9687db60",
         "collected_at": "2027-01-01T02:00:00Z"
       },
       {
@@ -2349,19 +2123,8 @@
         "artifact_id": null,
         "command": null,
         "line_no": 34,
-        "text": "spanning-tree vlan 110 priority 8192",
-        "sha256": "7165bd7385de87234f474a73228b6a8c6f13e7723c25b083bfa34b19684dbce0",
-        "collected_at": "2027-01-01T02:00:00Z"
-      },
-      {
-        "source_kind": "config_version",
-        "config_version_id": 77,
-        "show_output_id": null,
-        "artifact_id": null,
-        "command": null,
-        "line_no": 35,
-        "text": "spanning-tree vlan 120 priority 16384",
-        "sha256": "7165bd7385de87234f474a73228b6a8c6f13e7723c25b083bfa34b19684dbce0",
+        "text": "spanning-tree vlan 2-1000 priority 4096",
+        "sha256": "8ba367fed5df08fcae23626e934d87e509f4b248422a697e43460c8c9687db60",
         "collected_at": "2027-01-01T02:00:00Z"
       },
       {
@@ -2370,9 +2133,20 @@
         "show_output_id": 8,
         "artifact_id": null,
         "command": "show spanning-tree summary",
-        "line_no": 2,
-        "text": "Root bridge for: VLAN0001, VLAN0110, VLAN0120",
-        "sha256": "4f2e834ccf05cf30cba5ddf222b5ff4c0ead2fe704ddd1398c460dac3d0d7a89",
+        "line_no": 1,
+        "text": "Switch is in pvst mode",
+        "sha256": "8ca7be251e7aba4a8dcc3a977ff8f54fb2e4e56531c8d03a16176e1292f41f47",
+        "collected_at": "2027-01-01T02:00:00Z"
+      },
+      {
+        "source_kind": "show_output",
+        "config_version_id": null,
+        "show_output_id": 7,
+        "artifact_id": null,
+        "command": "show spanning-tree",
+        "line_no": 3,
+        "text": "Spanning tree enabled protocol ieee",
+        "sha256": "66eca78285847ca03de161c31d587152c337f3a4e4ed93f1feccf5615af4e6ae",
         "collected_at": "2027-01-01T02:00:00Z"
       }
     ]
@@ -2398,7 +2172,7 @@
           "command": "show cdp neighbors detail",
           "line_no": 2,
           "text": "Device ID: MikroTik",
-          "sha256": "6777d130c97fdc1e1018199133b7c36d1b612e9264a47db69425e00963994c74",
+          "sha256": "7bf358017479bb0892f76644dbe1a83a2a3560737eac58e89859902cc09d57b6",
           "collected_at": "2027-01-01T02:00:00Z"
         }
       ]
@@ -2422,7 +2196,7 @@
           "command": "show cdp neighbors detail",
           "line_no": 16,
           "text": "Device ID: host-116.example.com",
-          "sha256": "6777d130c97fdc1e1018199133b7c36d1b612e9264a47db69425e00963994c74",
+          "sha256": "7bf358017479bb0892f76644dbe1a83a2a3560737eac58e89859902cc09d57b6",
           "collected_at": "2027-01-01T02:00:00Z"
         }
       ]
@@ -2430,12 +2204,12 @@
     {
       "protocol": "cdp",
       "local_interface": "Ethernet0/3",
-      "remote_device": "ios-sw-02.afi.local",
+      "remote_device": "ios-sw-02.example.com",
       "remote_interface": "Ethernet0/0",
       "remote_platform": "Linux Unix",
       "capabilities": [
         "Router",
-        "host-703.example.com",
+        "Switch",
         "IGMP"
       ],
       "evidence": [
@@ -2446,8 +2220,8 @@
           "artifact_id": null,
           "command": "show cdp neighbors detail",
           "line_no": 35,
-          "text": "Device ID: ios-sw-02.afi.local",
-          "sha256": "6777d130c97fdc1e1018199133b7c36d1b612e9264a47db69425e00963994c74",
+          "text": "Device ID: ios-sw-02.example.com",
+          "sha256": "7bf358017479bb0892f76644dbe1a83a2a3560737eac58e89859902cc09d57b6",
           "collected_at": "2027-01-01T02:00:00Z"
         }
       ]
@@ -2468,7 +2242,7 @@
           "command": "show mac address-table",
           "line_no": 6,
           "text": "1    000c.296e.e321    DYNAMIC     Et0/0",
-          "sha256": "d123b233bf96f190947ea8af84b2aa694332c210b4c04929c4612dcf07f7a2e1",
+          "sha256": "fa0da584026f7242b0276b63861721c087ad4b8ebb16d116f006e8e52dac7848",
           "collected_at": "2027-01-01T02:00:00Z"
         }
       ]
@@ -2487,26 +2261,7 @@
           "command": "show mac address-table",
           "line_no": 7,
           "text": "1    0855.31f5.02b7    DYNAMIC     Et0/0",
-          "sha256": "d123b233bf96f190947ea8af84b2aa694332c210b4c04929c4612dcf07f7a2e1",
-          "collected_at": "2027-01-01T02:00:00Z"
-        }
-      ]
-    },
-    {
-      "vlan": 1,
-      "mac": "28c5.c859.cb1c",
-      "port": "Ethernet0/0",
-      "entry_type": "dynamic",
-      "evidence": [
-        {
-          "source_kind": "show_output",
-          "config_version_id": null,
-          "show_output_id": 11,
-          "artifact_id": null,
-          "command": "show mac address-table",
-          "line_no": 8,
-          "text": "1    28c5.c859.cb1c    DYNAMIC     Et0/0",
-          "sha256": "d123b233bf96f190947ea8af84b2aa694332c210b4c04929c4612dcf07f7a2e1",
+          "sha256": "fa0da584026f7242b0276b63861721c087ad4b8ebb16d116f006e8e52dac7848",
           "collected_at": "2027-01-01T02:00:00Z"
         }
       ]
@@ -2523,9 +2278,9 @@
           "show_output_id": 11,
           "artifact_id": null,
           "command": "show mac address-table",
-          "line_no": 9,
+          "line_no": 8,
           "text": "1    38f3.ab2e.dc3d    DYNAMIC     Et0/0",
-          "sha256": "d123b233bf96f190947ea8af84b2aa694332c210b4c04929c4612dcf07f7a2e1",
+          "sha256": "fa0da584026f7242b0276b63861721c087ad4b8ebb16d116f006e8e52dac7848",
           "collected_at": "2027-01-01T02:00:00Z"
         }
       ]
@@ -2542,47 +2297,9 @@
           "show_output_id": 11,
           "artifact_id": null,
           "command": "show mac address-table",
-          "line_no": 10,
+          "line_no": 9,
           "text": "1    501c.e200.0c01    DYNAMIC     Et1/1",
-          "sha256": "d123b233bf96f190947ea8af84b2aa694332c210b4c04929c4612dcf07f7a2e1",
-          "collected_at": "2027-01-01T02:00:00Z"
-        }
-      ]
-    },
-    {
-      "vlan": 1,
-      "mac": "5089.6900.0f01",
-      "port": "Ethernet0/3",
-      "entry_type": "dynamic",
-      "evidence": [
-        {
-          "source_kind": "show_output",
-          "config_version_id": null,
-          "show_output_id": 11,
-          "artifact_id": null,
-          "command": "show mac address-table",
-          "line_no": 11,
-          "text": "1    5089.6900.0f01    DYNAMIC     Et0/3",
-          "sha256": "d123b233bf96f190947ea8af84b2aa694332c210b4c04929c4612dcf07f7a2e1",
-          "collected_at": "2027-01-01T02:00:00Z"
-        }
-      ]
-    },
-    {
-      "vlan": 1,
-      "mac": "50d0.7200.0e01",
-      "port": "Ethernet0/3",
-      "entry_type": "dynamic",
-      "evidence": [
-        {
-          "source_kind": "show_output",
-          "config_version_id": null,
-          "show_output_id": 11,
-          "artifact_id": null,
-          "command": "show mac address-table",
-          "line_no": 12,
-          "text": "1    50d0.7200.0e01    DYNAMIC     Et0/3",
-          "sha256": "d123b233bf96f190947ea8af84b2aa694332c210b4c04929c4612dcf07f7a2e1",
+          "sha256": "fa0da584026f7242b0276b63861721c087ad4b8ebb16d116f006e8e52dac7848",
           "collected_at": "2027-01-01T02:00:00Z"
         }
       ]
@@ -2599,9 +2316,9 @@
           "show_output_id": 11,
           "artifact_id": null,
           "command": "show mac address-table",
-          "line_no": 13,
+          "line_no": 10,
           "text": "1    50fd.3200.0a00    DYNAMIC     Et0/2",
-          "sha256": "d123b233bf96f190947ea8af84b2aa694332c210b4c04929c4612dcf07f7a2e1",
+          "sha256": "fa0da584026f7242b0276b63861721c087ad4b8ebb16d116f006e8e52dac7848",
           "collected_at": "2027-01-01T02:00:00Z"
         }
       ]
@@ -2618,28 +2335,9 @@
           "show_output_id": 11,
           "artifact_id": null,
           "command": "show mac address-table",
-          "line_no": 14,
+          "line_no": 11,
           "text": "1    aabb.cc00.0300    DYNAMIC     Et0/1",
-          "sha256": "d123b233bf96f190947ea8af84b2aa694332c210b4c04929c4612dcf07f7a2e1",
-          "collected_at": "2027-01-01T02:00:00Z"
-        }
-      ]
-    },
-    {
-      "vlan": 1,
-      "mac": "fae4.e785.44d7",
-      "port": "Ethernet1/1",
-      "entry_type": "dynamic",
-      "evidence": [
-        {
-          "source_kind": "show_output",
-          "config_version_id": null,
-          "show_output_id": 11,
-          "artifact_id": null,
-          "command": "show mac address-table",
-          "line_no": 15,
-          "text": "1    fae4.e785.44d7    DYNAMIC     Et1/1",
-          "sha256": "d123b233bf96f190947ea8af84b2aa694332c210b4c04929c4612dcf07f7a2e1",
+          "sha256": "fa0da584026f7242b0276b63861721c087ad4b8ebb16d116f006e8e52dac7848",
           "collected_at": "2027-01-01T02:00:00Z"
         }
       ]
@@ -2647,7 +2345,7 @@
   ],
   "arp_table": [
     {
-      "ip": "10.8.0.1",
+      "ip": "10.161.0.1",
       "mac": "0855.31f5.02b7",
       "interface": "Vlan1",
       "vrf": null,
@@ -2660,14 +2358,14 @@
           "artifact_id": null,
           "command": "show ip arp",
           "line_no": 2,
-          "text": "Internet  10.8.0.1                4   0855.31f5.02b7  ARPA   Vlan1",
-          "sha256": "78b89496fe9189acdc449969e09d95df4405432373e32bf6c13c8c2f221a1782",
+          "text": "Internet  10.161.0.1               30   0855.31f5.02b7  ARPA   Vlan1",
+          "sha256": "deafe60f24c3efd0895f80568ee1559a49714f02665d17bb3b2d66f8d10d7b21",
           "collected_at": "2027-01-01T02:00:00Z"
         }
       ]
     },
     {
-      "ip": "10.8.0.111",
+      "ip": "10.161.0.111",
       "mac": "aabb.cc80.0200",
       "interface": "Vlan1",
       "vrf": null,
@@ -2680,14 +2378,14 @@
           "artifact_id": null,
           "command": "show ip arp",
           "line_no": 3,
-          "text": "Internet  10.8.0.111              -   aabb.cc80.0200  ARPA   Vlan1",
-          "sha256": "78b89496fe9189acdc449969e09d95df4405432373e32bf6c13c8c2f221a1782",
+          "text": "Internet  10.161.0.111              -   aabb.cc80.0200  ARPA   Vlan1",
+          "sha256": "deafe60f24c3efd0895f80568ee1559a49714f02665d17bb3b2d66f8d10d7b21",
           "collected_at": "2027-01-01T02:00:00Z"
         }
       ]
     },
     {
-      "ip": "10.8.0.252",
+      "ip": "10.161.0.252",
       "mac": "000c.296e.e321",
       "interface": "Vlan1",
       "vrf": null,
@@ -2700,16 +2398,16 @@
           "artifact_id": null,
           "command": "show ip arp",
           "line_no": 4,
-          "text": "Internet  10.8.0.252              6   000c.296e.e321  ARPA   Vlan1",
-          "sha256": "78b89496fe9189acdc449969e09d95df4405432373e32bf6c13c8c2f221a1782",
+          "text": "Internet  10.161.0.252              3   000c.296e.e321  ARPA   Vlan1",
+          "sha256": "deafe60f24c3efd0895f80568ee1559a49714f02665d17bb3b2d66f8d10d7b21",
           "collected_at": "2027-01-01T02:00:00Z"
         }
       ]
     },
     {
-      "ip": "10.129.110.2",
-      "mac": "aabb.cc80.0200",
-      "interface": "Vlan110",
+      "ip": "10.161.0.254",
+      "mac": "38f3.ab2e.dc3d",
+      "interface": "Vlan1",
       "vrf": null,
       "state": "resolved",
       "evidence": [
@@ -2720,8 +2418,8 @@
           "artifact_id": null,
           "command": "show ip arp",
           "line_no": 5,
-          "text": "Internet  10.129.110.2            -   aabb.cc80.0200  ARPA   Vlan110",
-          "sha256": "78b89496fe9189acdc449969e09d95df4405432373e32bf6c13c8c2f221a1782",
+          "text": "Internet  10.161.0.254            178   38f3.ab2e.dc3d  ARPA   Vlan1",
+          "sha256": "deafe60f24c3efd0895f80568ee1559a49714f02665d17bb3b2d66f8d10d7b21",
           "collected_at": "2027-01-01T02:00:00Z"
         }
       ]
@@ -2730,7 +2428,7 @@
   "routes": [
     {
       "vrf": null,
-      "prefix": "10.8.0.0/24",
+      "prefix": "10.161.0.0/24",
       "protocol": "connected",
       "next_hop": null,
       "interface": "Vlan1",
@@ -2747,15 +2445,15 @@
           "artifact_id": null,
           "command": "show ip route",
           "line_no": 13,
-          "text": "C        10.8.0.0/24 is directly connected, Vlan1",
-          "sha256": "5dd41129382e20cfd1b9fddebc6baa76e685ea49640cde92467a9d462dc24170",
+          "text": "C        10.161.0.0/24 is directly connected, Vlan1",
+          "sha256": "cb2b901752dda840a598cae41d491ef2e2f193564ad7e194b5986d03f7c2c638",
           "collected_at": "2027-01-01T02:00:00Z"
         }
       ]
     },
     {
       "vrf": null,
-      "prefix": "10.8.0.111/32",
+      "prefix": "10.161.0.111/32",
       "protocol": "local",
       "next_hop": null,
       "interface": "Vlan1",
@@ -2772,58 +2470,8 @@
           "artifact_id": null,
           "command": "show ip route",
           "line_no": 14,
-          "text": "L        10.8.0.111/32 is directly connected, Vlan1",
-          "sha256": "5dd41129382e20cfd1b9fddebc6baa76e685ea49640cde92467a9d462dc24170",
-          "collected_at": "2027-01-01T02:00:00Z"
-        }
-      ]
-    },
-    {
-      "vrf": null,
-      "prefix": "10.129.110.0/24",
-      "protocol": "connected",
-      "next_hop": null,
-      "interface": "Vlan110",
-      "distance": null,
-      "metric": null,
-      "tag": null,
-      "is_default": false,
-      "is_connected": true,
-      "evidence": [
-        {
-          "source_kind": "show_output",
-          "config_version_id": null,
-          "show_output_id": 15,
-          "artifact_id": null,
-          "command": "show ip route",
-          "line_no": 15,
-          "text": "C        10.129.110.0/24 is directly connected, Vlan110",
-          "sha256": "5dd41129382e20cfd1b9fddebc6baa76e685ea49640cde92467a9d462dc24170",
-          "collected_at": "2027-01-01T02:00:00Z"
-        }
-      ]
-    },
-    {
-      "vrf": null,
-      "prefix": "10.129.110.2/32",
-      "protocol": "local",
-      "next_hop": null,
-      "interface": "Vlan110",
-      "distance": null,
-      "metric": null,
-      "tag": null,
-      "is_default": false,
-      "is_connected": true,
-      "evidence": [
-        {
-          "source_kind": "show_output",
-          "config_version_id": null,
-          "show_output_id": 15,
-          "artifact_id": null,
-          "command": "show ip route",
-          "line_no": 16,
-          "text": "L        10.129.110.2/32 is directly connected, Vlan110",
-          "sha256": "5dd41129382e20cfd1b9fddebc6baa76e685ea49640cde92467a9d462dc24170",
+          "text": "L        10.161.0.111/32 is directly connected, Vlan1",
+          "sha256": "cb2b901752dda840a598cae41d491ef2e2f193564ad7e194b5986d03f7c2c638",
           "collected_at": "2027-01-01T02:00:00Z"
         }
       ]

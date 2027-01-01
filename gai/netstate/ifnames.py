@@ -71,6 +71,16 @@ _PREFIX_MAP: dict[str, tuple[str, str]] = {
     "nu": ("Null", "unit"),
     "null": ("Null", "unit"),
     "bvi": ("BVI", "unit"),
+    # IOS-XE / ISR interface types (AUDIT-T8-18): app-hosting port, Bluetooth management,
+    # bridge-domain interface, dialer and serial links.
+    "ap": ("AppGigabitEthernet", "slot"),
+    "appgigabitethernet": ("AppGigabitEthernet", "slot"),
+    "bluetooth": ("Bluetooth", "slot"),
+    "bdi": ("BDI", "unit"),
+    "di": ("Dialer", "unit"),
+    "dialer": ("Dialer", "unit"),
+    "se": ("Serial", "slot"),
+    "serial": ("Serial", "slot"),
     "nve": ("nve", "unit"),
 }
 

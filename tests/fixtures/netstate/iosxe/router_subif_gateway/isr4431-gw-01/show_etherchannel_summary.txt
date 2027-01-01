@@ -1,8 +1,3 @@
-Flags:  D - down        P - bundled in port-channel
-        S - Layer2      U - in use
-Number of channel-groups in use: 1
-Number of aggregators:           1
-
-Group  Port-channel  Protocol    Ports
-------+-------------+-----------+-----------------------------------------------
-1      Po1(SU)         LACP      Gi1/0/47(P) Gi1/0/48(P)
+show etherchannel summary
+                       ^
+% Invalid input detected at '^' marker.

@@ -1,4 +1,5 @@
 """Section-tree parser for masked Cisco IOS / IOS-XE running configurations (WP-22 T8)."""
+
 from __future__ import annotations
 
 import datetime
@@ -13,6 +14,7 @@ from gai.netstate.ifnames import normalize_interface_name
 from gai.netstate.metrics import record_parse_failure
 from gai.netstate.model import (
     MAX_LIST_ITEMS,
+    MAX_RECORDS,
     FhrpGroup,
     InterfaceAddress,
     InterfaceState,
@@ -22,10 +24,18 @@ from gai.netstate.model import (
     RouteEntry,
     UnknownFact,
     VlanState,
+    one_line,
 )
 from gai.netstate.vlanset import MAX_VLAN_ID, VlanSet
 
-_CONTROL_RE = re.compile(r"[\x00-\x08\x0a-\x1f\x7f]")
+# C0 and C1 controls plus the Unicode line and paragraph separators (AUDIT-T8-9).
+_CONTROL_RE = re.compile(r"[\x00-\x08\x0a-\x1f\x7f-\x9f\u2028\u2029]")
+_BANNER_RE = re.compile(r"^banner\s+\S+\s*(.*)$", re.IGNORECASE)
+_ROUTER_VRF_RE = re.compile(r"^router\s+\S+(?:\s+\S+)?\s+vrf\s+(\S+)", re.IGNORECASE)
+_VRRP3_GROUP_RE = re.compile(r"^vrrp\s+(\d+)\s+address-family\s+ipv4\s*$", re.IGNORECASE)
+_VRRP3_ADDR_RE = re.compile(r"^address\s+(\S+)(?:\s+primary)?\s*$", re.IGNORECASE)
+_VRRP3_PRIO_RE = re.compile(r"^priority\s+(\d+)\s*$", re.IGNORECASE)
+_MST_INSTANCE_RE = re.compile(r"^instance\s+(\d+)\s+vlan\s+(\S+)\s*$", re.IGNORECASE)
 _REDIST_STATIC_RE = re.compile(
     r"^redistribute\s+static\b(.*)$",
     re.IGNORECASE,
@@ -96,6 +106,10 @@ class IosConfigData:
     has_archive: bool = False
     archive_evidence: list[Evidence] = field(default_factory=list)
     has_l2_config: bool = False
+    # Switchports that may be trunking through DTP (no explicit access mode, not shut).
+    dtp_capable_ports: set[str] = field(default_factory=set)
+    # MST instance -> VLANs from "spanning-tree mst configuration" (VLANs not listed are in MST0).
+    mst_instances: dict[int, VlanSet] = field(default_factory=dict)
     unknown_facts: list[UnknownFact] = field(default_factory=list)
     parse_errors: list[ParseErrorRecord] = field(default_factory=list)
 
@@ -139,6 +153,7 @@ class _InterfaceSlot:
     ip_addresses: list[InterfaceAddress] = field(default_factory=list)
     encapsulation_vlan: int | None = None
     pbr_route_map: str | None = None
+    explicit_mode: bool = False
 
 
 def _make_config_evidence(
@@ -170,12 +185,34 @@ def _record_cfg_error(
     message: str,
 ) -> None:
     record_parse_failure("ios", "running-config")
-    data.parse_errors.append(
-        ParseErrorRecord(command="running-config", message=message[:512])
-    )
-    data.unknown_facts.append(
-        UnknownFact(aspect=aspect[:64], reason=message[:512], command="running-config")
-    )
+    msg = one_line(message)
+    if len(data.parse_errors) < MAX_RECORDS:
+        data.parse_errors.append(ParseErrorRecord(command="running-config", message=msg))
+    if len(data.unknown_facts) < MAX_RECORDS:
+        data.unknown_facts.append(
+            UnknownFact(aspect=one_line(aspect, 64), reason=msg, command="running-config")
+        )
+
+
+_NON_L2_PREFIXES = (
+    "Vlan",
+    "Loopback",
+    "Tunnel",
+    "Null",
+    "BVI",
+    "BDI",
+    "Management",
+    "mgmt",
+    "nve",
+    "Dialer",
+    "AppGigabitEthernet",
+    "Bluetooth",
+    "Serial",
+)
+
+
+def _is_l2_capable_name(name: str) -> bool:
+    return "." not in name and not name.startswith(_NON_L2_PREFIXES)
 
 
 def _parse_ipv4_address(token: str) -> str:
@@ -352,22 +389,31 @@ def parse_ios_running_config(
     cur_vlan_id: int | None = None
     cur_router_proto: str | None = None
     cur_router_vrf: str | None = None
+    cur_router_base_vrf: str | None = None
     cur_if_name: str | None = None
     cur_if_slot: _InterfaceSlot | None = None
+    if_child_indent: int | None = None
+    if_sub: str | None = None
+    if_sub_group: int | None = None
+    skip_until: str | None = None
 
     po_members: dict[str, list[str]] = {}
     po_protocols: dict[str, Literal["lacp", "pagp", "on", "unknown"]] = {}
     po_evidence: dict[str, list[Evidence]] = {}
 
     def _close_section() -> None:
-        nonlocal section, cur_vlan_id, cur_router_proto, cur_router_vrf
-        nonlocal cur_if_name, cur_if_slot
+        nonlocal section, cur_vlan_id, cur_router_proto, cur_router_vrf, cur_router_base_vrf
+        nonlocal cur_if_name, cur_if_slot, if_child_indent, if_sub, if_sub_group
         section = None
         cur_vlan_id = None
         cur_router_proto = None
         cur_router_vrf = None
+        cur_router_base_vrf = None
         cur_if_name = None
         cur_if_slot = None
+        if_child_indent = None
+        if_sub = None
+        if_sub_group = None
 
     def _record_fhrp(
         *,
@@ -389,7 +435,9 @@ def parse_ios_running_config(
             slot.priority = prio
         _append_evidence(slot.evidence, ev)
 
-    for lineno, raw_line in enumerate(running_config.splitlines(), start=1):
+    # Split on "\n" only: str.splitlines() also breaks on U+2028, NEL, FF, FS and a lone CR,
+    # which would shift every later evidence line number (AUDIT-T8-9).
+    for lineno, raw_line in enumerate(running_config.split("\n"), start=1):
         if lineno & 1023 == 0 and time.monotonic() > effective_deadline:
             _record_cfg_error(
                 data,
@@ -397,8 +445,17 @@ def parse_ios_running_config(
                 message=f"Config parse exceeded wall-clock budget at line {lineno}",
             )
             break
+        raw_line = raw_line.removesuffix("\r")
 
-        stripped = raw_line.strip()
+        # Banner and macro bodies are free text, never configuration (AUDIT-T8-4, T8-17).
+        if skip_until is not None:
+            if (skip_until == "@" and raw_line.strip() == "@") or (
+                skip_until != "@" and skip_until in raw_line
+            ):
+                skip_until = None
+            continue
+
+        stripped = raw_line.strip(" \t")
         if not stripped or stripped.startswith("!"):
             if stripped == "!":
                 _close_section()
@@ -426,7 +483,19 @@ def parse_ios_running_config(
             )
 
             low = stripped.lower()
-            if low.startswith("hostname "):
+            if m_banner := _BANNER_RE.match(stripped):
+                rest = m_banner.group(1)
+                delim = "^C" if rest.startswith("^C") else rest[:1]
+                if delim and delim not in rest[len(delim) :]:
+                    skip_until = delim
+            elif low.startswith("macro name "):
+                skip_until = "@"
+            elif low.startswith("ip route static "):
+                pass  # "ip route static bfd ..." and similar: not a route (AUDIT-T8-17)
+            elif low == "spanning-tree mst configuration":
+                data.has_l2_config = True
+                section = "mst"
+            elif low.startswith("hostname "):
                 data.hostname = stripped.split(None, 1)[1].strip()
             elif low.startswith("version "):
                 data.os_version = stripped.split(None, 1)[1].strip()
@@ -447,6 +516,7 @@ def parse_ios_running_config(
                     "vlan access-map ",
                     "vlan filter ",
                     "vlan group ",
+                    "vlan configuration ",
                 )
             ):
                 section = "vlan_misc"
@@ -531,7 +601,9 @@ def parse_ios_running_config(
                 section = "router"
                 parts = stripped.split()
                 cur_router_proto = parts[1].lower() if len(parts) > 1 else None
-                cur_router_vrf = None
+                m_rvrf = _ROUTER_VRF_RE.match(stripped)
+                cur_router_base_vrf = m_rvrf.group(1) if m_rvrf else None  # AUDIT-T8-15
+                cur_router_vrf = cur_router_base_vrf
             elif low.startswith("interface "):
                 raw_if = stripped.split(None, 1)[1].strip()
                 try:
@@ -587,7 +659,17 @@ def parse_ios_running_config(
         )
 
         low = stripped.lower()
-        if section == "vlan" and cur_vlan_id is not None:
+        if section == "mst":
+            if m_mst := _MST_INSTANCE_RE.match(stripped):
+                try:
+                    inst = int(m_mst.group(1))
+                    vset = VlanSet.parse(m_mst.group(2))
+                    prev = data.mst_instances.get(inst)
+                    data.mst_instances[inst] = vset if prev is None else prev | vset
+                    _append_evidence(data.stp_evidence, ev)
+                except ValueError as exc:
+                    _record_cfg_error(data, aspect="stp", message=str(exc))
+        elif section == "vlan" and cur_vlan_id is not None:
             slot_v = vlan_slots[cur_vlan_id]
             _append_evidence(slot_v.evidence, ev)
             if low.startswith("name "):
@@ -608,7 +690,7 @@ def parse_ios_running_config(
                 idx_vrf = stripped.lower().find(" vrf ")
                 cur_router_vrf = stripped[idx_vrf + 5 :].strip().split()[0]
             elif low == "exit-address-family":
-                cur_router_vrf = None
+                cur_router_vrf = cur_router_base_vrf
             elif m_red := _REDIST_STATIC_RE.match(stripped):
                 m_rm = _ROUTE_MAP_OPT_RE.search(m_red.group(1))
                 if len(data.redistributions) < MAX_LIST_ITEMS:
@@ -623,8 +705,37 @@ def parse_ios_running_config(
                     )
 
         elif section == "interface" and cur_if_name is not None and cur_if_slot is not None:
+            # Lines deeper than the interface's own commands belong to a sub-block (VRRPv3
+            # group, EVC service instance, ...) and are never interface commands (AUDIT-T8-16).
+            if if_child_indent is None:
+                if_child_indent = indent
+            if indent > if_child_indent:
+                if if_sub == "vrrp3" and if_sub_group is not None:
+                    if m_v3a := _VRRP3_ADDR_RE.match(stripped):
+                        _record_fhrp(
+                            if_name=cur_if_name,
+                            proto="vrrp",
+                            group_id=if_sub_group,
+                            ev=ev,
+                            vip=m_v3a.group(1),
+                        )
+                    elif m_v3p := _VRRP3_PRIO_RE.match(stripped):
+                        _record_fhrp(
+                            if_name=cur_if_name,
+                            proto="vrrp",
+                            group_id=if_sub_group,
+                            ev=ev,
+                            prio=int(m_v3p.group(1)),
+                        )
+                continue
+            if_sub = None
+            if_sub_group = None
             fact_used = True
-            if low.startswith("standby ") and (m_st_ip := _STANDBY_IP_RE.match(stripped)):
+            if m_v3 := _VRRP3_GROUP_RE.match(stripped):
+                if_sub = "vrrp3"
+                if_sub_group = int(m_v3.group(1))
+                fact_used = False
+            elif low.startswith("standby ") and (m_st_ip := _STANDBY_IP_RE.match(stripped)):
                 grp = int(m_st_ip.group(1)) if m_st_ip.group(1) else 0
                 _record_fhrp(
                     if_name=cur_if_name,
@@ -675,15 +786,19 @@ def parse_ios_running_config(
             elif low == "switchport mode access":
                 data.has_l2_config = True
                 cur_if_slot.mode = "access"
+                cur_if_slot.explicit_mode = True
             elif low == "switchport mode trunk":
                 data.has_l2_config = True
                 cur_if_slot.mode = "trunk"
+                cur_if_slot.explicit_mode = True
             elif low == "switchport mode dynamic auto":
                 data.has_l2_config = True
                 cur_if_slot.mode = "dynamic_auto"
+                cur_if_slot.explicit_mode = True
             elif low == "switchport mode dynamic desirable":
                 data.has_l2_config = True
                 cur_if_slot.mode = "dynamic_desirable"
+                cur_if_slot.explicit_mode = True
             elif low == "switchport nonegotiate":
                 data.has_l2_config = True
                 cur_if_slot.dtp_mode = "nonegotiate"
@@ -765,7 +880,13 @@ def parse_ios_running_config(
                     )
             elif low.startswith("spanning-tree portfast"):
                 data.has_l2_config = True
-                cur_if_slot.portfast = True
+                pf_opts = low.split()[2:]
+                if not pf_opts or set(pf_opts) <= {"edge", "trunk"}:
+                    cur_if_slot.portfast = True
+                elif pf_opts in (["disable"], ["network"]):
+                    cur_if_slot.portfast = False  # AUDIT-T8-14
+                else:
+                    cur_if_slot.portfast = None
             elif low == "spanning-tree bpduguard enable":
                 data.has_l2_config = True
                 cur_if_slot.bpduguard = True
@@ -805,6 +926,13 @@ def parse_ios_running_config(
                         aspect=f"interface:{cur_if_name}",
                         message=str(exc),
                     )
+            elif low.startswith("encapsulation ") and "second-dot1q" in low:
+                cur_if_slot.encapsulation_vlan = None
+                _record_cfg_error(
+                    data,
+                    aspect=f"interface:{cur_if_name}",
+                    message=f"QinQ sub-interface encapsulation is not modelled: {stripped!r}",
+                )
             elif low.startswith("encapsulation ") and (m_encap := _ENCAP_DOT1Q_RE.match(stripped)):
                 cur_if_slot.encapsulation_vlan = int(m_encap.group(1))
                 if cur_if_slot.mode == "unknown":
@@ -819,7 +947,24 @@ def parse_ios_running_config(
 
     _close_section()
 
-    for vid, slot_v in vlan_slots.items():
+    # Building the models is part of the budget too (AUDIT-T8-2): 5 MiB of interface stanzas
+    # must not run past it after the line loop has finished.
+    build_timed_out = False
+
+    def _out_of_time(i: int) -> bool:
+        nonlocal build_timed_out
+        if not build_timed_out and i & 255 == 0 and time.monotonic() > effective_deadline:
+            build_timed_out = True
+            _record_cfg_error(
+                data,
+                aspect="running_config",
+                message="Config parse exceeded wall-clock budget while building state",
+            )
+        return build_timed_out
+
+    for i_v, (vid, slot_v) in enumerate(vlan_slots.items()):
+        if _out_of_time(i_v):
+            break
         try:
             data.vlans[vid] = VlanState(
                 vlan_id=vid,
@@ -830,14 +975,26 @@ def parse_ios_running_config(
         except ValueError as exc:
             _record_cfg_error(data, aspect="vlans", message=f"VLAN {vid}: {exc}")
 
-    for name, slot in if_slots.items():
+    for i_if, (name, slot) in enumerate(if_slots.items()):
+        if _out_of_time(i_if):
+            break
         try:
             native_vlan = slot.native_vlan
             if slot.mode == "trunk" and native_vlan is None:
                 native_vlan = 1
+            # IOS omits "no shutdown" from running-config: no "shutdown" line means admin up.
+            admin_up = slot.admin_up if slot.admin_up is not None else True
+            if (
+                data.has_l2_config
+                and admin_up
+                and slot.mode not in ("routed",)
+                and not (slot.mode == "access" and slot.explicit_mode)
+                and _is_l2_capable_name(name)
+            ):
+                data.dtp_capable_ports.add(name)
             data.interfaces[name] = InterfaceState(
                 name=name,
-                admin_up=slot.admin_up,
+                admin_up=admin_up,
                 status="admin_down" if slot.admin_up is False else "unknown",
                 description=slot.description,
                 switchport_mode=slot.mode,
@@ -861,7 +1018,9 @@ def parse_ios_running_config(
         except ValueError as exc:
             _record_cfg_error(data, aspect=f"interface:{name}", message=f"Interface {name}: {exc}")
 
-    for key, fslot in fhrp_slots.items():
+    for i_f, (key, fslot) in enumerate(fhrp_slots.items()):
+        if _out_of_time(i_f):
+            break
         if fslot.virtual_ip is None:
             continue
         if_name = key[0]

@@ -1,5 +1,1 @@
-------------------------------------------------
-Chassis id: 0011.2233.4455
-Port id: Gi0/0/1
-Local Intf: Po1
-System Name: isr4431-gw-01.example.com
+% LLDP is not enabled

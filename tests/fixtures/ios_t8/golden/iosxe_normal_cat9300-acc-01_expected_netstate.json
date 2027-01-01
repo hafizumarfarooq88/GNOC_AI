@@ -481,7 +481,7 @@
     },
     "GigabitEthernet1/0/47": {
       "name": "GigabitEthernet1/0/47",
-      "admin_up": null,
+      "admin_up": true,
       "oper_up": null,
       "status": "unknown",
       "description": null,
@@ -568,7 +568,7 @@
     },
     "GigabitEthernet1/0/48": {
       "name": "GigabitEthernet1/0/48",
-      "admin_up": null,
+      "admin_up": true,
       "oper_up": null,
       "status": "unknown",
       "description": null,
@@ -832,7 +832,7 @@
       "110": "0011.2233.4455"
     },
     "priorities": {
-      "110": 24686
+      "110": 32768
     },
     "port_states": [
       {
@@ -881,9 +881,20 @@
         "show_output_id": 8,
         "artifact_id": null,
         "command": "show spanning-tree summary",
-        "line_no": 2,
-        "text": "Root bridge for: none",
+        "line_no": 1,
+        "text": "Switch is in rapid-pvst mode",
         "sha256": "a82ae4586d77c9b2a8b5efd59b2ba2aee2a43978603d6c7b4fd623f8504e9495",
+        "collected_at": "2027-01-01T02:00:00Z"
+      },
+      {
+        "source_kind": "show_output",
+        "config_version_id": null,
+        "show_output_id": 7,
+        "artifact_id": null,
+        "command": "show spanning-tree",
+        "line_no": 2,
+        "text": "Spanning tree enabled protocol rstp",
+        "sha256": "5232014ce40d4773459b1ffbf00b32833b4b5eec324906596c498eb2aee34409",
         "collected_at": "2027-01-01T02:00:00Z"
       }
     ]

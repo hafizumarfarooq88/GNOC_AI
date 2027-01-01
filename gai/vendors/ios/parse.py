@@ -1,4 +1,5 @@
 """Cisco IOS / IOS-XE vendor parsers combining running-config and show outputs (WP-22 T8)."""
+
 from __future__ import annotations
 
 import functools
@@ -16,6 +17,7 @@ from gai.netstate.ifnames import normalize_interface_name
 from gai.netstate.metrics import record_parse_failure
 from gai.netstate.model import (
     MAX_LIST_ITEMS,
+    MAX_RECORDS,
     ArpEntry,
     FhrpGroup,
     InterfaceAddress,
@@ -31,10 +33,12 @@ from gai.netstate.model import (
     UnknownFact,
     VlanState,
     VtpState,
+    one_line,
 )
 from gai.netstate.vlanset import MAX_VLAN_ID, VlanSet
 from gai.sanitize import Sanitizer
 from gai.vendors.contract import ShowOutputInput, StateInputs
+from gai.vendors.ios import lines as ios_lines
 from gai.vendors.ios.config import (
     MAX_EVIDENCE_PER_FACT,
     IosConfigData,
@@ -43,7 +47,8 @@ from gai.vendors.ios.config import (
 
 _TEMPLATE_DIR = pathlib.Path(__file__).resolve().parent / "templates"
 _LINE_CONTROL_RE = re.compile(r"[\x00-\x08\x0a-\x1f\x7f]")
-_MULTILINE_CONTROL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+# A lone CR or a Unicode line separator would put a control character inside a quoted line.
+_MULTILINE_CONTROL_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f\u2028\u2029]|\r(?!\n)")
 _INVALID_INPUT_RE = re.compile(r"%\s*Invalid\s+input\s+detected\s+at\s+'\^'\s+marker", re.IGNORECASE)
 _EMPTY_BANNER_RE = re.compile(
     r"^(?:%\s*LLDP\s+is\s+not\s+enabled|%\s*CDP\s+is\s+not\s+enabled|"
@@ -66,6 +71,8 @@ _L2_ONLY_COMMANDS = frozenset(
         "show etherchannel summary",
         "show interfaces status",
         "show mac address-table",
+        "show spanning-tree",
+        "show spanning-tree summary",
     }
 )
 # Commands IOS legitimately answers with zero bytes when nothing is configured.
@@ -73,31 +80,32 @@ _ZERO_BYTE_IS_VALID_COMMANDS = frozenset({"show standby brief", "show vrrp brief
 _ARP_VRF_CMD_RE = re.compile(r"^show\s+ip\s+arp\s+vrf\s+(\S+)$", re.IGNORECASE)
 _IOS_VERSION_FALLBACK_RE = re.compile(r"\bVersion\s+([^\s,]+)", re.IGNORECASE)
 _INTERNAL_VIRTUAL_IF_RE = re.compile(
-    r"^(?:NVI\d+|Virtual-Access\S+|Virtual-Template\S+|Async\S+)$",
+    r"^(?:NVI\d+|Virtual-Access\S+|Virtual-Template\S+|Async\S+|Embedded-Service-Engine\S+|"
+    r"Virtual-PortGroup\S+)$",
     re.IGNORECASE,
-)
-_MAC_STD_ROW_RE = re.compile(
-    r"^\s*(?:[*+R]\s+)?(\d+)\s+([0-9a-fA-F]{4}\.[0-9a-fA-F]{4}\.[0-9a-fA-F]{4}|[0-9a-fA-F:-]{12,17})\s+(\S+)\s+(\S+)\s*$"
 )
 _MAC_IGNORE_RE = re.compile(
     r"^(?:Mac\s+Address\s+Table|Vlan\s+Mac\s+Address|Total\s+Mac\s+Addresses|Displaying\s+entries|"
-    r"Multicast\s+Entries|-+(?:\+-+)*|\s*$)",
+    r"Multicast\s+Entries|-+(?:[+\s]+-+)*|Legend:|age\s+-\s|n/a\s+-\s|vlan\s+mac\s+address|"
+    r"Load\s+for\s|Time\s+source\s+is|\s*$)",
     re.IGNORECASE,
 )
 _MAC_SPECIAL_PORTS = frozenset({"drop", "router", "switch", "cpu", "all", "none"})
 _MAX_PARSE_SECONDS = 4.5
-_MAX_TEXTFSM_LINES = 50_000
+# No new TextFSM call starts after this point: one call cannot be interrupted (AUDIT-T8-2).
+_TEXTFSM_START_LIMIT_SECONDS = 3.5
+_MAX_TEXTFSM_LINES = 20_000
+# Outputs parsed by TextFSM are small in practice (interfaces, neighbours, VLANs); the large
+# ones (routes, ARP, MAC) use the linear readers in ``lines.py``.
+_MAX_TEXTFSM_BYTES = 1_000_000
 
-_ROUTE_PROTO_MAP: dict[str, str] = {
-    "c": "connected",
-    "l": "local",
-    "s": "static",
-    "r": "rip",
-    "b": "bgp",
-    "d": "eigrp",
-    "o": "ospf",
-    "i": "isis",
-    "m": "mobile",
+# Facts with no running-config fallback: a missing command marks them unknown (AUDIT-T8-20).
+# Other aspects fall back to, or are checked against, the running-config.
+_EXPECTED_ROUTER_COMMANDS: dict[str, str] = {
+    "show ip arp": "arp_table",
+}
+_EXPECTED_SWITCH_COMMANDS: dict[str, str] = {
+    "show mac address-table": "mac_table",
 }
 
 _STP_STATE_MAP: dict[
@@ -169,24 +177,32 @@ def _line_evidence(
     """Find the matching line using token boundaries and build an ``Evidence``."""
     clean_needles = tuple(n.strip() for n in needles if n and n.strip())
     sha = show.sha256 or compute_sha256(show.text)
-    for pass_start in (start_idx, 0):
-        for idx in range(pass_start, len(lines)):
-            candidate = lines[idx].strip()
-            if not candidate or _LINE_CONTROL_RE.search(candidate):
-                continue
-            if _line_matches_needles(candidate, clean_needles, anchor_start=anchor_start):
-                return (
-                    Evidence(
-                        **_source_id_kwargs(show),
-                        command=show.command,
-                        line_no=idx + 1,
-                        text=candidate[:4096],
-                        sha256=sha,
-                        collected_at=show.collected_at,
-                    ),
-                    idx + 1,
-                )
+    # Rows come in text order, so the search only moves forward: one pass over the output in
+    # total, never a rescan from line 0 per row (AUDIT-T8-1).
+    for idx in range(start_idx, len(lines)):
+        candidate = lines[idx].strip()
+        if not candidate or _LINE_CONTROL_RE.search(candidate):
+            continue
+        if _line_matches_needles(candidate, clean_needles, anchor_start=anchor_start):
+            return _row_evidence(show, idx + 1, candidate, sha), idx + 1
     raise ValueError(f"Could not locate evidence line matching {clean_needles!r} in {show.command}")
+
+
+def _row_evidence(show: ShowOutputInput, line_no: int, text: str, sha: str | None = None) -> Evidence:
+    """Evidence for one output line. ``ShowOutputInput`` already checked the sha256, timestamp
+    and ids, so only the quoted line needs checking; a bad one goes through full validation."""
+    text = text[:4096]
+    kwargs = {
+        **_source_id_kwargs(show),
+        "command": show.command,
+        "line_no": line_no,
+        "text": text,
+        "sha256": sha or show.sha256 or compute_sha256(show.text),
+        "collected_at": show.collected_at,
+    }
+    if line_no < 1 or len(show.command) > 256 or _LINE_CONTROL_RE.search(text):
+        return Evidence(**kwargs)
+    return Evidence.model_construct(**kwargs)
 
 
 def _append_evidence(target: list[Evidence], ev: Evidence) -> list[Evidence]:
@@ -195,6 +211,7 @@ def _append_evidence(target: list[Evidence], ev: Evidence) -> list[Evidence]:
     return [*target, ev]
 
 
+@functools.lru_cache(maxsize=65_536)
 def _safe_norm_if(raw: str) -> str | None:
     cleaned = raw.strip()
     if not cleaned:
@@ -206,7 +223,7 @@ def _safe_norm_if(raw: str) -> str | None:
 
 
 def _is_effectively_empty(text: str) -> bool:
-    non_empty = [ln.strip() for ln in text.splitlines() if ln.strip()]
+    non_empty = [ln.strip() for ln in ios_lines.split_lines(text) if ln.strip()]
     if not non_empty:
         return True
     return all(_EMPTY_BANNER_RE.match(ln) or set(ln) <= {"-", " ", "+"} for ln in non_empty)
@@ -248,21 +265,20 @@ def _record_failure(
     parse_errors: list[ParseErrorRecord],
 ) -> None:
     record_parse_failure("ios", show.command)
-    parse_errors.append(
-        ParseErrorRecord(
-            command=show.command,
-            message=message[:512],
-            show_output_id=show.show_output_id,
-            artifact_id=show.artifact_id,
+    # One line, bounded, and capped: a raw validation message has newlines and would make
+    # the record itself fail, losing every fact of the device (AUDIT-T8-3).
+    msg = one_line(message)
+    if len(parse_errors) < MAX_RECORDS:
+        parse_errors.append(
+            ParseErrorRecord(
+                command=show.command,
+                message=msg,
+                show_output_id=show.show_output_id,
+                artifact_id=show.artifact_id,
+            )
         )
-    )
-    unknown_facts.append(
-        UnknownFact(
-            aspect=aspect[:64],
-            reason=message[:512],
-            command=show.command,
-        )
-    )
+    if len(unknown_facts) < MAX_RECORDS:
+        unknown_facts.append(UnknownFact(aspect=one_line(aspect, 64), reason=msg, command=show.command))
 
 
 def _map_vlan_status(raw: str) -> Literal["active", "suspended", "act/unsup", "shutdown", "unknown"]:
@@ -321,6 +337,77 @@ def _map_vrrp_state(
     return "unknown"
 
 
+def _empty_is_complete(cmd_low: str, cfg_data: IosConfigData, has_running_config: bool) -> bool:
+    """May this command's empty answer be trusted as "nothing there"? (AUDIT-T8-5)
+
+    Only when the running-config proves it: no HSRP/VRRP group for the FHRP commands, and no
+    port that is a trunk or could become one through DTP for ``show interfaces trunk``.
+    """
+    if not has_running_config:
+        return False
+    if cmd_low == "show standby brief":
+        return not any(g.protocol == "hsrp" for g in cfg_data.fhrp)
+    if cmd_low == "show vrrp brief":
+        return not any(g.protocol == "vrrp" for g in cfg_data.fhrp)
+    if cmd_low == "show interfaces trunk":
+        return not cfg_data.dtp_capable_ports and not any(
+            i.switchport_mode in ("trunk", "dynamic_auto", "dynamic_desirable")
+            for i in cfg_data.interfaces.values()
+        )
+    return False
+
+
+_EMPTY_NEEDS_PROOF = frozenset({"show standby brief", "show vrrp brief", "show interfaces trunk"})
+_EMPTY_NEVER_VALID = frozenset(
+    {
+        "show version",
+        "show vlan brief",
+        "show vtp status",
+        "show ip interface brief",
+        "show interfaces status",
+        "show ip route",
+        "show ip route vrf *",
+        "show interfaces switchport",
+    }
+)
+
+
+def _precheck_show(
+    show: ShowOutputInput,
+    *,
+    cfg_data: IosConfigData,
+    has_running_config: bool,
+    deadline: float,
+    aspect: str,
+    unknown_facts: list[UnknownFact],
+    parse_errors: list[ParseErrorRecord],
+) -> Literal["parse", "empty", "failed"]:
+    """Checks shared by every reader: control characters, budget, empty and router answers."""
+
+    def fail(message: str) -> Literal["failed"]:
+        _record_failure(
+            show=show, aspect=aspect, message=message, unknown_facts=unknown_facts, parse_errors=parse_errors
+        )
+        return "failed"
+
+    if _MULTILINE_CONTROL_RE.search(show.text):
+        return fail("Output contains forbidden control characters")
+    if time.monotonic() > deadline:
+        return fail(f"Parse time budget used up before {show.command}")
+    if _is_l2_unsupported_on_router(show, cfg_data, has_running_config):
+        return "empty"
+    cmd_low = show.command.strip().lower()
+    if not show.text.strip() or _is_effectively_empty(show.text):
+        if cmd_low in _EMPTY_NEEDS_PROOF:
+            if _empty_is_complete(cmd_low, cfg_data, has_running_config):
+                return "empty"
+            return fail(f"Empty output for {show.command}, but the running-config shows it cannot be empty")
+        if not show.text.strip() or cmd_low in _EMPTY_NEVER_VALID:
+            return fail(f"Empty output for {show.command}")
+        return "empty"
+    return "parse"
+
+
 def _parse_show_table(
     show: ShowOutputInput,
     *,
@@ -333,76 +420,33 @@ def _parse_show_table(
     unknown_facts: list[UnknownFact],
     parse_errors: list[ParseErrorRecord],
 ) -> tuple[list[dict[str, Any]], bool]:
-    """Run local or ntc-templates TextFSM parser safely; return ``(rows, ok)``."""
-    if _MULTILINE_CONTROL_RE.search(show.text):
+    """Run a local or ntc-templates TextFSM parser safely; return ``(rows, ok)``."""
+    status = _precheck_show(
+        show,
+        cfg_data=cfg_data,
+        has_running_config=has_running_config,
+        deadline=deadline,
+        aspect=aspect,
+        unknown_facts=unknown_facts,
+        parse_errors=parse_errors,
+    )
+    if status != "parse":
+        return [], status == "empty"
+
+    def fail(message: str) -> tuple[list[dict[str, Any]], bool]:
         _record_failure(
-            show=show,
-            aspect=aspect,
-            message="Output contains forbidden control characters",
-            unknown_facts=unknown_facts,
-            parse_errors=parse_errors,
-        )
-        return [], False
-    if time.monotonic() > deadline:
-        _record_failure(
-            show=show,
-            aspect=aspect,
-            message=f"Parse time budget used up before {show.command}",
-            unknown_facts=unknown_facts,
-            parse_errors=parse_errors,
-        )
-        return [], False
-    if show.text.count("\n") > _MAX_TEXTFSM_LINES:
-        _record_failure(
-            show=show,
-            aspect=aspect,
-            message=f"{show.command} output has more than {_MAX_TEXTFSM_LINES} lines; not parsed",
-            unknown_facts=unknown_facts,
-            parse_errors=parse_errors,
+            show=show, aspect=aspect, message=message, unknown_facts=unknown_facts, parse_errors=parse_errors
         )
         return [], False
 
-    if _is_l2_unsupported_on_router(show, cfg_data, has_running_config):
-        return [], True
-
-    cmd_low = show.command.strip().lower()
-    if not show.text.strip():
-        if cmd_low in _ZERO_BYTE_IS_VALID_COMMANDS:
-            return [], True
-        if cmd_low == "show interfaces trunk" and has_running_config and not any(
-            i.switchport_mode == "trunk" for i in cfg_data.interfaces.values()
-        ):
-            return [], True
-        _record_failure(
-            show=show,
-            aspect=aspect,
-            message=f"Empty output for {show.command}",
-            unknown_facts=unknown_facts,
-            parse_errors=parse_errors,
+    # One TextFSM call cannot be interrupted, so it must be small and start early (AUDIT-T8-2).
+    if len(show.text) > _MAX_TEXTFSM_BYTES or show.text.count("\n") > _MAX_TEXTFSM_LINES:
+        return fail(
+            f"{show.command} output is larger than {_MAX_TEXTFSM_LINES} lines "
+            f"or {_MAX_TEXTFSM_BYTES} bytes; not parsed"
         )
-        return [], False
-
-    if _is_effectively_empty(show.text):
-        if cmd_low in (
-            "show version",
-            "show vlan brief",
-            "show vtp status",
-            "show ip interface brief",
-            "show interfaces status",
-            "show ip route",
-            "show ip route vrf *",
-            "show interfaces switchport",
-        ):
-            _record_failure(
-                show=show,
-                aspect=aspect,
-                message=f"Empty output for {show.command}",
-                unknown_facts=unknown_facts,
-                parse_errors=parse_errors,
-            )
-            return [], False
-        return [], True
-
+    if time.monotonic() > deadline - (_MAX_PARSE_SECONDS - _TEXTFSM_START_LIMIT_SECONDS):
+        return fail(f"Parse time budget used up before {show.command}")
     try:
         rows = (
             _parse_with_local_template(local_template, show.text)
@@ -410,27 +454,36 @@ def _parse_show_table(
             else _parse_with_ntc(ntc_command or show.command, show.text)
         )
     except Exception as exc:  # noqa: BLE001 - parser errors must isolate to dependent facts
-        _record_failure(
-            show=show,
-            aspect=aspect,
-            message=f"Parse error in {show.command}: {exc}",
-            unknown_facts=unknown_facts,
-            parse_errors=parse_errors,
-        )
-        return [], False
-
+        return fail(f"Parse error in {show.command}: {exc}")
     if not rows:
-        if cmd_low == "show etherchannel summary" and _is_empty_etherchannel(show.text):
+        if show.command.strip().lower() == "show etherchannel summary" and _is_empty_etherchannel(show.text):
             return [], True
-        _record_failure(
-            show=show,
-            aspect=aspect,
-            message=f"Unrecognised non-empty output for {show.command}",
-            unknown_facts=unknown_facts,
-            parse_errors=parse_errors,
-        )
-        return [], False
+        return fail(f"Unrecognised non-empty output for {show.command}")
     return rows, True
+
+
+_MAC_TOKEN_RE = re.compile(
+    r"^(?:[0-9a-fA-F]{4}\.[0-9a-fA-F]{4}\.[0-9a-fA-F]{4}|[0-9a-fA-F]{2}(?:[:-][0-9a-fA-F]{2}){5})$"
+)
+_MAC_FLAG_TOKENS = frozenset({"*", "+", "R", "G", "O", "D", "S", "M", "N"})
+_MAC_ALL_VLAN_TOKENS = frozenset({"all", "---", "n/a"})
+
+
+def _split_mac_row(stripped: str) -> tuple[str, str, str, str] | None:
+    """``(vlan, mac, type, port)`` from the Catalyst, Cat4500 and Cat6500 layouts (AUDIT-T8-6).
+
+    Catalyst: ``vlan mac type port``; Cat4500: ``vlan mac type protocols port``; Cat6500:
+    ``[flag] vlan mac type learn age port``.
+    """
+    tokens = stripped.split()
+    if tokens and tokens[0] in _MAC_FLAG_TOKENS:
+        tokens = tokens[1:]
+    if not 4 <= len(tokens) <= 6 or not _MAC_TOKEN_RE.match(tokens[1]):
+        return None
+    vlan = tokens[0]
+    if not (vlan.isdigit() or vlan.lower() in _MAC_ALL_VLAN_TOKENS):
+        return None
+    return vlan, tokens[1], tokens[2], tokens[-1]
 
 
 def _parse_mac_table_fast(
@@ -442,28 +495,17 @@ def _parse_mac_table_fast(
     unknown_facts: list[UnknownFact],
     parse_errors: list[ParseErrorRecord],
 ) -> list[MacEntry]:
-    """Fast linear-time parser for IOS ``show mac address-table`` (bounded for 5 MB outputs)."""
-    if _MULTILINE_CONTROL_RE.search(show_mac.text):
-        _record_failure(
-            show=show_mac,
-            aspect="mac_table",
-            message="Output contains forbidden control characters",
-            unknown_facts=unknown_facts,
-            parse_errors=parse_errors,
-        )
-        return []
-    if _is_l2_unsupported_on_router(show_mac, cfg_data, has_running_config):
-        return []
-    if not show_mac.text.strip():
-        _record_failure(
-            show=show_mac,
-            aspect="mac_table",
-            message=f"Empty output for {show_mac.command}",
-            unknown_facts=unknown_facts,
-            parse_errors=parse_errors,
-        )
-        return []
-    if _is_effectively_empty(show_mac.text):
+    """Linear-time parser for IOS ``show mac address-table`` (bounded for 5 MB outputs)."""
+    status = _precheck_show(
+        show_mac,
+        cfg_data=cfg_data,
+        has_running_config=has_running_config,
+        deadline=deadline,
+        aspect="mac_table",
+        unknown_facts=unknown_facts,
+        parse_errors=parse_errors,
+    )
+    if status != "parse":
         return []
 
     sha = show_mac.sha256 or compute_sha256(show_mac.text)
@@ -472,11 +514,9 @@ def _parse_mac_table_fast(
     cmd = show_mac.command
     norm_cache: dict[str, str | None] = {}
     entries: list[MacEntry] = []
-    saw_header = False
-    unrecognised_lines = 0
     row_error_msg: str | None = None
 
-    for lineno, raw_line in enumerate(show_mac.text.splitlines(), start=1):
+    for lineno, raw_line in enumerate(ios_lines.split_lines(show_mac.text), start=1):
         if lineno & 4095 == 0 and time.monotonic() > deadline:
             _record_failure(
                 show=show_mac,
@@ -488,22 +528,17 @@ def _parse_mac_table_fast(
             return entries
 
         stripped = raw_line.strip()
-        if not stripped:
+        if not stripped or _MAC_IGNORE_RE.match(stripped):
+            continue
+        parts = _split_mac_row(stripped)
+        if parts is None:
+            if row_error_msg is None:
+                row_error_msg = f"Unrecognised MAC table line {lineno}: {stripped[:120]}"
             continue
 
-        m = _MAC_STD_ROW_RE.match(stripped)
-        if m is None:
-            if _MAC_IGNORE_RE.match(stripped):
-                saw_header = True
-            else:
-                unrecognised_lines += 1
-                if row_error_msg is None:
-                    row_error_msg = f"Unrecognised MAC table line {lineno}: {stripped[:120]}"
-            continue
-
-        vid_raw, mac_addr, type_raw, port_raw = m.groups()
-        if port_raw.lower() in _MAC_SPECIAL_PORTS:
-            continue
+        vid_raw, mac_addr, type_raw, port_raw = parts
+        if port_raw.lower() in _MAC_SPECIAL_PORTS or vid_raw.lower() in _MAC_ALL_VLAN_TOKENS:
+            continue  # CPU / router / drop entries: not a host behind a port
 
         if port_raw not in norm_cache:
             norm_cache[port_raw] = _safe_norm_if(port_raw)
@@ -537,27 +572,15 @@ def _parse_mac_table_fast(
         )
         try:
             entries.append(
-                MacEntry(
-                    vlan=int(vid_raw),
-                    mac=mac_addr,
-                    port=port_norm,
-                    entry_type=etype,
-                    evidence=[ev],
-                )
+                MacEntry(vlan=int(vid_raw), mac=mac_addr, port=port_norm, entry_type=etype, evidence=[ev])
             )
         except ValueError as exc:
             if row_error_msg is None:
                 row_error_msg = f"MAC row {lineno}: {exc}"
 
-    if not entries and not saw_header:
-        _record_failure(
-            show=show_mac,
-            aspect="mac_table",
-            message=row_error_msg or f"Unrecognised non-empty output for {cmd}",
-            unknown_facts=unknown_facts,
-            parse_errors=parse_errors,
-        )
-    elif row_error_msg is not None and (unrecognised_lines > 0 or entries):
+    # Any row that was not understood or failed validation makes the table unknown, whether or
+    # not other rows parsed (AUDIT-T8-23).
+    if row_error_msg is not None:
         _record_failure(
             show=show_mac,
             aspect="mac_table",
@@ -580,92 +603,59 @@ def _parse_arp_show(
     unknown_facts: list[UnknownFact],
     parse_errors: list[ParseErrorRecord],
 ) -> None:
-    rows, ok = _parse_show_table(
+    def fail(message: str) -> None:
+        _record_failure(
+            show=show_arp,
+            aspect="arp_table",
+            message=message,
+            unknown_facts=unknown_facts,
+            parse_errors=parse_errors,
+        )
+
+    status = _precheck_show(
         show_arp,
         cfg_data=cfg_data,
         has_running_config=has_running_config,
         deadline=deadline,
-        ntc_command="show ip arp",
         aspect="arp_table",
         unknown_facts=unknown_facts,
         parse_errors=parse_errors,
     )
-    if not ok:
+    if status != "parse":
         return
-
-    lines = show_arp.text.splitlines()
-    cursor = 0
+    rows, errors, timed_out = ios_lines.parse_arp_lines(show_arp.text, deadline)
+    if timed_out:
+        fail("ARP parse exceeded wall-clock budget")
+    if errors:
+        fail(f"{len(errors)} ARP line(s) not understood; first: {errors[0]}")
+    sha = show_arp.sha256 or compute_sha256(show_arp.text)
     for idx, row in enumerate(rows):
-        if idx & 4095 == 0 and time.monotonic() > deadline:
-            _record_failure(
-                show=show_arp,
-                aspect="arp_table",
-                message="ARP parse exceeded wall-clock budget",
-                unknown_facts=unknown_facts,
-                parse_errors=parse_errors,
-            )
+        if idx & 1023 == 0 and time.monotonic() > deadline:
+            fail("ARP parse exceeded wall-clock budget")
             return
         if len(arp_table) >= MAX_LIST_ITEMS:
-            _record_failure(
-                show=show_arp,
-                aspect="arp_table",
-                message=f"ARP table exceeded {MAX_LIST_ITEMS} entry limit",
-                unknown_facts=unknown_facts,
-                parse_errors=parse_errors,
-            )
+            fail(f"ARP table exceeded {MAX_LIST_ITEMS} entry limit")
             return
-
-        ip_raw = str(row.get("ip_address", "")).strip()
-        if not ip_raw:
+        if_norm = _safe_norm_if(row.interface) if row.interface else None
+        if row.interface and if_norm is None:
+            fail(f"Invalid ARP interface {row.interface!r}")
             continue
-        mac_raw = str(row.get("mac_address", "")).strip()
-        if_raw = str(row.get("interface", "")).strip()
-        if_norm = _safe_norm_if(if_raw)
-        if if_raw and if_norm is None:
-            _record_failure(
-                show=show_arp,
-                aspect="arp_table",
-                message=f"Invalid ARP interface {if_raw!r}",
-                unknown_facts=unknown_facts,
-                parse_errors=parse_errors,
-            )
-            continue
-
         vrf_val = vrf_override
         if vrf_val is None and if_norm and if_norm in interfaces:
             vrf_val = interfaces[if_norm].vrf
         try:
-            ev, cursor = _line_evidence(show_arp, lines, (ip_raw,), start_idx=cursor)
-        except ValueError as exc:
-            _record_failure(
-                show=show_arp,
-                aspect="arp_table",
-                message=str(exc),
-                unknown_facts=unknown_facts,
-                parse_errors=parse_errors,
-            )
-            continue
-
-        incomplete = not mac_raw or mac_raw.lower() == "incomplete"
-        try:
             arp_table.append(
                 ArpEntry(
-                    ip=ip_raw,
-                    mac=None if incomplete else mac_raw,
+                    ip=row.ip,
+                    mac=row.mac,
                     interface=if_norm,
                     vrf=vrf_val,
-                    state="incomplete" if incomplete else "resolved",
-                    evidence=[ev],
+                    state="incomplete" if row.mac is None else "resolved",
+                    evidence=[_row_evidence(show_arp, row.line_no, row.text, sha)],
                 )
             )
         except ValueError as exc:
-            _record_failure(
-                show=show_arp,
-                aspect="arp_table",
-                message=f"ARP {ip_raw}: {exc}",
-                unknown_facts=unknown_facts,
-                parse_errors=parse_errors,
-            )
+            fail(f"ARP {row.ip}: {exc}")
 
 
 def _parse_route_show(
@@ -678,120 +668,77 @@ def _parse_route_show(
     seen_route_keys: set[tuple[str | None, str, str, str | None, str | None]],
     unknown_facts: list[UnknownFact],
     parse_errors: list[ParseErrorRecord],
-) -> None:
-    rows, ok = _parse_show_table(
+) -> bool:
+    """Read one RIB output; return True when it was read completely (no unknown recorded)."""
+
+    def fail(message: str) -> None:
+        _record_failure(
+            show=show_route,
+            aspect="routes",
+            message=message,
+            unknown_facts=unknown_facts,
+            parse_errors=parse_errors,
+        )
+
+    status = _precheck_show(
         show_route,
         cfg_data=cfg_data,
         has_running_config=has_running_config,
         deadline=deadline,
-        ntc_command="show ip route",
         aspect="routes",
         unknown_facts=unknown_facts,
         parse_errors=parse_errors,
     )
-    if not ok:
-        return
-
-    lines = show_route.text.splitlines()
-    cursor = 0
+    if status != "parse":
+        return status == "empty"
+    rows, errors, timed_out = ios_lines.parse_route_lines(show_route.text, deadline)
+    complete = not timed_out and not errors
+    if timed_out:
+        fail("Route table parse exceeded wall-clock budget")
+    if errors:
+        fail(f"{len(errors)} route line(s) not understood; first: {errors[0]}")
+    sha = show_route.sha256 or compute_sha256(show_route.text)
     for idx, row in enumerate(rows):
-        if idx & 4095 == 0 and time.monotonic() > deadline:
-            _record_failure(
-                show=show_route,
-                aspect="routes",
-                message="Route table parse exceeded wall-clock budget",
-                unknown_facts=unknown_facts,
-                parse_errors=parse_errors,
-            )
-            return
+        if idx & 1023 == 0 and time.monotonic() > deadline:
+            fail("Route table parse exceeded wall-clock budget")
+            return False
         if len(rib_routes) >= MAX_LIST_ITEMS:
-            _record_failure(
-                show=show_route,
-                aspect="routes",
-                message=f"Route table exceeded {MAX_LIST_ITEMS} entry limit",
-                unknown_facts=unknown_facts,
-                parse_errors=parse_errors,
-            )
-            return
-
-        net_raw = str(row.get("network", "")).strip()
-        plen_raw = str(row.get("prefix_length", "")).strip()
-        if not net_raw or not plen_raw.isdigit():
+            fail(f"Route table exceeded {MAX_LIST_ITEMS} entry limit")
+            return False
+        if row.next_hop_vrf and row.next_hop_vrf != (row.vrf or "default"):
+            # A next hop in another VRF is not modelled; never store it as a local route (AUDIT-T8-10).
+            fail(f"Next hop in another VRF ({row.next_hop_vrf}) is not modelled for {row.prefix}")
+            complete = False
             continue
-        prefix = f"{net_raw}/{plen_raw}"
-        proto_code = str(row.get("protocol", "")).strip().lower()
-        route_proto = _ROUTE_PROTO_MAP.get(proto_code, proto_code or "unknown")
-        vrf_raw = str(row.get("vrf", "")).strip()
-        vrf_val = None if vrf_raw in ("", "default") else vrf_raw
-        nh_vrf = str(row.get("nexthop_vrf", "")).strip()
-        if nh_vrf and nh_vrf != (vrf_val or "default"):
-            _record_failure(
-                show=show_route,
-                aspect="routes",
-                message=f"Next hop in another VRF ({nh_vrf}) is not modelled for {prefix}",
-                unknown_facts=unknown_facts,
-                parse_errors=parse_errors,
-            )
+        nh_if = _safe_norm_if(row.interface) if row.interface else None
+        if row.interface and nh_if is None:
+            fail(f"Invalid route next-hop interface {row.interface!r}")
+            complete = False
             continue
-
-        nh_ip = str(row.get("nexthop_ip", "")).strip() or None
-        nh_if_raw = str(row.get("nexthop_if", "")).strip()
-        nh_if = _safe_norm_if(nh_if_raw)
-        if nh_if_raw and nh_if is None:
-            _record_failure(
-                show=show_route,
-                aspect="routes",
-                message=f"Invalid route next-hop interface {nh_if_raw!r}",
-                unknown_facts=unknown_facts,
-                parse_errors=parse_errors,
-            )
-            continue
-
-        dist_raw = str(row.get("distance", "")).strip()
-        metric_raw = str(row.get("metric", "")).strip()
-        try:
-            ev, cursor = _line_evidence(show_route, lines, (prefix,), start_idx=cursor)
-        except ValueError:
-            try:
-                ev, cursor = _line_evidence(show_route, lines, (net_raw,), start_idx=cursor)
-            except ValueError as exc:
-                _record_failure(
-                    show=show_route,
-                    aspect="routes",
-                    message=str(exc),
-                    unknown_facts=unknown_facts,
-                    parse_errors=parse_errors,
-                )
-                continue
-
-        dedup_key = (vrf_val, prefix, route_proto, nh_ip, nh_if)
+        route_proto = row.protocol or "unknown"
+        dedup_key = (row.vrf, row.prefix, route_proto, row.next_hop, nh_if)
         if dedup_key in seen_route_keys:
             continue
         seen_route_keys.add(dedup_key)
-
         try:
             rib_routes.append(
                 RouteEntry(
-                    vrf=vrf_val,
-                    prefix=prefix,
+                    vrf=row.vrf,
+                    prefix=row.prefix,
                     protocol=route_proto,
-                    next_hop=nh_ip,
+                    next_hop=row.next_hop,
                     interface=nh_if,
-                    distance=int(dist_raw) if dist_raw.isdigit() else None,
-                    metric=int(metric_raw) if metric_raw.isdigit() else None,
-                    is_default=(prefix == "0.0.0.0/0"),
+                    distance=row.distance,
+                    metric=row.metric,
+                    is_default=(row.prefix == "0.0.0.0/0"),
                     is_connected=(route_proto in ("connected", "local")),
-                    evidence=[ev],
+                    evidence=[_row_evidence(show_route, row.line_no, row.text, sha)],
                 )
             )
         except ValueError as exc:
-            _record_failure(
-                show=show_route,
-                aspect="routes",
-                message=f"Route {prefix}: {exc}",
-                unknown_facts=unknown_facts,
-                parse_errors=parse_errors,
-            )
+            fail(f"Route {row.prefix}: {exc}")
+            complete = False
+    return complete
 
 
 def parse_ios_state(inputs: StateInputs) -> NetState:
@@ -814,9 +761,7 @@ def parse_ios_state(inputs: StateInputs) -> NetState:
         parse_errors.extend(cfg_data.parse_errors)
     else:
         cfg_data = parse_ios_running_config("", deadline=deadline)
-        unknown_facts.append(
-            UnknownFact(aspect="running_config", reason="running_config not provided")
-        )
+        unknown_facts.append(UnknownFact(aspect="running_config", reason="running_config not provided"))
 
     vlans = dict(cfg_data.vlans)
     interfaces = dict(cfg_data.interfaces)
@@ -878,7 +823,7 @@ def parse_ios_state(inputs: StateInputs) -> NetState:
             parse_errors=parse_errors,
         )
         if ok and rows:
-            lines = show_vlan.text.splitlines()
+            lines = ios_lines.split_lines(show_vlan.text)
             cursor = 0
             for row in rows:
                 vid_raw = str(row.get("vlan_id", "")).strip()
@@ -941,7 +886,7 @@ def parse_ios_state(inputs: StateInputs) -> NetState:
         )
         if ok and rows:
             row = rows[0]
-            lines = show_vtp.text.splitlines()
+            lines = ios_lines.split_lines(show_vtp.text)
             vtp_ev: Evidence | None = None
             try:
                 vtp_ev, _ = _line_evidence(show_vtp, lines, ("VTP Operating Mode",))
@@ -985,7 +930,7 @@ def parse_ios_state(inputs: StateInputs) -> NetState:
             parse_errors=parse_errors,
         )
         if ok and rows:
-            lines = show_if_status.text.splitlines()
+            lines = ios_lines.split_lines(show_if_status.text)
             cursor = 0
             for row in rows:
                 if time.monotonic() > deadline:
@@ -1059,7 +1004,7 @@ def parse_ios_state(inputs: StateInputs) -> NetState:
             parse_errors=parse_errors,
         )
         if ok and rows:
-            lines = show_swp.text.splitlines()
+            lines = ios_lines.split_lines(show_swp.text)
             cursor = 0
             for row in rows:
                 if time.monotonic() > deadline:
@@ -1190,7 +1135,7 @@ def parse_ios_state(inputs: StateInputs) -> NetState:
             parse_errors=parse_errors,
         )
         if ok and rows:
-            lines = show_trunk.text.splitlines()
+            lines = ios_lines.split_lines(show_trunk.text)
             cursor = 0
             trunk_data: dict[str, dict[str, Any]] = {}
             last_port_per_section: dict[str, str] = {}
@@ -1340,7 +1285,7 @@ def parse_ios_state(inputs: StateInputs) -> NetState:
             parse_errors=parse_errors,
         )
         if ok and rows:
-            lines = show_ec.text.splitlines()
+            lines = ios_lines.split_lines(show_ec.text)
             cursor = 0
             for row in rows:
                 raw_bundle = str(row.get("bundle_name", "")).strip()
@@ -1408,125 +1353,120 @@ def parse_ios_state(inputs: StateInputs) -> NetState:
                         }
                     )
 
-    # 8. show spanning-tree summary & show spanning-tree (GAI templates)
+    # 8. show spanning-tree summary & show spanning-tree (linear readers, AUDIT-T8-7/13/19)
     if show_stp_sum := _find_show(inputs, "show spanning-tree summary"):
-        rows, ok = _parse_show_table(
+        status = _precheck_show(
             show_stp_sum,
             cfg_data=cfg_data,
             has_running_config=has_running_config,
             deadline=deadline,
-            local_template="cisco_ios_show_spanning-tree_summary.textfsm",
             aspect="stp",
             unknown_facts=unknown_facts,
             parse_errors=parse_errors,
         )
-        if ok and rows:
-            lines = show_stp_sum.text.splitlines()
-            try:
-                ev, _ = _line_evidence(show_stp_sum, lines, ("Root bridge for:",))
-                stp_evs.append(ev)
-            except ValueError as exc:
+        if status == "parse":
+            modes, errors, timed_out = ios_lines.parse_spanning_tree_summary(show_stp_sum.text, deadline)
+            if timed_out or errors:
                 _record_failure(
                     show=show_stp_sum,
                     aspect="stp",
-                    message=str(exc),
+                    message=errors[0] if errors else "Spanning-tree summary parse exceeded wall-clock budget",
                     unknown_facts=unknown_facts,
                     parse_errors=parse_errors,
                 )
-            if rows[0].get("MODE"):
-                stp_mode = str(rows[0]["MODE"]).strip().lower()
+            elif modes:
+                mode_raw, line_no, text = modes[0]
+                stp_mode = mode_raw
+                stp_evs.append(_row_evidence(show_stp_sum, line_no, text))
 
     if show_stp := _find_show(inputs, "show spanning-tree"):
-        rows, ok = _parse_show_table(
+        status = _precheck_show(
             show_stp,
             cfg_data=cfg_data,
             has_running_config=has_running_config,
             deadline=deadline,
-            local_template="cisco_ios_show_spanning-tree.textfsm",
             aspect="stp",
             unknown_facts=unknown_facts,
             parse_errors=parse_errors,
         )
-        if ok and rows:
-            lines = show_stp.text.splitlines()
-            cursor = 0
-            for idx, row in enumerate(rows):
-                if idx & 4095 == 0 and time.monotonic() > deadline:
-                    _record_failure(
-                        show=show_stp,
-                        aspect="stp",
-                        message="Spanning-tree parse exceeded wall-clock budget",
-                        unknown_facts=unknown_facts,
-                        parse_errors=parse_errors,
-                    )
-                    break
-                vid_raw = str(row.get("VLAN_ID", "")).strip()
-                if not vid_raw.isdigit():
-                    continue
-                vid = int(vid_raw)
-                if row.get("ROOT_ADDRESS"):
-                    stp_roots[vid] = str(row["ROOT_ADDRESS"]).strip()
-                if str(row.get("ROOT_PRIORITY", "")).isdigit():
-                    stp_prios[vid] = int(row["ROOT_PRIORITY"])
-                if not stp_evs and row.get("PROTOCOL"):
-                    try:
-                        ev_p, _ = _line_evidence(show_stp, lines, ("Spanning tree enabled",))
-                        stp_evs.append(ev_p)
-                    except ValueError:
-                        pass
-                raw_port = str(row.get("PORT", "")).strip()
-                if not raw_port:
-                    continue
-                if len(stp_ports) >= MAX_LIST_ITEMS:
-                    _record_failure(
-                        show=show_stp,
-                        aspect="stp",
-                        message=f"STP port states exceeded {MAX_LIST_ITEMS} limit",
-                        unknown_facts=unknown_facts,
-                        parse_errors=parse_errors,
-                    )
-                    break
-                norm_port = _safe_norm_if(raw_port)
+        instances: list[ios_lines.StpInstance] = []
+        if status == "parse":
+            instances, errors, timed_out = ios_lines.parse_spanning_tree(show_stp.text, deadline)
+            if timed_out or errors:
+                _record_failure(
+                    show=show_stp,
+                    aspect="stp",
+                    message=errors[0] if errors else "Spanning-tree parse exceeded wall-clock budget",
+                    unknown_facts=unknown_facts,
+                    parse_errors=parse_errors,
+                )
+        known_vlans = {1, *vlans}
+        mst_mapped: set[int] = set()
+        for vset in cfg_data.mst_instances.values():
+            mst_mapped.update(vset)
+        for inst in instances:
+            if inst.kind == "VLAN":
+                inst_vlans = [inst.number]
+            elif inst.number == 0:
+                # MST0 (the IST) carries every VLAN not mapped to another instance.
+                inst_vlans = sorted(v for v in known_vlans if v not in mst_mapped)
+            elif inst.number in cfg_data.mst_instances:
+                inst_vlans = sorted(v for v in known_vlans if v in cfg_data.mst_instances[inst.number])
+            else:
+                _record_failure(
+                    show=show_stp,
+                    aspect="stp",
+                    message=f"MST{inst.number} has no VLAN mapping in the running-config",
+                    unknown_facts=unknown_facts,
+                    parse_errors=parse_errors,
+                )
+                continue
+            if inst.protocol_line is not None and len(stp_evs) < MAX_EVIDENCE_PER_FACT:
+                stp_evs.append(_row_evidence(show_stp, *inst.protocol_line))
+            for vid in inst_vlans:
+                if inst.root_address:
+                    stp_roots[vid] = inst.root_address
+                if inst.bridge_priority is not None:
+                    stp_prios[vid] = inst.bridge_priority
+            for prow in inst.ports:
+                norm_port = _safe_norm_if(prow.port)
                 if norm_port is None:
                     _record_failure(
                         show=show_stp,
                         aspect="stp",
-                        message=f"Invalid STP port {raw_port!r}",
+                        message=f"Invalid STP port {prow.port!r}",
                         unknown_facts=unknown_facts,
                         parse_errors=parse_errors,
                     )
                     continue
-                try:
-                    ev_port, cursor = _line_evidence(
-                        show_stp, lines, (raw_port,), start_idx=cursor, anchor_start=True
-                    )
-                except ValueError as exc:
-                    _record_failure(
-                        show=show_stp,
-                        aspect="stp",
-                        message=str(exc),
-                        unknown_facts=unknown_facts,
-                        parse_errors=parse_errors,
-                    )
-                    continue
-                try:
-                    stp_ports.append(
-                        StpPortState(
-                            vlan=vid,
-                            port=norm_port,
-                            role=str(row.get("ROLE", "unknown")).strip() or "unknown",
-                            state=_STP_STATE_MAP.get(str(row.get("STATUS", "")).strip().upper(), "unknown"),
-                            evidence=[ev_port],
+                # A broken (BKN*) or *_Inc port does not forward, whatever its Sts says.
+                port_state = "blocking" if prow.inconsistent else _STP_STATE_MAP.get(prow.status, "unknown")
+                ev_port = _row_evidence(show_stp, prow.line_no, prow.text)
+                for vid in inst_vlans:
+                    if len(stp_ports) >= MAX_LIST_ITEMS:
+                        break
+                    try:
+                        stp_ports.append(
+                            StpPortState(
+                                vlan=vid, port=norm_port, role=prow.role, state=port_state, evidence=[ev_port]
+                            )
                         )
-                    )
-                except ValueError as exc:
-                    _record_failure(
-                        show=show_stp,
-                        aspect="stp",
-                        message=f"STP row VLAN {vid} {norm_port}: {exc}",
-                        unknown_facts=unknown_facts,
-                        parse_errors=parse_errors,
-                    )
+                    except ValueError as exc:
+                        _record_failure(
+                            show=show_stp,
+                            aspect="stp",
+                            message=f"STP row VLAN {vid} {norm_port}: {exc}",
+                            unknown_facts=unknown_facts,
+                            parse_errors=parse_errors,
+                        )
+        if len(stp_ports) >= MAX_LIST_ITEMS:
+            _record_failure(
+                show=show_stp,
+                aspect="stp",
+                message=f"STP port states exceeded {MAX_LIST_ITEMS} limit",
+                unknown_facts=unknown_facts,
+                parse_errors=parse_errors,
+            )
 
     stp_state: StpState | None = (
         StpState(
@@ -1540,138 +1480,79 @@ def parse_ios_state(inputs: StateInputs) -> NetState:
         else None
     )
 
-    # 9. show standby brief & show vrrp brief (per-protocol fallback to config FHRP when absent)
-    if (show_hsrp := _find_show(inputs, "show standby brief")) is not None:
-        rows, ok = _parse_show_table(
-            show_hsrp,
+    # 9. show standby brief & show vrrp brief (linear readers; a wrapped row is read, AUDIT-T8-8)
+    fhrp_cmds: tuple[tuple[str, Literal["hsrp", "vrrp"]], ...] = (
+        ("show standby brief", "hsrp"),
+        ("show vrrp brief", "vrrp"),
+    )
+    for fhrp_cmd, fhrp_proto in fhrp_cmds:
+        show_fhrp = _find_show(inputs, fhrp_cmd)
+        if show_fhrp is None:
+            fhrp_groups.extend(g for g in cfg_data.fhrp if g.protocol == fhrp_proto)
+            continue
+        status = _precheck_show(
+            show_fhrp,
             cfg_data=cfg_data,
             has_running_config=has_running_config,
             deadline=deadline,
-            ntc_command="show standby brief",
             aspect="fhrp",
             unknown_facts=unknown_facts,
             parse_errors=parse_errors,
         )
-        if ok and rows:
-            lines = show_hsrp.text.splitlines()
-            cursor = 0
-            for row in rows:
-                raw_if = str(row.get("interface", "")).strip()
-                norm_if = _safe_norm_if(raw_if)
-                vip = str(row.get("virtual_ip_address", "")).strip()
-                grp_raw = str(row.get("group", "")).strip()
-                if norm_if is None or not vip or not grp_raw.isdigit():
-                    _record_failure(
-                        show=show_hsrp,
-                        aspect="fhrp",
-                        message=f"Invalid HSRP row: if={raw_if!r} grp={grp_raw!r} vip={vip!r}",
-                        unknown_facts=unknown_facts,
-                        parse_errors=parse_errors,
+        if status != "parse":
+            continue
+        reader = ios_lines.parse_standby_brief if fhrp_proto == "hsrp" else ios_lines.parse_vrrp_brief
+        frows, errors, timed_out = reader(show_fhrp.text, deadline)
+        if timed_out or errors:
+            _record_failure(
+                show=show_fhrp,
+                aspect="fhrp",
+                message=errors[0] if errors else f"{fhrp_cmd} parse exceeded wall-clock budget",
+                unknown_facts=unknown_facts,
+                parse_errors=parse_errors,
+            )
+        for frow in frows:
+            if len(fhrp_groups) >= MAX_LIST_ITEMS:
+                _record_failure(
+                    show=show_fhrp,
+                    aspect="fhrp",
+                    message=f"FHRP groups exceeded {MAX_LIST_ITEMS} limit",
+                    unknown_facts=unknown_facts,
+                    parse_errors=parse_errors,
+                )
+                break
+            norm_if = _safe_norm_if(frow.interface)
+            if norm_if is None:
+                _record_failure(
+                    show=show_fhrp,
+                    aspect="fhrp",
+                    message=f"Invalid {fhrp_proto.upper()} interface {frow.interface!r}",
+                    unknown_facts=unknown_facts,
+                    parse_errors=parse_errors,
+                )
+                continue
+            mapper = _map_hsrp_state if fhrp_proto == "hsrp" else _map_vrrp_state
+            try:
+                fhrp_groups.append(
+                    FhrpGroup(
+                        protocol=fhrp_proto,
+                        group_id=frow.group,
+                        interface=norm_if,
+                        vrf=interfaces[norm_if].vrf if norm_if in interfaces else None,
+                        virtual_ip=frow.virtual_ip,
+                        state=mapper(frow.state),
+                        priority=frow.priority,
+                        evidence=[_row_evidence(show_fhrp, frow.line_no, frow.text)],
                     )
-                    continue
-                try:
-                    ev, cursor = _line_evidence(
-                        show_hsrp, lines, (raw_if, grp_raw), start_idx=cursor, anchor_start=True
-                    )
-                except ValueError as exc:
-                    _record_failure(
-                        show=show_hsrp,
-                        aspect="fhrp",
-                        message=str(exc),
-                        unknown_facts=unknown_facts,
-                        parse_errors=parse_errors,
-                    )
-                    continue
-                prio_raw = str(row.get("priority", "")).strip()
-                try:
-                    fhrp_groups.append(
-                        FhrpGroup(
-                            protocol="hsrp",
-                            group_id=int(grp_raw),
-                            interface=norm_if,
-                            vrf=interfaces[norm_if].vrf if norm_if in interfaces else None,
-                            virtual_ip=vip,
-                            state=_map_hsrp_state(str(row.get("state", ""))),
-                            priority=int(prio_raw) if prio_raw.isdigit() else None,
-                            evidence=[ev],
-                        )
-                    )
-                except ValueError as exc:
-                    _record_failure(
-                        show=show_hsrp,
-                        aspect="fhrp",
-                        message=f"HSRP {norm_if} group {grp_raw}: {exc}",
-                        unknown_facts=unknown_facts,
-                        parse_errors=parse_errors,
-                    )
-    else:
-        fhrp_groups.extend(g for g in cfg_data.fhrp if g.protocol == "hsrp")
-
-    if (show_vrrp := _find_show(inputs, "show vrrp brief")) is not None:
-        rows, ok = _parse_show_table(
-            show_vrrp,
-            cfg_data=cfg_data,
-            has_running_config=has_running_config,
-            deadline=deadline,
-            ntc_command="show vrrp brief",
-            aspect="fhrp",
-            unknown_facts=unknown_facts,
-            parse_errors=parse_errors,
-        )
-        if ok and rows:
-            lines = show_vrrp.text.splitlines()
-            cursor = 0
-            for row in rows:
-                raw_if = str(row.get("interface", "")).strip()
-                norm_if = _safe_norm_if(raw_if)
-                vip = str(row.get("virtual_ip_address", "")).strip()
-                grp_raw = str(row.get("group", "")).strip()
-                if norm_if is None or not vip or not grp_raw.isdigit():
-                    _record_failure(
-                        show=show_vrrp,
-                        aspect="fhrp",
-                        message=f"Invalid VRRP row: if={raw_if!r} grp={grp_raw!r} vip={vip!r}",
-                        unknown_facts=unknown_facts,
-                        parse_errors=parse_errors,
-                    )
-                    continue
-                try:
-                    ev, cursor = _line_evidence(
-                        show_vrrp, lines, (raw_if, grp_raw), start_idx=cursor, anchor_start=True
-                    )
-                except ValueError as exc:
-                    _record_failure(
-                        show=show_vrrp,
-                        aspect="fhrp",
-                        message=str(exc),
-                        unknown_facts=unknown_facts,
-                        parse_errors=parse_errors,
-                    )
-                    continue
-                prio_raw = str(row.get("priority", "")).strip()
-                try:
-                    fhrp_groups.append(
-                        FhrpGroup(
-                            protocol="vrrp",
-                            group_id=int(grp_raw),
-                            interface=norm_if,
-                            vrf=interfaces[norm_if].vrf if norm_if in interfaces else None,
-                            virtual_ip=vip,
-                            state=_map_vrrp_state(str(row.get("state", ""))),
-                            priority=int(prio_raw) if prio_raw.isdigit() else None,
-                            evidence=[ev],
-                        )
-                    )
-                except ValueError as exc:
-                    _record_failure(
-                        show=show_vrrp,
-                        aspect="fhrp",
-                        message=f"VRRP {norm_if} group {grp_raw}: {exc}",
-                        unknown_facts=unknown_facts,
-                        parse_errors=parse_errors,
-                    )
-    else:
-        fhrp_groups.extend(g for g in cfg_data.fhrp if g.protocol == "vrrp")
+                )
+            except ValueError as exc:
+                _record_failure(
+                    show=show_fhrp,
+                    aspect="fhrp",
+                    message=f"{fhrp_proto.upper()} {norm_if} group {frow.group}: {exc}",
+                    unknown_facts=unknown_facts,
+                    parse_errors=parse_errors,
+                )
 
     # 10. show cdp neighbors detail & show lldp neighbors detail
     if show_cdp := _find_show(inputs, "show cdp neighbors detail"):
@@ -1686,7 +1567,7 @@ def parse_ios_state(inputs: StateInputs) -> NetState:
             parse_errors=parse_errors,
         )
         if ok and rows:
-            lines = show_cdp.text.splitlines()
+            lines = ios_lines.split_lines(show_cdp.text)
             cursor = 0
             for row in rows:
                 if len(neighbors) >= MAX_LIST_ITEMS:
@@ -1757,7 +1638,7 @@ def parse_ios_state(inputs: StateInputs) -> NetState:
             parse_errors=parse_errors,
         )
         if ok and rows:
-            lines = show_lldp.text.splitlines()
+            lines = ios_lines.split_lines(show_lldp.text)
             cursor = 0
             for row in rows:
                 if len(neighbors) >= MAX_LIST_ITEMS:
@@ -1841,7 +1722,7 @@ def parse_ios_state(inputs: StateInputs) -> NetState:
             parse_errors=parse_errors,
         )
         if ok and rows:
-            lines = show_ip_if.text.splitlines()
+            lines = ios_lines.split_lines(show_ip_if.text)
             cursor = 0
             for row in rows:
                 raw_if = str(row.get("interface", "")).strip()
@@ -1877,18 +1758,14 @@ def parse_ios_state(inputs: StateInputs) -> NetState:
                 is_admin_up = "administratively down" not in st_raw
                 is_oper_up = st_raw == "up" and proto_raw == "up"
                 if_status: Literal["up", "down", "admin_down", "err_disabled", "unknown"] = (
-                    "up"
-                    if is_oper_up
-                    else ("admin_down" if not is_admin_up else "down")
+                    "up" if is_oper_up else ("admin_down" if not is_admin_up else "down")
                 )
 
                 existing_if = interfaces.get(norm_if) or InterfaceState(name=norm_if)
+                if existing_if.status == "err_disabled" and if_status == "down":
+                    if_status = "err_disabled"  # "down" here is less precise (AUDIT-T8-12)
                 addrs = list(existing_if.ip_addresses)
-                if (
-                    not addrs
-                    and ip_raw
-                    and ip_raw.lower() not in ("unassigned", "unnumbered")
-                ):
+                if not addrs and ip_raw and ip_raw.lower() not in ("unassigned", "unnumbered"):
                     if "/" in ip_raw:
                         try:
                             addrs = [InterfaceAddress(address=ip_raw)]
@@ -1968,15 +1845,39 @@ def parse_ios_state(inputs: StateInputs) -> NetState:
                 parse_errors=parse_errors,
             )
     if rib_routes:
-        routes = rib_routes
+        # The RIB replaces the config's static routes, but a configured static route that is
+        # not installed must not vanish: keep it, marked as not in the RIB (AUDIT-T8-11).
+        in_rib = {(r.vrf, r.prefix) for r in rib_routes}
+        routes = list(rib_routes)
+        for cfg_route in cfg_data.routes:
+            if (cfg_route.vrf, cfg_route.prefix) in in_rib or len(routes) >= MAX_LIST_ITEMS:
+                continue
+            routes.append(cfg_route)
+            if len(unknown_facts) < MAX_RECORDS:
+                unknown_facts.append(
+                    UnknownFact(
+                        aspect=one_line(f"route:{cfg_route.vrf or 'default'}:{cfg_route.prefix}", 64),
+                        reason="Static route is configured but not in the routing table (not installed)",
+                        command="show ip route",
+                        evidence=cfg_route.evidence[:1],
+                    )
+                )
+
+    # A state command that was not collected is not an empty answer (AUDIT-T8-20).
+    expected = dict(_EXPECTED_ROUTER_COMMANDS)
+    if cfg_data.has_l2_config:
+        expected.update(_EXPECTED_SWITCH_COMMANDS)
+    for exp_cmd, exp_aspect in expected.items():
+        if _find_show(inputs, exp_cmd) is None and len(unknown_facts) < MAX_RECORDS:
+            unknown_facts.append(
+                UnknownFact(aspect=exp_aspect, reason=f"{exp_cmd} was not collected", command=exp_cmd)
+            )
 
     # Provenance aggregates
     show_ids = sorted(
         {s.show_output_id for s in inputs.show_outputs.values() if s.show_output_id is not None}
     )
-    art_ids = sorted(
-        {s.artifact_id for s in inputs.show_outputs.values() if s.artifact_id is not None}
-    )
+    art_ids = sorted({s.artifact_id for s in inputs.show_outputs.values() if s.artifact_id is not None})
     timestamps = [
         ts
         for ts in (inputs.config_collected_at, *(s.collected_at for s in inputs.show_outputs.values()))
@@ -2014,8 +1915,11 @@ def parse_ios_state(inputs: StateInputs) -> NetState:
         )
     except ValueError as exc:
         record_parse_failure("ios", "netstate-build")
-        unknown_facts.append(UnknownFact(aspect="netstate", reason=str(exc)[:512]))
-        parse_errors.append(ParseErrorRecord(command="netstate-build", message=str(exc)[:512]))
+        # Keep room for the marker and make the message one line (AUDIT-T8-3).
+        del unknown_facts[MAX_RECORDS:]
+        del parse_errors[MAX_RECORDS:]
+        unknown_facts.append(UnknownFact(aspect="netstate", reason=one_line(str(exc))))
+        parse_errors.append(ParseErrorRecord(command="netstate-build", message=one_line(str(exc))))
         return NetState(
             device=inputs.hostname,
             device_id=inputs.device_id,
