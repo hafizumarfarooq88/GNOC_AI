@@ -43,8 +43,8 @@ test_review_denied_for_non_review_roles if {
 	}
 }
 
-test_final_approve_allowed_for_senior_principal_hod if {
-	every role in ["gai-senior", "gai-principal", "gai-hod"] {
+test_final_approve_allowed_for_senior_principal_hod_admin if {
+	every role in ["gai-senior", "gai-principal", "gai-hod", "gai-admin"] {
 		approval.allow with input as {
 			"action": "final_approve",
 			"actor": {"username": "approver.one", "roles": [role, "final-approver"]},
@@ -54,17 +54,33 @@ test_final_approve_allowed_for_senior_principal_hod if {
 	}
 }
 
-test_final_approve_denied_for_engineer_or_admin if {
+test_final_approve_denied_for_engineer if {
 	not approval.allow with input as {
 		"action": "final_approve",
 		"actor": {"username": "alice.eng", "roles": ["gai-engineer"]},
 		"change": {"uploader": "other.eng", "reviewer": "bob.eng"},
 		"schedule": {"mode": "scheduled"},
 	}
+}
+
+# Decision of 2027-01-01: gai-admin may approve, but the four-eyes rule still binds it.
+test_admin_may_review_and_approve_but_never_its_own_change if {
+	approval.allow with input as {
+		"action": "review",
+		"actor": {"username": "sys.admin", "roles": ["gai-admin"]},
+		"change": {"uploader": "bob.eng"},
+		"schedule": {"mode": "scheduled"},
+	}
 	not approval.allow with input as {
 		"action": "final_approve",
-		"actor": {"username": "sys.admin", "roles": ["gai-admin"]},
-		"change": {"uploader": "other.eng", "reviewer": "bob.eng"},
+		"actor": {"username": "sys.admin", "roles": ["gai-admin", "final-approver"]},
+		"change": {"uploader": "sys.admin", "reviewer": "bob.eng"},
+		"schedule": {"mode": "scheduled"},
+	}
+	not approval.allow with input as {
+		"action": "final_approve",
+		"actor": {"username": "sys.admin", "roles": ["gai-admin", "final-approver"]},
+		"change": {"uploader": "alice.eng", "reviewer": "sys.admin"},
 		"schedule": {"mode": "scheduled"},
 	}
 }

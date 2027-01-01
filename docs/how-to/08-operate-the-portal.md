@@ -140,7 +140,7 @@ Every account belongs to one role group in Keycloak (ungrouped users receive zer
 | `gai-hod` | HOD | All `gai-engineer` permissions plus `final-approver` authority (`fcr.final_approve`), urgent approvals/PIR sign-offs, backup schedules, show sets, and GAI defects (TOTP MFA always mandatory) |
 | `gai-change-manager` | Change manager | View FCRs, devices, and IPAM read-only, plus manage the change calendar, reschedule windows, and manage freeze periods (cannot peer-review, final-approve, or run device changes) |
 | `gai-auditor` | Auditor | Strictly read-only across FCRs, schedules, devices, IPAM, defects, tamper-evident audit logs (with export), admin settings/integrations, and Grafana `Viewer` dashboards (cannot edit or run changes) |
-| `gai-admin` | Admin | Manage portal users/roles, settings, kill switch, External Integrations (including step-up MFA protected Jira credentials), view FCRs/devices/IPAM/audit read-only, and Grafana `Admin` dashboards (cannot peer-review or final-approve FCRs) |
+| `gai-admin` | Admin | **Everything every other role can do** (decision of 1 January 2027): backups and show commands, backup schedules and show-command sets, drift, FCR upload, review, final and urgent approval, change calendar, IPAM, audit log, plus managing users, roles, settings, the kill switch and External Integrations, and Grafana `Admin`. Because it can approve, it must use a one-time code app (TOTP), and it can never approve an FCR it uploaded or reviewed itself |
 
 ### B2. Create a user (`gaictl user-add`)
 

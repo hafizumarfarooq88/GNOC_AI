@@ -207,10 +207,10 @@ FCR's **Timeline**, or **System → Runs and logs** (`/runs` or `/system/runs`).
 Engineers and approvers (`fcr.submit`) can upload a business-approved Word FCR directly in the
 portal without copying files to the server.
 
-Admin, change manager and auditor accounts can't upload. Instead of the button, the queue page shows
-"Uploading FCRs needs an engineer account". If you are signed in as the break-glass `gai-admin`,
-create yourself an engineer account (`sudo gaictl user-add <username> --role gai-engineer`, see
-how-to 08 part B) and sign in with that.
+Change manager and auditor accounts can't upload. Instead of the button, the queue page shows
+"Uploading FCRs needs an engineer account". The `gai-admin` account can do everything any role can
+(decision of 1 January 2027), including uploading, reviewing and approving; it still can't approve
+an FCR it uploaded or reviewed itself, and every action is in the audit log.
 
 1. Open **Changes → Upload FCR** (or click **Upload FCR** on the FCR queue page `/changes`).
 
@@ -489,25 +489,25 @@ in Keycloak realm `gai`; users without a role group receive zero permissions (`4
 | Action / Capability (`gai/api/rbac.py` permission) | `gai-engineer` (Engineer) | `gai-senior` (Senior) | `gai-principal` (Principal) | `gai-hod` (HOD) | `gai-change-manager` (Change manager) | `gai-auditor` (Auditor) | `gai-admin` (Admin) |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | **Mandatory TOTP MFA** | Optional* | **Always** | **Always** | **Always** | Optional* | Optional* | **Always** |
-| **View Home dashboard, FCR queue, FCR page, Run consoles, Download evidence ZIP** (`portal.read`, `fcr.read`) | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
-| **View Devices, Config versions, Show outputs, Compare, Reports, Download ZIPs, Interfaces/DMZs** (`device.read`, `ipam.read`) | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
-| **View schedules** (`schedule.read`) | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
-| **Upload an approved FCR from Word** (`fcr.submit`) | **Yes** | **Yes** | **Yes** | **Yes** | No | No | No |
-| **Re-run FCR analysis** (`fcr.analyse`) | **Yes** | **Yes** | **Yes** | **Yes** | No | No | No |
-| **Sync a device with NetBox now** (`netbox.sync`) | **Yes** | **Yes** | **Yes** | **Yes** | No | No | No |
-| **Check one flow on a firewall** (`flow.check`) | **Yes** | **Yes** | **Yes** | **Yes** | No | No | No |
-| **Trigger config backups, retry/cancel jobs, run show command sets** (`device.backup`, `device.show`) | **Yes** | **Yes** | **Yes** | **Yes** | No | No | No |
-| **Resolve unexpected configuration drift** (`fcr.review`) | **Yes** | **Yes** | **Yes** | **Yes** | No | No | No |
-| **Create, edit, pause/resume & delete backup schedules; manage command sets** (`backup.schedule_manage`, `show_set.manage`) | No | **Yes** | **Yes** | **Yes** | No | No | No |
-| **View External Integrations** (`admin.integrations_read`, `admin.settings_read`) | No | No | No | No | No | Yes (read-only) | Yes |
+| **View Home dashboard, FCR queue, FCR page, Run consoles, Download evidence ZIP** (`portal.read`, `fcr.read`) | Yes | Yes | Yes | Yes | Yes | Yes | **Yes** |
+| **View Devices, Config versions, Show outputs, Compare, Reports, Download ZIPs, Interfaces/DMZs** (`device.read`, `ipam.read`) | Yes | Yes | Yes | Yes | Yes | Yes | **Yes** |
+| **View schedules** (`schedule.read`) | Yes | Yes | Yes | Yes | Yes | Yes | **Yes** |
+| **Upload an approved FCR from Word** (`fcr.submit`) | **Yes** | **Yes** | **Yes** | **Yes** | No | No | **Yes** |
+| **Re-run FCR analysis** (`fcr.analyse`) | **Yes** | **Yes** | **Yes** | **Yes** | No | No | **Yes** |
+| **Sync a device with NetBox now** (`netbox.sync`) | **Yes** | **Yes** | **Yes** | **Yes** | No | No | **Yes** |
+| **Check one flow on a firewall** (`flow.check`) | **Yes** | **Yes** | **Yes** | **Yes** | No | No | **Yes** |
+| **Trigger config backups, retry/cancel jobs, run show command sets** (`device.backup`, `device.show`) | **Yes** | **Yes** | **Yes** | **Yes** | No | No | **Yes** |
+| **Resolve unexpected configuration drift** (`fcr.review`) | **Yes** | **Yes** | **Yes** | **Yes** | No | No | **Yes** |
+| **Create, edit, pause/resume & delete backup schedules; manage command sets** (`backup.schedule_manage`, `show_set.manage`) | No | **Yes** | **Yes** | **Yes** | No | No | **Yes** |
+| **View External Integrations** (`admin.integrations_read`, `admin.settings_read`) | No | No | No | No | No | Yes (read-only) | **Yes** |
 | **Configure, test & enable Jira Cloud (step-up MFA)** (`admin.integrations_manage`) | No | No | No | No | No | No | **Yes** |
-| **View tamper-evident audit log** (`audit.read`) | No | No | No | No | No | Yes | Yes |
-| **Export audit log** (`audit.export`) — *Phase 2* | No | No | No | No | No | **Yes** | No |
-| **Peer review, status update, routine PIR sign-off** (`fcr.review`, `fcr.status_update`, `pir.sign`) — *Phase 2* | **Yes** | **Yes** | **Yes** | **Yes** | No | No | No |
-| **Final approval, urgent approval, urgent PIR sign-off** (`fcr.final_approve`, `fcr.urgent_approve`, `pir.urgent_sign`) — *Phase 2* | No | **Yes** | **Yes** | **Yes** | No | No | No |
-| **Manage change calendar, windows & freezes** (`schedule.reschedule`, `window.manage`, `freeze.manage`) — *Phase 2* | No | No | No | No | **Yes** | No | No |
-| **View GAI defects** (`defects.read`) — *Phase 2* | No | Yes | Yes | Yes | No | Yes | No |
-| **IPAM reserve** (`ipam.reserve`) — *Phase 3b* | **Yes** | **Yes** | **Yes** | **Yes** | No | No | No |
+| **View tamper-evident audit log** (`audit.read`) | No | No | No | No | No | Yes | **Yes** |
+| **Export audit log** (`audit.export`) — *Phase 2* | No | No | No | No | No | **Yes** | **Yes** |
+| **Peer review, status update, routine PIR sign-off** (`fcr.review`, `fcr.status_update`, `pir.sign`) — *Phase 2* | **Yes** | **Yes** | **Yes** | **Yes** | No | No | **Yes** |
+| **Final approval, urgent approval, urgent PIR sign-off** (`fcr.final_approve`, `fcr.urgent_approve`, `pir.urgent_sign`) — *Phase 2* | No | **Yes** | **Yes** | **Yes** | No | No | **Yes** |
+| **Manage change calendar, windows & freezes** (`schedule.reschedule`, `window.manage`, `freeze.manage`) — *Phase 2* | No | No | No | No | **Yes** | No | **Yes** |
+| **View GAI defects** (`defects.read`) — *Phase 2* | No | Yes | Yes | Yes | No | Yes | **Yes** |
+| **IPAM reserve** (`ipam.reserve`) — *Phase 3b* | **Yes** | **Yes** | **Yes** | **Yes** | No | No | **Yes** |
 | **Manage users, roles, settings & kill switch** (`admin.users_manage`, `admin.roles_manage`, `admin.settings_manage`, `admin.kill_switch`) — *Phase 2* | No | No | No | No | No | No | **Yes** |
 
 *\* In production (`GAI_PORTAL_MFA=required` in `/etc/gai/gai.env`), TOTP MFA is mandatory for every

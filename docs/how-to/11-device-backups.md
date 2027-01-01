@@ -761,14 +761,14 @@ The matrix below comes directly from `ROLE_PERMISSIONS` in `gai/api/rbac.py`:
 
 | Capability (`gai/api/rbac.py` permission) | `gai-engineer` | `gai-senior` | `gai-principal` | `gai-hod` | `gai-change-manager` | `gai-auditor` | `gai-admin` |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| View Devices, Backup jobs, Config versions, Show outputs, Compare, Reports, and download files/ZIPs (`device.read`) | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
-| View backup schedules (`schedule.read`) | Yes | Yes | Yes | Yes | Yes | Yes | Yes |
-| Trigger **Back up now** / **Back up selected**, cancel/retry backup jobs, **Run now** on config schedules (`device.backup`) | **Yes** | **Yes** | **Yes** | **Yes** | No | No | No |
-| Run show-command sets, cancel/retry show jobs, **Run now** on show schedules (`device.show`) | **Yes** | **Yes** | **Yes** | **Yes** | No | No | No |
-| Resolve unexpected configuration drift (`fcr.review`) | **Yes** | **Yes** | **Yes** | **Yes** | No | No | No |
-| Create, edit, pause/resume, and delete backup schedules (`backup.schedule_manage`) | No | **Yes** | **Yes** | **Yes** | No | No | No |
-| Create, edit, disable, and validate custom show-command sets (`show_set.manage`) | No | **Yes** | **Yes** | **Yes** | No | No | No |
-| View audit log entries for drift resolutions, schedule edits, and downloads (`audit.read`) | No | No | No | No | No | Yes | Yes |
+| View Devices, Backup jobs, Config versions, Show outputs, Compare, Reports, and download files/ZIPs (`device.read`) | Yes | Yes | Yes | Yes | Yes | Yes | **Yes** |
+| View backup schedules (`schedule.read`) | Yes | Yes | Yes | Yes | Yes | Yes | **Yes** |
+| Trigger **Back up now** / **Back up selected**, cancel/retry backup jobs, **Run now** on config schedules (`device.backup`) | **Yes** | **Yes** | **Yes** | **Yes** | No | No | **Yes** |
+| Run show-command sets, cancel/retry show jobs, **Run now** on show schedules (`device.show`) | **Yes** | **Yes** | **Yes** | **Yes** | No | No | **Yes** |
+| Resolve unexpected configuration drift (`fcr.review`) | **Yes** | **Yes** | **Yes** | **Yes** | No | No | **Yes** |
+| Create, edit, pause/resume, and delete backup schedules (`backup.schedule_manage`) | No | **Yes** | **Yes** | **Yes** | No | No | **Yes** |
+| Create, edit, disable, and validate custom show-command sets (`show_set.manage`) | No | **Yes** | **Yes** | **Yes** | No | No | **Yes** |
+| View audit log entries for drift resolutions, schedule edits, and downloads (`audit.read`) | No | No | No | No | No | Yes | **Yes** |
 
 ---
 

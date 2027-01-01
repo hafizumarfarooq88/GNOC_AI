@@ -59,23 +59,14 @@ def test_permission_matrix_across_all_seven_roles_and_ungrouped(
         )
 
 
-def test_auditor_is_strictly_readonly_and_admin_cannot_approve_firewalls() -> None:
+def test_auditor_is_strictly_readonly() -> None:
     auditor_perms = ROLE_PERMISSIONS[Role.AUDITOR]
     for p in auditor_perms:
         assert p.value.endswith((".read", "_read")) or p == Permission.AUDIT_EXPORT, (
             f"Auditor must not hold write permission {p}"
         )
-
-    admin_perms = ROLE_PERMISSIONS[Role.ADMIN]
-    for forbidden in (
-        Permission.FCR_SUBMIT,
-        Permission.FCR_REVIEW,
-        Permission.FCR_FINAL_APPROVE,
-        Permission.FCR_URGENT_APPROVE,
-        Permission.DEVICE_BACKUP,
-        Permission.IPAM_RESERVE,
-    ):
-        assert forbidden not in admin_perms
+    # Decision of 2027-01-01: the admin may approve firewall changes and run device jobs
+    # (test_admin_role_has_every_permission); four-eyes still binds it in the OPA policy.
 
 
 def _walk_routes(routes: Any, prefix: str = "") -> Iterator[tuple[str, APIRoute]]:
@@ -137,3 +128,13 @@ def test_malformed_realm_access_claim_returns_401(
 ) -> None:
     tok = primary_keypair.mint_token(roles="gai-admin")
     assert client.get("/api/v1/me", headers={"Authorization": f"Bearer {tok}"}).status_code == 401
+
+
+def test_admin_role_has_every_permission() -> None:
+    """Decision of 2027-01-01: gai-admin can do every action of every role; a new permission that
+    is not granted to the admin fails here."""
+    from gai.api.rbac import ROLE_PERMISSIONS, Permission, Role
+
+    assert ROLE_PERMISSIONS[Role.ADMIN] == frozenset(Permission)
+    for role, perms in ROLE_PERMISSIONS.items():
+        assert perms <= ROLE_PERMISSIONS[Role.ADMIN], role

@@ -124,23 +124,10 @@ ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {
             Permission.ADMIN_SETTINGS_READ,
         }
     ),
-    Role.ADMIN: frozenset(
-        {
-            Permission.PORTAL_READ,
-            Permission.FCR_READ,
-            Permission.SCHEDULE_READ,
-            Permission.DEVICE_READ,
-            Permission.IPAM_READ,
-            Permission.AUDIT_READ,
-            Permission.ADMIN_USERS_MANAGE,
-            Permission.ADMIN_ROLES_MANAGE,
-            Permission.ADMIN_SETTINGS_READ,
-            Permission.ADMIN_SETTINGS_MANAGE,
-            Permission.ADMIN_INTEGRATIONS_READ,
-            Permission.ADMIN_INTEGRATIONS_MANAGE,
-            Permission.ADMIN_KILL_SWITCH,
-        }
-    ),
+    # Decision of 2027-01-01 (product owner): the administrator can do every action any role can,
+    # including device jobs and FCR approval. Action-level controls still apply to the admin: MFA for
+    # final approval, four-eyes rules (requester != approver), and the audit log.
+    Role.ADMIN: frozenset(Permission),
 }
 
 
