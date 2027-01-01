@@ -1008,6 +1008,126 @@
       "command": "show run | include xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
       "allowed": true,
       "reason": "QA-C-20 long but under 512"
+    },
+    {
+      "platform": "ios",
+      "command": "show interfaces switchport",
+      "allowed": true,
+      "reason": "WP-22 T3 l2-l3-state v2 IOS switchport"
+    },
+    {
+      "platform": "ios",
+      "command": "show etherchannel summary",
+      "allowed": true,
+      "reason": "WP-22 T3 l2-l3-state v2 IOS etherchannel"
+    },
+    {
+      "platform": "ios",
+      "command": "show spanning-tree",
+      "allowed": true,
+      "reason": "WP-22 T3 l2-l3-state v2 IOS spanning-tree"
+    },
+    {
+      "platform": "ios",
+      "command": "show standby brief",
+      "allowed": true,
+      "reason": "WP-22 T3 l2-l3-state v2 IOS HSRP"
+    },
+    {
+      "platform": "ios",
+      "command": "show vrrp brief",
+      "allowed": true,
+      "reason": "WP-22 T3 l2-l3-state v2 IOS VRRP"
+    },
+    {
+      "platform": "iosxe",
+      "command": "show interfaces switchport",
+      "allowed": true,
+      "reason": "WP-22 T3 l2-l3-state v2 IOS-XE switchport"
+    },
+    {
+      "platform": "iosxe",
+      "command": "show etherchannel summary",
+      "allowed": true,
+      "reason": "WP-22 T3 l2-l3-state v2 IOS-XE etherchannel"
+    },
+    {
+      "platform": "iosxe",
+      "command": "show spanning-tree",
+      "allowed": true,
+      "reason": "WP-22 T3 l2-l3-state v2 IOS-XE spanning-tree"
+    },
+    {
+      "platform": "iosxe",
+      "command": "show standby brief",
+      "allowed": true,
+      "reason": "WP-22 T3 l2-l3-state v2 IOS-XE HSRP"
+    },
+    {
+      "platform": "iosxe",
+      "command": "show vrrp brief",
+      "allowed": true,
+      "reason": "WP-22 T3 l2-l3-state v2 IOS-XE VRRP"
+    },
+    {
+      "platform": "nxos",
+      "command": "show interface switchport",
+      "allowed": true,
+      "reason": "WP-22 T3 l2-l3-state v2 NX-OS switchport"
+    },
+    {
+      "platform": "nxos",
+      "command": "show port-channel summary",
+      "allowed": true,
+      "reason": "WP-22 T3 l2-l3-state v2 NX-OS port-channel"
+    },
+    {
+      "platform": "nxos",
+      "command": "show vpc",
+      "allowed": true,
+      "reason": "WP-22 T3 l2-l3-state v2 NX-OS vPC"
+    },
+    {
+      "platform": "nxos",
+      "command": "show vpc brief",
+      "allowed": true,
+      "reason": "WP-22 T3 l2-l3-state v2 NX-OS vPC brief"
+    },
+    {
+      "platform": "nxos",
+      "command": "show vpc consistency-parameters global",
+      "allowed": true,
+      "reason": "WP-22 T3 l2-l3-state v2 NX-OS vPC consistency global"
+    },
+    {
+      "platform": "nxos",
+      "command": "show vpc consistency-parameters vlans",
+      "allowed": true,
+      "reason": "WP-22 T3 l2-l3-state v2 NX-OS vPC consistency vlans"
+    },
+    {
+      "platform": "nxos",
+      "command": "show spanning-tree",
+      "allowed": true,
+      "reason": "WP-22 T3 l2-l3-state v2 NX-OS spanning-tree"
+    },
+    {
+      "platform": "nxos",
+      "command": "show hsrp all",
+      "allowed": true,
+      "reason": "WP-22 T3 l2-l3-state v2 NX-OS HSRP"
+    },
+    {
+      "platform": "nxos",
+      "command": "show vrrp",
+      "allowed": true,
+      "reason": "WP-22 T3 l2-l3-state v2 NX-OS VRRP"
+    },
+    {
+      "platform": "nxos",
+      "command": "show ip arp detail vrf all",
+      "allowed": true,
+      "reason": "WP-22 T3 l2-l3-state v2 NX-OS ARP detail all VRFs"
     }
   ]
 }
