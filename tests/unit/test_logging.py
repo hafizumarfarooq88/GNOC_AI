@@ -122,3 +122,12 @@ def test_more_credential_patterns(line, secret):
 
 def test_configure_logging_callable_in_process():
     configure_logging(logging.WARNING)  # must not raise
+
+
+def test_password_rule_does_not_cross_a_line_break() -> None:
+    """T12 lab gate D-17: netmiko's advice list lost its "2." to the password rule."""
+    from gai.logging import redact_text
+
+    text = "1. Invalid username and password\n2. Incorrect SSH-key file"
+    assert redact_text(text) == text
+    assert "hunter2" not in redact_text("login password hunter2")

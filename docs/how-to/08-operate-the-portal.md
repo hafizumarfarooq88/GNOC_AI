@@ -54,10 +54,23 @@ sudo gaictl doctor
 
 ### A3. Check the GAI API liveness (`/api/v1/health`) and readiness (`/api/v1/ready`)
 
+0. Find the address the portal listens on, and keep it in a variable for the commands below:
+
+```bash
+GAI_IP=$(sudo docker port gai-caddy-1 443 | head -1 | cut -d: -f1); echo "$GAI_IP"
+```
+
+- **Purpose:** GAI listens only on this VM's own network address (found automatically at every
+  start, see `GAI_BIND_ADDR=auto` in guide 01), not on `127.0.0.1`, so the checks below must use
+  that address. `docker port` asks the portal's front door (Caddy) which address it uses.
+- **Expected:** one address, for example `192.0.2.50` (yours is different).
+- **If it prints nothing:** Caddy is not running. Run `sudo gaictl status`, then
+  `sudo gaictl start`. Run this step again in every new terminal window: the variable is not kept.
+
 1. Check that the API HTTP process is answering through Caddy HTTPS:
 
 ```bash
-curl -fsS --cacert /etc/gai/caddy-root.crt --resolve api.gai.internal:443:127.0.0.1 \
+curl -fsS --cacert /etc/gai/caddy-root.crt --resolve api.gai.internal:443:"$GAI_IP" \
   https://api.gai.internal/api/v1/health
 ```
 
@@ -71,7 +84,7 @@ curl -fsS --cacert /etc/gai/caddy-root.crt --resolve api.gai.internal:443:127.0.
 2. Check live API connectivity to Postgres, Keycloak, and Temporal (`/api/v1/ready`):
 
 ```bash
-curl -sS --cacert /etc/gai/caddy-root.crt --resolve api.gai.internal:443:127.0.0.1 \
+curl -sS --cacert /etc/gai/caddy-root.crt --resolve api.gai.internal:443:"$GAI_IP" \
   -w '\nHTTP %{http_code}\n' https://api.gai.internal/api/v1/ready
 ```
 
@@ -86,7 +99,7 @@ curl -sS --cacert /etc/gai/caddy-root.crt --resolve api.gai.internal:443:127.0.0
 1. Confirm Caddy serves `/config.json` with zero secrets:
 
 ```bash
-curl -fsS --cacert /etc/gai/caddy-root.crt --resolve portal.gai.internal:443:127.0.0.1 \
+curl -fsS --cacert /etc/gai/caddy-root.crt --resolve portal.gai.internal:443:"$GAI_IP" \
   https://portal.gai.internal/config.json
 ```
 
@@ -98,9 +111,9 @@ curl -fsS --cacert /etc/gai/caddy-root.crt --resolve portal.gai.internal:443:127
 2. Confirm the web shell HTML and Content-Security-Policy header load over HTTPS:
 
 ```bash
-curl -fsS --cacert /etc/gai/caddy-root.crt --resolve portal.gai.internal:443:127.0.0.1 \
+curl -fsS --cacert /etc/gai/caddy-root.crt --resolve portal.gai.internal:443:"$GAI_IP" \
   https://portal.gai.internal/ | grep -o '<title>.*</title>'
-curl -fsS -o /dev/null -D - --cacert /etc/gai/caddy-root.crt --resolve portal.gai.internal:443:127.0.0.1 \
+curl -fsS -o /dev/null -D - --cacert /etc/gai/caddy-root.crt --resolve portal.gai.internal:443:"$GAI_IP" \
   https://portal.gai.internal/ | grep -i '^content-security-policy'
 ```
 
@@ -1446,6 +1459,13 @@ VM. If an upgrade replaced an image but a container was not recreated, the line 
   its version can no longer be checked.
 - **Fix it:** `sudo ./install.sh --upgrade` recreates the containers from the pinned images.
 - **Expected output afterwards:** `[ OK ] Every container runs an image that is still installed`.
+- **A rebuild with the same content is not a fault:** on Docker 29 every upgrade rebuilds GAI's
+  images, and Docker gives each rebuild a new ID even when nothing in it changed, so it keeps the
+  running container. Since 1 January 2027 doctor checks what the container really runs and no
+  longer reports this case, so running `sudo ./install.sh --upgrade` twice in a row ends with
+  `Upgrade complete`. If the line still appears straight after an upgrade, run
+  `sudo gaictl stop` and then `sudo gaictl start`, and send the output of
+  `sudo gaictl support-bundle` to the GAI team.
 
 ## Part Z: Fixes of 1 January 2027 (backup jobs and install logs)
 

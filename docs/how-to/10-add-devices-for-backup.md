@@ -33,7 +33,7 @@ and **GAI's working device list** in PostgreSQL (`gai.devices` and `gai.managers
 ## 2. NetBox custom fields (created automatically by the installer)
 
 When `install.sh` finishes setting up the scheduled jobs directory, it runs
-`deploy/netbox/ensure_custom_fields.py` to add these five custom fields to **DCIM → Devices** in
+`deploy/netbox/ensure_custom_fields.py` to add these six custom fields to **DCIM → Devices** in
 NetBox (if they already exist, it leaves them untouched). It uses the NetBox API token GAI's jobs
 already use (the `netbox` credential in OpenBao) and never creates or deletes NetBox tokens. If that
 credential isn't stored yet, the installer prints
@@ -47,6 +47,7 @@ commands below once the credential is stored.
 | `gai_backup` | Boolean | Whether GAI backs up this device. Defaults to `true` when left blank | `True` / `False` |
 | `gai_port` | Integer | Optional TCP port override (`1`–`65535`). Defaults to `22` (SSH) for devices and `443` (HTTPS) for FMC | `2222` |
 | `gai_mgmt_host` | Text | Optional management IP or hostname override used instead of NetBox's Primary IPv4 | `198.51.100.40` |
+| `gai_transport` | Text | Optional: `ssh` (default) or `telnet`. `telnet` works only for IOS/IOS-XE lab switches without SSH, and only when `GAI_ALLOW_TELNET=1` is set in `/etc/gai/gai.env`; never for firewalls | `telnet` |
 
 ### Check or re-create the custom fields by hand (if needed)
 
@@ -57,7 +58,7 @@ cd /opt/gai
 sudo /var/lib/gai-jobs/venv/bin/python deploy/netbox/ensure_custom_fields.py --dry-run
 ```
 
-- **Purpose:** connects to NetBox using the `netbox` API token and checks whether all five custom
+- **Purpose:** connects to NetBox using the `netbox` API token and checks whether all six custom
   fields exist, without changing anything (`--dry-run`).
 - **Plain explanation:** `/opt/gai` is where GAI's files live; `/var/lib/gai-jobs/venv/bin/python` is
   GAI's private Python environment that already has the required libraries installed.
@@ -142,9 +143,15 @@ sudo gaictl cred-put iosxe-dc1
   ```text
   Username for iosxe-dc1: netops
   Password for iosxe-dc1:
-  Saved credential 'iosxe-dc1' in OpenBao.
+  Password again:
+  [ OK ] Stored iosxe-dc1 in OpenBao (secret/gai/creds/iosxe-dc1). The scripts read it when GAI_SECRETS_BACKEND=openbao.
   ```
-- **If it fails:** if OpenBao is sealed, run `sudo gaictl unseal` first, then retry.
+- **If it fails:** if OpenBao is sealed, run `sudo gaictl unseal` first, then retry. If it says
+  `The passwords differ; nothing stored.`, run it again and type the same password twice.
+- **Where the credential is used:** the portal and its backup jobs read it from OpenBao. The host
+  timers (scheduled FCR jobs) read credentials from `/etc/gai-jobs/jobs.env` instead, as
+  `GAI_CRED_<REF>_USERNAME` / `_PASSWORD` lines; a credential stored only with `cred-put` is not
+  seen by them (their log then says `Credential 'iosxe-dc1' not found in environment`).
 
 If a device needs a separate `enable` password, store it under its own reference name (for example
 `sudo gaictl cred-put ios-enable`) and put that name in `gai_enable_ref`.
@@ -304,6 +311,14 @@ port/credential override during testing), add a `[[device]]` block to `/etc/gai-
 with the same `host` or `name` (see `deploy/devices.example.toml`). `devices.toml` overrides NetBox
 for matching devices, and any extra `[[device]]` blocks in `devices.toml` are included in the
 merged export too.
+
+**An untouched example file is emptied for you.** If `/etc/gai-jobs/devices.toml` is still a copy
+of the example (the current one or an earlier version), `sudo ./install.sh --upgrade` replaces it
+with an empty device list and prints `emptied`. The example's placeholder devices (addresses
+`192.0.2.x`) do not exist, so a copy made the NetBox sync fail every 30 minutes. A file you edited
+is never changed. To check the sync afterwards: `systemctl status gai-netbox-sync.service`.
+Expected: `status=0/SUCCESS` on its last run. If it still fails, open the file with
+`sudo nano /etc/gai-jobs/devices.toml` and delete any `[[device]]` block you did not add.
 
 ## Telnet-only devices (lab switches without SSH)
 

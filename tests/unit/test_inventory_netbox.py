@@ -483,3 +483,33 @@ def test_ensure_devices_toml_creates_empties_placeholders_and_keeps_edits(tmp_pa
         assert load(str(p), state=tmp_path / "state.json", allow_empty=True).devices == []
     assert "10.1.1.1" in edited.read_text()
     assert "[[device]]" in edited.read_text()
+
+
+def test_ensure_devices_toml_empties_a_copy_of_an_earlier_example(tmp_path: pathlib.Path) -> None:
+    """T12 lab gate D-10: a copy of an earlier devices.example.toml holds only placeholder devices and
+    made the NetBox sync fail every 30 minutes; it is emptied like a copy of the current example."""
+    example = ROOT / "deploy" / "devices.example.toml"
+    old = subprocess.run(["git", "show", "8035b12:deploy/devices.example.toml"], cwd=ROOT,
+                         capture_output=True, check=False)
+    if old.returncode != 0:
+        pytest.skip("git history for the earlier example is not available (shallow clone)")
+    stale = tmp_path / "stale.toml"
+    stale.write_bytes(old.stdout)
+    script = f'source deploy/lib.sh; echo "stale=$(ensure_devices_toml {stale} {example})"'
+    out = subprocess.run(["bash", "-c", script], cwd=ROOT, capture_output=True, text=True, check=True).stdout
+    assert out.split() == ["stale=emptied"]
+    assert load(str(stale), state=tmp_path / "state.json", allow_empty=True).devices == []
+
+
+def test_past_example_hashes_are_real_past_versions() -> None:
+    """Every hash in GAI_PAST_DEVICE_EXAMPLES is 64 hex characters and not the current example."""
+    import hashlib
+    import re as _re
+
+    lib = (ROOT / "deploy" / "lib.sh").read_text(encoding="utf-8")
+    block = _re.search(r"GAI_PAST_DEVICE_EXAMPLES=\((.*?)\)", lib, _re.S)
+    assert block
+    hashes = block.group(1).split()
+    current = hashlib.sha256((ROOT / "deploy" / "devices.example.toml").read_bytes()).hexdigest()
+    assert hashes and all(_re.fullmatch(r"[0-9a-f]{64}", h) for h in hashes)
+    assert current not in hashes
