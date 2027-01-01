@@ -1,6 +1,7 @@
 """Typed Pydantic v2 models and kind registry for network change items (WP-22 T4)."""
 from __future__ import annotations
 
+import ipaddress
 from dataclasses import dataclass
 from typing import Annotated, Any, Literal
 
@@ -207,6 +208,18 @@ class StaticRouteAdd(_BaseChangeItem):
     def _check_next_hop(cls, value: str) -> str:
         return validate_next_hop(value)
 
+    @model_validator(mode="after")
+    def _same_family(self) -> StaticRouteAdd:
+        # AUDIT-T4-3: an IPv4 prefix with an IPv6 next hop (or the reverse) is a wrong route.
+        if self.next_hop is not None:
+            try:
+                hop = ipaddress.ip_address(self.next_hop)
+            except ValueError:
+                return self  # an interface next hop
+            if hop.version != ipaddress.ip_network(self.prefix, strict=False).version:
+                raise ValueError("prefix and next_hop must both be IPv4 or both IPv6")
+        return self
+
     @field_validator("vrf")
     @classmethod
     def _check_vrf(cls, value: str | None) -> str | None:
@@ -235,6 +248,18 @@ class StaticRouteRemove(_BaseChangeItem):
     @classmethod
     def _check_next_hop(cls, value: str | None) -> str | None:
         return validate_next_hop(value) if value is not None else None
+
+    @model_validator(mode="after")
+    def _same_family(self) -> StaticRouteRemove:
+        # AUDIT-T4-3: an IPv4 prefix with an IPv6 next hop (or the reverse) is a wrong route.
+        if self.next_hop is not None:
+            try:
+                hop = ipaddress.ip_address(self.next_hop)
+            except ValueError:
+                return self  # an interface next hop
+            if hop.version != ipaddress.ip_network(self.prefix, strict=False).version:
+                raise ValueError("prefix and next_hop must both be IPv4 or both IPv6")
+        return self
 
     @field_validator("vrf")
     @classmethod

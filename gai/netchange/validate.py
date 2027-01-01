@@ -11,7 +11,8 @@ _DEVICE_NAME_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9._-]{0,126}[A-Za-z0-9])?
 _VLAN_ID_STR_RE = re.compile(r"^[1-9][0-9]{0,3}$")
 _VLAN_NAME_RE = re.compile(r"^[A-Za-z0-9_-]{1,32}$")
 _VRF_NAME_RE = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9_.:-]{0,62}[A-Za-z0-9])?$")
-_DESC_FORBIDDEN_RE = re.compile(r"[;|!#]")
+# AUDIT-T4-4: '?' opens CLI help over SSH; '$' starts NX-OS CLI variables ($(var)).
+_DESC_FORBIDDEN_RE = re.compile(r"[;|!#?$]")
 
 
 class InputValidationError(ValueError):

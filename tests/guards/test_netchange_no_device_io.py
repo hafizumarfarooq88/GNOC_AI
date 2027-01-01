@@ -13,7 +13,8 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 NEW_PACKAGES = ("gai/netstate", "gai/netchange", "gai/vendors", "gai/plans")
 REFRESH_REL_PATH = "gai/netstate/refresh.py"
 
-FORBIDDEN_IO_LIBS = ("netmiko", "paramiko")
+# AUDIT-T4-5: every way to open a device session, not only Netmiko and Paramiko.
+FORBIDDEN_IO_LIBS = ("netmiko", "paramiko", "socket", "telnetlib", "asyncssh", "scrapli", "pexpect", "ncclient")
 FORBIDDEN_API_DEPS = frozenset({"openpyxl", "defusedxml", "textfsm", "ntc-templates"})
 _REQ_NAME_RE = re.compile(r"^([A-Za-z0-9_.-]+)")
 
@@ -49,6 +50,8 @@ def _is_forbidden_io_module(
 ) -> str | None:
     if any(mod == lib or mod.startswith(lib + ".") for lib in FORBIDDEN_IO_LIBS):
         return f"imports forbidden device I/O library {mod!r}"
+    if (mod == "gai.backups" or mod.startswith("gai.backups.")) and rel_posix != REFRESH_REL_PATH:
+        return f"imports the backup runner {mod!r} outside {REFRESH_REL_PATH}"
     if mod == "gai.drivers" or mod.startswith("gai.drivers."):
         if rel_posix == REFRESH_REL_PATH and mod == "gai.drivers.readonly":
             if imported_names is not None:
@@ -93,8 +96,10 @@ def find_device_io_violations(
                     )
             elif (
                 isinstance(node, ast.Call)
-                and isinstance(node.func, ast.Attribute)
-                and node.func.attr == "import_module"
+                and (
+                    (isinstance(node.func, ast.Attribute) and node.func.attr == "import_module")
+                    or (isinstance(node.func, ast.Name) and node.func.id in ("import_module", "__import__"))
+                )
                 and node.args
                 and isinstance(node.args[0], ast.Constant)
                 and isinstance(node.args[0].value, str)
