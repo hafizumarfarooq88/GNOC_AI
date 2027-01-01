@@ -55,7 +55,7 @@ class ChangedVersionEvidence(BaseModel):
     collected_at: datetime.datetime
     changed_lines: int
     drift: bool
-    status: Literal["fcr_matched", "resolved", "unresolved"]
+    status: Literal["fcr_matched", "resolved", "unresolved", "no_fcr_match"]
     matched_fcrs: list[MatchedFcrInfo] = Field(default_factory=list)
     resolutions: list[DriftResolutionInfo] = Field(default_factory=list)
 
@@ -317,12 +317,16 @@ def build_evidence_report(
                 )
 
             is_drift = bool(vr[5])
-            if not is_drift:
-                ch_status: Literal["fcr_matched", "resolved", "unresolved"] = "fcr_matched"
+            if is_drift:
+                ch_status: Literal["fcr_matched", "resolved", "unresolved", "no_fcr_match"] = (
+                    "resolved" if resolutions else "unresolved"
+                )
+            elif matched:
+                ch_status = "fcr_matched"
             elif resolutions:
                 ch_status = "resolved"
             else:
-                ch_status = "unresolved"
+                ch_status = "no_fcr_match"
 
             changed_versions.append(
                 ChangedVersionEvidence(
@@ -541,6 +545,7 @@ def render_evidence_html(report: EvidenceReport) -> str:
             status_cls = {
                 "fcr_matched": "badge-ok",
                 "resolved": "badge-warn",
+                "no_fcr_match": "badge-warn",
                 "unresolved": "badge-bad",
             }[cv.status]
             change_rows_html.append(

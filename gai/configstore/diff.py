@@ -469,60 +469,84 @@ def _diff_cli_lines(
     )
 
 
-def _index_fmc_entities(doc: dict[str, Any]) -> list[tuple[str, Any]]:
-    """Flatten an FMC policy export JSON into ordered ``(entity_key, payload)`` pairs by rule/object ID."""
-    entries: list[tuple[str, Any]] = []
+def _index_fmc_entities_keyed(doc: dict[str, Any]) -> list[tuple[str, str, Any]]:
+    """Flatten an FMC policy export JSON into ``(stable_id, display_label, payload)`` triples.
+
+    ``stable_id`` omits mutable names when an entity ID is present so renaming a rule, policy,
+    or object diffs only the changed fields instead of deleting and re-adding the entire item.
+    """
+    entries: list[tuple[str, str, Any]] = []
 
     for scalar_key in ("domain_uuid", "version_family", "server_version"):
         if scalar_key in doc:
-            entries.append((f"meta:{scalar_key}", doc[scalar_key]))
+            key = f"meta:{scalar_key}"
+            entries.append((key, key, doc[scalar_key]))
 
-    for pol in doc.get("access_policies") or []:
+    for idx, pol in enumerate(doc.get("access_policies") or []):
         if not isinstance(pol, dict):
             continue
         pid = str(pol.get("id", ""))
         pname = str(pol.get("name", pid))
         pol_meta = {k: v for k, v in pol.items() if k != "rules"}
-        entries.append((f"access_policy:{pid} ({pname})", pol_meta))
-        for rule in pol.get("rules") or []:
+        stable_pol = f"access_policy:{pid or idx}"
+        entries.append((stable_pol, f"access_policy:{pid} ({pname})", pol_meta))
+        for r_idx, rule in enumerate(pol.get("rules") or []):
             if isinstance(rule, dict):
                 rid = str(rule.get("id", ""))
                 rname = str(rule.get("name", rid))
-                entries.append((f"access_rule:{pid}:{rid} ({rname})", rule))
+                stable_rule = (
+                    f"access_rule:{pid or idx}:{rid}"
+                    if rid
+                    else f"access_rule:{pid or idx}:idx:{r_idx} ({rname})"
+                )
+                entries.append((stable_rule, f"access_rule:{pid}:{rid} ({rname})", rule))
 
-    for pol in doc.get("nat_policies") or []:
+    for idx, pol in enumerate(doc.get("nat_policies") or []):
         if not isinstance(pol, dict):
             continue
         pid = str(pol.get("id", ""))
         pname = str(pol.get("name", pid))
         pol_meta = {k: v for k, v in pol.items() if k not in ("manual_rules", "auto_rules")}
-        entries.append((f"nat_policy:{pid} ({pname})", pol_meta))
+        stable_pol = f"nat_policy:{pid or idx}"
+        entries.append((stable_pol, f"nat_policy:{pid} ({pname})", pol_meta))
         for rule_kind in ("manual_rules", "auto_rules"):
-            for rule in pol.get(rule_kind) or []:
+            for r_idx, rule in enumerate(pol.get(rule_kind) or []):
                 if isinstance(rule, dict):
                     rid = str(rule.get("id", ""))
                     rname = str(rule.get("name", rid))
-                    entries.append((f"nat_rule:{pid}:{rule_kind}:{rid} ({rname})", rule))
+                    stable_rule = (
+                        f"nat_rule:{pid or idx}:{rule_kind}:{rid}"
+                        if rid
+                        else f"nat_rule:{pid or idx}:{rule_kind}:idx:{r_idx} ({rname})"
+                    )
+                    entries.append((stable_rule, f"nat_rule:{pid}:{rule_kind}:{rid} ({rname})", rule))
 
-    for pol in doc.get("prefilter_policies") or []:
+    for idx, pol in enumerate(doc.get("prefilter_policies") or []):
         if not isinstance(pol, dict):
             continue
         pid = str(pol.get("id", ""))
         pname = str(pol.get("name", pid))
         pol_meta = {k: v for k, v in pol.items() if k != "rules"}
-        entries.append((f"prefilter_policy:{pid} ({pname})", pol_meta))
-        for rule in pol.get("rules") or []:
+        stable_pol = f"prefilter_policy:{pid or idx}"
+        entries.append((stable_pol, f"prefilter_policy:{pid} ({pname})", pol_meta))
+        for r_idx, rule in enumerate(pol.get("rules") or []):
             if isinstance(rule, dict):
                 rid = str(rule.get("id", ""))
                 rname = str(rule.get("name", rid))
-                entries.append((f"prefilter_rule:{pid}:{rid} ({rname})", rule))
+                stable_rule = (
+                    f"prefilter_rule:{pid or idx}:{rid}"
+                    if rid
+                    else f"prefilter_rule:{pid or idx}:idx:{r_idx} ({rname})"
+                )
+                entries.append((stable_rule, f"prefilter_rule:{pid}:{rid} ({rname})", rule))
 
-    for obj in doc.get("objects") or []:
+    for idx, obj in enumerate(doc.get("objects") or []):
         if isinstance(obj, dict):
             otype = str(obj.get("type", "Object"))
             oid = str(obj.get("id", ""))
             oname = str(obj.get("name", oid))
-            entries.append((f"object:{otype}:{oid} ({oname})", obj))
+            stable_obj = f"object:{otype}:{oid}" if oid else f"object:{otype}:idx:{idx} ({oname})"
+            entries.append((stable_obj, f"object:{otype}:{oid} ({oname})", obj))
 
     for list_key in (
         "devices",
@@ -536,11 +560,14 @@ def _index_fmc_entities(doc: dict[str, Any]) -> list[tuple[str, Any]]:
     ):
         for idx, item in enumerate(doc.get(list_key) or []):
             if isinstance(item, dict):
-                iid = str(item.get("id") or item.get("device_id") or idx)
+                raw_id = item.get("id") or item.get("device_id")
+                iid = str(raw_id if raw_id is not None else idx)
                 iname = str(item.get("name") or item.get("device_name") or iid)
-                entries.append((f"{list_key}:{iid} ({iname})", item))
+                stable_item = f"{list_key}:{raw_id}" if raw_id else f"{list_key}:idx:{idx} ({iname})"
+                entries.append((stable_item, f"{list_key}:{iid} ({iname})", item))
             else:
-                entries.append((f"{list_key}:{idx}", item))
+                key = f"{list_key}:{idx}"
+                entries.append((key, key, item))
 
     # Include any extra top-level keys not covered above.
     handled = {
@@ -563,8 +590,14 @@ def _index_fmc_entities(doc: dict[str, Any]) -> list[tuple[str, Any]]:
     }
     for key in sorted(doc):
         if key not in handled:
-            entries.append((f"extra:{key}", doc[key]))
+            extra_key = f"extra:{key}"
+            entries.append((extra_key, extra_key, doc[key]))
     return entries
+
+
+def _index_fmc_entities(doc: dict[str, Any]) -> list[tuple[str, Any]]:
+    """Flatten an FMC policy export JSON into ordered ``(display_label, payload)`` pairs."""
+    return [(label, val) for _stable_id, label, val in _index_fmc_entities_keyed(doc)]
 
 
 def _diff_fmc_json(
@@ -594,8 +627,8 @@ def _diff_fmc_json(
             context_lines=context_lines,
         )
 
-    old_entries = dict(_index_fmc_entities(old_obj))
-    new_entries = dict(_index_fmc_entities(new_obj))
+    old_entries = {sid: (label, val) for sid, label, val in _index_fmc_entities_keyed(old_obj)}
+    new_entries = {sid: (label, val) for sid, label, val in _index_fmc_entities_keyed(new_obj)}
     ordered_keys: list[str] = list(dict.fromkeys([*old_entries.keys(), *new_entries.keys()]))
 
     hunks: list[DiffHunk] = []
@@ -603,11 +636,17 @@ def _diff_fmc_json(
     added: list[str] = []
     removed: list[str] = []
 
-    for entity_key in ordered_keys:
-        o_val = old_entries.get(entity_key)
-        n_val = new_entries.get(entity_key)
+    for stable_id in ordered_keys:
+        o_pair = old_entries.get(stable_id)
+        n_pair = new_entries.get(stable_id)
+        o_val = o_pair[1] if o_pair is not None else None
+        n_val = n_pair[1] if n_pair is not None else None
         if o_val == n_val:
             continue
+        entity_label = (
+            (n_pair[0] if n_pair is not None else None)
+            or (o_pair[0] if o_pair is not None else stable_id)
+        )
         o_lines = canonical_json_dumps(o_val).splitlines() if o_val is not None else []
         n_lines = canonical_json_dumps(n_val).splitlines() if n_val is not None else []
         sub = _diff_cli_lines(
@@ -625,11 +664,11 @@ def _diff_fmc_json(
         removed.extend(sub.removed_lines)
         for h in sub.hunks:
             relabelled_lines = [
-                dl.model_copy(update={"section": entity_key}) for dl in h.lines
+                dl.model_copy(update={"section": entity_label}) for dl in h.lines
             ]
-            hunks.append(h.model_copy(update={"section": entity_key, "lines": relabelled_lines}))
+            hunks.append(h.model_copy(update={"section": entity_label, "lines": relabelled_lines}))
         for row in sub.side_by_side_rows:
-            sbs_rows.append(row.model_copy(update={"section": entity_key}))
+            sbs_rows.append(row.model_copy(update={"section": entity_label}))
 
     unified = _render_unified_from_hunks(hunks, from_label=from_label, to_label=to_label)
     side_by_side = _render_side_by_side_text(sbs_rows, from_label=from_label, to_label=to_label)

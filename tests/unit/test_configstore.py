@@ -840,3 +840,172 @@ def test_worker_allowlist_rejects_traversal_on_t8_scripts() -> None:
             "device-drift-evidence-report.py",
             ["--from", "2026-11-01", "--to", "2026-11-10", "--output", "/etc/passwd"],
         )
+
+
+def test_d5_store_fmc_policy_export_refuses_incomplete_export(tmp_path: pathlib.Path) -> None:
+    """D-5: store_fmc_policy_export refuses exports containing any collection errors."""
+    from gai.fmc.export import FmcExportError, FmcPolicyExport
+
+    configs_root = tmp_path / "configs"
+    conn = _FakeConn()
+    incomplete = FmcPolicyExport(
+        server_version={"serverVersion": "7.0.5"},
+        version_family="7.0",
+        domain_uuid="00000000-0000-0000-0000-000000000001",
+        errors=[
+            FmcExportError(
+                section="objects",
+                resource_id="host-1",
+                resource_name="Host",
+                error="ReadTimeout: Read timed out",
+            )
+        ],
+    )
+    with pytest.raises(ValueError, match="incomplete"):
+        store_fmc_policy_export(
+            conn,  # type: ignore[arg-type]
+            manager_name="fmc-dc1",
+            export_json=incomplete,
+            configs_root=configs_root,
+        )
+    assert not list(configs_root.rglob("*.gz"))
+
+
+def test_d6_store_fmc_policy_export_runs_drift_detection(tmp_path: pathlib.Path) -> None:
+    """D-6: FMC manager policy changes must be checked for drift via worker_fcr_changes_for_manager."""
+    configs_root = tmp_path / "configs"
+    metrics_file = tmp_path / "metrics" / "config_drift.prom"
+    t0 = datetime.datetime(2026, 11, 1, 1, 0, tzinfo=datetime.UTC)
+    t1 = datetime.datetime(2026, 11, 2, 1, 0, tzinfo=datetime.UTC)
+
+    old_doc = json.dumps(
+        {
+            "server_version": {"serverVersion": "7.0.5"},
+            "version_family": "7.0",
+            "domain_uuid": "00000000-0000-0000-0000-000000000001",
+            "access_policies": [
+                {"id": "acp-1", "name": "ACP-MAIN", "rules": [{"id": "r-1", "name": "Allow-DNS", "action": "ALLOW"}]}
+            ],
+        },
+        sort_keys=True,
+    )
+    new_doc = json.dumps(
+        {
+            "server_version": {"serverVersion": "7.0.5"},
+            "version_family": "7.0",
+            "domain_uuid": "00000000-0000-0000-0000-000000000001",
+            "access_policies": [
+                {"id": "acp-1", "name": "ACP-MAIN", "rules": [{"id": "r-1", "name": "Allow-DNS-Renamed", "action": "ALLOW"}]}
+            ],
+        },
+        sort_keys=True,
+    )
+    # Pre-seed previous version on disk.
+    from gai.device_names import sha256_hex
+
+    old_norm = normalise_for_platform("fmc", "fmc_policy_export", old_doc)
+    old_sha = sha256_hex(old_norm)
+    old_norm_path, old_raw_path, old_rel = config_storage_paths(
+        configs_root, "fmc-dc1", "fmc_policy_export", t0, old_sha
+    )
+    write_gzip_atomic(old_norm_path, old_norm, configs_root=configs_root)
+    write_gzip_atomic(old_raw_path, old_norm, configs_root=configs_root)
+
+    conn = _FakeConn(
+        handlers=[
+            ("manager", 10, "fmc-dc1", "fmc", "dc1", True),  # worker_resolve_target
+            (100, old_sha, old_rel, t0),  # latest config_versions
+            [],  # worker_fcr_changes_for_manager -> no matching FCRs
+            (101, True, 100, "manager", 10),  # worker_record_config_version
+            (1, "audithash"),  # audit_log insert (drift_detected)
+            [("fmc-dc1", 1)],  # worker_unresolved_drift_counts
+        ]
+    )
+    res = store_fmc_policy_export(
+        conn,  # type: ignore[arg-type]
+        manager_name="fmc-dc1",
+        export_json=new_doc,
+        collected_at=t1,
+        configs_root=configs_root,
+        metrics_file=metrics_file,
+    )
+    assert res.drift is True
+    assert res.changed_lines == 2
+    assert any("worker_fcr_changes_for_manager" in q for q, _ in conn.executed)
+
+
+def test_d7_evidence_report_does_not_label_fcr_matched_when_no_fcr_matched() -> None:
+    """D-7: a non-drift changed version with no matched FCRs must not be labelled 'fcr_matched'."""
+    from gai.configstore.report import build_evidence_report
+
+    t0 = datetime.datetime(2026, 11, 1, 0, 0, tzinfo=datetime.UTC)
+    t1 = datetime.datetime(2026, 11, 10, 23, 59, 59, tzinfo=datetime.UTC)
+    conn = _FakeConn(
+        handlers=[
+            [("manager", 1, "fmc-dc1", "fmc", "dc1", True, True)],  # worker_list_backup_targets
+            [
+                # (id, kind, collected_at, changed_lines, matched_fcr_ids, drift, previous_version_id)
+                (11, "fmc_policy_export", t0 + datetime.timedelta(days=1), 51, [], False, 10),
+            ],
+            [],  # backup_job_devices
+            [],  # drift_resolutions
+        ]
+    )
+    report = build_evidence_report(conn, from_at=t0, to_at=t1)  # type: ignore[arg-type]
+    assert len(report.devices) == 1
+    cv = report.devices[0].changed_versions[0]
+    assert cv.status != "fcr_matched"
+    assert cv.status == "no_fcr_match"
+    csv_text = render_evidence_csv(report)
+    assert "fcr_matched" not in csv_text
+    assert "no_fcr_match" in csv_text
+    html_text = render_evidence_html(report)
+    assert "badge-ok'>no_fcr_match" not in html_text
+    assert "no_fcr_match" in html_text
+
+
+def test_d13_diff_fmc_rule_rename_shows_only_name_line() -> None:
+    """D-13: renaming an FMC access rule diffs only the changed 'name' line, not the whole rule."""
+    rule_base = {
+        "id": "rule-100",
+        "name": "Allow-App-Traffic",
+        "action": "ALLOW",
+        "enabled": True,
+        "sourceZones": {"objects": [{"id": "z1", "name": "INSIDE", "type": "SecurityZone"}]},
+        "destinationZones": {"objects": [{"id": "z2", "name": "DMZ", "type": "SecurityZone"}]},
+        "sourceNetworks": {"objects": [{"id": "n1", "name": "CORP_NET", "type": "Network"}]},
+        "destinationNetworks": {"objects": [{"id": "n2", "name": "APP_SRV", "type": "Host"}]},
+        "destinationPorts": {"objects": [{"id": "p1", "name": "HTTPS", "type": "ProtocolPortObject"}]},
+        "logBegin": False,
+        "logEnd": True,
+        "sendEventsToFMC": True,
+    }
+    fmc_old = json.dumps(
+        {
+            "access_policies": [
+                {"id": "acp-1", "name": "Corp-ACP", "rules": [rule_base]}
+            ]
+        },
+        sort_keys=True,
+        indent=2,
+    )
+    rule_renamed = dict(rule_base)
+    rule_renamed["name"] = "Allow-App-Traffic-GAI-LAB-TEST"
+    fmc_new = json.dumps(
+        {
+            "access_policies": [
+                {"id": "acp-1", "name": "Corp-ACP", "rules": [rule_renamed]}
+            ]
+        },
+        sort_keys=True,
+        indent=2,
+    )
+
+    res = diff_configs(fmc_old, fmc_new, platform="fmc", kind="fmc_policy_export")
+    assert res.identical is False
+    assert res.changed_lines == 2
+    assert res.removed_lines == ['  "name": "Allow-App-Traffic",']
+    assert res.added_lines == ['  "name": "Allow-App-Traffic-GAI-LAB-TEST",']
+    assert len(res.hunks) == 1
+    assert "rule-100" in (res.hunks[0].section or "")
+

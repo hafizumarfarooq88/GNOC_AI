@@ -521,3 +521,170 @@ def test_schedule_reconcile_create_update_pause_delete_and_timezones() -> None:
     res3 = asyncio.run(reconcile_backup_schedules(client, [], site_tz_map=site_tzs, default_tz="UTC"))
     assert res3["deleted"] == 1
     assert "gai-backup-schedule-nightly-dc1" not in client.schedules
+
+
+def test_d5_backup_runner_fails_fmc_on_incomplete_export_and_never_stores(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """D-5: runner must fail an FMC manager when export_obj.errors is non-empty and never store it."""
+    from gai.backups.runner import run_single_device_backup
+    from gai.fmc.export import FmcExportError, FmcPolicyExport
+
+    monkeypatch.setenv("GAI_SECRETS_BACKEND", "env")
+    monkeypatch.setenv("GAI_CRED_FMC_RO_USERNAME", "gai-ro")
+    monkeypatch.setenv("GAI_CRED_FMC_RO_PASSWORD", "example-fmc-ro-password")
+
+    fmc_target = BackupTarget(
+        target_type="manager",
+        target_id=1,
+        name="QA-FMC",
+        platform="fmc",
+        site="GAI-QA-LAB",
+        mgmt_host="192.0.2.50",
+        port=443,
+        cred_ref="fmc-ro",
+    )
+    store = MemoryBackupJobStore(targets=[fmc_target], configs_root=tmp_path / "configs")
+
+    class _DummyFmcClient:
+        def __init__(self, *args: Any, **kwargs: Any) -> None:
+            pass
+
+        def __enter__(self) -> _DummyFmcClient:
+            return self
+
+        def __exit__(self, *args: Any) -> None:
+            return None
+
+    incomplete = FmcPolicyExport(
+        server_version={"serverVersion": "7.2.5"},
+        version_family="7.0",
+        domain_uuid="00000000-0000-0000-0000-000000000001",
+        errors=[
+            FmcExportError(
+                section="objects",
+                resource_id="host-1",
+                resource_name="Host",
+                error="ReadTimeout: Read timed out. (read timeout=30)",
+            )
+        ],
+    )
+    monkeypatch.setattr("gai.backups.runner.FmcClient", _DummyFmcClient)
+    monkeypatch.setattr("gai.backups.runner.export_fmc_policy", lambda **_kw: incomplete)
+
+    outcome = run_single_device_backup(
+        fmc_target,
+        store=store,
+        backup_kind="all",
+        configs_root=tmp_path / "configs",
+    )
+    assert outcome.status == "failed"
+    assert outcome.error_class == "IncompleteFmcExport"
+    assert outcome.version_id is None
+    assert outcome.versions_stored == []
+    assert store._latest_versions == {}
+    assert not list((tmp_path / "configs").rglob("*.gz"))
+
+
+def test_d8_device_backups_run_supports_ca_bundle_and_insecure_options(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """D-8: device-backups-run.py offers --ca-bundle and --insecure, and allowlist validates --ca-bundle."""
+    import subprocess
+    import sys
+
+    from gai.worker.allowlist import ScriptValidationError, validate_script_call
+
+    help_res = subprocess.run(
+        [sys.executable, str(ROOT / "scripts" / "device-backups-run.py"), "--help"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    assert "--ca-bundle" in help_res.stdout
+    assert "--insecure" in help_res.stdout
+
+    spec = ALLOWED_SCRIPTS["device-backups-run.py"]
+    assert "--ca-bundle" in spec.path_flags
+
+    monkeypatch.setenv("GAI_WORKER_ALLOWED_ROOTS", str(tmp_path))
+    ca_file = tmp_path / "fmc-ca.pem"
+    ca_file.write_text("dummy", encoding="utf-8")
+    _, _, args = validate_script_call(
+        "device-backups-run.py",
+        ["--all", "--ca-bundle", str(ca_file)],
+    )
+    assert "--ca-bundle" in args
+    with pytest.raises(ScriptValidationError):
+        validate_script_call("device-backups-run.py", ["--all", "--ca-bundle", "/etc/passwd"])
+
+
+def test_d18_backup_workflow_fails_loudly_on_unexpected_activity_result_type(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """D-18: BackupJob must fail the device loudly if an activity returns an unexpected type."""
+    target = BackupTarget(
+        target_type="device",
+        target_id=7,
+        name="sw-weird-01",
+        platform="iosxe",
+        site="DC1",
+    )
+    captured_final: list[FinalizeBackupJobInput] = []
+
+    async def _fake_execute_activity(act: object, arg: object, **kwargs: object) -> object:
+        name = getattr(act, "__name__", str(act))
+        if name == "prepare_backup_job" or isinstance(arg, BackupJobInput):
+            return BackupJobPrepared(
+                job_id=99,
+                run_id="22222222-2222-4222-8222-222222222222",
+                kind="config",
+                backup_kind="all",
+                targets=[target],
+                job_device_ids={target.name: 701},
+            )
+        if name == "run_backup_device" or isinstance(arg, BackupDeviceActivityInput):
+            # Simulate an unexpected payload (e.g. dict or mismatched class from sandbox split).
+            return {"device_name": target.name, "status": "stored"}
+        if name == "finalize_backup_job" or isinstance(arg, FinalizeBackupJobInput):
+            assert isinstance(arg, FinalizeBackupJobInput)
+            captured_final.append(arg)
+            failed_count = sum(1 for o in arg.outcomes if o.status == "failed")
+            return BackupJobOutput(
+                job_id=arg.job_id,
+                run_id=arg.run_id,
+                status="failed" if failed_count else "succeeded",
+                exit_code=1 if failed_count else 0,
+                total_devices=len(arg.outcomes),
+                failed=failed_count,
+            )
+        raise AssertionError(f"Unexpected activity {name}")
+
+    monkeypatch.setattr(workflow, "execute_activity", _fake_execute_activity)
+    monkeypatch.setattr(
+        workflow,
+        "info",
+        lambda: type("Info", (), {"workflow_id": "backup-wf-d18", "task_queue": SCRIPT_TASK_QUEUE})(),
+    )
+
+    out = asyncio.run(
+        BackupJob().run(
+            BackupJobInput(
+                kind="config",
+                backup_kind="all",
+                trigger="portal",
+                actor="alice.engineer",
+            )
+        )
+    )
+    assert len(captured_final) == 1
+    outcomes = captured_final[0].outcomes
+    assert len(outcomes) == 1
+    assert outcomes[0].device_name == "sw-weird-01"
+    assert outcomes[0].status == "failed"
+    assert outcomes[0].error_class == "UnexpectedActivityResult"
+    assert out.status == "failed"
+    assert out.total_devices == 1
+    assert out.failed == 1
+

@@ -171,6 +171,11 @@ def execute_fanout_cli(
             raise ValueError("Specify --select, --devices, or --all")
         if args.parallel is not None and args.parallel < 1:
             raise ValueError("--parallel must be >= 1")
+        ca_bundle = getattr(args, "ca_bundle", None)
+        insecure = bool(getattr(args, "insecure", False))
+        if ca_bundle and insecure:
+            raise ValueError("Cannot pass both --ca-bundle and --insecure")
+        fmc_verify: bool | str | None = ca_bundle or (False if insecure else None)
         parallel = args.parallel if args.parallel is not None else default_backup_parallel()
         per_site = default_backup_per_site()
 
@@ -309,6 +314,7 @@ def execute_fanout_cli(
         run_id=run_id,
         dry_run=args.dry_run,
         on_line=_emit_line,
+        fmc_verify=fmc_verify,
     )
 
     if args.output:
@@ -358,6 +364,18 @@ def make_backups_parser(description: str) -> argparse.ArgumentParser:
         choices=("running", "startup", "all"),
         default="all",
         help="Configuration artifact kind to store (default: all)",
+    )
+    parser.add_argument(
+        "--ca-bundle",
+        metavar="FILE",
+        default=None,
+        help="PEM CA bundle for verifying FMC TLS certificates (overrides GAI_VERIFY_TLS)",
+    )
+    parser.add_argument(
+        "--insecure",
+        action="store_true",
+        default=False,
+        help="Disable FMC TLS certificate verification (lab use only)",
     )
     return parser
 

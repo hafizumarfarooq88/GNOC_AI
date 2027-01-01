@@ -543,6 +543,10 @@ setup_services() {
   # The worker mounts devices.toml as a file. Create it before the worker starts, or Docker
   # would create an empty folder with that name instead.
   install -d -m 750 -o root -g "$GAI_JOBS_GROUP" "$GAI_JOBS_ETC"
+  install -d -m 755 -o root -g "$GAI_JOBS_GROUP" "$GAI_JOBS_ETC/certs"
+  install -d -m 2775 -o root -g "$GAI_JOBS_GROUP" "$GAI_JOBS/metrics"
+  chown root:"$GAI_JOBS_GROUP" "$GAI_JOBS/metrics"
+  chmod 2775 "$GAI_JOBS/metrics"
   case "$(ensure_devices_toml "$GAI_JOBS_ETC/devices.toml" "$GAI_ROOT/deploy/devices.example.toml")" in
     created) warn "List your devices in $GAI_JOBS_ETC/devices.toml (it starts empty; until then the NetBox sync has nothing to do)." ;;
     emptied) ok "Removed the placeholder example devices from $GAI_JOBS_ETC/devices.toml (the NetBox sync failed on them); list your devices there." ;;
@@ -553,7 +557,9 @@ setup_services() {
   wait_healthy gai-recorder 60
   render_portal_config "$GAI_RUN"
   render_alertmanager_config "$GAI_RUN"
-  install -d -m 755 -o root -g "$GAI_JOBS_GROUP" "$GAI_JOBS/metrics"
+  install -d -m 2775 -o root -g "$GAI_JOBS_GROUP" "$GAI_JOBS/metrics"
+  chown root:"$GAI_JOBS_GROUP" "$GAI_JOBS/metrics"
+  chmod 2775 "$GAI_JOBS/metrics"
   compose up -d caddy prometheus blackbox-exporter alertmanager loki alloy grafana
   wait_healthy caddy 60
   wait_healthy prometheus 60
@@ -614,8 +620,11 @@ setup_automation() {
   chmod 2770 "$GAI_JOBS/ssh"
   chown -R "$user:$GAI_JOBS_GROUP" "$GAI_JOBS/runs-spool"
   chmod 2770 "$GAI_JOBS/runs-spool" "$GAI_JOBS/runs-spool/done" "$GAI_JOBS/runs-spool/failed"
-  install -d -m 755 -o root -g "$GAI_JOBS_GROUP" "$GAI_JOBS/metrics"
+  install -d -m 2775 -o root -g "$GAI_JOBS_GROUP" "$GAI_JOBS/metrics"
+  chown root:"$GAI_JOBS_GROUP" "$GAI_JOBS/metrics"
+  chmod 2775 "$GAI_JOBS/metrics"
   install -d -m 750 -o root -g "$GAI_JOBS_GROUP" "$GAI_JOBS_ETC"
+  install -d -m 755 -o root -g "$GAI_JOBS_GROUP" "$GAI_JOBS_ETC/certs"
 
   # Python for the scripts, with the versions pinned in pyproject.toml.
   [[ -x "$GAI_VENV/bin/python" ]] || python3 -m venv "$GAI_VENV"

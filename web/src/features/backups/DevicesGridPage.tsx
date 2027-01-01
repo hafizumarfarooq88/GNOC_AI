@@ -208,7 +208,7 @@ export function DevicesGridPage({
 
         const started = await startBackupJob(apiClient, {
           kind: "config",
-          backup_kind: "running",
+          backup_kind: "all",
           ...payload,
         });
         setActiveJobRef(started.workflow_id);

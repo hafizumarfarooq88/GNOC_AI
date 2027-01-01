@@ -396,7 +396,7 @@ ALLOWED_SCRIPTS: Mapping[str, AllowedScriptSpec] = MappingProxyType(
             parser_factory=_device_backups_run_parser,
             retry_safe=True,
             blocked_flags=frozenset({"-h", "--help", "--database-url"}),
-            path_flags=frozenset({"--replay", "--inventory", "--configs-dir", "--output"}),
+            path_flags=frozenset({"--replay", "--inventory", "--configs-dir", "--output", "--ca-bundle"}),
         ),
         "device-show-commands-run.py": AllowedScriptSpec(
             filename="device-show-commands-run.py",

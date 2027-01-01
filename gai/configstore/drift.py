@@ -234,6 +234,7 @@ def detect_drift_for_device(
     previous_collected_at: datetime.datetime | None,
     current_collected_at: datetime.datetime,
     changed_lines: Sequence[str],
+    target_type: Literal["device", "manager"] = "device",
     artifacts_root: Path | None = None,
     remark_matcher: RemarkMatcherFn | None = None,
 ) -> DriftMatchResult:
@@ -244,12 +245,17 @@ def detect_drift_for_device(
 
     since = previous_collected_at - datetime.timedelta(hours=24)
     until = current_collected_at
+    fn_name = (
+        "gai.worker_fcr_changes_for_manager"
+        if target_type == "manager"
+        else "gai.worker_fcr_changes_for_device"
+    )
     rows = conn.execute(
-        """
+        f"""
         SELECT fcr_id, fcr_number, gcr_number, gnoc_cr_number, jira_key,
                source_kind, artifact_kind, artifact_path, plan_change_type, plan_payload
-          FROM gai.worker_fcr_changes_for_device(%s, %s, %s)
-        """,
+          FROM {fn_name}(%s, %s, %s)
+        """,  # noqa: S608 - fn_name is selected from a two-entry literal
         (device_id, since, until),
     ).fetchall()
 

@@ -257,7 +257,7 @@ export async function startBackupJob(
   const { data, error, response } = await client.POST("/api/v1/backups", {
     body: {
       kind: body.kind,
-      backup_kind: body.backup_kind ?? "running",
+      backup_kind: body.backup_kind ?? "all",
       all: body.all ?? false,
       parallel: body.parallel ?? 20,
       command_set_id: body.command_set_id,

@@ -1071,6 +1071,17 @@ def run_fmc_export_batch(
                     timeout=target.timeout,
                 )
 
+            if export.errors:
+                first = export.errors[0]
+                loc = f"{first.section} {first.resource_name or first.resource_id or ''}".strip()
+                err_msg = sanitise_fmc_error(
+                    f"Incomplete FMC policy export ({len(export.errors)} error(s), "
+                    f"first at {loc}: {first.error}); refusing to write partial export",
+                    cred,
+                )
+                results.append(DeviceResult(device=fmc_name, status="failed", error=err_msg))
+                continue
+
             if out_path is not None:
                 changes = write_fmc_export_files(out_path, fmc_name, export, host=target.host)
             else:
@@ -1083,8 +1094,6 @@ def run_fmc_export_batch(
                     f"objects={len(export.objects)}",
                 ]
             changes.extend(f"warning: {w}" for w in export.warnings)
-            if export.errors:
-                changes.append(f"partial_errors={len(export.errors)}")
             results.append(DeviceResult(device=fmc_name, status="ok", changes=changes))
         except (FmcError, SecretError, requests.RequestException, OSError, ValueError) as exc:
             results.append(

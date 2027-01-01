@@ -58,8 +58,13 @@ def _auth_error_cause(exc: Exception, host: str, timeout: object) -> str:
     """Plain-words cause of a failed FMC login request."""
     text = str(exc)
     if isinstance(exc, requests.exceptions.SSLError) or "CERTIFICATE_VERIFY_FAILED" in text:
-        return ("the FMC's TLS certificate could not be verified (self-signed or unknown CA): "
-                "pass --ca-bundle FILE, or --insecure on a lab FMC only")
+        return (
+            "the FMC's TLS certificate could not be verified (self-signed, unknown CA, or "
+            "hostname mismatch): install the CA certificate under /etc/gai-jobs/certs and set "
+            "GAI_VERIFY_TLS=/etc/gai-jobs/certs/<file>.pem (or pass --ca-bundle FILE on the CLI); "
+            "on a lab FMC with a factory self-signed certificate only, set GAI_VERIFY_TLS=0 in "
+            "/etc/gai/gai.env or pass --insecure"
+        )
     if isinstance(exc, requests.exceptions.Timeout):
         return f"no answer from {host} within {timeout} s (address, port or firewall?)"
     if isinstance(exc, requests.exceptions.ConnectionError):

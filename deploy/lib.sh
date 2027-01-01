@@ -86,6 +86,7 @@ portal_env_defaults() {
   GAI_BACKUP_AGE_RECIPIENT="${GAI_BACKUP_AGE_RECIPIENT:-}"
   GAI_SSH_HOST_KEY_MODE="${GAI_SSH_HOST_KEY_MODE:-tofu}"
   GAI_ALLOW_TELNET="${GAI_ALLOW_TELNET:-0}"
+  GAI_VERIFY_TLS="${GAI_VERIFY_TLS:-true}"
   GAI_SSH_KNOWN_HOSTS="${GAI_SSH_KNOWN_HOSTS:-/var/lib/gai-jobs/ssh/known_hosts}"
 }
 
@@ -324,6 +325,7 @@ compose() {
       echo "GAI_JOBS_GID=${GAI_JOBS_GID:-1000}"
       echo "GAI_SSH_HOST_KEY_MODE=${GAI_SSH_HOST_KEY_MODE}"
       echo "GAI_ALLOW_TELNET=${GAI_ALLOW_TELNET}"
+      echo "GAI_VERIFY_TLS=${GAI_VERIFY_TLS}"
       echo "GAI_SSH_KNOWN_HOSTS=${GAI_SSH_KNOWN_HOSTS}"
       echo "BATFISH_HEAP=${BATFISH_HEAP:-6g}"
       local s
@@ -591,7 +593,10 @@ render_stack_env() {
   render_alertmanager_config "$GAI_RUN"
   ensure_backup_dirs
   render_pgbackrest_conf
-  install -d -m 755 "$GAI_JOBS/metrics" 2>/dev/null || true
+  install -d -m 2775 "$GAI_JOBS/metrics" 2>/dev/null || true
+  chgrp "${GAI_JOBS_GROUP:-gai}" "$GAI_JOBS/metrics" 2>/dev/null || true
+  chmod 2775 "$GAI_JOBS/metrics" 2>/dev/null || true
+  install -d -m 755 "$GAI_JOBS_ETC/certs" 2>/dev/null || true
   install -d -m 2770 "$GAI_JOBS/uploads" 2>/dev/null || mkdir -p "$GAI_JOBS/uploads"
   install -d -m 2770 "$GAI_JOBS/ssh" 2>/dev/null || mkdir -p "$GAI_JOBS/ssh"
   local jobs_gid="1000"
@@ -626,6 +631,7 @@ render_stack_env() {
     echo "GAI_JOBS_GID=${jobs_gid}"
     echo "GAI_SSH_HOST_KEY_MODE=${GAI_SSH_HOST_KEY_MODE}"
     echo "GAI_ALLOW_TELNET=${GAI_ALLOW_TELNET}"
+    echo "GAI_VERIFY_TLS=${GAI_VERIFY_TLS}"
     echo "GAI_SSH_KNOWN_HOSTS=${GAI_SSH_KNOWN_HOSTS}"
     echo "BATFISH_HEAP=${BATFISH_HEAP:-6g}"
     local name val
@@ -864,7 +870,7 @@ gai_backup_metrics_update() {
   py_bin="$(_gai_host_python)"
   metrics_dir="$GAI_JOBS/metrics"
   backup_prom="$metrics_dir/backup.prom"
-  install -d -m 755 "$metrics_dir" 2>/dev/null || mkdir -p "$metrics_dir"
+  install -d -m 2775 "$metrics_dir" 2>/dev/null || mkdir -p "$metrics_dir"
   PYTHONPATH="$GAI_ROOT" "$py_bin" -m gai.metrics_textfile backup \
     --metrics-file "$backup_prom" \
     --enabled "$enabled" \
@@ -895,7 +901,7 @@ gai_wal_metrics_refresh() {
   py_bin="$(_gai_host_python)"
   metrics_dir="$GAI_JOBS/metrics"
   wal_prom="$metrics_dir/backup_wal.prom"
-  install -d -m 755 "$metrics_dir" 2>/dev/null || mkdir -p "$metrics_dir"
+  install -d -m 2775 "$metrics_dir" 2>/dev/null || mkdir -p "$metrics_dir"
 
   if [[ -z "${GAI_BACKUP_AGE_RECIPIENT:-}" ]]; then
     return 0

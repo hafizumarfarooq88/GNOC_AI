@@ -148,7 +148,7 @@ export function BackupJobPanel({ jobRef, onOpenJob, onClose }: BackupJobPanelPro
     try {
       const started = await startBackupJob(apiClient, {
         kind: job.kind,
-        backup_kind: "running",
+        backup_kind: "all",
         command_set_id: job.command_set_id ?? undefined,
         device_names: retryableDevices.map((d) => d.device_name),
       });

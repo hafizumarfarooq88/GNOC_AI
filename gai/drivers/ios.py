@@ -50,6 +50,7 @@ _CONFIG_STRIP_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"^\s*!\s*NVRAM config last updated(?:\s+at)?\b.*$", re.IGNORECASE),
     re.compile(r"^\s*ntp\s+clock-period\b.*$", re.IGNORECASE),
     re.compile(r"^\s*Current configuration\s*:\s*\d+\s+bytes?\s*$", re.IGNORECASE),
+    re.compile(r"^\s*Using\s+\d+\s+out\s+of\s+\d+\s+bytes?(?:\s*,.*)?\s*$", re.IGNORECASE),
     re.compile(r"^\s*Building configuration\.\.\.\s*$", re.IGNORECASE),
 )
 

@@ -665,3 +665,41 @@ def test_audit_token_fields_are_masked() -> None:
     out = json.dumps(mask_fmc_secrets({"token": "example-token-one", "integration": {"apiToken": "example-token-two"}}))
     assert "example-token-one" not in out
     assert "example-token-two" not in out
+
+
+def test_d5_incomplete_fmc_export_fails_batch_and_writes_no_files(
+    tmp_path: pathlib.Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """D-5: an export with any failed/timed-out object request must fail the FMC and write no files."""
+    monkeypatch.setenv("GAI_CRED_FMC_RO_USERNAME", "gai-ro")
+    monkeypatch.setenv("GAI_CRED_FMC_RO_PASSWORD", "example-fmc-ro-password")
+
+    base_url = "https://fmc66.example.com"
+    api_domain = f"{base_url}/api/fmc_config/v1/domain/{DOMAIN_UUID}"
+    fixture_dir = FMC_FIXTURES / "6.6" / "export"
+    out_dir = tmp_path / "fmc_out"
+
+    with responses.RequestsMock(assert_all_requests_are_fired=False) as rsps:
+        _register_fixture_mock(rsps, base_url, fixture_dir)
+        # Simulate a ReadTimeout on one referenced Host object.
+        host_files = sorted((fixture_dir / "objects" / "hosts").glob("*.json"))
+        assert host_files, "fixture must contain at least one Host object"
+        timed_out_id = host_files[0].stem
+        rsps.replace(
+            responses.GET,
+            f"{api_domain}/object/hosts/{timed_out_id}",
+            body=requests.ReadTimeout("Read timed out. (read timeout=30)"),
+        )
+        res = run_fmc_export_batch(
+            [FmcTarget(name="fmc-66", host="fmc66.example.com", cred_ref="fmc-ro", verify=False)],
+            output_dir=out_dir,
+        )
+
+    assert len(res.results) == 1
+    assert res.results[0].status == "failed"
+    assert res.results[0].error is not None
+    assert "incomplete" in res.results[0].error.lower() or "readtimeout" in res.results[0].error.lower()
+    assert res.exit_code() == 1
+    assert not (out_dir / "fmc-66" / "export.json").exists()
+    assert not (out_dir / "fmc-66" / "manifest.json").exists()
+
