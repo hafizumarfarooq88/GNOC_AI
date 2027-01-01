@@ -57,6 +57,9 @@ dev = [
     "locust==2.46.6",
 ]
 
+[project.entry-points."gai.vendors"]
+# Built-in vendor plugins (ios, nxos, asa, etc.) register here in T8-T10.
+
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["gai*", "fwexpert*"]

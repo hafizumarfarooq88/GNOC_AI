@@ -1,0 +1,12 @@
+[build-system]
+requires = ["setuptools>=61.0"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "dummy-vendor"
+version = "0.1.0"
+description = "Reference dummy vendor plugin for WP-22 contract tests"
+requires-python = ">=3.12"
+
+[project.entry-points."gai.vendors"]
+dummy = "dummy_vendor.meta:META"

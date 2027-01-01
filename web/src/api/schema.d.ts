@@ -856,6 +856,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/network/capabilities": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Network Capabilities
+         * @description List registered network vendors, platforms, capabilities, and supported item kinds.
+         */
+        get: operations["get_network_capabilities_api_v1_network_capabilities_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/ready": {
         parameters: {
             query?: never;
@@ -2431,6 +2451,14 @@ export interface components {
             summary: string;
         };
         /**
+         * NetworkCapabilitiesResponse
+         * @description Registered vendor capabilities returned by ``GET /api/v1/network/capabilities``.
+         */
+        NetworkCapabilitiesResponse: {
+            /** Vendors */
+            vendors: components["schemas"]["VendorCapabilityInfo"][];
+        };
+        /**
          * ReadyChecks
          * @description Minimal per-dependency readiness states (no hosts, URLs, or error text).
          */
@@ -2990,6 +3018,22 @@ export interface components {
             msg: string;
             /** Error Type */
             type: string;
+        };
+        /**
+         * VendorCapabilityInfo
+         * @description Public capability summary for one registered vendor plugin.
+         */
+        VendorCapabilityInfo: {
+            /** Capabilities */
+            capabilities: string[];
+            /** Display Name */
+            display_name: string;
+            /** Item Kinds */
+            item_kinds: string[];
+            /** Platforms */
+            platforms: string[];
+            /** Vendor Id */
+            vendor_id: string;
         };
         /** VersionsDownloadZipRequest */
         VersionsDownloadZipRequest: {
@@ -4608,6 +4652,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["MeResponse"];
+                };
+            };
+        };
+    };
+    get_network_capabilities_api_v1_network_capabilities_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NetworkCapabilitiesResponse"];
                 };
             };
         };
