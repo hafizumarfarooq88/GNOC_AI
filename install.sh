@@ -668,7 +668,7 @@ setup_automation() {
   systemctl daemon-reload
   for t in "${GAI_JOB_TIMERS[@]}"; do systemctl enable --now "$t.timer" >/dev/null; done
   gai_backup_metrics_init
-  ok "Timers on: gai-fcr-inbox (1m), gai-netbox-sync (30m), gai-backup (02:15 nightly), gai-backup-wal (5m)"
+  ok "Timers on: gai-fcr-inbox (1m), gai-netbox-sync (30m), gai-backup (02:15 nightly), gai-backup-wal (5m), gai-fmc-backup-check (06:30, skipped until an FMC SFTP target is set)"
   # The audit-log check runs as root through gaictl; run it now so doctor sees a fresh result.
   if systemctl start gai-audit-chain-verify.service; then
     ok "Audit-log hash chain verified (daily at 03:15: gai-audit-chain-verify.timer)"

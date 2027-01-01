@@ -61,9 +61,10 @@ def _auth_error_cause(exc: Exception, host: str, timeout: object) -> str:
         return (
             "the FMC's TLS certificate could not be verified (self-signed, unknown CA, or "
             "hostname mismatch): install the CA certificate under /etc/gai-jobs/certs and set "
-            "GAI_VERIFY_TLS=/etc/gai-jobs/certs/<file>.pem (or pass --ca-bundle FILE on the CLI); "
-            "on a lab FMC with a factory self-signed certificate only, set GAI_VERIFY_TLS=0 in "
-            "/etc/gai/gai.env or pass --insecure"
+            "GAI_VERIFY_TLS=/etc/gai-jobs/certs/<file>.pem in /etc/gai/gai.env (portal and scheduled "
+            "runs) and /etc/gai-jobs/jobs.env (scripts run by hand), or pass --ca-bundle FILE; on a "
+            "lab FMC with a factory self-signed certificate only, set GAI_VERIFY_TLS=0 there or "
+            "pass --insecure"
         )
     if isinstance(exc, requests.exceptions.Timeout):
         return f"no answer from {host} within {timeout} s (address, port or firewall?)"
@@ -244,6 +245,12 @@ class FmcClient:
         self.host = host
         self.port = port
         self.verify = verify
+        if verify is False:
+            # AUDIT-T12B-7: insecure mode is never silent: one clear warning per FMC client.
+            logger.warning(
+                "TLS certificate verification is OFF for FMC %s (GAI_VERIFY_TLS=0 or --insecure); "
+                "set GAI_VERIFY_TLS=<CA certificate file> instead", host,
+            )
         self.timeout = timeout
         self.base_url = f"https://{host}" if port == 443 else f"https://{host}:{port}"
         self._fmc = _host_port(self.base_url)
