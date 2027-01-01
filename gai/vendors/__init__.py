@@ -48,7 +48,11 @@ class _BuiltinEntry:
 
     def __init__(self, value: str) -> None:
         self.value = value
-        self.name = value.split(":", 1)[0].rsplit(".", 1)[-1]
+        # AUDIT-T9-9: the name is the vendor package ("gai.vendors.nxos.meta:META" -> "nxos"), not
+        # "meta", so one broken built-in never hides the others.
+        module = value.split(":", 1)[0]
+        parts = module.split(".")
+        self.name = parts[-2] if parts[-1] == "meta" and len(parts) >= 2 else module
         self.dist = None
 
     def load(self) -> Any:
