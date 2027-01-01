@@ -10,6 +10,7 @@ import pathlib
 import queue
 import threading
 import time
+import uuid
 import zoneinfo
 from collections.abc import Iterator
 from contextlib import contextmanager, suppress
@@ -63,6 +64,26 @@ def _like_escape(text: str) -> str:
 def _is_db_id(text: str) -> bool:
     """True for a plain ASCII number that fits a Postgres bigint (QA-H-15: '²' and 30 digits gave 500)."""
     return text.isascii() and text.isdigit() and len(text) <= 18
+
+
+def parse_backup_job_ref(job_ref: str) -> int | str | None:
+    """A backup job reference: the job number, its run id, or its workflow id ``backup-<run id>``.
+
+    T12 lab gate D-3: the portal opens a job by the ``workflow_id`` the start call returns
+    (``backup-<uuid>``), which the API used to answer with 404. Returns the job number (int), the
+    canonical run id (str), or None when the reference is none of these.
+    """
+    clean = (job_ref or "").strip()
+    if clean.startswith("backup-"):
+        clean = clean[len("backup-"):]
+    if not clean:
+        return None
+    if _is_db_id(clean):
+        return int(clean)
+    try:
+        return str(uuid.UUID(clean))
+    except ValueError:
+        return None
 
 class FcrSummary(BaseModel):
     """Unified FCR queue row independent of intake source."""
@@ -3352,11 +3373,12 @@ class PostgresReadStore:
         )
 
     def get_backup_job(self, job_ref: str) -> BackupJobDetailData | None:
-        clean = job_ref.strip()
-        if not clean:
+        ref = parse_backup_job_ref(job_ref)
+        if ref is None:
             return None
+        clean = str(ref)
         with self._conn() as conn:
-            if _is_db_id(clean):
+            if isinstance(ref, int):
                 job_row = conn.execute(
                     """
                     SELECT id, kind, trigger, actor, schedule_id, command_set_id,
@@ -3367,12 +3389,7 @@ class PostgresReadStore:
                     (int(clean),),
                 ).fetchone()
             else:
-                try:
-                    import uuid as _uuid
-
-                    parsed_uuid = str(_uuid.UUID(clean))
-                except ValueError:
-                    return None
+                parsed_uuid = clean
                 job_row = conn.execute(
                     """
                     SELECT id, kind, trigger, actor, schedule_id, command_set_id,
