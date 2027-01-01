@@ -11,7 +11,7 @@
               "sha256": "f6ffbd56700a4fe918024c19f6ba1c9e7c8270f83e47c2e1a388aa81c558085a"
             },
             "normal/lab-rtr1/show_cdp_neighbors_detail.txt": {
-              "sha256": "4e5e9a54137a63ec951d583d29e6040339c326cbf7d810722de4ee44a558dd24"
+              "sha256": "b70afacb40ba77c6b1cfa57a05c9772486346467f560e329346c5a2091e8437a"
             },
             "normal/lab-rtr1/show_etherchannel_summary.txt": {
               "sha256": "de84e23fa01cfec52c0fb6b050672055570fbd6507034d704c2c1c7ea1bed07f"
@@ -81,7 +81,7 @@
               "sha256": "52920ecc93a1f022ad9ff1e96f4a6d5d639389e985dc050d2c2d0b58477d6fda"
             },
             "normal/lab-sw1/show_cdp_neighbors_detail.txt": {
-              "sha256": "51e60b688455af708fac4da938e726972eb2bc7f66b4aa105e1a5308548c0b9c"
+              "sha256": "68c9c7d69328c79e0f5140178e870c36b60a42a30943f8a64c742e8aeefbf24e"
             },
             "normal/lab-sw1/show_etherchannel_summary.txt": {
               "sha256": "490aa027daa0d013a7badaef31466734da523381741903d565d82ccc29a59f2d"
@@ -117,7 +117,7 @@
               "sha256": "e66c3339f705d2f48bd4e63fff26a1e56007118d67d769b71a659b36c74f3017"
             },
             "normal/lab-sw1/show_spanning-tree_summary.txt": {
-              "sha256": "a99255edf49ec41bb006bd0ea5b9d7be6e2bc4d0d0d2b19a77b440c7a96248f7"
+              "sha256": "184fbb9593fd0873d6705f05a84a435c4074776e50189771a372fda413336f77"
             },
             "normal/lab-sw1/show_standby_brief.txt": {
               "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
@@ -149,7 +149,7 @@
               "sha256": "96fa096c197cb177cbd1eb9a8638fc4dc76fc81eb11b81123c12f1c8bdcd6f75"
             },
             "port_channel/lab-rtr1/show_cdp_neighbors_detail.txt": {
-              "sha256": "47e86cd4de4a4d0b1d667e4e88c8efba2e7a49acfc5b9b5c665101579e0119e1"
+              "sha256": "eaa03784ee2574879b0d76266ef1a68463342a8b88b7e88c6f121b2f1305336b"
             },
             "port_channel/lab-rtr1/show_etherchannel_summary.txt": {
               "sha256": "de84e23fa01cfec52c0fb6b050672055570fbd6507034d704c2c1c7ea1bed07f"
@@ -219,7 +219,7 @@
               "sha256": "c84485c9d7e786ac30bb0e4eac793a489378ad88e26fa9f64a8a3f8327a9f210"
             },
             "port_channel/lab-sw1/show_cdp_neighbors_detail.txt": {
-              "sha256": "61416f4a02b48239532fb315b00dcb7cbf20396804278218e9684b6ad669c712"
+              "sha256": "a101c281f7cc10f7384118d21445ad688633c4d5e70076cf231f5ac4613e81da"
             },
             "port_channel/lab-sw1/show_etherchannel_summary.txt": {
               "sha256": "490aa027daa0d013a7badaef31466734da523381741903d565d82ccc29a59f2d"
@@ -255,7 +255,7 @@
               "sha256": "37449dcc1562510020a63d55c7f3e48b012126bfb97dd376afb1a8d76b7269c4"
             },
             "port_channel/lab-sw1/show_spanning-tree_summary.txt": {
-              "sha256": "b7ba8fc9f86e8446aa7b09db8c944b937102a63e6dab67ebe8f82a716fd9bc8d"
+              "sha256": "483af51130d4769ee9bee12362de1b4f0c056a546fd568d3426ed57bead38aa1"
             },
             "port_channel/lab-sw1/show_standby_brief.txt": {
               "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
@@ -287,7 +287,7 @@
               "sha256": "a1f3829175f3b19c598567ca7b81ccd2c948f0bafa13c5f3d34e48d49fda9a01"
             },
             "router_subif_gateway/lab-rtr1/show_cdp_neighbors_detail.txt": {
-              "sha256": "6caa051904efe162d1b10491de925c399664664600f237230051596790c7e6b5"
+              "sha256": "de0c83a10efec26e177f3261c2b381655123919197c3672e29740d0f8b50b1b3"
             },
             "router_subif_gateway/lab-rtr1/show_etherchannel_summary.txt": {
               "sha256": "de84e23fa01cfec52c0fb6b050672055570fbd6507034d704c2c1c7ea1bed07f"
@@ -361,7 +361,7 @@
               "sha256": "0f77c4cf38ce6ac2e1bfb482baab35238906354d8887ea89500f01741c52c83b"
             },
             "static_route_missing/lab-rtr1/show_cdp_neighbors_detail.txt": {
-              "sha256": "f44289682fe16f0ec2ac875728ad45d0ae01609b64d03efb524bd4ba82f9e407"
+              "sha256": "d5f99174ab7adcaf93c1ad476217f49c95ab995a3f0f060ee8848df1585edf76"
             },
             "static_route_missing/lab-rtr1/show_etherchannel_summary.txt": {
               "sha256": "de84e23fa01cfec52c0fb6b050672055570fbd6507034d704c2c1c7ea1bed07f"
@@ -432,64 +432,64 @@
         "lab-sw1": {
           "files": {
             "stp_blocked/lab-sw1/show_running-config.txt": {
-              "sha256": "7165bd7385de87234f474a73228b6a8c6f13e7723c25b083bfa34b19684dbce0"
+              "sha256": "8ba367fed5df08fcae23626e934d87e509f4b248422a697e43460c8c9687db60"
             },
             "stp_blocked/lab-sw1/show_cdp_neighbors_detail.txt": {
-              "sha256": "6777d130c97fdc1e1018199133b7c36d1b612e9264a47db69425e00963994c74"
+              "sha256": "7bf358017479bb0892f76644dbe1a83a2a3560737eac58e89859902cc09d57b6"
             },
             "stp_blocked/lab-sw1/show_etherchannel_summary.txt": {
-              "sha256": "77e21a122c870f13eb2876755fff28664e1c8c3f4a2ab3a30fcf7be6ca1335fd"
+              "sha256": "9c4797dc4b90559b5bdb2ee379362dd7a56a667e225ba8bda4501212c34baf91"
             },
             "stp_blocked/lab-sw1/show_interfaces_status.txt": {
-              "sha256": "1ebd76db2b5b2395792718b71b79c3dc6936e3947ebd52cbfeb03a9ce312a4fa"
+              "sha256": "fffb712f1159f0c6216b92958ac011161b43019aeda8a2545b453fcc5ea8b50b"
             },
             "stp_blocked/lab-sw1/show_interfaces_switchport.txt": {
-              "sha256": "05517659384f0edc5f34916620ef66af0ca8f7f1ab80dcb653265fee0c9fc7a0"
+              "sha256": "11c34cedfbf30dd54801fdc9b4896b4c007e46b9019fce717ef7a6d3825fa066"
             },
             "stp_blocked/lab-sw1/show_interfaces_trunk.txt": {
-              "sha256": "f941e3cd54bf8f979b37ba17b85c33049bd91ef656f79c67ad41c2fe4d7c3af7"
+              "sha256": "5a0788017c8e05e1da44ee2dd2714fd6d7fff40f86c0b52352f924505117b705"
             },
             "stp_blocked/lab-sw1/show_ip_arp.txt": {
-              "sha256": "78b89496fe9189acdc449969e09d95df4405432373e32bf6c13c8c2f221a1782"
+              "sha256": "deafe60f24c3efd0895f80568ee1559a49714f02665d17bb3b2d66f8d10d7b21"
             },
             "stp_blocked/lab-sw1/show_ip_interface_brief.txt": {
-              "sha256": "71978d9be45e0b3df4fd179956c595870cc676e324b41c3292bb03aa081b0319"
+              "sha256": "fc2937f5671c7e77f9e755b0c9599fc33ac96006f72b6347fab685d557d68c49"
             },
             "stp_blocked/lab-sw1/show_ip_route.txt": {
-              "sha256": "5dd41129382e20cfd1b9fddebc6baa76e685ea49640cde92467a9d462dc24170"
+              "sha256": "cb2b901752dda840a598cae41d491ef2e2f193564ad7e194b5986d03f7c2c638"
             },
             "stp_blocked/lab-sw1/show_ip_route_vrf_star.txt": {
-              "sha256": "5dd41129382e20cfd1b9fddebc6baa76e685ea49640cde92467a9d462dc24170"
+              "sha256": "cb2b901752dda840a598cae41d491ef2e2f193564ad7e194b5986d03f7c2c638"
             },
             "stp_blocked/lab-sw1/show_lldp_neighbors_detail.txt": {
-              "sha256": "4c07d3bea5c60d93c0d08583adc08463be18b3b1bcfd91e735fef694d6ecdc4a"
+              "sha256": "4135607fe98acfedbef4f2d3305b4ade7e5e833130f049f310b68f32ce451c66"
             },
             "stp_blocked/lab-sw1/show_mac_address-table.txt": {
-              "sha256": "d123b233bf96f190947ea8af84b2aa694332c210b4c04929c4612dcf07f7a2e1"
+              "sha256": "fa0da584026f7242b0276b63861721c087ad4b8ebb16d116f006e8e52dac7848"
             },
             "stp_blocked/lab-sw1/show_spanning-tree.txt": {
-              "sha256": "58186e562aca8163232a72d59e0b26c67ed277f24b0e56fabe5774aed75d1bc5"
+              "sha256": "66eca78285847ca03de161c31d587152c337f3a4e4ed93f1feccf5615af4e6ae"
             },
             "stp_blocked/lab-sw1/show_spanning-tree_summary.txt": {
-              "sha256": "4f2e834ccf05cf30cba5ddf222b5ff4c0ead2fe704ddd1398c460dac3d0d7a89"
+              "sha256": "8ca7be251e7aba4a8dcc3a977ff8f54fb2e4e56531c8d03a16176e1292f41f47"
             },
             "stp_blocked/lab-sw1/show_standby_brief.txt": {
-              "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+              "sha256": "01ba4719c80b6fe911b091a7c05124b64eeece964e09c058ef8f9805daca546b"
             },
             "stp_blocked/lab-sw1/show_startup-config.txt": {
-              "sha256": "6d87226d436598dc7a77a67b5c20af9c80c18a14739aa080c6d7582f7ba31e6c"
+              "sha256": "d0908a6e41971a6881a11eb4db1bbf5515e0ca7628b532f5150c8ac37b7477c4"
             },
             "stp_blocked/lab-sw1/show_version.txt": {
-              "sha256": "0e19d99d14c7e74787ef0c57fa4786ad2d972f9bf5b03e94a44e94baf1081fbc"
+              "sha256": "72ff28895ec898f3298fbefeb0baa137c3816dde99bf50bf2837275846289976"
             },
             "stp_blocked/lab-sw1/show_vlan_brief.txt": {
-              "sha256": "cd2a717d473fea57cfe04dbe43407f27cf424ba750231597ca2e0d3e1526b179"
+              "sha256": "4de8711063dee5c3a2e6f3a07c9817926b178625ba63d0b91108a44c1257a3fa"
             },
             "stp_blocked/lab-sw1/show_vrrp_brief.txt": {
-              "sha256": "9d0145d49829b946542f3277c17f652358f3c4ae120372974a869c3385e14689"
+              "sha256": "83a0d170306903a529db20b94a76871ec9562348128079c06c5e99955ad7a609"
             },
             "stp_blocked/lab-sw1/show_vtp_status.txt": {
-              "sha256": "ba513b7c607aeaff6b136a9da50c79cf24a520522817ebf56a33abaef421ddd1"
+              "sha256": "8d330b959c0eac8d4a320697b870b139ceb2b73170967820e42c7c65586e3c59"
             }
           }
         }
@@ -503,7 +503,7 @@
               "sha256": "a71e86e228aa9888ebfde24cc63fcc4ca57fcd7cbe4f51cb575bb872719f43b8"
             },
             "trunk_one_sided/lab-sw1/show_cdp_neighbors_detail.txt": {
-              "sha256": "4f821d3b9b6d753690b03d9bd7d29b273c0e4bc326bd34ba6aa3b2299fc99010"
+              "sha256": "547c8bf72a2890bac0c228e7a65debfd96ab3a10745be17ec93bfd8ce28ff0c5"
             },
             "trunk_one_sided/lab-sw1/show_etherchannel_summary.txt": {
               "sha256": "490aa027daa0d013a7badaef31466734da523381741903d565d82ccc29a59f2d"
@@ -539,7 +539,7 @@
               "sha256": "b0b4fe6664967d5ece7031e3d6989adc56fe816f6b12147d0cb95be7f641a596"
             },
             "trunk_one_sided/lab-sw1/show_spanning-tree_summary.txt": {
-              "sha256": "d4d5b9e0fa4769145ff553d5fa3943e2d2c91fc8aca03ebe62cba25f80c0bd74"
+              "sha256": "1c9b50130701a97d510409764398ec5a5e63408de3bc4084a6b176a6a5c2c3a2"
             },
             "trunk_one_sided/lab-sw1/show_standby_brief.txt": {
               "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
@@ -571,7 +571,7 @@
               "sha256": "9b2c30bca0662655faa34a059e27f3404c902092f192aa909095794f43f00370"
             },
             "vlan_missing/lab-sw1/show_cdp_neighbors_detail.txt": {
-              "sha256": "e0fe09a35ea38dbc02765fb0ebb0f0de753d71d7f7172906251a002800a34323"
+              "sha256": "aa8a9b10099ed58a1f31745054528e0c969704a078fc03e1284c58e11c70613d"
             },
             "vlan_missing/lab-sw1/show_etherchannel_summary.txt": {
               "sha256": "490aa027daa0d013a7badaef31466734da523381741903d565d82ccc29a59f2d"
@@ -607,7 +607,7 @@
               "sha256": "b0b4fe6664967d5ece7031e3d6989adc56fe816f6b12147d0cb95be7f641a596"
             },
             "vlan_missing/lab-sw1/show_spanning-tree_summary.txt": {
-              "sha256": "4ef8c5017441352cb6fe97164ac642692eccb483c1df00fa1d7040dce29f7a6d"
+              "sha256": "1c9b50130701a97d510409764398ec5a5e63408de3bc4084a6b176a6a5c2c3a2"
             },
             "vlan_missing/lab-sw1/show_standby_brief.txt": {
               "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
@@ -626,6 +626,74 @@
             },
             "vlan_missing/lab-sw1/show_vtp_status.txt": {
               "sha256": "a47511c91a51e00cde001290717f6f75d8f476ad1b4623d76f2dbb4a1e162527"
+            }
+          }
+        }
+      }
+    },
+    "stp_priorities": {
+      "devices": {
+        "lab-sw1": {
+          "files": {
+            "stp_priorities/lab-sw1/show_cdp_neighbors_detail.txt": {
+              "sha256": "60111b9fa672b1f10959cf68ad25098228a5f3c5d9779f903163a24e55f78903"
+            },
+            "stp_priorities/lab-sw1/show_etherchannel_summary.txt": {
+              "sha256": "77e21a122c870f13eb2876755fff28664e1c8c3f4a2ab3a30fcf7be6ca1335fd"
+            },
+            "stp_priorities/lab-sw1/show_interfaces_status.txt": {
+              "sha256": "1ebd76db2b5b2395792718b71b79c3dc6936e3947ebd52cbfeb03a9ce312a4fa"
+            },
+            "stp_priorities/lab-sw1/show_interfaces_switchport.txt": {
+              "sha256": "05517659384f0edc5f34916620ef66af0ca8f7f1ab80dcb653265fee0c9fc7a0"
+            },
+            "stp_priorities/lab-sw1/show_interfaces_trunk.txt": {
+              "sha256": "f941e3cd54bf8f979b37ba17b85c33049bd91ef656f79c67ad41c2fe4d7c3af7"
+            },
+            "stp_priorities/lab-sw1/show_ip_arp.txt": {
+              "sha256": "78b89496fe9189acdc449969e09d95df4405432373e32bf6c13c8c2f221a1782"
+            },
+            "stp_priorities/lab-sw1/show_ip_interface_brief.txt": {
+              "sha256": "71978d9be45e0b3df4fd179956c595870cc676e324b41c3292bb03aa081b0319"
+            },
+            "stp_priorities/lab-sw1/show_ip_route.txt": {
+              "sha256": "5dd41129382e20cfd1b9fddebc6baa76e685ea49640cde92467a9d462dc24170"
+            },
+            "stp_priorities/lab-sw1/show_ip_route_vrf_star.txt": {
+              "sha256": "5dd41129382e20cfd1b9fddebc6baa76e685ea49640cde92467a9d462dc24170"
+            },
+            "stp_priorities/lab-sw1/show_lldp_neighbors_detail.txt": {
+              "sha256": "4c07d3bea5c60d93c0d08583adc08463be18b3b1bcfd91e735fef694d6ecdc4a"
+            },
+            "stp_priorities/lab-sw1/show_mac_address-table.txt": {
+              "sha256": "d123b233bf96f190947ea8af84b2aa694332c210b4c04929c4612dcf07f7a2e1"
+            },
+            "stp_priorities/lab-sw1/show_running-config.txt": {
+              "sha256": "7165bd7385de87234f474a73228b6a8c6f13e7723c25b083bfa34b19684dbce0"
+            },
+            "stp_priorities/lab-sw1/show_spanning-tree.txt": {
+              "sha256": "58186e562aca8163232a72d59e0b26c67ed277f24b0e56fabe5774aed75d1bc5"
+            },
+            "stp_priorities/lab-sw1/show_spanning-tree_summary.txt": {
+              "sha256": "82f31699c374592f6e898007d5c9a120812da14222f4f094ccc2608df75c51c8"
+            },
+            "stp_priorities/lab-sw1/show_standby_brief.txt": {
+              "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+            },
+            "stp_priorities/lab-sw1/show_startup-config.txt": {
+              "sha256": "6d87226d436598dc7a77a67b5c20af9c80c18a14739aa080c6d7582f7ba31e6c"
+            },
+            "stp_priorities/lab-sw1/show_version.txt": {
+              "sha256": "0e19d99d14c7e74787ef0c57fa4786ad2d972f9bf5b03e94a44e94baf1081fbc"
+            },
+            "stp_priorities/lab-sw1/show_vlan_brief.txt": {
+              "sha256": "cd2a717d473fea57cfe04dbe43407f27cf424ba750231597ca2e0d3e1526b179"
+            },
+            "stp_priorities/lab-sw1/show_vrrp_brief.txt": {
+              "sha256": "9d0145d49829b946542f3277c17f652358f3c4ae120372974a869c3385e14689"
+            },
+            "stp_priorities/lab-sw1/show_vtp_status.txt": {
+              "sha256": "ba513b7c607aeaff6b136a9da50c79cf24a520522817ebf56a33abaef421ddd1"
             }
           }
         }

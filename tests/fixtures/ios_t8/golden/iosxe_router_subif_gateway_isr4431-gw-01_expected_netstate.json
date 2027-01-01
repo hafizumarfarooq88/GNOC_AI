@@ -1,0 +1,405 @@
+{
+  "schema_version": 1,
+  "device": "isr4431-gw-01",
+  "device_id": 201,
+  "vendor_id": "ios",
+  "platform": "iosxe",
+  "os_version": "17.9.4a",
+  "parser_version": "1.0.0",
+  "built_at": null,
+  "oldest_input_at": "2027-01-01T02:00:00Z",
+  "config_version_id": 77,
+  "show_output_ids": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19
+  ],
+  "artifact_ids": [],
+  "has_archive": false,
+  "archive_evidence": [],
+  "vlans": {},
+  "reserved_vlans": "1002-1005",
+  "vtp": null,
+  "interfaces": {
+    "GigabitEthernet0/0/1": {
+      "name": "GigabitEthernet0/0/1",
+      "admin_up": true,
+      "oper_up": true,
+      "status": "up",
+      "description": null,
+      "switchport_mode": "unknown",
+      "access_vlan": null,
+      "voice_vlan": null,
+      "native_vlan": null,
+      "allowed_vlans": null,
+      "active_vlans": null,
+      "pruned_vlans": null,
+      "trunk_encapsulation": null,
+      "dtp_mode": null,
+      "portfast": null,
+      "bpduguard": null,
+      "port_security": false,
+      "port_security_lines": [],
+      "channel_group": null,
+      "channel_members": [],
+      "vpc_id": null,
+      "is_vpc_peer_link": false,
+      "vrf": null,
+      "ip_addresses": [],
+      "encapsulation_vlan": null,
+      "nameif": null,
+      "security_level": null,
+      "pbr_route_map": null,
+      "evidence": [
+        {
+          "source_kind": "config_version",
+          "config_version_id": 77,
+          "show_output_id": null,
+          "artifact_id": null,
+          "command": null,
+          "line_no": 12,
+          "text": "interface GigabitEthernet0/0/1",
+          "sha256": "d15ff8f55c874629d7d1f003ef4de69b80e855e86996becfb283c00cb9d853b9",
+          "collected_at": "2027-01-01T02:00:00Z"
+        },
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 13,
+          "artifact_id": null,
+          "command": "show ip interface brief",
+          "line_no": 2,
+          "text": "GigabitEthernet0/0/1   unassigned      YES NVRAM  up                    up",
+          "sha256": "0ebd53424b9188b3ff5513ccaa8433906360954b7f1960788943d07dfa20766c",
+          "collected_at": "2027-01-01T02:00:00Z"
+        }
+      ]
+    },
+    "GigabitEthernet0/0/1.110": {
+      "name": "GigabitEthernet0/0/1.110",
+      "admin_up": true,
+      "oper_up": true,
+      "status": "up",
+      "description": null,
+      "switchport_mode": "routed",
+      "access_vlan": null,
+      "voice_vlan": null,
+      "native_vlan": null,
+      "allowed_vlans": null,
+      "active_vlans": null,
+      "pruned_vlans": null,
+      "trunk_encapsulation": null,
+      "dtp_mode": null,
+      "portfast": null,
+      "bpduguard": null,
+      "port_security": false,
+      "port_security_lines": [],
+      "channel_group": null,
+      "channel_members": [],
+      "vpc_id": null,
+      "is_vpc_peer_link": false,
+      "vrf": "VRF_APP",
+      "ip_addresses": [
+        {
+          "address": "10.244.110.2/24",
+          "secondary": false
+        }
+      ],
+      "encapsulation_vlan": 110,
+      "nameif": null,
+      "security_level": null,
+      "pbr_route_map": null,
+      "evidence": [
+        {
+          "source_kind": "config_version",
+          "config_version_id": 77,
+          "show_output_id": null,
+          "artifact_id": null,
+          "command": null,
+          "line_no": 16,
+          "text": "interface GigabitEthernet0/0/1.110",
+          "sha256": "d15ff8f55c874629d7d1f003ef4de69b80e855e86996becfb283c00cb9d853b9",
+          "collected_at": "2027-01-01T02:00:00Z"
+        },
+        {
+          "source_kind": "config_version",
+          "config_version_id": 77,
+          "show_output_id": null,
+          "artifact_id": null,
+          "command": null,
+          "line_no": 17,
+          "text": "encapsulation dot1Q 110",
+          "sha256": "d15ff8f55c874629d7d1f003ef4de69b80e855e86996becfb283c00cb9d853b9",
+          "collected_at": "2027-01-01T02:00:00Z"
+        },
+        {
+          "source_kind": "config_version",
+          "config_version_id": 77,
+          "show_output_id": null,
+          "artifact_id": null,
+          "command": null,
+          "line_no": 18,
+          "text": "vrf forwarding VRF_APP",
+          "sha256": "d15ff8f55c874629d7d1f003ef4de69b80e855e86996becfb283c00cb9d853b9",
+          "collected_at": "2027-01-01T02:00:00Z"
+        },
+        {
+          "source_kind": "config_version",
+          "config_version_id": 77,
+          "show_output_id": null,
+          "artifact_id": null,
+          "command": null,
+          "line_no": 19,
+          "text": "ip address 10.244.110.2 255.255.255.0",
+          "sha256": "d15ff8f55c874629d7d1f003ef4de69b80e855e86996becfb283c00cb9d853b9",
+          "collected_at": "2027-01-01T02:00:00Z"
+        },
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 13,
+          "artifact_id": null,
+          "command": "show ip interface brief",
+          "line_no": 3,
+          "text": "GigabitEthernet0/0/1.110 10.244.110.2    YES NVRAM  up                    up",
+          "sha256": "0ebd53424b9188b3ff5513ccaa8433906360954b7f1960788943d07dfa20766c",
+          "collected_at": "2027-01-01T02:00:00Z"
+        }
+      ]
+    }
+  },
+  "port_channels": {},
+  "stp": null,
+  "vpc": null,
+  "fhrp": [
+    {
+      "protocol": "hsrp",
+      "group_id": 110,
+      "interface": "GigabitEthernet0/0/1.110",
+      "vrf": "VRF_APP",
+      "virtual_ip": "10.244.110.1",
+      "state": "active",
+      "priority": 110,
+      "evidence": [
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 17,
+          "artifact_id": null,
+          "command": "show standby brief",
+          "line_no": 4,
+          "text": "Gi0/0/1.110 110  110 P Active  local           10.244.110.3    10.244.110.1",
+          "sha256": "6237ede2963a037aa821198539bf5ada56a0c3e521ec0982def2bb7fd8c5ae9a",
+          "collected_at": "2027-01-01T02:00:00Z"
+        }
+      ]
+    }
+  ],
+  "neighbors": [
+    {
+      "protocol": "cdp",
+      "local_interface": "GigabitEthernet0/0/1",
+      "remote_device": "cat9300-acc-01.example.com",
+      "remote_interface": "GigabitEthernet1/0/48",
+      "remote_platform": "cisco C9300-48P",
+      "capabilities": [
+        "Router",
+        "Switch",
+        "IGMP"
+      ],
+      "evidence": [
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 9,
+          "artifact_id": null,
+          "command": "show cdp neighbors detail",
+          "line_no": 2,
+          "text": "Device ID: cat9300-acc-01.example.com",
+          "sha256": "ab1f4b00017806254a71978061d647252b5872468a7fed421aae460ad811f902",
+          "collected_at": "2027-01-01T02:00:00Z"
+        }
+      ]
+    }
+  ],
+  "mac_table": [],
+  "arp_table": [
+    {
+      "ip": "10.244.110.1",
+      "mac": "0000.0c07.ac6e",
+      "interface": "GigabitEthernet0/0/1.110",
+      "vrf": "VRF_APP",
+      "state": "resolved",
+      "evidence": [
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 19,
+          "artifact_id": null,
+          "command": "show ip arp vrf VRF_APP",
+          "line_no": 2,
+          "text": "Internet  10.244.110.1             -   0000.0c07.ac6e  ARPA   GigabitEthernet0/0/1.110",
+          "sha256": "32fb6e2f020b64b1a8de672cdd7d97d0eb0029b4920ca55c39caed4f6342ef83",
+          "collected_at": "2027-01-01T02:00:00Z"
+        }
+      ]
+    },
+    {
+      "ip": "10.244.110.2",
+      "mac": "00aa.bbcc.dd02",
+      "interface": "GigabitEthernet0/0/1.110",
+      "vrf": "VRF_APP",
+      "state": "resolved",
+      "evidence": [
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 19,
+          "artifact_id": null,
+          "command": "show ip arp vrf VRF_APP",
+          "line_no": 3,
+          "text": "Internet  10.244.110.2             -   00aa.bbcc.dd02  ARPA   GigabitEthernet0/0/1.110",
+          "sha256": "32fb6e2f020b64b1a8de672cdd7d97d0eb0029b4920ca55c39caed4f6342ef83",
+          "collected_at": "2027-01-01T02:00:00Z"
+        }
+      ]
+    },
+    {
+      "ip": "10.244.110.3",
+      "mac": "00aa.bbcc.dd03",
+      "interface": "GigabitEthernet0/0/1.110",
+      "vrf": "VRF_APP",
+      "state": "resolved",
+      "evidence": [
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 19,
+          "artifact_id": null,
+          "command": "show ip arp vrf VRF_APP",
+          "line_no": 4,
+          "text": "Internet  10.244.110.3             2   00aa.bbcc.dd03  ARPA   GigabitEthernet0/0/1.110",
+          "sha256": "32fb6e2f020b64b1a8de672cdd7d97d0eb0029b4920ca55c39caed4f6342ef83",
+          "collected_at": "2027-01-01T02:00:00Z"
+        }
+      ]
+    },
+    {
+      "ip": "10.244.110.254",
+      "mac": "00aa.bbcc.ddfe",
+      "interface": "GigabitEthernet0/0/1.110",
+      "vrf": "VRF_APP",
+      "state": "resolved",
+      "evidence": [
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 19,
+          "artifact_id": null,
+          "command": "show ip arp vrf VRF_APP",
+          "line_no": 5,
+          "text": "Internet  10.244.110.254           1   00aa.bbcc.ddfe  ARPA   GigabitEthernet0/0/1.110",
+          "sha256": "32fb6e2f020b64b1a8de672cdd7d97d0eb0029b4920ca55c39caed4f6342ef83",
+          "collected_at": "2027-01-01T02:00:00Z"
+        }
+      ]
+    }
+  ],
+  "routes": [
+    {
+      "vrf": "VRF_APP",
+      "prefix": "198.51.100.0/24",
+      "protocol": "static",
+      "next_hop": "10.244.110.254",
+      "interface": null,
+      "distance": 1,
+      "metric": 0,
+      "tag": null,
+      "is_default": false,
+      "is_connected": false,
+      "evidence": [
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 16,
+          "artifact_id": null,
+          "command": "show ip route vrf *",
+          "line_no": 32,
+          "text": "S        198.51.100.0/24 [1/0] via 10.244.110.254",
+          "sha256": "2a6603a09862acab527b4f6966adb6ec0bdb4f7e9d408fd0799a2503d0ebcab8",
+          "collected_at": "2027-01-01T02:00:00Z"
+        }
+      ]
+    },
+    {
+      "vrf": "VRF_APP",
+      "prefix": "10.244.110.0/24",
+      "protocol": "connected",
+      "next_hop": null,
+      "interface": "GigabitEthernet0/0/1.110",
+      "distance": null,
+      "metric": null,
+      "tag": null,
+      "is_default": false,
+      "is_connected": true,
+      "evidence": [
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 16,
+          "artifact_id": null,
+          "command": "show ip route vrf *",
+          "line_no": 34,
+          "text": "C        10.244.110.0/24 is directly connected, GigabitEthernet0/0/1.110",
+          "sha256": "2a6603a09862acab527b4f6966adb6ec0bdb4f7e9d408fd0799a2503d0ebcab8",
+          "collected_at": "2027-01-01T02:00:00Z"
+        }
+      ]
+    },
+    {
+      "vrf": "VRF_APP",
+      "prefix": "10.244.110.2/32",
+      "protocol": "local",
+      "next_hop": null,
+      "interface": "GigabitEthernet0/0/1.110",
+      "distance": null,
+      "metric": null,
+      "tag": null,
+      "is_default": false,
+      "is_connected": true,
+      "evidence": [
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 16,
+          "artifact_id": null,
+          "command": "show ip route vrf *",
+          "line_no": 35,
+          "text": "L        10.244.110.2/32 is directly connected, GigabitEthernet0/0/1.110",
+          "sha256": "2a6603a09862acab527b4f6966adb6ec0bdb4f7e9d408fd0799a2503d0ebcab8",
+          "collected_at": "2027-01-01T02:00:00Z"
+        }
+      ]
+    }
+  ],
+  "redistributions": [],
+  "failover": null,
+  "unknown_facts": [],
+  "parse_errors": []
+}

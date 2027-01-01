@@ -1,0 +1,47 @@
+Value PORT (\S+)
+Value MODE (\S+)
+Value ENCAPSULATION (\S+)
+Value STATUS (\S+)
+Value NATIVE_VLAN (\d+)
+Value ALLOWED_VLANS (\S+)
+Value ACTIVE_VLANS (\S+)
+Value STP_FORWARDING_VLANS (\S+)
+
+Start
+  ^\s*$$
+  ^Port\s+Mode\s+Encapsulation\s+Status\s+Native\s+vlan\s*$$ -> Summary
+  ^Port\s+Vlans\s+allowed\s+on\s+trunk\s*$$ -> Allowed
+  ^Port\s+Vlans\s+allowed\s+and\s+active\s+in\s+management\s+domain\s*$$ -> Active
+  ^Port\s+Vlans\s+in\s+spanning\s+tree\s+forwarding\s+state\s+and\s+not\s+pruned\s*$$ -> Forwarding
+  ^Load\s+for\s+
+  ^Time\s+source\s+is
+  ^. -> Error
+
+Summary
+  ^\s*$$ -> Start
+  ^Port\s+Vlans\s+allowed\s+on\s+trunk\s*$$ -> Allowed
+  ^Port\s+Vlans\s+allowed\s+and\s+active\s+in\s+management\s+domain\s*$$ -> Active
+  ^Port\s+Vlans\s+in\s+spanning\s+tree\s+forwarding\s+state\s+and\s+not\s+pruned\s*$$ -> Forwarding
+  ^${PORT}\s+${MODE}\s+${ENCAPSULATION}\s+${STATUS}\s+${NATIVE_VLAN}\s*$$ -> Record
+  ^. -> Error
+
+Allowed
+  ^\s*$$ -> Start
+  ^Port\s+Vlans\s+allowed\s+and\s+active\s+in\s+management\s+domain\s*$$ -> Active
+  ^Port\s+Vlans\s+in\s+spanning\s+tree\s+forwarding\s+state\s+and\s+not\s+pruned\s*$$ -> Forwarding
+  ^${PORT}\s+${ALLOWED_VLANS}\s*$$ -> Record
+  ^\s+${ALLOWED_VLANS}\s*$$ -> Record
+  ^. -> Error
+
+Active
+  ^\s*$$ -> Start
+  ^Port\s+Vlans\s+in\s+spanning\s+tree\s+forwarding\s+state\s+and\s+not\s+pruned\s*$$ -> Forwarding
+  ^${PORT}\s+${ACTIVE_VLANS}\s*$$ -> Record
+  ^\s+${ACTIVE_VLANS}\s*$$ -> Record
+  ^. -> Error
+
+Forwarding
+  ^\s*$$ -> Start
+  ^${PORT}\s+${STP_FORWARDING_VLANS}\s*$$ -> Record
+  ^\s+${STP_FORWARDING_VLANS}\s*$$ -> Record
+  ^. -> Error

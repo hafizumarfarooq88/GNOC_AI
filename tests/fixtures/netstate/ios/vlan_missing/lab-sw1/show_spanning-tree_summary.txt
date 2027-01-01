@@ -1,4 +1,4 @@
-host-82.example.com is in pvst mode
+Switch is in pvst mode
 Root bridge for: VLAN0001, VLAN0110
 EtherChannel misconfig guard is enabled
 Extended system ID           is enabled

@@ -49,7 +49,7 @@ Every committed file is sanitised via `gai.drivers.{ios,asa}.mask_*_secrets` + `
 
 | Platform | Synthetic | States | Devices |
 | --- | --- | --- | --- |
-| `ios` | `false` (live) | `normal`, `vlan_missing`, `trunk_one_sided`, `port_channel`, `stp_blocked`, `static_route_missing`, `router_subif_gateway` | `ios-sw-01` (`lab-sw1`), `ios-rtr-01` (`lab-rtr1`) |
+| `ios` | `false` (live) | `normal`, `vlan_missing`, `trunk_one_sided`, `port_channel`, `stp_blocked`, `stp_priorities`, `static_route_missing`, `router_subif_gateway` | `ios-sw-01` (`lab-sw1`), `ios-rtr-01` (`lab-rtr1`) |
 | `asa` | `false` (live) | `normal`, `static_route_missing` | `asa-gw-01` (`lab-asa2`) |
 | `nxos` | `true` (fallback) | `normal`, `vpc_one_sided` | `n9k-vpc-pri`, `n9k-vpc-sec` |
 | `iosxe` | `true` (fallback) | `normal`, `vlan_missing`, `trunk_one_sided`, `port_channel`, `router_subif_gateway`, `static_route_missing` | `sw-acc-01`, `sw-core-01`, `rtr-edge-01` |
@@ -64,7 +64,8 @@ Every committed file is sanitised via `gai.drivers.{ios,asa}.mask_*_secrets` + `
 2. **IOL L2 Port-channel deletion quirk (relevant to T14 back-out design):**
    - Once `interface Port-channel1` is instantiated on IOL L2 15.1 (`15.1(20131216:211730)`), `no interface Port-channel1` and `no interface port-channel 1` are rejected with `% Invalid input detected at '^' marker.` (and `configure replace nvram:startup-config force` aborts after 5 passes trying to run `no interface Port-channel1`), even after all member interfaces are defaulted and `show etherchannel summary` reports `0 channel-groups in use` / `0 aggregators`.
 3. **STP blocked state note:**
-   - Because `lab-sw2` is authentication-blocked, no live two-switch redundant L2 loop could be constructed on PNETLab; `ios/stp_blocked` captures live per-VLAN PVST+ state with custom VLAN priorities, `portfast`, and `bpduguard` on `lab-sw1`.
+   - During T1 `lab-sw2` was authentication-blocked, so the first `ios/stp_blocked` capture had no blocked port. It is kept as `ios/stp_priorities` (live per-VLAN PVST+ state with custom VLAN priorities, `portfast` and `bpduguard` on `lab-sw1`).
+   - **Re-capture for AUDIT-T8-22 (2027-01-01):** `lab-sw2` logs in again. `ios/stp_blocked` is now a live capture of `lab-sw1` with `spanning-tree guard root` on `Et0/3` and `spanning-tree vlan 1 priority 61440`, so `lab-sw2` becomes root and `lab-sw1` blocks `Et0/3` as root-inconsistent: `Et0/3  Desg BKN*100  128.4  Shr *ROOT_Inc` (note `BKN*` glued to the cost). A first attempt with a native VLAN mismatch on the trunk did not block on this IOL image (no PVID inconsistency is raised). Only `lab-sw1` was changed; running-config was backed up first and restored after, with a normalised diff of 0 lines. Sanitised with `mask_ios_secrets` and one `Sanitizer` for all files; the lab domain in CDP device IDs and the sanitiser's substitution of the word `Switch` (the lab hostname) were corrected by hand in every IOS fixture.
 
 ---
 

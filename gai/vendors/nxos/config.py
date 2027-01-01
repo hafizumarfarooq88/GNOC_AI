@@ -12,6 +12,7 @@ from gai.netstate.evidence import Evidence, compute_sha256
 from gai.netstate.ifnames import normalize_interface_name
 from gai.netstate.metrics import record_parse_failure
 from gai.netstate.model import (
+    MAX_RECORDS,
     FhrpGroup,
     InterfaceAddress,
     InterfaceState,
@@ -21,6 +22,7 @@ from gai.netstate.model import (
     RouteEntry,
     UnknownFact,
     VlanState,
+    one_line,
 )
 from gai.netstate.vlanset import MAX_VLAN_ID, VlanSet
 
@@ -137,12 +139,13 @@ def _record_cfg_error(
     message: str,
 ) -> None:
     record_parse_failure("nxos", "running-config")
-    data.parse_errors.append(
-        ParseErrorRecord(command="running-config", message=message[:512])
-    )
-    data.unknown_facts.append(
-        UnknownFact(aspect=aspect[:64], reason=message[:512], command="running-config")
-    )
+    msg = one_line(message)
+    if len(data.parse_errors) < MAX_RECORDS:
+        data.parse_errors.append(ParseErrorRecord(command="running-config", message=msg))
+    if len(data.unknown_facts) < MAX_RECORDS:
+        data.unknown_facts.append(
+            UnknownFact(aspect=one_line(aspect, 64), reason=msg, command="running-config")
+        )
 
 
 def _parse_static_route(

@@ -2,7 +2,7 @@
 Device ID: host-488.example.com
 Entry address(es): 
   IP address: 10.28.0.111
-Platform: Linux Unix,  Capabilities: Router host-488.example.com IGMP 
+Platform: Linux Unix,  Capabilities: Router Switch IGMP 
 Interface: Ethernet0/0,  Port ID (outgoing port): Ethernet0/1
 Holdtime : 150 sec
 Second Port Status: Unknown

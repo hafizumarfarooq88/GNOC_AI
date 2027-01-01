@@ -1,0 +1,1251 @@
+{
+  "schema_version": 1,
+  "device": "lab-rtr1",
+  "device_id": 201,
+  "vendor_id": "ios",
+  "platform": "ios",
+  "os_version": "15.4(2)T4",
+  "parser_version": "1.0.0",
+  "built_at": null,
+  "oldest_input_at": "2027-01-01T02:00:00Z",
+  "config_version_id": 77,
+  "show_output_ids": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18,
+    19,
+    20
+  ],
+  "artifact_ids": [],
+  "has_archive": false,
+  "archive_evidence": [],
+  "vlans": {},
+  "reserved_vlans": "1002-1005",
+  "vtp": null,
+  "interfaces": {
+    "Loopback110": {
+      "name": "Loopback110",
+      "admin_up": true,
+      "oper_up": true,
+      "status": "up",
+      "description": null,
+      "switchport_mode": "routed",
+      "access_vlan": null,
+      "voice_vlan": null,
+      "native_vlan": null,
+      "allowed_vlans": null,
+      "active_vlans": null,
+      "pruned_vlans": null,
+      "trunk_encapsulation": null,
+      "dtp_mode": null,
+      "portfast": null,
+      "bpduguard": null,
+      "port_security": false,
+      "port_security_lines": [],
+      "channel_group": null,
+      "channel_members": [],
+      "vpc_id": null,
+      "is_vpc_peer_link": false,
+      "vrf": "VRF_APP",
+      "ip_addresses": [
+        {
+          "address": "10.141.110.1/24",
+          "secondary": false
+        }
+      ],
+      "encapsulation_vlan": null,
+      "nameif": null,
+      "security_level": null,
+      "pbr_route_map": null,
+      "evidence": [
+        {
+          "source_kind": "config_version",
+          "config_version_id": 77,
+          "show_output_id": null,
+          "artifact_id": null,
+          "command": null,
+          "line_no": 77,
+          "text": "interface Loopback110",
+          "sha256": "a1f3829175f3b19c598567ca7b81ccd2c948f0bafa13c5f3d34e48d49fda9a01",
+          "collected_at": "2027-01-01T02:00:00Z"
+        },
+        {
+          "source_kind": "config_version",
+          "config_version_id": 77,
+          "show_output_id": null,
+          "artifact_id": null,
+          "command": null,
+          "line_no": 78,
+          "text": "ip vrf forwarding VRF_APP",
+          "sha256": "a1f3829175f3b19c598567ca7b81ccd2c948f0bafa13c5f3d34e48d49fda9a01",
+          "collected_at": "2027-01-01T02:00:00Z"
+        },
+        {
+          "source_kind": "config_version",
+          "config_version_id": 77,
+          "show_output_id": null,
+          "artifact_id": null,
+          "command": null,
+          "line_no": 79,
+          "text": "ip address 10.141.110.1 255.255.255.0",
+          "sha256": "a1f3829175f3b19c598567ca7b81ccd2c948f0bafa13c5f3d34e48d49fda9a01",
+          "collected_at": "2027-01-01T02:00:00Z"
+        },
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 13,
+          "artifact_id": null,
+          "command": "show ip interface brief",
+          "line_no": 8,
+          "text": "Loopback110                10.141.110.1    YES manual up                    up",
+          "sha256": "28ac657bb00cf3398bb7f03ddff1549e3b324366e3f03815d12ff670cbc31f67",
+          "collected_at": "2027-01-01T02:00:00Z"
+        }
+      ]
+    },
+    "Ethernet0/0": {
+      "name": "Ethernet0/0",
+      "admin_up": true,
+      "oper_up": true,
+      "status": "up",
+      "description": null,
+      "switchport_mode": "routed",
+      "access_vlan": null,
+      "voice_vlan": null,
+      "native_vlan": null,
+      "allowed_vlans": null,
+      "active_vlans": null,
+      "pruned_vlans": null,
+      "trunk_encapsulation": null,
+      "dtp_mode": null,
+      "portfast": null,
+      "bpduguard": null,
+      "port_security": false,
+      "port_security_lines": [],
+      "channel_group": null,
+      "channel_members": [],
+      "vpc_id": null,
+      "is_vpc_peer_link": false,
+      "vrf": null,
+      "ip_addresses": [
+        {
+          "address": "10.164.0.100/24",
+          "secondary": false
+        }
+      ],
+      "encapsulation_vlan": null,
+      "nameif": null,
+      "security_level": null,
+      "pbr_route_map": null,
+      "evidence": [
+        {
+          "source_kind": "config_version",
+          "config_version_id": 77,
+          "show_output_id": null,
+          "artifact_id": null,
+          "command": null,
+          "line_no": 81,
+          "text": "interface Ethernet0/0",
+          "sha256": "a1f3829175f3b19c598567ca7b81ccd2c948f0bafa13c5f3d34e48d49fda9a01",
+          "collected_at": "2027-01-01T02:00:00Z"
+        },
+        {
+          "source_kind": "config_version",
+          "config_version_id": 77,
+          "show_output_id": null,
+          "artifact_id": null,
+          "command": null,
+          "line_no": 82,
+          "text": "ip address 10.164.0.100 255.255.255.0",
+          "sha256": "a1f3829175f3b19c598567ca7b81ccd2c948f0bafa13c5f3d34e48d49fda9a01",
+          "collected_at": "2027-01-01T02:00:00Z"
+        },
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 13,
+          "artifact_id": null,
+          "command": "show ip interface brief",
+          "line_no": 2,
+          "text": "Ethernet0/0                10.164.0.100      YES NVRAM  up                    up",
+          "sha256": "28ac657bb00cf3398bb7f03ddff1549e3b324366e3f03815d12ff670cbc31f67",
+          "collected_at": "2027-01-01T02:00:00Z"
+        }
+      ]
+    },
+    "Ethernet0/1": {
+      "name": "Ethernet0/1",
+      "admin_up": true,
+      "oper_up": true,
+      "status": "up",
+      "description": null,
+      "switchport_mode": "routed",
+      "access_vlan": null,
+      "voice_vlan": null,
+      "native_vlan": null,
+      "allowed_vlans": null,
+      "active_vlans": null,
+      "pruned_vlans": null,
+      "trunk_encapsulation": null,
+      "dtp_mode": null,
+      "portfast": null,
+      "bpduguard": null,
+      "port_security": false,
+      "port_security_lines": [],
+      "channel_group": null,
+      "channel_members": [],
+      "vpc_id": null,
+      "is_vpc_peer_link": false,
+      "vrf": null,
+      "ip_addresses": [
+        {
+          "address": "172.30.44.5/30",
+          "secondary": false
+        }
+      ],
+      "encapsulation_vlan": null,
+      "nameif": null,
+      "security_level": null,
+      "pbr_route_map": null,
+      "evidence": [
+        {
+          "source_kind": "config_version",
+          "config_version_id": 77,
+          "show_output_id": null,
+          "artifact_id": null,
+          "command": null,
+          "line_no": 86,
+          "text": "interface Ethernet0/1",
+          "sha256": "a1f3829175f3b19c598567ca7b81ccd2c948f0bafa13c5f3d34e48d49fda9a01",
+          "collected_at": "2027-01-01T02:00:00Z"
+        },
+        {
+          "source_kind": "config_version",
+          "config_version_id": 77,
+          "show_output_id": null,
+          "artifact_id": null,
+          "command": null,
+          "line_no": 87,
+          "text": "ip address 172.30.44.5 255.255.255.252",
+          "sha256": "a1f3829175f3b19c598567ca7b81ccd2c948f0bafa13c5f3d34e48d49fda9a01",
+          "collected_at": "2027-01-01T02:00:00Z"
+        },
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 13,
+          "artifact_id": null,
+          "command": "show ip interface brief",
+          "line_no": 3,
+          "text": "Ethernet0/1                172.30.44.5    YES NVRAM  up                    up",
+          "sha256": "28ac657bb00cf3398bb7f03ddff1549e3b324366e3f03815d12ff670cbc31f67",
+          "collected_at": "2027-01-01T02:00:00Z"
+        }
+      ]
+    },
+    "Ethernet0/2": {
+      "name": "Ethernet0/2",
+      "admin_up": true,
+      "oper_up": true,
+      "status": "up",
+      "description": null,
+      "switchport_mode": "routed",
+      "access_vlan": null,
+      "voice_vlan": null,
+      "native_vlan": null,
+      "allowed_vlans": null,
+      "active_vlans": null,
+      "pruned_vlans": null,
+      "trunk_encapsulation": null,
+      "dtp_mode": null,
+      "portfast": null,
+      "bpduguard": null,
+      "port_security": false,
+      "port_security_lines": [],
+      "channel_group": null,
+      "channel_members": [],
+      "vpc_id": null,
+      "is_vpc_peer_link": false,
+      "vrf": null,
+      "ip_addresses": [
+        {
+          "address": "172.30.44.1/30",
+          "secondary": false
+        }
+      ],
+      "encapsulation_vlan": null,
+      "nameif": null,
+      "security_level": null,
+      "pbr_route_map": null,
+      "evidence": [
+        {
+          "source_kind": "config_version",
+          "config_version_id": 77,
+          "show_output_id": null,
+          "artifact_id": null,
+          "command": null,
+          "line_no": 91,
+          "text": "interface Ethernet0/2",
+          "sha256": "a1f3829175f3b19c598567ca7b81ccd2c948f0bafa13c5f3d34e48d49fda9a01",
+          "collected_at": "2027-01-01T02:00:00Z"
+        },
+        {
+          "source_kind": "config_version",
+          "config_version_id": 77,
+          "show_output_id": null,
+          "artifact_id": null,
+          "command": null,
+          "line_no": 92,
+          "text": "ip address 172.30.44.1 255.255.255.252",
+          "sha256": "a1f3829175f3b19c598567ca7b81ccd2c948f0bafa13c5f3d34e48d49fda9a01",
+          "collected_at": "2027-01-01T02:00:00Z"
+        },
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 13,
+          "artifact_id": null,
+          "command": "show ip interface brief",
+          "line_no": 4,
+          "text": "Ethernet0/2                172.30.44.1    YES NVRAM  up                    up",
+          "sha256": "28ac657bb00cf3398bb7f03ddff1549e3b324366e3f03815d12ff670cbc31f67",
+          "collected_at": "2027-01-01T02:00:00Z"
+        }
+      ]
+    },
+    "Ethernet0/3": {
+      "name": "Ethernet0/3",
+      "admin_up": true,
+      "oper_up": true,
+      "status": "up",
+      "description": null,
+      "switchport_mode": "unknown",
+      "access_vlan": null,
+      "voice_vlan": null,
+      "native_vlan": null,
+      "allowed_vlans": null,
+      "active_vlans": null,
+      "pruned_vlans": null,
+      "trunk_encapsulation": null,
+      "dtp_mode": null,
+      "portfast": null,
+      "bpduguard": null,
+      "port_security": false,
+      "port_security_lines": [],
+      "channel_group": null,
+      "channel_members": [],
+      "vpc_id": null,
+      "is_vpc_peer_link": false,
+      "vrf": null,
+      "ip_addresses": [],
+      "encapsulation_vlan": null,
+      "nameif": null,
+      "security_level": null,
+      "pbr_route_map": null,
+      "evidence": [
+        {
+          "source_kind": "config_version",
+          "config_version_id": 77,
+          "show_output_id": null,
+          "artifact_id": null,
+          "command": null,
+          "line_no": 96,
+          "text": "interface Ethernet0/3",
+          "sha256": "a1f3829175f3b19c598567ca7b81ccd2c948f0bafa13c5f3d34e48d49fda9a01",
+          "collected_at": "2027-01-01T02:00:00Z"
+        },
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 13,
+          "artifact_id": null,
+          "command": "show ip interface brief",
+          "line_no": 5,
+          "text": "Ethernet0/3                unassigned      YES NVRAM  up                    up",
+          "sha256": "28ac657bb00cf3398bb7f03ddff1549e3b324366e3f03815d12ff670cbc31f67",
+          "collected_at": "2027-01-01T02:00:00Z"
+        }
+      ]
+    },
+    "Ethernet0/3.110": {
+      "name": "Ethernet0/3.110",
+      "admin_up": true,
+      "oper_up": true,
+      "status": "up",
+      "description": null,
+      "switchport_mode": "routed",
+      "access_vlan": null,
+      "voice_vlan": null,
+      "native_vlan": null,
+      "allowed_vlans": null,
+      "active_vlans": null,
+      "pruned_vlans": null,
+      "trunk_encapsulation": null,
+      "dtp_mode": null,
+      "portfast": null,
+      "bpduguard": null,
+      "port_security": false,
+      "port_security_lines": [],
+      "channel_group": null,
+      "channel_members": [],
+      "vpc_id": null,
+      "is_vpc_peer_link": false,
+      "vrf": "VRF_APP",
+      "ip_addresses": [
+        {
+          "address": "10.120.110.1/24",
+          "secondary": false
+        }
+      ],
+      "encapsulation_vlan": 110,
+      "nameif": null,
+      "security_level": null,
+      "pbr_route_map": null,
+      "evidence": [
+        {
+          "source_kind": "config_version",
+          "config_version_id": 77,
+          "show_output_id": null,
+          "artifact_id": null,
+          "command": null,
+          "line_no": 99,
+          "text": "interface Ethernet0/3.110",
+          "sha256": "a1f3829175f3b19c598567ca7b81ccd2c948f0bafa13c5f3d34e48d49fda9a01",
+          "collected_at": "2027-01-01T02:00:00Z"
+        },
+        {
+          "source_kind": "config_version",
+          "config_version_id": 77,
+          "show_output_id": null,
+          "artifact_id": null,
+          "command": null,
+          "line_no": 100,
+          "text": "encapsulation dot1Q 110",
+          "sha256": "a1f3829175f3b19c598567ca7b81ccd2c948f0bafa13c5f3d34e48d49fda9a01",
+          "collected_at": "2027-01-01T02:00:00Z"
+        },
+        {
+          "source_kind": "config_version",
+          "config_version_id": 77,
+          "show_output_id": null,
+          "artifact_id": null,
+          "command": null,
+          "line_no": 101,
+          "text": "ip vrf forwarding VRF_APP",
+          "sha256": "a1f3829175f3b19c598567ca7b81ccd2c948f0bafa13c5f3d34e48d49fda9a01",
+          "collected_at": "2027-01-01T02:00:00Z"
+        },
+        {
+          "source_kind": "config_version",
+          "config_version_id": 77,
+          "show_output_id": null,
+          "artifact_id": null,
+          "command": null,
+          "line_no": 102,
+          "text": "ip address 10.120.110.1 255.255.255.0",
+          "sha256": "a1f3829175f3b19c598567ca7b81ccd2c948f0bafa13c5f3d34e48d49fda9a01",
+          "collected_at": "2027-01-01T02:00:00Z"
+        },
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 13,
+          "artifact_id": null,
+          "command": "show ip interface brief",
+          "line_no": 6,
+          "text": "Ethernet0/3.110            10.120.110.1    YES manual up                    up",
+          "sha256": "28ac657bb00cf3398bb7f03ddff1549e3b324366e3f03815d12ff670cbc31f67",
+          "collected_at": "2027-01-01T02:00:00Z"
+        }
+      ]
+    },
+    "Ethernet0/3.120": {
+      "name": "Ethernet0/3.120",
+      "admin_up": true,
+      "oper_up": true,
+      "status": "up",
+      "description": null,
+      "switchport_mode": "routed",
+      "access_vlan": null,
+      "voice_vlan": null,
+      "native_vlan": null,
+      "allowed_vlans": null,
+      "active_vlans": null,
+      "pruned_vlans": null,
+      "trunk_encapsulation": null,
+      "dtp_mode": null,
+      "portfast": null,
+      "bpduguard": null,
+      "port_security": false,
+      "port_security_lines": [],
+      "channel_group": null,
+      "channel_members": [],
+      "vpc_id": null,
+      "is_vpc_peer_link": false,
+      "vrf": "VRF_MGMT",
+      "ip_addresses": [
+        {
+          "address": "10.120.120.1/24",
+          "secondary": false
+        }
+      ],
+      "encapsulation_vlan": 120,
+      "nameif": null,
+      "security_level": null,
+      "pbr_route_map": null,
+      "evidence": [
+        {
+          "source_kind": "config_version",
+          "config_version_id": 77,
+          "show_output_id": null,
+          "artifact_id": null,
+          "command": null,
+          "line_no": 107,
+          "text": "interface Ethernet0/3.120",
+          "sha256": "a1f3829175f3b19c598567ca7b81ccd2c948f0bafa13c5f3d34e48d49fda9a01",
+          "collected_at": "2027-01-01T02:00:00Z"
+        },
+        {
+          "source_kind": "config_version",
+          "config_version_id": 77,
+          "show_output_id": null,
+          "artifact_id": null,
+          "command": null,
+          "line_no": 108,
+          "text": "encapsulation dot1Q 120",
+          "sha256": "a1f3829175f3b19c598567ca7b81ccd2c948f0bafa13c5f3d34e48d49fda9a01",
+          "collected_at": "2027-01-01T02:00:00Z"
+        },
+        {
+          "source_kind": "config_version",
+          "config_version_id": 77,
+          "show_output_id": null,
+          "artifact_id": null,
+          "command": null,
+          "line_no": 109,
+          "text": "ip vrf forwarding VRF_MGMT",
+          "sha256": "a1f3829175f3b19c598567ca7b81ccd2c948f0bafa13c5f3d34e48d49fda9a01",
+          "collected_at": "2027-01-01T02:00:00Z"
+        },
+        {
+          "source_kind": "config_version",
+          "config_version_id": 77,
+          "show_output_id": null,
+          "artifact_id": null,
+          "command": null,
+          "line_no": 110,
+          "text": "ip address 10.120.120.1 255.255.255.0",
+          "sha256": "a1f3829175f3b19c598567ca7b81ccd2c948f0bafa13c5f3d34e48d49fda9a01",
+          "collected_at": "2027-01-01T02:00:00Z"
+        },
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 13,
+          "artifact_id": null,
+          "command": "show ip interface brief",
+          "line_no": 7,
+          "text": "Ethernet0/3.120            10.120.120.1    YES manual up                    up",
+          "sha256": "28ac657bb00cf3398bb7f03ddff1549e3b324366e3f03815d12ff670cbc31f67",
+          "collected_at": "2027-01-01T02:00:00Z"
+        }
+      ]
+    }
+  },
+  "port_channels": {},
+  "stp": null,
+  "vpc": null,
+  "fhrp": [
+    {
+      "protocol": "hsrp",
+      "group_id": 110,
+      "interface": "Ethernet0/3.110",
+      "vrf": "VRF_APP",
+      "virtual_ip": "10.120.110.254",
+      "state": "standby",
+      "priority": 110,
+      "evidence": [
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 17,
+          "artifact_id": null,
+          "command": "show standby brief",
+          "line_no": 4,
+          "text": "Et0/3.110   110  110 P Standby unknown         local           10.120.110.254",
+          "sha256": "a12ac51b471450bc44e6b5df9393742cdcfe095779957aa0060168e3eb2be050",
+          "collected_at": "2027-01-01T02:00:00Z"
+        }
+      ]
+    },
+    {
+      "protocol": "hsrp",
+      "group_id": 120,
+      "interface": "Ethernet0/3.120",
+      "vrf": "VRF_MGMT",
+      "virtual_ip": "10.120.120.254",
+      "state": "standby",
+      "priority": 100,
+      "evidence": [
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 17,
+          "artifact_id": null,
+          "command": "show standby brief",
+          "line_no": 5,
+          "text": "Et0/3.120   120  100   Standby unknown         local           10.120.120.254",
+          "sha256": "a12ac51b471450bc44e6b5df9393742cdcfe095779957aa0060168e3eb2be050",
+          "collected_at": "2027-01-01T02:00:00Z"
+        }
+      ]
+    }
+  ],
+  "neighbors": [
+    {
+      "protocol": "cdp",
+      "local_interface": "Ethernet0/0",
+      "remote_device": "host-870.example.com",
+      "remote_interface": "Ethernet0/1",
+      "remote_platform": "Linux Unix",
+      "capabilities": [
+        "Router",
+        "Switch",
+        "IGMP"
+      ],
+      "evidence": [
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 9,
+          "artifact_id": null,
+          "command": "show cdp neighbors detail",
+          "line_no": 2,
+          "text": "Device ID: host-870.example.com",
+          "sha256": "de0c83a10efec26e177f3261c2b381655123919197c3672e29740d0f8b50b1b3",
+          "collected_at": "2027-01-01T02:00:00Z"
+        }
+      ]
+    }
+  ],
+  "mac_table": [],
+  "arp_table": [
+    {
+      "ip": "10.164.0.1",
+      "mac": "0855.31f5.02b7",
+      "interface": "Ethernet0/0",
+      "vrf": null,
+      "state": "resolved",
+      "evidence": [
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 12,
+          "artifact_id": null,
+          "command": "show ip arp",
+          "line_no": 2,
+          "text": "Internet  10.164.0.1                4   0855.31f5.02b7  ARPA   Ethernet0/0",
+          "sha256": "c14c8b591caada13032cef65a428f4052db0ccee270e28ae1f45b4b6bb268f6b",
+          "collected_at": "2027-01-01T02:00:00Z"
+        }
+      ]
+    },
+    {
+      "ip": "10.164.0.100",
+      "mac": "aabb.cc00.0300",
+      "interface": "Ethernet0/0",
+      "vrf": null,
+      "state": "resolved",
+      "evidence": [
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 12,
+          "artifact_id": null,
+          "command": "show ip arp",
+          "line_no": 3,
+          "text": "Internet  10.164.0.100              -   aabb.cc00.0300  ARPA   Ethernet0/0",
+          "sha256": "c14c8b591caada13032cef65a428f4052db0ccee270e28ae1f45b4b6bb268f6b",
+          "collected_at": "2027-01-01T02:00:00Z"
+        }
+      ]
+    },
+    {
+      "ip": "10.164.0.252",
+      "mac": "000c.296e.e321",
+      "interface": "Ethernet0/0",
+      "vrf": null,
+      "state": "resolved",
+      "evidence": [
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 12,
+          "artifact_id": null,
+          "command": "show ip arp",
+          "line_no": 4,
+          "text": "Internet  10.164.0.252             16   000c.296e.e321  ARPA   Ethernet0/0",
+          "sha256": "c14c8b591caada13032cef65a428f4052db0ccee270e28ae1f45b4b6bb268f6b",
+          "collected_at": "2027-01-01T02:00:00Z"
+        }
+      ]
+    },
+    {
+      "ip": "10.164.0.254",
+      "mac": "38f3.ab2e.dc3d",
+      "interface": "Ethernet0/0",
+      "vrf": null,
+      "state": "resolved",
+      "evidence": [
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 12,
+          "artifact_id": null,
+          "command": "show ip arp",
+          "line_no": 5,
+          "text": "Internet  10.164.0.254             32   38f3.ab2e.dc3d  ARPA   Ethernet0/0",
+          "sha256": "c14c8b591caada13032cef65a428f4052db0ccee270e28ae1f45b4b6bb268f6b",
+          "collected_at": "2027-01-01T02:00:00Z"
+        }
+      ]
+    },
+    {
+      "ip": "172.30.44.1",
+      "mac": "aabb.cc00.0320",
+      "interface": "Ethernet0/2",
+      "vrf": null,
+      "state": "resolved",
+      "evidence": [
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 12,
+          "artifact_id": null,
+          "command": "show ip arp",
+          "line_no": 6,
+          "text": "Internet  172.30.44.1            -   aabb.cc00.0320  ARPA   Ethernet0/2",
+          "sha256": "c14c8b591caada13032cef65a428f4052db0ccee270e28ae1f45b4b6bb268f6b",
+          "collected_at": "2027-01-01T02:00:00Z"
+        }
+      ]
+    },
+    {
+      "ip": "172.30.44.5",
+      "mac": "aabb.cc00.0310",
+      "interface": "Ethernet0/1",
+      "vrf": null,
+      "state": "resolved",
+      "evidence": [
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 12,
+          "artifact_id": null,
+          "command": "show ip arp",
+          "line_no": 7,
+          "text": "Internet  172.30.44.5            -   aabb.cc00.0310  ARPA   Ethernet0/1",
+          "sha256": "c14c8b591caada13032cef65a428f4052db0ccee270e28ae1f45b4b6bb268f6b",
+          "collected_at": "2027-01-01T02:00:00Z"
+        }
+      ]
+    },
+    {
+      "ip": "10.120.110.1",
+      "mac": "aabb.cc00.0330",
+      "interface": "Ethernet0/3.110",
+      "vrf": "VRF_APP",
+      "state": "resolved",
+      "evidence": [
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 19,
+          "artifact_id": null,
+          "command": "show ip arp vrf VRF_APP",
+          "line_no": 2,
+          "text": "Internet  10.120.110.1            -   aabb.cc00.0330  ARPA   Ethernet0/3.110",
+          "sha256": "5613b968bc75f549855a13e601f5a4162ed116eaf9122fa3704504bdb5e3f29d",
+          "collected_at": "2027-01-01T02:00:00Z"
+        }
+      ]
+    },
+    {
+      "ip": "10.120.110.2",
+      "mac": null,
+      "interface": null,
+      "vrf": "VRF_APP",
+      "state": "incomplete",
+      "evidence": [
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 19,
+          "artifact_id": null,
+          "command": "show ip arp vrf VRF_APP",
+          "line_no": 3,
+          "text": "Internet  10.120.110.2            0   Incomplete      ARPA",
+          "sha256": "5613b968bc75f549855a13e601f5a4162ed116eaf9122fa3704504bdb5e3f29d",
+          "collected_at": "2027-01-01T02:00:00Z"
+        }
+      ]
+    },
+    {
+      "ip": "10.120.120.1",
+      "mac": "aabb.cc00.0330",
+      "interface": "Ethernet0/3.120",
+      "vrf": "VRF_MGMT",
+      "state": "resolved",
+      "evidence": [
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 20,
+          "artifact_id": null,
+          "command": "show ip arp vrf VRF_MGMT",
+          "line_no": 2,
+          "text": "Internet  10.120.120.1            -   aabb.cc00.0330  ARPA   Ethernet0/3.120",
+          "sha256": "a2fb2c4c4c72700aeee632f273b46fea4158bd25a3f6610635847e35dc16f181",
+          "collected_at": "2027-01-01T02:00:00Z"
+        }
+      ]
+    },
+    {
+      "ip": "10.120.120.2",
+      "mac": null,
+      "interface": null,
+      "vrf": "VRF_MGMT",
+      "state": "incomplete",
+      "evidence": [
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 20,
+          "artifact_id": null,
+          "command": "show ip arp vrf VRF_MGMT",
+          "line_no": 3,
+          "text": "Internet  10.120.120.2            0   Incomplete      ARPA",
+          "sha256": "a2fb2c4c4c72700aeee632f273b46fea4158bd25a3f6610635847e35dc16f181",
+          "collected_at": "2027-01-01T02:00:00Z"
+        }
+      ]
+    },
+    {
+      "ip": "10.120.120.254",
+      "mac": "0000.0c07.ac78",
+      "interface": "Ethernet0/3.120",
+      "vrf": "VRF_MGMT",
+      "state": "resolved",
+      "evidence": [
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 20,
+          "artifact_id": null,
+          "command": "show ip arp vrf VRF_MGMT",
+          "line_no": 4,
+          "text": "Internet  10.120.120.254          -   0000.0c07.ac78  ARPA   Ethernet0/3.120",
+          "sha256": "a2fb2c4c4c72700aeee632f273b46fea4158bd25a3f6610635847e35dc16f181",
+          "collected_at": "2027-01-01T02:00:00Z"
+        }
+      ]
+    }
+  ],
+  "routes": [
+    {
+      "vrf": null,
+      "prefix": "0.0.0.0/0",
+      "protocol": "static",
+      "next_hop": "10.164.0.1",
+      "interface": null,
+      "distance": 1,
+      "metric": 0,
+      "tag": null,
+      "is_default": true,
+      "is_connected": false,
+      "evidence": [
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 15,
+          "artifact_id": null,
+          "command": "show ip route",
+          "line_no": 13,
+          "text": "S*    0.0.0.0/0 [1/0] via 10.164.0.1",
+          "sha256": "ae75852f76ad43eee64d3c93149566554e4f03d7ec1f64032169348cca597909",
+          "collected_at": "2027-01-01T02:00:00Z"
+        }
+      ]
+    },
+    {
+      "vrf": null,
+      "prefix": "10.164.0.0/24",
+      "protocol": "connected",
+      "next_hop": null,
+      "interface": "Ethernet0/0",
+      "distance": null,
+      "metric": null,
+      "tag": null,
+      "is_default": false,
+      "is_connected": true,
+      "evidence": [
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 15,
+          "artifact_id": null,
+          "command": "show ip route",
+          "line_no": 15,
+          "text": "C        10.164.0.0/24 is directly connected, Ethernet0/0",
+          "sha256": "ae75852f76ad43eee64d3c93149566554e4f03d7ec1f64032169348cca597909",
+          "collected_at": "2027-01-01T02:00:00Z"
+        }
+      ]
+    },
+    {
+      "vrf": null,
+      "prefix": "10.164.0.100/32",
+      "protocol": "local",
+      "next_hop": null,
+      "interface": "Ethernet0/0",
+      "distance": null,
+      "metric": null,
+      "tag": null,
+      "is_default": false,
+      "is_connected": true,
+      "evidence": [
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 15,
+          "artifact_id": null,
+          "command": "show ip route",
+          "line_no": 16,
+          "text": "L        10.164.0.100/32 is directly connected, Ethernet0/0",
+          "sha256": "ae75852f76ad43eee64d3c93149566554e4f03d7ec1f64032169348cca597909",
+          "collected_at": "2027-01-01T02:00:00Z"
+        }
+      ]
+    },
+    {
+      "vrf": null,
+      "prefix": "172.30.44.0/30",
+      "protocol": "connected",
+      "next_hop": null,
+      "interface": "Ethernet0/2",
+      "distance": null,
+      "metric": null,
+      "tag": null,
+      "is_default": false,
+      "is_connected": true,
+      "evidence": [
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 15,
+          "artifact_id": null,
+          "command": "show ip route",
+          "line_no": 18,
+          "text": "C        172.30.44.0/30 is directly connected, Ethernet0/2",
+          "sha256": "ae75852f76ad43eee64d3c93149566554e4f03d7ec1f64032169348cca597909",
+          "collected_at": "2027-01-01T02:00:00Z"
+        }
+      ]
+    },
+    {
+      "vrf": null,
+      "prefix": "172.30.44.1/32",
+      "protocol": "local",
+      "next_hop": null,
+      "interface": "Ethernet0/2",
+      "distance": null,
+      "metric": null,
+      "tag": null,
+      "is_default": false,
+      "is_connected": true,
+      "evidence": [
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 15,
+          "artifact_id": null,
+          "command": "show ip route",
+          "line_no": 19,
+          "text": "L        172.30.44.1/32 is directly connected, Ethernet0/2",
+          "sha256": "ae75852f76ad43eee64d3c93149566554e4f03d7ec1f64032169348cca597909",
+          "collected_at": "2027-01-01T02:00:00Z"
+        }
+      ]
+    },
+    {
+      "vrf": null,
+      "prefix": "172.30.44.4/30",
+      "protocol": "connected",
+      "next_hop": null,
+      "interface": "Ethernet0/1",
+      "distance": null,
+      "metric": null,
+      "tag": null,
+      "is_default": false,
+      "is_connected": true,
+      "evidence": [
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 15,
+          "artifact_id": null,
+          "command": "show ip route",
+          "line_no": 20,
+          "text": "C        172.30.44.4/30 is directly connected, Ethernet0/1",
+          "sha256": "ae75852f76ad43eee64d3c93149566554e4f03d7ec1f64032169348cca597909",
+          "collected_at": "2027-01-01T02:00:00Z"
+        }
+      ]
+    },
+    {
+      "vrf": null,
+      "prefix": "172.30.44.5/32",
+      "protocol": "local",
+      "next_hop": null,
+      "interface": "Ethernet0/1",
+      "distance": null,
+      "metric": null,
+      "tag": null,
+      "is_default": false,
+      "is_connected": true,
+      "evidence": [
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 15,
+          "artifact_id": null,
+          "command": "show ip route",
+          "line_no": 21,
+          "text": "L        172.30.44.5/32 is directly connected, Ethernet0/1",
+          "sha256": "ae75852f76ad43eee64d3c93149566554e4f03d7ec1f64032169348cca597909",
+          "collected_at": "2027-01-01T02:00:00Z"
+        }
+      ]
+    },
+    {
+      "vrf": "VRF_APP",
+      "prefix": "10.120.110.0/24",
+      "protocol": "connected",
+      "next_hop": null,
+      "interface": "Ethernet0/3.110",
+      "distance": null,
+      "metric": null,
+      "tag": null,
+      "is_default": false,
+      "is_connected": true,
+      "evidence": [
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 16,
+          "artifact_id": null,
+          "command": "show ip route vrf *",
+          "line_no": 37,
+          "text": "C        10.120.110.0/24 is directly connected, Ethernet0/3.110",
+          "sha256": "ed668b6c30f7e41756a987e35578dc02eca9bc19fd14a6fae04df2885fb6b43f",
+          "collected_at": "2027-01-01T02:00:00Z"
+        }
+      ]
+    },
+    {
+      "vrf": "VRF_APP",
+      "prefix": "10.120.110.1/32",
+      "protocol": "local",
+      "next_hop": null,
+      "interface": "Ethernet0/3.110",
+      "distance": null,
+      "metric": null,
+      "tag": null,
+      "is_default": false,
+      "is_connected": true,
+      "evidence": [
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 16,
+          "artifact_id": null,
+          "command": "show ip route vrf *",
+          "line_no": 38,
+          "text": "L        10.120.110.1/32 is directly connected, Ethernet0/3.110",
+          "sha256": "ed668b6c30f7e41756a987e35578dc02eca9bc19fd14a6fae04df2885fb6b43f",
+          "collected_at": "2027-01-01T02:00:00Z"
+        }
+      ]
+    },
+    {
+      "vrf": "VRF_APP",
+      "prefix": "10.141.110.0/24",
+      "protocol": "connected",
+      "next_hop": null,
+      "interface": "Loopback110",
+      "distance": null,
+      "metric": null,
+      "tag": null,
+      "is_default": false,
+      "is_connected": true,
+      "evidence": [
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 16,
+          "artifact_id": null,
+          "command": "show ip route vrf *",
+          "line_no": 39,
+          "text": "C        10.141.110.0/24 is directly connected, Loopback110",
+          "sha256": "ed668b6c30f7e41756a987e35578dc02eca9bc19fd14a6fae04df2885fb6b43f",
+          "collected_at": "2027-01-01T02:00:00Z"
+        }
+      ]
+    },
+    {
+      "vrf": "VRF_APP",
+      "prefix": "10.141.110.1/32",
+      "protocol": "local",
+      "next_hop": null,
+      "interface": "Loopback110",
+      "distance": null,
+      "metric": null,
+      "tag": null,
+      "is_default": false,
+      "is_connected": true,
+      "evidence": [
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 16,
+          "artifact_id": null,
+          "command": "show ip route vrf *",
+          "line_no": 40,
+          "text": "L        10.141.110.1/32 is directly connected, Loopback110",
+          "sha256": "ed668b6c30f7e41756a987e35578dc02eca9bc19fd14a6fae04df2885fb6b43f",
+          "collected_at": "2027-01-01T02:00:00Z"
+        }
+      ]
+    },
+    {
+      "vrf": "VRF_APP",
+      "prefix": "10.5.10.0/24",
+      "protocol": "static",
+      "next_hop": "10.120.110.2",
+      "interface": null,
+      "distance": 1,
+      "metric": 0,
+      "tag": null,
+      "is_default": false,
+      "is_connected": false,
+      "evidence": [
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 16,
+          "artifact_id": null,
+          "command": "show ip route vrf *",
+          "line_no": 41,
+          "text": "S        10.5.10.0/24 [1/0] via 10.120.110.2",
+          "sha256": "ed668b6c30f7e41756a987e35578dc02eca9bc19fd14a6fae04df2885fb6b43f",
+          "collected_at": "2027-01-01T02:00:00Z"
+        }
+      ]
+    },
+    {
+      "vrf": "VRF_MGMT",
+      "prefix": "10.120.120.0/24",
+      "protocol": "connected",
+      "next_hop": null,
+      "interface": "Ethernet0/3.120",
+      "distance": null,
+      "metric": null,
+      "tag": null,
+      "is_default": false,
+      "is_connected": true,
+      "evidence": [
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 16,
+          "artifact_id": null,
+          "command": "show ip route vrf *",
+          "line_no": 57,
+          "text": "C        10.120.120.0/24 is directly connected, Ethernet0/3.120",
+          "sha256": "ed668b6c30f7e41756a987e35578dc02eca9bc19fd14a6fae04df2885fb6b43f",
+          "collected_at": "2027-01-01T02:00:00Z"
+        }
+      ]
+    },
+    {
+      "vrf": "VRF_MGMT",
+      "prefix": "10.120.120.1/32",
+      "protocol": "local",
+      "next_hop": null,
+      "interface": "Ethernet0/3.120",
+      "distance": null,
+      "metric": null,
+      "tag": null,
+      "is_default": false,
+      "is_connected": true,
+      "evidence": [
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 16,
+          "artifact_id": null,
+          "command": "show ip route vrf *",
+          "line_no": 58,
+          "text": "L        10.120.120.1/32 is directly connected, Ethernet0/3.120",
+          "sha256": "ed668b6c30f7e41756a987e35578dc02eca9bc19fd14a6fae04df2885fb6b43f",
+          "collected_at": "2027-01-01T02:00:00Z"
+        }
+      ]
+    },
+    {
+      "vrf": "VRF_MGMT",
+      "prefix": "10.45.20.0/24",
+      "protocol": "static",
+      "next_hop": "10.120.120.2",
+      "interface": null,
+      "distance": 1,
+      "metric": 0,
+      "tag": null,
+      "is_default": false,
+      "is_connected": false,
+      "evidence": [
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 16,
+          "artifact_id": null,
+          "command": "show ip route vrf *",
+          "line_no": 59,
+          "text": "S        10.45.20.0/24 [1/0] via 10.120.120.2",
+          "sha256": "ed668b6c30f7e41756a987e35578dc02eca9bc19fd14a6fae04df2885fb6b43f",
+          "collected_at": "2027-01-01T02:00:00Z"
+        }
+      ]
+    }
+  ],
+  "redistributions": [],
+  "failover": null,
+  "unknown_facts": [],
+  "parse_errors": []
+}

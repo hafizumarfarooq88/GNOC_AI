@@ -1,4 +1,5 @@
 Cisco IOS XE Software, Version 17.09.04a
-Cisco IOS Software [Cupertino], Catalyst L3 Switch Software (CAT9K_IOSXE), Version 17.9.4a, RELEASE SOFTWARE (fc3)
-cat9300-acc-01.example.com uptime is 12 days, 4 hours, 10 minutes
-cisco C9300-48P (X86) processor with 1600000K/6147K bytes of memory.
+Cisco IOS Software [Cupertino], ISR Software (X86_64_LINUX_IOSD-UNIVERSALK9-M), Version 17.9.4a, RELEASE SOFTWARE (fc3)
+isr4431-gw-01.example.com uptime is 12 days, 4 hours, 10 minutes
+cisco ISR4431/K9 (1RU) processor with 1795979K/6147K bytes of memory.
+4 Gigabit Ethernet interfaces

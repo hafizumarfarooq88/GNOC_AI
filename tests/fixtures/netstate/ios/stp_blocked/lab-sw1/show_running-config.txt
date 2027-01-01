@@ -1,8 +1,8 @@
 Building configuration...
 
-Current configuration : 1688 bytes
+Current configuration : 1430 bytes
 !
-! Last configuration change at 19:39:47 UTC Thu Dec 31 2026 by REDACTED
+! Last configuration change at 20:02:54 UTC Fri Jan 1 2027 by REDACTED
 !
 version 15.1
 service timestamps debug datetime msec
@@ -10,13 +10,13 @@ service timestamps log datetime msec
 no service password-encryption
 service compress-config
 !
-hostname host-703.example.com
+hostname host-910.example.com
 !
 boot-start-marker
 boot-end-marker
 !
 !
-enable secret 5 REDACTED
+enable secret 4 <masked sha256:46a5e4c4>
 !
 username REDACTED privilege 15 secret 4 <masked sha256:46a5e4c4>
 username REDACTED privilege 15 secret 4 <masked sha256:2bc387fa>
@@ -30,9 +30,8 @@ ipv6 multicast rpf use-bgp
 !
 spanning-tree mode pvst
 spanning-tree extend system-id
-spanning-tree vlan 1-109,111-119,121-1000 priority 4096
-spanning-tree vlan 110 priority 8192
-spanning-tree vlan 120 priority 16384
+spanning-tree vlan 1 priority 61440
+spanning-tree vlan 2-1000 priority 4096
 !
 !
 !
@@ -60,8 +59,8 @@ interface Ethernet0/2
  duplex auto
 !
 interface Ethernet0/3
- switchport trunk allowed vlan 1,110,120
  duplex auto
+ spanning-tree guard root
 !
 interface Ethernet1/0
  duplex auto
@@ -70,24 +69,15 @@ interface Ethernet1/1
  duplex auto
 !
 interface Ethernet1/2
- shutdown
  duplex auto
 !
 interface Ethernet1/3
- switchport access vlan 110
- switchport mode access
- shutdown
  duplex auto
- spanning-tree portfast
- spanning-tree bpduguard enable
 !
 interface Vlan1
- ip address 10.8.0.111 255.255.255.0
+ ip address 10.161.0.111 255.255.255.0
 !
-interface Vlan110
- ip address 10.129.110.2 255.255.255.0
-!
-ip default-gateway 10.8.0.1
+ip default-gateway 10.161.0.1
 !
 !
 no ip http server
@@ -107,3 +97,4 @@ line vty 0 4
  transport input all
 !
 end
+

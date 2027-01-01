@@ -99,7 +99,7 @@ Administrative private-vlan trunk normal VLANs: none
 Administrative private-vlan trunk associations: none
 Administrative private-vlan trunk mappings: none
 Operational private-vlan: none
-Trunking VLANs Enabled: 1,110,120
+Trunking VLANs Enabled: ALL
 Pruning VLANs Enabled: 2-1001
 Capture Mode Disabled
 Capture VLANs Allowed: ALL
@@ -188,11 +188,11 @@ Appliance trust: none
 
 Name: Et1/3
 Switchport: Enabled
-Administrative Mode: static access
+Administrative Mode: dynamic desirable
 Operational Mode: down
 Administrative Trunking Encapsulation: negotiate
-Negotiation of Trunking: Off
-Access Mode VLAN: 110 (APP_SERVERS)
+Negotiation of Trunking: On
+Access Mode VLAN: 1 (default)
 Trunking Native Mode VLAN: 1 (default)
 Administrative Native VLAN tagging: enabled
 Voice VLAN: none
