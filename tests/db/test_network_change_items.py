@@ -702,18 +702,18 @@ def test_optimistic_locking_rejects_stale_row_version_and_increments_on_match(
                 "SELECT count(*) FROM gai.audit_log WHERE fcr_id = %s", (fcr_id,)
             ).fetchone()[0]
 
-            # 1. Stale update -> SerializationFailure (40001), row unchanged, no audit row.
+            # 1. Stale update -> row_version conflict (GA409), row unchanged, no audit row.
             for bad_rv in (0, rv1 + 1, None):
-                with pytest.raises(errors.SerializationFailure) as exc_info:
+                with pytest.raises(psycopg.errors.DatabaseError) as exc_info:
                     aconn.execute(
                         "SELECT gai.api_update_change_item(%s, %s, NULL, %s::jsonb, %s)",
                         (id1, bad_rv, json.dumps({"device": "sw-01", "interface": "Gi1/0/99"}), "alice.submit"),
                     )
-                assert exc_info.value.sqlstate == "40001"
+                assert exc_info.value.sqlstate == "GA409"
                 aconn.rollback()
 
             # 2. Stale uplink_reviewed -> SerializationFailure, unchanged.
-            with pytest.raises(errors.SerializationFailure):
+            with pytest.raises(psycopg.errors.DatabaseError):
                 aconn.execute(
                     "SELECT gai.api_mark_uplink_reviewed(%s, %s, %s, %s)",
                     (id1, rv1 + 5, "Valid reason", "bob.review"),
@@ -721,7 +721,7 @@ def test_optimistic_locking_rejects_stale_row_version_and_increments_on_match(
             aconn.rollback()
 
             # 3. Stale confirm (batch where id1 is current but id2 is stale!) -> SerializationFailure, NEITHER confirmed!
-            with pytest.raises(errors.SerializationFailure):
+            with pytest.raises(psycopg.errors.DatabaseError):
                 aconn.execute(
                     "SELECT id, row_version FROM gai.api_confirm_change_items(%s, %s::jsonb, %s)",
                     (
@@ -738,7 +738,7 @@ def test_optimistic_locking_rejects_stale_row_version_and_increments_on_match(
             aconn.rollback()
 
             # 4. Stale withdraw -> SerializationFailure, unchanged.
-            with pytest.raises(errors.SerializationFailure):
+            with pytest.raises(psycopg.errors.DatabaseError):
                 aconn.execute(
                     "SELECT gai.api_withdraw_change_item(%s, %s, %s)",
                     (id1, rv1 + 1, "alice.submit"),
@@ -765,7 +765,7 @@ def test_optimistic_locking_rejects_stale_row_version_and_increments_on_match(
             aconn.commit()
 
             # Using old rv1=1 now fails with SerializationFailure.
-            with pytest.raises(errors.SerializationFailure):
+            with pytest.raises(psycopg.errors.DatabaseError):
                 aconn.execute(
                     "SELECT gai.api_mark_uplink_reviewed(%s, %s, %s, %s)",
                     (id1, 1, "Valid reason", "bob.review"),

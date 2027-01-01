@@ -3,7 +3,7 @@
 Adds ``gai.change_items`` for switch and router change rows, extends ``gai.fcrs.source`` with
 ``portal_form`` and ``excel_upload`` (plus ``fcrs_excel_upload_refs_chk``), adds the edit-reset
 trigger on ``kind``/``params`` changes, and provides five ``SECURITY DEFINER`` API helpers with
-optimistic locking (``ERRCODE = '40001'`` on ``row_version`` mismatch) and hash-chained
+optimistic locking (``ERRCODE = 'GA409'`` on ``row_version`` mismatch) and hash-chained
 ``audit_log`` entries with ``before`` and ``after`` snapshots.
 
 Revision ID: 0022
@@ -34,6 +34,16 @@ BEGIN
   END IF;
 END $$;
 
+-- AUDIT-T2-3: blank means blank in any script (NBSP, em space, zero-width, ideographic, \v, \f).
+CREATE OR REPLACE FUNCTION gai.trim_blank(p text) RETURNS text
+LANGUAGE sql IMMUTABLE PARALLEL SAFE
+SET search_path = pg_catalog
+AS $f$
+  SELECT regexp_replace(
+    regexp_replace(p, '^[\s\u00a0\u1680\u2000-\u200d\u2028\u2029\u202f\u205f\u2060\u3000\ufeff]+', ''),
+    '[\s\u00a0\u1680\u2000-\u200d\u2028\u2029\u202f\u205f\u2060\u3000\ufeff]+$', '')
+$f$;
+
 -- ---------------------------------------------------------------- Extend gai.fcrs intake sources
 ALTER TABLE gai.fcrs
   DROP CONSTRAINT fcrs_source_chk,
@@ -43,8 +53,8 @@ ALTER TABLE gai.fcrs
     CHECK (
       legacy OR source <> 'excel_upload'
       OR (
-        sd_ticket IS NOT NULL AND btrim(sd_ticket, E' \t\r\n') <> ''
-        AND email_subject IS NOT NULL AND btrim(email_subject, E' \t\r\n') <> ''
+        sd_ticket IS NOT NULL AND gai.trim_blank(sd_ticket) <> ''
+        AND email_subject IS NOT NULL AND gai.trim_blank(email_subject) <> ''
       )
     );
 
@@ -82,21 +92,32 @@ CREATE TABLE gai.change_items (
   confirmed_by          text,
   confirmed_at          timestamptz,
   row_version           integer NOT NULL DEFAULT 1 CHECK (row_version >= 1),
-  created_by            text NOT NULL CHECK (btrim(created_by, E' \t\r\n') <> ''),
+  created_by            text NOT NULL CHECK (gai.trim_blank(created_by) <> ''),
   created_at            timestamptz NOT NULL DEFAULT now(),
   updated_at            timestamptz NOT NULL DEFAULT now(),
   UNIQUE (fcr_id, item_no),
+  -- AUDIT-T2-5: bounded sizes; every byte is also copied into the append-only audit log.
+  CONSTRAINT change_items_sizes_chk CHECK (
+    octet_length(params::text) <= 65536
+    AND octet_length(source_ref::text) <= 16384
+    AND (raw_cells IS NULL OR octet_length(raw_cells::text) <= 65536)
+    AND (error IS NULL OR length(error) <= 4000)
+    AND length(created_by) <= 255
+    AND (confirmed_by IS NULL OR length(confirmed_by) <= 255)
+    AND (uplink_review_reason IS NULL OR length(uplink_review_reason) <= 2000)
+    AND length(params_schema_version) <= 16
+  ),
   CONSTRAINT change_items_kind_req_chk CHECK (
     kind IS NOT NULL OR status IN ('not_understood', 'error')
   ),
   CONSTRAINT change_items_uplink_review_reason_chk CHECK (
     NOT uplink_reviewed
-    OR (uplink_review_reason IS NOT NULL AND btrim(uplink_review_reason, E' \t\r\n') <> '')
+    OR (uplink_review_reason IS NOT NULL AND gai.trim_blank(uplink_review_reason) <> '')
   ),
   CONSTRAINT change_items_confirmed_meta_chk CHECK (
     status <> 'confirmed'
     OR (
-      confirmed_by IS NOT NULL AND btrim(confirmed_by, E' \t\r\n') <> ''
+      confirmed_by IS NOT NULL AND gai.trim_blank(confirmed_by) <> ''
       AND confirmed_at IS NOT NULL
     )
   )
@@ -109,7 +130,8 @@ CREATE OR REPLACE FUNCTION gai.guard_change_items_edit_reset() RETURNS trigger
 LANGUAGE plpgsql
 AS $$
 BEGIN
-  IF NEW.kind IS DISTINCT FROM OLD.kind OR NEW.params IS DISTINCT FROM OLD.params THEN
+  IF NEW.kind IS DISTINCT FROM OLD.kind OR NEW.params IS DISTINCT FROM OLD.params
+     OR NEW.params_schema_version IS DISTINCT FROM OLD.params_schema_version THEN
     NEW.status := 'unconfirmed';
     NEW.confirmed_by := NULL;
     NEW.confirmed_at := NULL;
@@ -153,7 +175,7 @@ DECLARE
   v_new gai.change_items%ROWTYPE;
   v_after jsonb := '[]'::jsonb;
 BEGIN
-  v_actor := NULLIF(btrim(COALESCE(p_actor, ''), E' \t\r\n'), '');
+  v_actor := NULLIF(gai.trim_blank(COALESCE(p_actor, '')), '');
   IF v_actor IS NULL THEN
     RAISE EXCEPTION 'actor must not be empty';
   END IF;
@@ -298,7 +320,7 @@ DECLARE
   v_schema_ver text;
   v_error text;
 BEGIN
-  v_actor := NULLIF(btrim(COALESCE(p_actor, ''), E' \t\r\n'), '');
+  v_actor := NULLIF(gai.trim_blank(COALESCE(p_actor, '')), '');
   IF v_actor IS NULL THEN
     RAISE EXCEPTION 'actor must not be empty';
   END IF;
@@ -316,7 +338,7 @@ BEGIN
   IF v_old.row_version IS DISTINCT FROM p_expected_row_version THEN
     RAISE EXCEPTION 'row_version_conflict: change_item % expected row_version %, actual %',
       v_old.id, p_expected_row_version, v_old.row_version
-      USING ERRCODE = '40001';
+      USING ERRCODE = 'GA409';
   END IF;
 
   IF p_kind IS NULL THEN
@@ -331,6 +353,10 @@ BEGIN
     ) THEN
       RAISE EXCEPTION 'invalid change item kind: %', p_kind;
     END IF;
+  END IF;
+
+  IF v_kind IS NULL AND (p_params IS NOT NULL OR p_params_schema_version IS NOT NULL) THEN
+    RAISE EXCEPTION 'change item % has no kind yet: choose a kind before editing its parameters', v_old.id;
   END IF;
 
   IF p_params IS NULL THEN
@@ -390,7 +416,7 @@ DECLARE
   v_old gai.change_items%ROWTYPE;
   v_new gai.change_items%ROWTYPE;
 BEGIN
-  v_actor := NULLIF(btrim(COALESCE(p_actor, ''), E' \t\r\n'), '');
+  v_actor := NULLIF(gai.trim_blank(COALESCE(p_actor, '')), '');
   IF v_actor IS NULL THEN
     RAISE EXCEPTION 'actor must not be empty';
   END IF;
@@ -408,7 +434,7 @@ BEGIN
   IF v_old.row_version IS DISTINCT FROM p_expected_row_version THEN
     RAISE EXCEPTION 'row_version_conflict: change_item % expected row_version %, actual %',
       v_old.id, p_expected_row_version, v_old.row_version
-      USING ERRCODE = '40001';
+      USING ERRCODE = 'GA409';
   END IF;
 
   UPDATE gai.change_items
@@ -457,7 +483,7 @@ DECLARE
   v_before jsonb := '[]'::jsonb;
   v_after jsonb := '[]'::jsonb;
 BEGIN
-  v_actor := NULLIF(btrim(COALESCE(p_actor, ''), E' \t\r\n'), '');
+  v_actor := NULLIF(gai.trim_blank(COALESCE(p_actor, '')), '');
   IF v_actor IS NULL THEN
     RAISE EXCEPTION 'actor must not be empty';
   END IF;
@@ -509,7 +535,7 @@ BEGIN
     IF v_old.row_version IS DISTINCT FROM v_expected_ver THEN
       RAISE EXCEPTION 'row_version_conflict: change_item % expected row_version %, actual %',
         v_old.id, v_expected_ver, v_old.row_version
-        USING ERRCODE = '40001';
+        USING ERRCODE = 'GA409';
     END IF;
 
     UPDATE gai.change_items ci
@@ -558,11 +584,11 @@ DECLARE
   v_old gai.change_items%ROWTYPE;
   v_new gai.change_items%ROWTYPE;
 BEGIN
-  v_actor := NULLIF(btrim(COALESCE(p_actor, ''), E' \t\r\n'), '');
+  v_actor := NULLIF(gai.trim_blank(COALESCE(p_actor, '')), '');
   IF v_actor IS NULL THEN
     RAISE EXCEPTION 'actor must not be empty';
   END IF;
-  v_reason := NULLIF(btrim(COALESCE(p_reason, ''), E' \t\r\n'), '');
+  v_reason := NULLIF(gai.trim_blank(COALESCE(p_reason, '')), '');
   IF v_reason IS NULL THEN
     RAISE EXCEPTION 'uplink review reason must not be empty';
   END IF;
@@ -580,7 +606,7 @@ BEGIN
   IF v_old.row_version IS DISTINCT FROM p_expected_row_version THEN
     RAISE EXCEPTION 'row_version_conflict: change_item % expected row_version %, actual %',
       v_old.id, p_expected_row_version, v_old.row_version
-      USING ERRCODE = '40001';
+      USING ERRCODE = 'GA409';
   END IF;
 
   UPDATE gai.change_items
@@ -605,10 +631,67 @@ BEGIN
 END;
 $$;
 
+-- AUDIT-T2-1/T2-2: direct gai_worker writes. The trigger runs as the caller, so current_user is
+-- gai_worker for the worker's own statements and the function owner inside the api_* functions.
+CREATE OR REPLACE FUNCTION gai.audit_worker_change_item(
+  p_id bigint, p_fcr_id bigint, p_before jsonb, p_after jsonb
+) RETURNS void
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, gai, public
+AS $$
+BEGIN
+  INSERT INTO gai.audit_log (actor_type, actor, action, object_type, object_id, fcr_id, detail)
+  VALUES ('system', 'gai_worker', 'change_item.worker_updated', 'change_item', p_id::text, p_fcr_id,
+          jsonb_build_object('before', p_before, 'after', p_after));
+END;
+$$;
+REVOKE ALL ON FUNCTION gai.audit_worker_change_item(bigint, bigint, jsonb, jsonb) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION gai.audit_worker_change_item(bigint, bigint, jsonb, jsonb) TO gai_worker;
+
+CREATE OR REPLACE FUNCTION gai.guard_change_items_worker_writes() RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog, gai, public
+AS $$
+BEGIN
+  IF current_user <> 'gai_worker' THEN
+    RETURN NEW;
+  END IF;
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.status NOT IN ('unconfirmed', 'not_understood', 'error') THEN
+      RAISE EXCEPTION 'the worker may only add unconfirmed, not_understood or error items (got %)', NEW.status
+        USING ERRCODE = '42501';
+    END IF;
+    RETURN NEW;
+  END IF;
+  IF OLD.status NOT IN ('unconfirmed', 'not_understood', 'error')
+     OR NEW.status NOT IN ('unconfirmed', 'not_understood', 'error') THEN
+    RAISE EXCEPTION 'the worker may not change a % item to %: only a person confirms or withdraws',
+      OLD.status, NEW.status
+      USING ERRCODE = '42501';
+  END IF;
+  NEW.row_version := OLD.row_version + 1;
+  PERFORM gai.audit_worker_change_item(
+    OLD.id, OLD.fcr_id,
+    jsonb_build_object('status', OLD.status, 'error', OLD.error),
+    jsonb_build_object('status', NEW.status, 'error', NEW.error)
+  );
+  RETURN NEW;
+END;
+$$;
+REVOKE ALL ON FUNCTION gai.guard_change_items_worker_writes() FROM PUBLIC;
+
+CREATE TRIGGER change_items_worker_writes
+  BEFORE INSERT OR UPDATE ON gai.change_items
+  FOR EACH ROW EXECUTE FUNCTION gai.guard_change_items_worker_writes();
+
 -- ---------------------------------------------------------------- Least-privilege grants
 GRANT SELECT ON gai.change_items TO gai_api;
 
-GRANT SELECT, INSERT ON gai.change_items TO gai_worker;
+GRANT SELECT ON gai.change_items TO gai_worker;
+-- AUDIT-T2-1: no confirmation, review or version columns for the worker.
+GRANT INSERT (fcr_id, item_no, kind, params, params_schema_version, source, source_ref, status,
+              raw_cells, error, created_by) ON gai.change_items TO gai_worker;
 GRANT UPDATE (status, error) ON gai.change_items TO gai_worker;
 GRANT USAGE ON SEQUENCE gai.change_items_id_seq TO gai_worker;
 
@@ -653,7 +736,9 @@ BEGIN
   IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'gai_worker') THEN
     REVOKE USAGE ON SEQUENCE gai.change_items_id_seq FROM gai_worker;
     REVOKE UPDATE (status, error) ON gai.change_items FROM gai_worker;
-    REVOKE SELECT, INSERT ON gai.change_items FROM gai_worker;
+    REVOKE INSERT (fcr_id, item_no, kind, params, params_schema_version, source, source_ref, status,
+                   raw_cells, error, created_by) ON gai.change_items FROM gai_worker;
+    REVOKE SELECT ON gai.change_items FROM gai_worker;
   END IF;
 END $$;
 
@@ -665,6 +750,9 @@ DROP FUNCTION IF EXISTS gai.api_update_change_item(
 );
 DROP FUNCTION IF EXISTS gai.api_add_change_items(bigint, jsonb, text);
 
+DROP TRIGGER IF EXISTS change_items_worker_writes ON gai.change_items;
+DROP FUNCTION IF EXISTS gai.guard_change_items_worker_writes();
+DROP FUNCTION IF EXISTS gai.audit_worker_change_item(bigint, bigint, jsonb, jsonb);
 DROP TRIGGER IF EXISTS change_items_touch ON gai.change_items;
 DROP TRIGGER IF EXISTS change_items_edit_reset ON gai.change_items;
 DROP FUNCTION IF EXISTS gai.guard_change_items_edit_reset();
@@ -676,6 +764,8 @@ ALTER TABLE gai.fcrs
   DROP CONSTRAINT IF EXISTS fcrs_excel_upload_refs_chk,
   DROP CONSTRAINT fcrs_source_chk,
   ADD CONSTRAINT fcrs_source_chk CHECK (source IN ('word_upload', 'inbox', 'jira'));
+
+DROP FUNCTION IF EXISTS gai.trim_blank(text);
 """
 
 
