@@ -16,6 +16,7 @@ _ALL_VLANS: frozenset[int] = frozenset(range(MIN_VLAN_ID, MAX_VLAN_ID + 1))
 # Reject all control characters except CR, LF, TAB (used only in continuation lines),
 # plus Unicode line separators and non-ASCII spaces.
 _FORBIDDEN_CHAR_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u2028\u2029\u00a0\u3000]")
+MAX_VLANSET_TEXT = 16384
 _ASCII_INT_RE = re.compile(r"^[1-9][0-9]{0,3}$")
 
 
@@ -95,17 +96,27 @@ class VlanSet:
         if _FORBIDDEN_CHAR_RE.search(text):
             raise ValueError("VLAN set contains forbidden control or Unicode separator characters")
 
-        # Normalize line endings and collapse comma-delimited continuation lines.
-        norm = text.replace("\r\n", "\n").replace("\r", "\n").strip()
-        if not norm:
+        # AUDIT-T4-1: bound the work. Every odd VLAN written out is under 10 000 characters.
+        if len(text) > MAX_VLANSET_TEXT:
+            raise ValueError(f"VLAN set expression longer than {MAX_VLANSET_TEXT} characters")
+        # AUDIT-T4-6: only ASCII space and tab count as spaces; any other space is refused.
+        if any(ch.isspace() and ch not in " \t\r\n" for ch in text):
+            raise ValueError("VLAN set contains a non-ASCII space character")
+
+        # Join continuation lines in one linear pass: a line break is allowed after a comma,
+        # before a comma, or after 'except' / 'all except'.
+        lines = [ln.strip(" \t") for ln in text.replace("\r\n", "\n").replace("\r", "\n").split("\n")]
+        lines = [ln for ln in lines if ln]
+        if not lines:
             raise ValueError("VLAN set expression cannot be empty")
-
-        norm = re.sub(r",\s*\n\s*", ",", norm)
-        norm = re.sub(r"\s*\n\s*,", ",", norm)
-        norm = re.sub(r"(?i)^((?:all[ \t]+)?except)[ \t]*\n[ \t]*", r"\1 ", norm)
-
-        if "\n" in norm:
-            raise ValueError(f"Unexpected line break in VLAN set expression {text!r}")
+        norm = lines[0]
+        for ln in lines[1:]:
+            if norm.endswith(",") or ln.startswith(","):
+                norm += ln
+            elif norm.lower() in ("except", "all except") or re.fullmatch(r"(?i)all[ \t]+except", norm):
+                norm += " " + ln
+            else:
+                raise ValueError(f"Unexpected line break in VLAN set expression {text!r}")
 
         low = norm.lower()
         if low == "none":

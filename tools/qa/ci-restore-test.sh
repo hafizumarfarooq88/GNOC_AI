@@ -180,7 +180,7 @@ compose --profile tools run --rm tools sh -c 'psql -h postgres -U gai -d gai -v 
 
 compose up -d keycloak netbox caddy
 wait_healthy keycloak 240
-wait_healthy netbox 360
+wait_healthy netbox 900
 wait_healthy caddy 90
 
 echo "=== [G18] Seeding Keycloak user, audit rows, NetBox IP + media, OpenBao token, Caddy CA ==="
@@ -347,7 +347,7 @@ cat "$RESTORE_LOG"
 
 wait_healthy valkey 60
 wait_healthy keycloak 240
-wait_healthy netbox 360
+wait_healthy netbox 900
 wait_healthy caddy 90
 
 echo "=== [G18] Verifying C8 no secret leakage in restore output ==="

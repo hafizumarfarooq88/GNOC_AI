@@ -124,4 +124,6 @@ def normalize_interface_name(raw: str) -> str:
         if not _UNIT_NUM_RE.fullmatch(suffix):
             raise InterfaceNameError(f"Invalid unit number in interface {cleaned!r}")
 
+    # AUDIT-T4-2: gi1/0/01 and gi1/0/1 are the same port.
+    suffix = re.sub(r"\d+", lambda m: str(int(m.group(0))), suffix)
     return f"{canonical_prefix}{suffix}"
