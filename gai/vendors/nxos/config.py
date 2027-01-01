@@ -191,6 +191,8 @@ def _parse_static_route(
             if idx + 1 >= len(tokens) or not tokens[idx + 1].isdigit():
                 raise ValueError(f"Invalid tag option in static route: {line!r}")
             tag = int(tokens[idx + 1])
+            if tag > 4_294_967_295:
+                raise ValueError(f"Route tag {tag} out of range 0..4294967295")
             idx += 2
         elif low_tok == "name":
             if idx + 1 >= len(tokens):
@@ -199,6 +201,11 @@ def _parse_static_route(
         elif low_tok == "vrf":
             if idx + 1 >= len(tokens):
                 raise ValueError(f"Missing VRF name in static route: {line!r}")
+            nh_vrf = tokens[idx + 1]
+            if nh_vrf != (vrf or "default"):
+                # AUDIT-T9R-9: a next hop resolved in another VRF is not modelled; storing it as a
+                # same-VRF next hop would be a wrong fact, so the route becomes unknown instead.
+                raise ValueError(f"Next hop in another VRF ({nh_vrf}) is not modelled: {line!r}")
             idx += 2
         elif low_tok == "track":
             if idx + 1 >= len(tokens) or not tokens[idx + 1].isdigit():

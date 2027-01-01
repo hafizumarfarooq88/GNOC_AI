@@ -136,11 +136,15 @@ SECRET_PATTERNS = [
 ]
 
 # A device config line that still carries a secret value (not masked, REDACTED or starred).
+# AUDIT-T9R-1/-2: the mid-line forms skip description/remark/name lines (free text), and consume a
+# key id and a hash name atomically ("ntp authentication-key 42 md5 <value> 7"), so the value
+# checked is the key itself, never the key id.
 PLAIN_DEVICE_SECRET_RE = re.compile(
     r"(?im)(?:^\s*(?:(?:enable\s+)?(?:password|secret)|key-string|key-octet-string|"
     r"username\s+\S+\s+(?:password|secret)|snmp-server\s+community)(?:\s+\d)?\s+|"
-    r"\b(?:key-string(?:\s+[0367])?|authentication\s+text(?:\s+\d)?|"
-    r"authentication-key(?:\s+[0367])?)\s+)"
+    r"^(?!\s*(?:description|remark|name|banner|alias)\b)[^\n]*?"
+    r"\b(?:key-string(?>(?:\s+[0367])?)|authentication\s+text(?>(?:\s+\d)?)|"
+    r"authentication-key(?>(?:\s+\d+)?)(?>(?:\s+(?:md5|sha\S*))?))\s+)"
     r"(?!<masked|REDACTED\b|\*{3,}|encryption\b|level\b|\d\s)(\S+)"
 )
 

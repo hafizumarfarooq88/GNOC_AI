@@ -1,6 +1,7 @@
 """Cisco NX-OS vendor parsers combining running-config and show outputs (WP-22 T9)."""
 from __future__ import annotations
 
+import contextvars
 import functools
 import io
 import pathlib
@@ -60,6 +61,10 @@ _EMPTY_OUTPUT_DISALLOWED_COMMANDS = frozenset(
         "show spanning-tree summary",
     }
 )
+# NX-OS prints nothing at all for these when no group is configured (feature on, no groups).
+_ZERO_BYTE_IS_VALID_COMMANDS = frozenset(
+    {"show vrrp", "show vrrp detail", "show vrrp summary", "show hsrp", "show hsrp all", "show hsrp brief"}
+)
 _MAC_ROW_RE = re.compile(
     r"^\s*(?:[*+GOC~()]+\s+)?(\d+|-)\s+([0-9a-fA-F.:-]+)\s+(\S+)\s+\S+\s+[TF]\s+[TF]\s+(\S+)\s*$"
 )
@@ -69,6 +74,11 @@ _MAC_IGNORE_RE = re.compile(
 )
 _MAC_SPECIAL_PORTS = frozenset({"drop", "router", "switch", "cpu"})
 _MAX_PARSE_SECONDS = 4.8
+# AUDIT-T9R-4: a TextFSM parse cannot be interrupted, so a show output longer than this is refused
+# (its aspect becomes unknown) instead of running past the T8 (5) budget; about 2 s of TextFSM
+# work on this hardware. The MAC table has its own fast parser and limit.
+_MAX_TEXTFSM_LINES = 50_000
+_DEADLINE: contextvars.ContextVar[float | None] = contextvars.ContextVar("nxos_parse_deadline", default=None)
 
 
 @functools.lru_cache(maxsize=32)
@@ -322,6 +332,36 @@ def _parse_show_table(
             parse_errors=parse_errors,
         )
         return [], False
+    deadline = _DEADLINE.get()
+    if deadline is not None and time.monotonic() > deadline:
+        _record_failure(
+            show=show,
+            aspect=aspect,
+            message=f"Parse time budget used up before {show.command}",
+            unknown_facts=unknown_facts,
+            parse_errors=parse_errors,
+        )
+        return [], False
+    if show.text.count("\n") > _MAX_TEXTFSM_LINES:
+        _record_failure(
+            show=show,
+            aspect=aspect,
+            message=f"{show.command} output has more than {_MAX_TEXTFSM_LINES} lines; not parsed",
+            unknown_facts=unknown_facts,
+            parse_errors=parse_errors,
+        )
+        return [], False
+    if not show.text.strip() and show.command.strip().lower() not in _ZERO_BYTE_IS_VALID_COMMANDS:
+        # AUDIT-T9R-7: zero bytes is "nothing came back", never a complete empty answer, except
+        # for the few commands NX-OS answers with nothing when there is nothing to show.
+        _record_failure(
+            show=show,
+            aspect=aspect,
+            message=f"Empty output for {show.command}",
+            unknown_facts=unknown_facts,
+            parse_errors=parse_errors,
+        )
+        return [], False
     if _is_effectively_empty(show.text):
         if show.command.strip().lower() in _EMPTY_OUTPUT_DISALLOWED_COMMANDS:
             _record_failure(
@@ -397,8 +437,20 @@ def _split_global_vcons_values(
     return None
 
 
+class _VconsAcc:
+    """Mutable per-VLAN accumulator (AUDIT-T9R-3: no pydantic model per merge)."""
+
+    __slots__ = ("consistent", "evidence", "reason", "suspended")
+
+    def __init__(self, consistent: bool | None, reason: str | None, suspended: bool, ev: Evidence) -> None:
+        self.consistent = consistent
+        self.reason = reason
+        self.suspended = suspended
+        self.evidence: list[Evidence] = [ev]
+
+
 def _merge_vlan_consistency(
-    vlan_cons_map: dict[int, VpcVlanConsistency],
+    vlan_cons_map: dict[int, _VconsAcc],
     vid: int,
     *,
     consistent: bool | None,
@@ -409,13 +461,7 @@ def _merge_vlan_consistency(
     """Merge per-VLAN vPC consistency without ever upgrading inconsistent -> consistent."""
     prev = vlan_cons_map.get(vid)
     if prev is None:
-        vlan_cons_map[vid] = VpcVlanConsistency(
-            vlan_id=vid,
-            consistent=consistent,
-            reason=reason,
-            suspended=suspended,
-            evidence=[ev],
-        )
+        vlan_cons_map[vid] = _VconsAcc(consistent, reason, suspended, ev)
         return
 
     if prev.consistent is False or consistent is False:
@@ -425,7 +471,6 @@ def _merge_vlan_consistency(
     else:
         merged_consistent = None
 
-    merged_suspended = prev.suspended or suspended
     if prev.consistent is False and consistent is True:
         merged_reason = prev.reason
     elif consistent is False and prev.consistent is not False:
@@ -435,13 +480,11 @@ def _merge_vlan_consistency(
     else:
         merged_reason = prev.reason or reason
 
-    vlan_cons_map[vid] = VpcVlanConsistency(
-        vlan_id=vid,
-        consistent=merged_consistent,
-        reason=merged_reason,
-        suspended=merged_suspended,
-        evidence=_append_evidence(prev.evidence, ev),
-    )
+    prev.consistent = merged_consistent
+    prev.reason = merged_reason
+    prev.suspended = prev.suspended or suspended
+    if len(prev.evidence) < MAX_EVIDENCE_PER_FACT and (not prev.evidence or prev.evidence[-1] is not ev):
+        prev.evidence.append(ev)
 
 
 def _parse_mac_table_fast(
@@ -457,6 +500,16 @@ def _parse_mac_table_fast(
             show=show_mac,
             aspect="mac_table",
             message="Output contains forbidden control characters",
+            unknown_facts=unknown_facts,
+            parse_errors=parse_errors,
+        )
+        return []
+    if not show_mac.text.strip():
+        # AUDIT-T9R-7: zero bytes is "nothing came back"; NX-OS always prints the table header.
+        _record_failure(
+            show=show_mac,
+            aspect="mac_table",
+            message=f"Empty output for {show_mac.command}",
             unknown_facts=unknown_facts,
             parse_errors=parse_errors,
         )
@@ -572,6 +625,14 @@ def _parse_mac_table_fast(
 def parse_nxos_state(inputs: StateInputs) -> NetState:
     """Parse NX-OS masked ``running-config`` and ``show`` outputs into ``NetState``."""
     deadline = time.monotonic() + _MAX_PARSE_SECONDS
+    token = _DEADLINE.set(deadline)
+    try:
+        return _parse_nxos_state(inputs, deadline)
+    finally:
+        _DEADLINE.reset(token)
+
+
+def _parse_nxos_state(inputs: StateInputs, deadline: float) -> NetState:
     unknown_facts: list[UnknownFact] = []
     parse_errors: list[ParseErrorRecord] = []
 
@@ -1355,7 +1416,7 @@ def parse_nxos_state(inputs: StateInputs) -> NetState:
                     )
                 )
 
-    vlan_cons_map: dict[int, VpcVlanConsistency] = {}
+    vlan_cons_map: dict[int, _VconsAcc] = {}
     if show_vcons := _find_show(inputs, "show vpc consistency-parameters vlans"):
         rows, ok = _parse_show_table(
             show_vcons,
@@ -1538,6 +1599,16 @@ def parse_nxos_state(inputs: StateInputs) -> NetState:
                             suspended=False,
                             ev=ev,
                         )
+                if not is_pass_row and not known_pass_universe and not pass_set:
+                    # AUDIT-T9R-6: a failing check that names no VLAN must not vanish (SR-18).
+                    _record_failure(
+                        show=show_vcons,
+                        aspect="vpc_vlan_consistency",
+                        message=f"vPC consistency check failed with no VLAN list: {r_name}: {r_text}",
+                        unknown_facts=unknown_facts,
+                        parse_errors=parse_errors,
+                    )
+                    continue
                 if not is_pass_row and known_pass_universe:
                     passed_ids = set(pass_set.to_list()) if pass_set else set()
                     failed_vids = sorted(known_pass_universe - passed_ids)
@@ -1571,7 +1642,16 @@ def parse_nxos_state(inputs: StateInputs) -> NetState:
             type2_consistency=type2_consistency,
             entries=[vpc_entries_by_id[k] for k in sorted(vpc_entries_by_id)],
             global_consistency=global_cons,
-            vlan_consistency=[vlan_cons_map[k] for k in sorted(vlan_cons_map)],
+            vlan_consistency=[
+                VpcVlanConsistency(
+                    vlan_id=k,
+                    consistent=vlan_cons_map[k].consistent,
+                    reason=vlan_cons_map[k].reason,
+                    suspended=vlan_cons_map[k].suspended,
+                    evidence=vlan_cons_map[k].evidence,
+                )
+                for k in sorted(vlan_cons_map)
+            ],
             evidence=vpc_evs,
         )
 
