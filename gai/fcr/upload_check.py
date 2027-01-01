@@ -17,8 +17,15 @@ from pydantic import BaseModel, ConfigDict
 from gai.fcr.word import fcr_id_is_file_name, read_word_fcr
 
 MAX_WORD_BYTES = 10 * 1024 * 1024  # 10 MB
+MAX_XLSX_BYTES = 10 * 1024 * 1024  # 10 MB
 MAX_EMAIL_BYTES = 25 * 1024 * 1024  # 25 MB
 _MAX_ZIP_UNCOMPRESSED_BYTES = 100 * 1024 * 1024  # Zip-bomb guard (100 MB)
+_MAX_XLSX_UNCOMPRESSED_BYTES = 50 * 1024 * 1024  # Zip-bomb guard for .xlsx (50 MB)
+_MAX_XLSX_COMPRESSION_RATIO = 100
+MAX_XLSX_SHEETS = 20
+MAX_XLSX_DATA_ROWS = 2000
+MAX_XLSX_COLS = 50
+MAX_CELL_LEN = 4096
 
 _ZIP_MAGIC = b"PK\x03\x04"
 _PDF_MAGIC = b"%PDF-"
@@ -35,10 +42,25 @@ _EXEC_MAGICS: tuple[tuple[bytes, str], ...] = (
     (b"#!", "shell script executable"),
 )
 
-_MACRO_NAME_PARTS = ("vbaproject.bin", "vbadata.xml", "/macros/")
-# QA-H-5: embedded objects and controls run code or open other files in Word when a reviewer
-# opens the stored attachment. An FCR needs text and tables only.
+_MACRO_NAME_PARTS = (
+    "vbaproject.bin",
+    "vbadata.xml",
+    "/macros/",
+    "xl/macrosheets/",
+    "xl/dialogsheets/",
+)
+# QA-H-5: embedded objects and controls run code or open other files when a reviewer opens the
+# stored attachment. An FCR needs text and tables only.
 _ACTIVE_CONTENT_PARTS = ("word/embeddings/", "word/activex/", "oleobject", "/ctrlprops/")
+_XLSX_ACTIVE_CONTENT_PARTS = ("xl/embeddings/", "xl/activex/", "oleobject", "/ctrlprops/")
+_XLSX_EXTERNAL_PARTS = ("xl/externallinks/",)
+_FORBIDDEN_XLSX_CONTENT_TYPES = (
+    "macroenabled",
+    "vbaproject",
+    "oleobject",
+    "activex",
+    "externallink",
+)
 # Field codes that pull in outside files or run DDE commands when the document is opened.
 _ACTIVE_FIELD_RE = re.compile(rb"\b(INCLUDETEXT|INCLUDEPICTURE|DDEAUTO|DDE|LINK|IMPORT)\b", re.I)
 _FIELD_XML_RE = re.compile(rb"<w:instrText[^>]*>([^<]*)</w:instrText>|w:instr=\"([^\"]*)\"")
@@ -76,23 +98,277 @@ def _reject_executable_magic(data: bytes, filename: str, *, expected_kind: str =
             )
 
 
-def _check_docx_relationships(raw_xml: bytes, member_name: str) -> None:
+def _check_xml_relationships(
+    raw_xml: bytes, member_name: str, *, kind_label: str = "Word .docx"
+) -> None:
     if b"<!DOCTYPE" in raw_xml.upper() or b"<!ENTITY" in raw_xml.upper():
         raise UploadValidationError(
-            f"Word .docx '{member_name}' contains forbidden XML entity declarations."
+            f"{kind_label} '{member_name}' contains forbidden XML entity declarations."
         )
     try:
         root = ET.fromstring(raw_xml)  # noqa: S314 - DOCTYPE/ENTITY declarations explicitly rejected above
     except ET.ParseError as exc:
-        raise UploadValidationError(f"Word .docx contains invalid XML in '{member_name}'.") from exc
+        raise UploadValidationError(f"{kind_label} contains invalid XML in '{member_name}'.") from exc
     for elem in root.iter():
         if elem.tag.endswith("Relationship") or elem.tag == "Relationship":
             mode = (elem.attrib.get("TargetMode") or "").strip().lower()
+            target = (elem.attrib.get("Target") or "").strip()
             if mode == "external":
-                target = (elem.attrib.get("Target") or "").strip()
                 raise UploadValidationError(
-                    f"Word .docx contains external relationship ({target or 'External'}) and is refused."
+                    f"{kind_label} contains external relationship ({target or 'External'}) and is refused."
                 )
+            if "externallinks" in target.lower():
+                raise UploadValidationError(
+                    f"{kind_label} references external link ({target}) and is refused."
+                )
+
+
+def _check_docx_relationships(raw_xml: bytes, member_name: str) -> None:
+    _check_xml_relationships(raw_xml, member_name, kind_label="Word .docx")
+
+
+def _read_zip_member_bounded(
+    zf: zipfile.ZipFile,
+    info: zipfile.ZipInfo,
+    remaining_budget: int,
+    *,
+    clean_name: str,
+    kind_label: str,
+) -> bytes:
+    """Stream-read a ZIP entry up to ``remaining_budget`` bytes to defeat forged ZIP headers."""
+    chunks: list[bytes] = []
+    total = 0
+    with zf.open(info, "r") as handle:
+        while True:
+            chunk = handle.read(65536)
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > remaining_budget:
+                raise UploadValidationError(
+                    f"{kind_label} '{clean_name}' uncompressed contents exceed safety limits."
+                )
+            chunks.append(chunk)
+    return b"".join(chunks)
+
+
+def _parse_safe_xml(raw_xml: bytes, member_name: str, *, kind_label: str) -> ET.Element:
+    if b"<!DOCTYPE" in raw_xml.upper() or b"<!ENTITY" in raw_xml.upper():
+        raise UploadValidationError(
+            f"{kind_label} '{member_name}' contains forbidden XML entity declarations."
+        )
+    try:
+        return ET.fromstring(raw_xml)  # noqa: S314 - DOCTYPE/ENTITY declarations explicitly rejected above
+    except ET.ParseError as exc:
+        raise UploadValidationError(f"{kind_label} contains invalid XML in '{member_name}'.") from exc
+
+
+def _validate_xlsx_worksheet(
+    raw_xml: bytes,
+    member_name: str,
+    *,
+    clean_name: str,
+) -> int:
+    """Validate worksheet XML: no formulas without cached values, bounded rows/cols/cell text."""
+    root = _parse_safe_xml(raw_xml, member_name, kind_label="Excel .xlsx")
+    data_rows = 0
+    for elem in root.iter():
+        tag = elem.tag.rsplit("}", 1)[-1]
+        if tag != "row":
+            continue
+        non_empty_cells = 0
+        for child in elem:
+            ctag = child.tag.rsplit("}", 1)[-1]
+            if ctag != "c":
+                continue
+            f_elem = None
+            v_elem = None
+            is_elem = None
+            for sub in child:
+                stag = sub.tag.rsplit("}", 1)[-1]
+                if stag == "f":
+                    f_elem = sub
+                elif stag == "v":
+                    v_elem = sub
+                elif stag == "is":
+                    is_elem = sub
+            if f_elem is not None:
+                has_cache = v_elem is not None and v_elem.text is not None and v_elem.text != ""
+                if not has_cache:
+                    ref = child.attrib.get("r") or "?"
+                    raise UploadValidationError(
+                        f"Excel .xlsx '{clean_name}' contains a formula cell without a cached value "
+                        f"({member_name}!{ref}) and is refused."
+                    )
+            if is_elem is not None:
+                inline_text = "".join(t.text or "" for t in is_elem.iter() if t.tag.rsplit("}", 1)[-1] == "t")
+                if len(inline_text) > MAX_CELL_LEN:
+                    raise UploadValidationError(
+                        f"Excel .xlsx '{clean_name}' cell exceeds {MAX_CELL_LEN} characters."
+                    )
+                if inline_text:
+                    non_empty_cells += 1
+            elif v_elem is not None and v_elem.text is not None:
+                if len(v_elem.text) > MAX_CELL_LEN:
+                    raise UploadValidationError(
+                        f"Excel .xlsx '{clean_name}' cell exceeds {MAX_CELL_LEN} characters."
+                    )
+                if v_elem.text != "":
+                    non_empty_cells += 1
+            elif f_elem is not None:
+                non_empty_cells += 1
+
+        if non_empty_cells > MAX_XLSX_COLS:
+            raise UploadValidationError(
+                f"Excel .xlsx '{clean_name}' exceeds {MAX_XLSX_COLS} columns in a row."
+            )
+        if non_empty_cells > 0:
+            data_rows += 1
+            if data_rows > MAX_XLSX_DATA_ROWS:
+                raise UploadValidationError(
+                    f"Excel .xlsx '{clean_name}' exceeds {MAX_XLSX_DATA_ROWS} data rows."
+                )
+    return data_rows
+
+
+def validate_xlsx_bytes(data: bytes, filename: str = "upload.xlsx") -> None:
+    """Validate an uploaded .xlsx: size <= 10 MB, magic bytes, zip bomb, macros, links, limits."""
+    clean_name = Path(filename).name or "upload.xlsx"
+    if not clean_name.lower().endswith(".xlsx"):
+        raise UploadValidationError(f"File '{clean_name}' must be an Excel .xlsx file.")
+    if not data:
+        raise UploadValidationError(f"Excel .xlsx '{clean_name}' is empty.")
+    if len(data) > MAX_XLSX_BYTES:
+        raise UploadValidationError(
+            f"Excel .xlsx '{clean_name}' exceeds the 10 MB maximum upload size."
+        )
+    _reject_executable_magic(data, clean_name, expected_kind="Excel .xlsx")
+    if data.startswith(_OLE_MAGIC):
+        raise UploadValidationError(
+            f"File '{clean_name}' is a legacy OLE2/.xls file, not a valid Excel .xlsx file."
+        )
+    if not data.startswith(_ZIP_MAGIC):
+        raise UploadValidationError(
+            f"File '{clean_name}' is not a valid Excel .xlsx archive (unexpected file header)."
+        )
+
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(data), "r")
+    except zipfile.BadZipFile as exc:
+        raise UploadValidationError(
+            f"File '{clean_name}' is not a valid Excel .xlsx archive."
+        ) from exc
+
+    with zf:
+        total_uncompressed = 0
+        names: set[str] = set()
+        for info in zf.infolist():
+            norm_name = info.filename.replace("\\", "/")
+            if norm_name.startswith("/") or ".." in norm_name.split("/"):
+                raise UploadValidationError(
+                    f"Excel .xlsx '{clean_name}' contains unsafe archive path ({info.filename})."
+                )
+            file_sz = max(0, info.file_size)
+            comp_sz = max(0, info.compress_size)
+            total_uncompressed += file_sz
+            if total_uncompressed > _MAX_XLSX_UNCOMPRESSED_BYTES:
+                raise UploadValidationError(
+                    f"Excel .xlsx '{clean_name}' uncompressed contents exceed safety limits."
+                )
+            if file_sz > 65536 and (comp_sz == 0 or (file_sz / comp_sz) > _MAX_XLSX_COMPRESSION_RATIO):
+                raise UploadValidationError(
+                    f"Excel .xlsx '{clean_name}' compression ratio exceeds zip-bomb safety limits."
+                )
+            lower_name = norm_name.lower()
+            names.add(lower_name)
+            if any(part in lower_name for part in _MACRO_NAME_PARTS):
+                raise UploadValidationError(
+                    f"Excel .xlsx '{clean_name}' contains macros ({info.filename}) and is refused."
+                )
+            if any(part in lower_name for part in _XLSX_ACTIVE_CONTENT_PARTS):
+                raise UploadValidationError(
+                    f"Excel .xlsx '{clean_name}' contains an embedded object or control "
+                    f"({info.filename}) and is refused."
+                )
+            if any(part in lower_name for part in _XLSX_EXTERNAL_PARTS):
+                raise UploadValidationError(
+                    f"Excel .xlsx '{clean_name}' contains an external link part "
+                    f"({info.filename}) and is refused."
+                )
+
+        if "[content_types].xml" not in names or "xl/workbook.xml" not in names:
+            raise UploadValidationError(
+                f"File '{clean_name}' is missing required Excel .xlsx structure."
+            )
+
+        remaining_budget = _MAX_XLSX_UNCOMPRESSED_BYTES
+        actual_total_read = 0
+        total_data_rows = 0
+
+        for info in zf.infolist():
+            lower_name = info.filename.replace("\\", "/").lower()
+            raw = _read_zip_member_bounded(
+                zf,
+                info,
+                remaining_budget,
+                clean_name=clean_name,
+                kind_label="Excel .xlsx",
+            )
+            remaining_budget -= len(raw)
+            actual_total_read += len(raw)
+            comp_sz = max(0, info.compress_size)
+            if len(raw) > 65536 and (comp_sz == 0 or (len(raw) / comp_sz) > _MAX_XLSX_COMPRESSION_RATIO):
+                raise UploadValidationError(
+                    f"Excel .xlsx '{clean_name}' compression ratio exceeds zip-bomb safety limits."
+                )
+            if (
+                actual_total_read > 1024 * 1024
+                and (actual_total_read / max(len(data), 1)) > _MAX_XLSX_COMPRESSION_RATIO
+            ):
+                raise UploadValidationError(
+                    f"Excel .xlsx '{clean_name}' overall compression ratio exceeds safety limits."
+                )
+
+            if lower_name.endswith(".rels"):
+                _check_xml_relationships(raw, info.filename, kind_label="Excel .xlsx")
+            elif lower_name == "[content_types].xml":
+                ct_root = _parse_safe_xml(raw, info.filename, kind_label="Excel .xlsx")
+                for elem in ct_root.iter():
+                    ct = (elem.attrib.get("ContentType") or "").lower()
+                    if any(bad in ct for bad in _FORBIDDEN_XLSX_CONTENT_TYPES):
+                        raise UploadValidationError(
+                            f"Excel .xlsx '{clean_name}' declares forbidden content type ({ct})."
+                        )
+            elif lower_name == "xl/workbook.xml":
+                wb_root = _parse_safe_xml(raw, info.filename, kind_label="Excel .xlsx")
+                sheet_count = sum(
+                    1 for elem in wb_root.iter() if elem.tag.rsplit("}", 1)[-1] == "sheet"
+                )
+                if sheet_count > MAX_XLSX_SHEETS:
+                    raise UploadValidationError(
+                        f"Excel .xlsx '{clean_name}' has {sheet_count} sheets (maximum {MAX_XLSX_SHEETS})."
+                    )
+            elif lower_name == "xl/sharedstrings.xml":
+                ss_root = _parse_safe_xml(raw, info.filename, kind_label="Excel .xlsx")
+                for elem in ss_root.iter():
+                    if elem.tag.rsplit("}", 1)[-1] == "si":
+                        txt = "".join(
+                            t.text or "" for t in elem.iter() if t.tag.rsplit("}", 1)[-1] == "t"
+                        )
+                        if len(txt) > MAX_CELL_LEN:
+                            raise UploadValidationError(
+                                f"Excel .xlsx '{clean_name}' shared string exceeds {MAX_CELL_LEN} characters."
+                            )
+            elif lower_name.startswith("xl/worksheets/") and lower_name.endswith(".xml"):
+                total_data_rows += _validate_xlsx_worksheet(
+                    raw, info.filename, clean_name=clean_name
+                )
+                if total_data_rows > MAX_XLSX_DATA_ROWS:
+                    raise UploadValidationError(
+                        f"Excel .xlsx '{clean_name}' exceeds {MAX_XLSX_DATA_ROWS} data rows."
+                    )
+            elif lower_name.endswith(".xml"):
+                _parse_safe_xml(raw, info.filename, kind_label="Excel .xlsx")
 
 
 def validate_docx_bytes(data: bytes, filename: str = "upload.docx") -> None:

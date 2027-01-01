@@ -1,0 +1,319 @@
+{
+  "requests": [
+    {
+      "file": "req01_l1_vlan_and_trunk.xlsx",
+      "layout": "layout_1_canonical",
+      "rows": [
+        {
+          "status": "unconfirmed",
+          "kind": "vlan_create",
+          "device": "sw-acc-01"
+        },
+        {
+          "status": "unconfirmed",
+          "kind": "trunk_vlan_add",
+          "device": "sw-acc-01"
+        }
+      ]
+    },
+    {
+      "file": "req02_l1_port_mode_access_trunk.xlsx",
+      "layout": "layout_1_canonical",
+      "rows": [
+        {
+          "status": "unconfirmed",
+          "kind": "port_mode_set",
+          "device": "sw-acc-02"
+        },
+        {
+          "status": "unconfirmed",
+          "kind": "port_mode_set",
+          "device": "sw-core-01"
+        }
+      ]
+    },
+    {
+      "file": "req03_l1_routes_word.docx",
+      "layout": "layout_1_canonical",
+      "rows": [
+        {
+          "status": "unconfirmed",
+          "kind": "static_route_add",
+          "device": "rtr-edge-01"
+        },
+        {
+          "status": "unconfirmed",
+          "kind": "static_route_remove",
+          "device": "rtr-edge-01"
+        }
+      ]
+    },
+    {
+      "file": "req04_l1_decommission_word.docx",
+      "layout": "layout_1_canonical",
+      "rows": [
+        {
+          "status": "unconfirmed",
+          "kind": "trunk_vlan_remove",
+          "device": "sw-acc-03"
+        },
+        {
+          "status": "unconfirmed",
+          "kind": "vlan_remove",
+          "device": "sw-acc-03"
+        },
+        {
+          "status": "not_understood",
+          "kind": null,
+          "device": null
+        }
+      ]
+    },
+    {
+      "file": "req05_l2_switch_ops.xlsx",
+      "layout": "layout_2_switch_ops",
+      "rows": [
+        {
+          "status": "unconfirmed",
+          "kind": "vlan_create",
+          "device": "n9k-leaf-01"
+        },
+        {
+          "status": "unconfirmed",
+          "kind": "trunk_vlan_add",
+          "device": "n9k-leaf-01"
+        }
+      ]
+    },
+    {
+      "file": "req06_l2_switch_ops_ports.xlsx",
+      "layout": "layout_2_switch_ops",
+      "rows": [
+        {
+          "status": "unconfirmed",
+          "kind": "port_mode_set",
+          "device": "sw-acc-04"
+        },
+        {
+          "status": "unconfirmed",
+          "kind": "trunk_vlan_remove",
+          "device": "sw-acc-04"
+        }
+      ]
+    },
+    {
+      "file": "req07_l2_switch_ops_word.docx",
+      "layout": "layout_2_switch_ops",
+      "rows": [
+        {
+          "status": "unconfirmed",
+          "kind": "trunk_vlan_add",
+          "device": "n9k-leaf-02"
+        },
+        {
+          "status": "unconfirmed",
+          "kind": "vlan_remove",
+          "device": "n9k-leaf-02"
+        }
+      ]
+    },
+    {
+      "file": "req08_l2_switch_ops_trunk_word.docx",
+      "layout": "layout_2_switch_ops",
+      "rows": [
+        {
+          "status": "unconfirmed",
+          "kind": "port_mode_set",
+          "device": "sw-core-02"
+        }
+      ]
+    },
+    {
+      "file": "req09_l3_routes.xlsx",
+      "layout": "layout_3_router_l3",
+      "rows": [
+        {
+          "status": "unconfirmed",
+          "kind": "static_route_add",
+          "device": "rtr-dc1-01"
+        },
+        {
+          "status": "unconfirmed",
+          "kind": "static_route_add",
+          "device": "rtr-dc1-02"
+        }
+      ]
+    },
+    {
+      "file": "req10_l3_route_remove.xlsx",
+      "layout": "layout_3_router_l3",
+      "rows": [
+        {
+          "status": "unconfirmed",
+          "kind": "static_route_remove",
+          "device": "rtr-dc1-01"
+        },
+        {
+          "status": "unconfirmed",
+          "kind": "static_route_remove",
+          "device": "rtr-dc1-02"
+        }
+      ]
+    },
+    {
+      "file": "req11_l3_routes_word.docx",
+      "layout": "layout_3_router_l3",
+      "rows": [
+        {
+          "status": "unconfirmed",
+          "kind": "static_route_add",
+          "device": "asa-edge-01"
+        }
+      ]
+    },
+    {
+      "file": "req12_l3_routes_mixed_word.docx",
+      "layout": "layout_3_router_l3",
+      "rows": [
+        {
+          "status": "unconfirmed",
+          "kind": "static_route_remove",
+          "device": "rtr-dc1-03"
+        },
+        {
+          "status": "not_understood",
+          "kind": null,
+          "device": null
+        }
+      ]
+    },
+    {
+      "file": "req13_l4_merged_leading.xlsx",
+      "layout": "layout_4_gnoc_merged",
+      "rows": [
+        {
+          "status": "unconfirmed",
+          "kind": "trunk_vlan_add",
+          "device": "sw-acc-05"
+        },
+        {
+          "status": "unconfirmed",
+          "kind": "port_mode_set",
+          "device": "sw-acc-05"
+        }
+      ]
+    },
+    {
+      "file": "req14_l4_merged_trunk.xlsx",
+      "layout": "layout_4_gnoc_merged",
+      "rows": [
+        {
+          "status": "unconfirmed",
+          "kind": "port_mode_set",
+          "device": "n9k-vpc-01"
+        },
+        {
+          "status": "unconfirmed",
+          "kind": "trunk_vlan_remove",
+          "device": "n9k-vpc-01"
+        }
+      ]
+    },
+    {
+      "file": "req15_l4_merged_word.docx",
+      "layout": "layout_4_gnoc_merged",
+      "rows": [
+        {
+          "status": "unconfirmed",
+          "kind": "trunk_vlan_add",
+          "device": "sw-acc-06"
+        },
+        {
+          "status": "unconfirmed",
+          "kind": "port_mode_set",
+          "device": "sw-acc-06"
+        }
+      ]
+    },
+    {
+      "file": "req16_l4_merged_banner_word.docx",
+      "layout": "layout_4_gnoc_merged",
+      "rows": [
+        {
+          "status": "unconfirmed",
+          "kind": "trunk_vlan_remove",
+          "device": "sw-core-03"
+        }
+      ]
+    },
+    {
+      "file": "req17_l5_compact.xlsx",
+      "layout": "layout_5_compact_multi",
+      "rows": [
+        {
+          "status": "unconfirmed",
+          "kind": "vlan_create",
+          "device": "sw-acc-07"
+        },
+        {
+          "status": "unconfirmed",
+          "kind": "trunk_vlan_add",
+          "device": "sw-acc-07"
+        },
+        {
+          "status": "unconfirmed",
+          "kind": "static_route_add",
+          "device": "rtr-core-01"
+        }
+      ]
+    },
+    {
+      "file": "req18_l5_compact_clean.xlsx",
+      "layout": "layout_5_compact_multi",
+      "rows": [
+        {
+          "status": "unconfirmed",
+          "kind": "vlan_remove",
+          "device": "sw-acc-08"
+        },
+        {
+          "status": "unconfirmed",
+          "kind": "static_route_remove",
+          "device": "rtr-core-02"
+        }
+      ]
+    },
+    {
+      "file": "req19_l5_compact_word.docx",
+      "layout": "layout_5_compact_multi",
+      "rows": [
+        {
+          "status": "unconfirmed",
+          "kind": "vlan_create",
+          "device": "n9k-leaf-03"
+        },
+        {
+          "status": "unconfirmed",
+          "kind": "port_mode_set",
+          "device": "n9k-leaf-03"
+        }
+      ]
+    },
+    {
+      "file": "req20_l5_compact_word_mixed.docx",
+      "layout": "layout_5_compact_multi",
+      "rows": [
+        {
+          "status": "unconfirmed",
+          "kind": "trunk_vlan_remove",
+          "device": "sw-core-04"
+        },
+        {
+          "status": "not_understood",
+          "kind": null,
+          "device": null
+        }
+      ]
+    }
+  ]
+}

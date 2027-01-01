@@ -314,7 +314,7 @@ fails with `No recorded output for '<command>'`.
 
 ## 2. Index of every script, by job
 
-All 40 scripts are below. "Changes devices" is **No** for every one in this release.
+All 42 scripts are below. "Changes devices" is **No** for every one in this release.
 
 ### Backups
 
@@ -345,6 +345,8 @@ All 40 scripts are below. "Changes devices" is **No** for every one in this rele
 | Script | What it does in one line |
 | --- | --- |
 | [`fcr-word-intent-import.py`](#fcr-word-intent-importpy) | Reads an FCR Word form into an intent file (the request as data) |
+| [`fcr-change-items-import.py`](#fcr-change-items-importpy) | Reads a Word or Excel switch/router change table safely into change items |
+| [`fcr-change-table-template-export.py`](#fcr-change-table-template-exportpy) | Generates the Excel (or CSV) change-table template with formula-injection protection |
 | [`fcr-destinations-check.py`](#fcr-destinations-checkpy) | Resolves DNS names and classifies each destination: internal, our public range, or internet |
 | [`fcr-intent-validate.py`](#fcr-intent-validatepy) | Checks an intent file before any firewall is touched |
 | [`asa-firewall-login-check.py`](#asa-firewall-login-checkpy) | Logs in to an ASA and reports what it is |
@@ -1564,6 +1566,138 @@ read. File: the intent JSON.
 | `<file> does not exist` | Check the path. |
 | `error: row N source '...': '...' is not an IP address, network or DNS name` | That row is left out. Ask the requester for the address, or correct `intent-reviewed.json`. |
 | `warning: ... mentioned outside the flows table but in no flow` | An address appears in the text but in no flow. Check that the requester did not forget a row. |
+
+### `fcr-change-items-import.py`
+
+**What it does:** safely reads switch and router change tables from an uploaded Word (`.docx`) or
+Excel (`.xlsx`) file into GAI's typed change-item format (`vlan_create`, `vlan_remove`,
+`trunk_vlan_add`, `trunk_vlan_remove`, `port_mode_set`, `static_route_add`, `static_route_remove`).
+Before opening any file, it checks magic bytes, file size (`<= 10 MB`), archive compression ratios
+and decompressed byte limits (`<= 50 MB`), refuses macros (`vbaProject.bin`, `.xlsm`), embedded
+objects, ActiveX controls, external links/hyperlinks, XML entity declarations (XXE / billion
+laughs), unevaluated Excel formulas, and oversized sheets/rows/columns/cells. Any unmapped action
+word, cached Excel formula, or formula-like text (`=`, `+`, `-`, `@`, tab, carriage return) is
+kept as raw text in `not_understood` and never guessed. When `--fcr-id` is given (without
+`--dry-run`), it feeds `gai.change_items` exclusively through `gai.api_add_change_items`.
+**Changes devices:** no.
+
+**Before you start:** save the spreadsheet as `.xlsx` or the document as `.docx` (`.xls`,
+`.xlsm`, and `.doc` are refused). If passing `--fcr-id`, export `GAI_DATABASE_URL` (or pass
+`--database-url`) using a role that can execute `gai.api_add_change_items` (`gai_api`).
+
+**Step by step**
+
+1. Dry-run the sample template spreadsheet:
+
+   ```bash
+   scripts/fcr-change-items-import.py --input docs/examples/change-table-template.xlsx --dry-run
+   ```
+
+   - **Purpose (plain words):** validates and parses every row without writing any output file or
+     database row.
+   - **Expected output:**
+     ```text
+     change-table-template.xlsx:valid ok         row 1: vlan_create on sw-acc-01, row 2: trunk_vlan_add on sw-acc-01, row 3: port_mode_set on sw-acc-01, row 4: port_mode_set on sw-core-01, row 5: static_route_add on rtr-edge-01, row 6: trunk_vlan_remove on sw-acc-01, row 7: vlan_remove on sw-acc-01, row 8: static_route_remove on rtr-edge-01 -
+     ```
+     Exit code `0`: every row was understood and validated.
+   - **If it fails:** see the troubleshooting table below.
+
+2. Save parsed items to JSON (or load into an FCR with `--fcr-id`):
+
+   ```bash
+   scripts/fcr-change-items-import.py --input docs/examples/change-table-template.xlsx \
+     --output output/fcr/FCR-2201/change-items.json --json
+   ```
+
+   - **Purpose (plain words):** writes a JSON document with `rows`, `summary`, and `api_items`
+     ready for `gai.api_add_change_items`.
+   - **Expected output:** one JSON object on stdout with `results[0].status == "ok"` and
+     `output/fcr/FCR-2201/change-items.json` created on disk. If some rows are `not_understood`
+     or fail typed validation while others succeed, the script exits `2` (partial).
+   - **If it fails:** see below.
+
+**Options**
+
+| Option | What it does |
+| --- | --- |
+| `--input FILE` | Required. Path to the `.xlsx`/`.docx` file (or a JSON/YAML descriptor with `file`, optional `fcr_id` and `actor`). |
+| `--output FILE` | Optional JSON file path for the parsed rows and `api_items` payload. |
+| `--fcr-id ID` | Optional FCR ID to populate via `gai.api_add_change_items` (skipped under `--dry-run`). |
+| `--actor NAME` | Actor name recorded in `gai.audit_log` when `--fcr-id` is set (default `import`). |
+| `--database-url URL` | Optional PostgreSQL connection URL (overrides `GAI_DATABASE_URL`). |
+
+**Exit codes and files:** `0` all rows valid, `1` file refused / missing / no valid rows,
+`2` partial (some rows valid, some `not_understood` or `error`). File: optional JSON at `--output`.
+
+**Troubleshooting**
+
+| Message | Meaning and fix |
+| --- | --- |
+| `File '...' must be an Excel .xlsx file.` | `.xls`, `.xlsm`, or `.xlsb` was uploaded. Re-save as `.xlsx` without macros. |
+| `Excel .xlsx '...' contains macros (...) and is refused.` | Remove VBA macros / `vbaProject.bin` before uploading. |
+| `Excel .xlsx '...' contains an external link part (...)` or `external relationship` | Remove external workbook links or external hyperlinks and re-save. |
+| `Excel .xlsx '...' contains a formula cell without a cached value` | Replace formulas with plain text values before uploading. |
+| `No change table rows found in '...'` | Ensure a table has recognised column headers (see `gai/netchange/table_headers.toml`). |
+| `Unrecognised action '...'; review raw cells.` | Row is kept as `not_understood` with raw text (exit `2` if other rows succeeded). |
+
+### `fcr-change-table-template-export.py`
+
+**What it does:** generates the official Excel `.xlsx` change-table template (or CSV with
+`--format csv`) from GAI's typed change-item models (`gai.netchange.items`). The workbook includes
+drop-down validation lists for `Action` and `Mode`, a `Reference` sheet listing all seven item
+kinds, RFC 5737 example rows (`198.51.100.0/24`, `192.0.2.1`), and a formula-injection guard that
+prefixes `'` on any exported cell starting with `=`, `+`, `-`, `@`, tab, or carriage return (even
+after leading whitespace). A copy is also shipped at
+[docs/examples/change-table-template.xlsx](../examples/change-table-template.xlsx). **Changes devices:** no.
+
+**Before you start:** no prerequisites are needed for the default template; optionally pass a
+JSON or YAML list of custom row objects via `--input`.
+
+**Step by step**
+
+1. Preview template generation (`--dry-run`):
+
+   ```bash
+   scripts/fcr-change-table-template-export.py --dry-run
+   ```
+
+   - **Purpose (plain words):** verifies the template builds cleanly without writing a file.
+   - **Expected output:**
+     ```text
+     change-table-template.xlsx ok         would write output/change-table-template.xlsx (xlsx, 8 row(s), 6796 bytes) -
+     ```
+     Exit code `0`.
+   - **If it fails:** see below.
+
+2. Export the Excel template (or CSV) to disk:
+
+   ```bash
+   scripts/fcr-change-table-template-export.py --output output/change-table-template.xlsx --json
+   ```
+
+   - **Purpose (plain words):** writes the `.xlsx` workbook to `--output` and prints JSON status.
+   - **Expected output:** one JSON document on stdout with `status == "ok"` and the `.xlsx` file
+     saved at `output/change-table-template.xlsx`.
+   - **If it fails:** see below.
+
+**Options**
+
+| Option | What it does |
+| --- | --- |
+| `--input FILE` | Optional JSON/YAML file containing custom row objects to populate in the export. |
+| `--output FILE` | Destination path (default `output/change-table-template.xlsx` or `.csv`). |
+| `--format {xlsx,csv}` | Output format (`xlsx` default, or `csv`). |
+
+**Exit codes and files:** `0` exported cleanly, `1` missing/unreadable `--input` or no valid rows,
+`2` partial (some empty/invalid entries in `--input` skipped). File: `--output`.
+
+**Troubleshooting**
+
+| Message | Meaning and fix |
+| --- | --- |
+| `Input file not found: ...` | Check the path passed to `--input`. |
+| `Input JSON/YAML must be a list of row objects or {'rows': [...]}` | Fix the structure of the JSON/YAML file passed to `--input`. |
+| `No valid rows found in input file` | Provide at least one non-empty row dictionary in `--input`. |
 
 ### `fcr-destinations-check.py`
 
@@ -3315,6 +3449,8 @@ unreachable (see `fmc-policy-config-backup.py`). Others: section 5.
 | `fmc-policy-config-backup.py` | | `--output/<fmc>/` |
 | `fmc-system-backup-check.py` | | `<store>/<fmc>/*.age`, metrics |
 | `fcr-word-intent-import.py` | row errors still `0` | `output/fcr/<FCR>/intent.json` |
+| `fcr-change-items-import.py` | partial row errors `2` | optional `--output`, or `gai.change_items` with `--fcr-id` |
+| `fcr-change-table-template-export.py` | skipped custom rows `2` | `output/change-table-template.xlsx` (or `.csv`) |
 | `fcr-destinations-check.py` | unresolved names still `0` | the intent file |
 | `fcr-intent-validate.py` | problems are `1` | nothing |
 | `asa-firewall-login-check.py` | | nothing |

@@ -64,6 +64,9 @@ dev = [
 where = ["."]
 include = ["gai*", "fwexpert*"]
 
+[tool.setuptools.package-data]
+"gai.netchange" = ["assets/*.xlsx", "table_headers.toml"]
+
 [tool.ruff]
 line-length = 110
 target-version = "py312"
@@ -88,6 +91,8 @@ ignore_errors = true
 module = [
     "netmiko.*",
     "pynetbox.*",
+    "openpyxl.*",
+    "defusedxml.*",
 ]
 ignore_missing_imports = true
 
