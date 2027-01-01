@@ -1,0 +1,22 @@
+Value NAME (\S+(?: \S+)*)
+Value TYPE (1|2|-)
+Value LOCAL_VALUE (\S+)
+Value PEER_VALUE (\S+)
+Value VLAN_LIST ([0-9,-]+)
+
+Start
+  ^\s*$$
+  ^Legend:\s*$$
+  ^\s+Type\s+[12]\s+:.*$$
+  ^Name\s+Type\s+Local\s+Value\s+Peer\s+Value\s*$$
+  ^-+\s+-+\s+-+\s+-+\s*$$ -> Data
+  ^. -> Error
+
+Data
+  ^\s*$$
+  ^Legend:\s*$$ -> Start
+  ^Name\s+Type\s+Local\s+Value\s+Peer\s+Value\s*$$
+  ^-+\s+-+\s+-+\s+-+\s*$$
+  ^VLAN\s+${VLAN_LIST}\s{2,}${NAME}\s{2,}${PEER_VALUE}\s*$$ -> Record
+  ^${NAME}\s{2,}${TYPE}\s+${LOCAL_VALUE}\s+${PEER_VALUE}\s*$$ -> Record
+  ^. -> Error

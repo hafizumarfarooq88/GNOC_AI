@@ -1,0 +1,52 @@
+Value PORT (\S+)
+Value NATIVE_VLAN (\d+)
+Value STATUS (\S+)
+Value PORT_CHANNEL (\S+)
+Value ALLOWED_VLANS (\S+)
+Value ERR_DISABLED_VLANS (\S+)
+Value STP_FORWARDING_VLANS (\S+)
+
+Start
+  ^\s*$$
+  ^-+\s*$$
+  ^Port\s+Native\s+Status\s+Port\s*$$ -> NativeHeader
+  ^Port\s+Vlans\s+Allowed\s+on\s+Trunk\s*$$ -> AllowedSection
+  ^Port\s+Vlans\s+Err-disabled\s+on\s+Trunk\s*$$ -> ErrDisabledSection
+  ^Port\s+(?:STP\s+Forwarding|Vlans\s+in\s+spanning\s+tree\s+forwarding(?:\s+state\s+and\s+not\s+pruned)?)\s*$$ -> StpForwardingSection
+  ^. -> Error
+
+NativeHeader
+  ^\s*Vlan\s+Channel\s*$$
+  ^-+\s*$$ -> NativeSection
+  ^\s*$$ -> NativeSection
+  ^. -> Error
+
+NativeSection
+  ^\s*$$ -> Start
+  ^-+\s*$$ -> Start
+  ^${PORT}\s+${NATIVE_VLAN}\s+${STATUS}\s+${PORT_CHANNEL}\s*$$ -> Record
+  ^. -> Error
+
+AllowedSection
+  ^-+\s*$$
+  ^\s*$$ -> Start
+  ^Port\s+Vlans\s+Err-disabled\s+on\s+Trunk\s*$$ -> ErrDisabledSection
+  ^Port\s+(?:STP\s+Forwarding|Vlans\s+in\s+spanning\s+tree\s+forwarding(?:\s+state\s+and\s+not\s+pruned)?)\s*$$ -> StpForwardingSection
+  ^${PORT}\s+${ALLOWED_VLANS}\s*$$ -> Record
+  ^\s+${ALLOWED_VLANS}\s*$$ -> Record
+  ^. -> Error
+
+ErrDisabledSection
+  ^-+\s*$$
+  ^\s*$$ -> Start
+  ^Port\s+(?:STP\s+Forwarding|Vlans\s+in\s+spanning\s+tree\s+forwarding(?:\s+state\s+and\s+not\s+pruned)?)\s*$$ -> StpForwardingSection
+  ^${PORT}\s+${ERR_DISABLED_VLANS}\s*$$ -> Record
+  ^\s+${ERR_DISABLED_VLANS}\s*$$ -> Record
+  ^. -> Error
+
+StpForwardingSection
+  ^-+\s*$$
+  ^\s*$$ -> Start
+  ^${PORT}\s+${STP_FORWARDING_VLANS}\s*$$ -> Record
+  ^\s+${STP_FORWARDING_VLANS}\s*$$ -> Record
+  ^. -> Error

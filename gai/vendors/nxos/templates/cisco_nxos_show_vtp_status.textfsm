@@ -1,0 +1,17 @@
+Value OPERATING_MODE (\S+)
+Value VERSION (\d+)
+Value DOMAIN (\S+)
+Value PRUNING (\S+)
+Value REVISION (\d+)
+
+Start
+  ^\s*$$
+  ^VTP\s+Status\s+Information\s*$$
+  ^-+\s*$$
+  ^VTP\s+version\s+running\s*:\s*${VERSION}\s*$$
+  ^VTP\s+Domain\s+Name\s*:\s*${DOMAIN}?\s*$$
+  ^VTP\s+Pruning\s+Mode\s*:\s*${PRUNING}\s*$$
+  ^VTP\s+Operating\s+Mode\s*:\s*${OPERATING_MODE}\s*$$
+  ^Configuration\s+Revision\s*:\s*${REVISION}\s*$$
+  ^VTP\s+(?:Traps\s+Generation|Device\s+ID|Maximum\s+VLANs|Number\s+of\s+existing|V2\s+Mode|MD5\s+digest|Feature\s+not\s+enabled).*$$
+  ^. -> Error

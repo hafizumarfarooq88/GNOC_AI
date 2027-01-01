@@ -38,7 +38,9 @@ class VendorContractError(VendorError, ValueError):
 # AUDIT-T7-2: the API and worker images copy the source and never pip-install gai, so package
 # entry points do not exist there. GAI's own vendors are listed here as "module:attribute" of their
 # VendorMeta (T8-T10 add one line each); installed plug-ins are still found through entry points.
-BUILTIN_VENDOR_METAS: tuple[str, ...] = ()
+BUILTIN_VENDOR_METAS: tuple[str, ...] = (
+    "gai.vendors.nxos.meta:META",
+)
 
 
 class _BuiltinEntry:

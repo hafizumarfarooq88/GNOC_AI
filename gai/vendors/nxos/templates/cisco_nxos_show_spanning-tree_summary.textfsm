@@ -1,0 +1,25 @@
+Value Filldown MODE (\S+)
+Value Filldown ROOT_FOR (.*)
+Value VLAN_ID (\d+)
+Value BLOCKING (\d+)
+Value LISTENING (\d+)
+Value LEARNING (\d+)
+Value FORWARDING (\d+)
+Value STP_ACTIVE (\d+)
+
+Start
+  ^\s*$$
+  ^Switch\s+is\s+in\s+${MODE}\s+mode\s*$$
+  ^Root\s+bridge\s+for:\s*${ROOT_FOR}\s*$$
+  ^(?:Extended\s+system\s+ID|Portfast\s+Default|PortFast\s+BPDU\s+Guard|Portfast\s+BPDU\s+Filter|Loopguard\s+Default|EtherChannel\s+misconfig|Bridge\s+Assurance|Pathcost\s+method|Pvst\s+Simulation|STP\s+Lite)\s+.*$$
+  ^Name\s+Blocking\s+Listening\s+Learning\s+Forwarding\s+STP\s+Active\s*$$
+  ^-+\s+-+\s+-+\s+-+\s+-+\s+-+\s*$$ -> SummaryTable
+  ^No\s+spanning\s+tree\s+instance.*$$
+  ^. -> Error
+
+SummaryTable
+  ^\s*$$
+  ^VLAN0*${VLAN_ID}\s+${BLOCKING}\s+${LISTENING}\s+${LEARNING}\s+${FORWARDING}\s+${STP_ACTIVE}\s*$$ -> Record
+  ^-+\s+-+\s+-+\s+-+\s+-+\s+-+\s*$$
+  ^\d+\s+vlans?\s+.*$$
+  ^. -> Error

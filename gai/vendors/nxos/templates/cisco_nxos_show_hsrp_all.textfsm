@@ -1,0 +1,22 @@
+Value INTERFACE (\S+)
+Value VERSION (\d+)
+Value GROUP_NUMBER (\d+)
+Value HSRP_ROUTER_STATE (\w+(?:\(\w+\s+\w+\))?)
+Value PRIORITY (\d+)
+Value CONFIGURED_PRIORITY (\d+)
+Value PREEMPT (.*)
+Value PRIMARY_IPV4_ADDRESS (\S+)
+
+Start
+  ^\s*$$
+  ^${INTERFACE}\s+-\s+Group\s+${GROUP_NUMBER}\s+\(HSRP-V${VERSION}\)\s+\(IPv[46]\)\s*$$ -> GroupBlock
+  ^. -> Error
+
+GroupBlock
+  ^\s+Local\s+state\s+is\s+${HSRP_ROUTER_STATE},\s+priority\s+${PRIORITY}\s+\(Cfged\s+${CONFIGURED_PRIORITY}\)(?:,\s+${PREEMPT})?\s*$$
+  ^\s+Virtual\s+IP\s+address\s+is\s+${PRIMARY_IPV4_ADDRESS}(?:\s+\(.*\))?\s*$$
+  ^\s+(?:Secondary|Active|Standby|Authentication|Virtual\s+mac|Hellotime|Next\s+hello|Preemption|IP\s+redundancy|\d+\s+state\s+changes|.*lower:).*$$
+  ^\s+\d+\.\d+\.\d+\.\d+\s*$$
+  ^\s*$$ -> Record Start
+  ^${INTERFACE}\s+-\s+Group\s+${GROUP_NUMBER}\s+\(HSRP-V${VERSION}\)\s+\(IPv[46]\)\s*$$ -> Record GroupBlock
+  ^. -> Error
