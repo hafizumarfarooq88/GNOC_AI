@@ -1,0 +1,53 @@
+Value Filldown VLAN_ID (\d+)
+Value Filldown PROTOCOL (\S+)
+Value Filldown ROOT_PRIORITY (\d+)
+Value Filldown ROOT_ADDRESS ([0-9a-fA-F.]+)
+Value PORT (\S+)
+Value ROLE (\S+)
+Value STATUS (\S+)
+Value COST (\d+)
+Value PRIO_NBR (\S+)
+Value TYPE (.*)
+
+Start
+  ^\s*$$
+  ^No\s+spanning\s+tree\s+instances\s+exist\.?\s*$$
+  ^VLAN0*${VLAN_ID}\s*$$ -> VlanBlock
+  ^Load\s+for\s+
+  ^Time\s+source\s+is
+  ^. -> Error
+
+VlanBlock
+  ^\s*$$
+  ^VLAN -> Continue.Clearall
+  ^VLAN0*${VLAN_ID}\s*$$ -> VlanBlock
+  ^\s*Spanning\s+tree\s+enabled\s+protocol\s+${PROTOCOL}\s*$$
+  ^\s*Root\s+ID\s+Priority\s+${ROOT_PRIORITY}\s*$$
+  ^\s*Address\s+${ROOT_ADDRESS}\s*$$
+  ^\s*(?:This\s+bridge\s+is\s+the\s+root|Cost\s+\d+|Port\s+\d+.*|Hello\s+Time\s+.*)
+  ^\s*Bridge\s+ID\s+Priority\s+\d+(?:\s+\(.*\))?\s*$$ -> BridgeSection
+  ^Interface\s+Role\s+Sts\s+Cost\s+Prio\.Nbr\s+Type\s*$$ -> Ports
+  ^. -> Error
+
+BridgeSection
+  ^\s*$$ -> VlanBlock
+  ^\s*(?:Address|Hello\s+Time|Aging\s+Time)\b
+  ^Interface\s+Role\s+Sts\s+Cost\s+Prio\.Nbr\s+Type\s*$$ -> Ports
+  ^VLAN -> Continue.Record
+  ^VLAN -> Continue.Clearall
+  ^VLAN0*${VLAN_ID}\s*$$ -> VlanBlock
+  ^. -> Error
+
+Ports
+  ^\s*$$ -> AfterPorts
+  ^-+\s+-+
+  ^VLAN -> Continue.Clearall
+  ^VLAN0*${VLAN_ID}\s*$$ -> VlanBlock
+  ^${PORT}\s+${ROLE}\s+${STATUS}\s+${COST}\s+${PRIO_NBR}\s*${TYPE}$$ -> Record
+  ^. -> Error
+
+AfterPorts
+  ^\s*$$
+  ^VLAN -> Continue.Clearall
+  ^VLAN0*${VLAN_ID}\s*$$ -> VlanBlock
+  ^. -> Error

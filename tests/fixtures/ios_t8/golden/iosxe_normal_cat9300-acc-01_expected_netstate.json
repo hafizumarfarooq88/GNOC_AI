@@ -1,0 +1,1177 @@
+{
+  "schema_version": 1,
+  "device": "cat9300-acc-01",
+  "device_id": 201,
+  "vendor_id": "ios",
+  "platform": "iosxe",
+  "os_version": "17.9.4a",
+  "parser_version": "1.0.0",
+  "built_at": null,
+  "oldest_input_at": "2027-01-01T02:00:00Z",
+  "config_version_id": 77,
+  "show_output_ids": [
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15,
+    16,
+    17,
+    18
+  ],
+  "artifact_ids": [],
+  "has_archive": false,
+  "archive_evidence": [],
+  "vlans": {
+    "10": {
+      "vlan_id": 10,
+      "name": "SERVERS",
+      "status": "active",
+      "ports": [],
+      "evidence": [
+        {
+          "source_kind": "config_version",
+          "config_version_id": 77,
+          "show_output_id": null,
+          "artifact_id": null,
+          "command": null,
+          "line_no": 12,
+          "text": "vlan 10",
+          "sha256": "38e6acbcb89ef9894034373e7428a9e75c6c0a19723ca3d929364859d235a984",
+          "collected_at": "2027-01-01T02:00:00Z"
+        },
+        {
+          "source_kind": "config_version",
+          "config_version_id": 77,
+          "show_output_id": null,
+          "artifact_id": null,
+          "command": null,
+          "line_no": 13,
+          "text": "name SERVERS",
+          "sha256": "38e6acbcb89ef9894034373e7428a9e75c6c0a19723ca3d929364859d235a984",
+          "collected_at": "2027-01-01T02:00:00Z"
+        },
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 2,
+          "artifact_id": null,
+          "command": "show vlan brief",
+          "line_no": 4,
+          "text": "10   SERVERS                          active",
+          "sha256": "7198b343bd3cbf75834614d281d7a15cb85c7765b2d19fc757f61e51eda2fc5c",
+          "collected_at": "2027-01-01T02:00:00Z"
+        }
+      ]
+    },
+    "110": {
+      "vlan_id": 110,
+      "name": "APP_110",
+      "status": "active",
+      "ports": [
+        "GigabitEthernet1/0/1"
+      ],
+      "evidence": [
+        {
+          "source_kind": "config_version",
+          "config_version_id": 77,
+          "show_output_id": null,
+          "artifact_id": null,
+          "command": null,
+          "line_no": 15,
+          "text": "vlan 110",
+          "sha256": "38e6acbcb89ef9894034373e7428a9e75c6c0a19723ca3d929364859d235a984",
+          "collected_at": "2027-01-01T02:00:00Z"
+        },
+        {
+          "source_kind": "config_version",
+          "config_version_id": 77,
+          "show_output_id": null,
+          "artifact_id": null,
+          "command": null,
+          "line_no": 16,
+          "text": "name APP_110",
+          "sha256": "38e6acbcb89ef9894034373e7428a9e75c6c0a19723ca3d929364859d235a984",
+          "collected_at": "2027-01-01T02:00:00Z"
+        },
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 2,
+          "artifact_id": null,
+          "command": "show vlan brief",
+          "line_no": 5,
+          "text": "110  APP_110                          active    Gi1/0/1",
+          "sha256": "7198b343bd3cbf75834614d281d7a15cb85c7765b2d19fc757f61e51eda2fc5c",
+          "collected_at": "2027-01-01T02:00:00Z"
+        }
+      ]
+    },
+    "120": {
+      "vlan_id": 120,
+      "name": "MGMT_120",
+      "status": "active",
+      "ports": [],
+      "evidence": [
+        {
+          "source_kind": "config_version",
+          "config_version_id": 77,
+          "show_output_id": null,
+          "artifact_id": null,
+          "command": null,
+          "line_no": 18,
+          "text": "vlan 120",
+          "sha256": "38e6acbcb89ef9894034373e7428a9e75c6c0a19723ca3d929364859d235a984",
+          "collected_at": "2027-01-01T02:00:00Z"
+        },
+        {
+          "source_kind": "config_version",
+          "config_version_id": 77,
+          "show_output_id": null,
+          "artifact_id": null,
+          "command": null,
+          "line_no": 19,
+          "text": "name MGMT_120",
+          "sha256": "38e6acbcb89ef9894034373e7428a9e75c6c0a19723ca3d929364859d235a984",
+          "collected_at": "2027-01-01T02:00:00Z"
+        },
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 2,
+          "artifact_id": null,
+          "command": "show vlan brief",
+          "line_no": 6,
+          "text": "120  MGMT_120                         active",
+          "sha256": "7198b343bd3cbf75834614d281d7a15cb85c7765b2d19fc757f61e51eda2fc5c",
+          "collected_at": "2027-01-01T02:00:00Z"
+        }
+      ]
+    },
+    "1": {
+      "vlan_id": 1,
+      "name": "default",
+      "status": "active",
+      "ports": [
+        "GigabitEthernet1/0/2"
+      ],
+      "evidence": [
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 2,
+          "artifact_id": null,
+          "command": "show vlan brief",
+          "line_no": 3,
+          "text": "1    default                          active    Gi1/0/2",
+          "sha256": "7198b343bd3cbf75834614d281d7a15cb85c7765b2d19fc757f61e51eda2fc5c",
+          "collected_at": "2027-01-01T02:00:00Z"
+        }
+      ]
+    }
+  },
+  "reserved_vlans": "1002-1005",
+  "vtp": {
+    "mode": "transparent",
+    "version": 1,
+    "domain": "example-campus",
+    "revision": null,
+    "primary_server": null,
+    "pruning_mode": null,
+    "evidence": [
+      {
+        "source_kind": "show_output",
+        "config_version_id": null,
+        "show_output_id": 3,
+        "artifact_id": null,
+        "command": "show vtp status",
+        "line_no": 4,
+        "text": "VTP Operating Mode              : Transparent",
+        "sha256": "2237295bbbbadcf86e9ebd126d7084914a4d6016483487b67b35a706310403bb",
+        "collected_at": "2027-01-01T02:00:00Z"
+      }
+    ]
+  },
+  "interfaces": {
+    "Port-channel1": {
+      "name": "Port-channel1",
+      "admin_up": true,
+      "oper_up": true,
+      "status": "up",
+      "description": "uplink-core",
+      "switchport_mode": "trunk",
+      "access_vlan": 1,
+      "voice_vlan": null,
+      "native_vlan": 99,
+      "allowed_vlans": "10,110,120",
+      "active_vlans": "10,110,120",
+      "pruned_vlans": null,
+      "trunk_encapsulation": null,
+      "dtp_mode": null,
+      "portfast": null,
+      "bpduguard": null,
+      "port_security": false,
+      "port_security_lines": [],
+      "channel_group": null,
+      "channel_members": [
+        "GigabitEthernet1/0/47",
+        "GigabitEthernet1/0/48"
+      ],
+      "vpc_id": null,
+      "is_vpc_peer_link": false,
+      "vrf": null,
+      "ip_addresses": [],
+      "encapsulation_vlan": null,
+      "nameif": null,
+      "security_level": null,
+      "pbr_route_map": null,
+      "evidence": [
+        {
+          "source_kind": "config_version",
+          "config_version_id": 77,
+          "show_output_id": null,
+          "artifact_id": null,
+          "command": null,
+          "line_no": 21,
+          "text": "interface Port-channel1",
+          "sha256": "38e6acbcb89ef9894034373e7428a9e75c6c0a19723ca3d929364859d235a984",
+          "collected_at": "2027-01-01T02:00:00Z"
+        },
+        {
+          "source_kind": "config_version",
+          "config_version_id": 77,
+          "show_output_id": null,
+          "artifact_id": null,
+          "command": null,
+          "line_no": 22,
+          "text": "switchport trunk native vlan 99",
+          "sha256": "38e6acbcb89ef9894034373e7428a9e75c6c0a19723ca3d929364859d235a984",
+          "collected_at": "2027-01-01T02:00:00Z"
+        },
+        {
+          "source_kind": "config_version",
+          "config_version_id": 77,
+          "show_output_id": null,
+          "artifact_id": null,
+          "command": null,
+          "line_no": 23,
+          "text": "switchport trunk allowed vlan 10,110,120",
+          "sha256": "38e6acbcb89ef9894034373e7428a9e75c6c0a19723ca3d929364859d235a984",
+          "collected_at": "2027-01-01T02:00:00Z"
+        },
+        {
+          "source_kind": "config_version",
+          "config_version_id": 77,
+          "show_output_id": null,
+          "artifact_id": null,
+          "command": null,
+          "line_no": 24,
+          "text": "switchport mode trunk",
+          "sha256": "38e6acbcb89ef9894034373e7428a9e75c6c0a19723ca3d929364859d235a984",
+          "collected_at": "2027-01-01T02:00:00Z"
+        },
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 14,
+          "artifact_id": null,
+          "command": "show interfaces status",
+          "line_no": 3,
+          "text": "Po1       uplink-core        connected    trunk      a-full  a-1000",
+          "sha256": "c6ed2e2ffff900d0bb34b6bb928a20f400ec3da83e18557c5534429155f39725",
+          "collected_at": "2027-01-01T02:00:00Z"
+        },
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 5,
+          "artifact_id": null,
+          "command": "show interfaces switchport",
+          "line_no": 12,
+          "text": "Name: Po1",
+          "sha256": "60f93be9f0f4a31cfb9fc4f1b5f58b508a5747279026c42c9aa46f2511e0c31c",
+          "collected_at": "2027-01-01T02:00:00Z"
+        },
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 4,
+          "artifact_id": null,
+          "command": "show interfaces trunk",
+          "line_no": 2,
+          "text": "Po1         on               802.1q         trunking      99",
+          "sha256": "103ab56dd29405630b9119aa984948546b424135c81f9dbe261251fc2393b62e",
+          "collected_at": "2027-01-01T02:00:00Z"
+        },
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 4,
+          "artifact_id": null,
+          "command": "show interfaces trunk",
+          "line_no": 5,
+          "text": "Po1         10,110,120",
+          "sha256": "103ab56dd29405630b9119aa984948546b424135c81f9dbe261251fc2393b62e",
+          "collected_at": "2027-01-01T02:00:00Z"
+        },
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 4,
+          "artifact_id": null,
+          "command": "show interfaces trunk",
+          "line_no": 8,
+          "text": "Po1         10,110,120",
+          "sha256": "103ab56dd29405630b9119aa984948546b424135c81f9dbe261251fc2393b62e",
+          "collected_at": "2027-01-01T02:00:00Z"
+        },
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 4,
+          "artifact_id": null,
+          "command": "show interfaces trunk",
+          "line_no": 11,
+          "text": "Po1         10,110,120",
+          "sha256": "103ab56dd29405630b9119aa984948546b424135c81f9dbe261251fc2393b62e",
+          "collected_at": "2027-01-01T02:00:00Z"
+        },
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 6,
+          "artifact_id": null,
+          "command": "show etherchannel summary",
+          "line_no": 8,
+          "text": "1      Po1(SU)         LACP      Gi1/0/47(P) Gi1/0/48(P)",
+          "sha256": "00aff80f204abe4987dc56d6133423ae66e83b27a5819d05a1e1a5137cd9ae4f",
+          "collected_at": "2027-01-01T02:00:00Z"
+        },
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 13,
+          "artifact_id": null,
+          "command": "show ip interface brief",
+          "line_no": 4,
+          "text": "Port-channel1          unassigned      YES unset  up                    up",
+          "sha256": "c41b641f8e961ac0c8454696437396cfd2a9b5f15b19242683379c6d626e4445",
+          "collected_at": "2027-01-01T02:00:00Z"
+        }
+      ]
+    },
+    "GigabitEthernet1/0/1": {
+      "name": "GigabitEthernet1/0/1",
+      "admin_up": true,
+      "oper_up": true,
+      "status": "up",
+      "description": "app-srv-01",
+      "switchport_mode": "access",
+      "access_vlan": 110,
+      "voice_vlan": null,
+      "native_vlan": 1,
+      "allowed_vlans": null,
+      "active_vlans": null,
+      "pruned_vlans": null,
+      "trunk_encapsulation": null,
+      "dtp_mode": null,
+      "portfast": true,
+      "bpduguard": null,
+      "port_security": false,
+      "port_security_lines": [],
+      "channel_group": null,
+      "channel_members": [],
+      "vpc_id": null,
+      "is_vpc_peer_link": false,
+      "vrf": null,
+      "ip_addresses": [],
+      "encapsulation_vlan": null,
+      "nameif": null,
+      "security_level": null,
+      "pbr_route_map": null,
+      "evidence": [
+        {
+          "source_kind": "config_version",
+          "config_version_id": 77,
+          "show_output_id": null,
+          "artifact_id": null,
+          "command": null,
+          "line_no": 26,
+          "text": "interface GigabitEthernet1/0/1",
+          "sha256": "38e6acbcb89ef9894034373e7428a9e75c6c0a19723ca3d929364859d235a984",
+          "collected_at": "2027-01-01T02:00:00Z"
+        },
+        {
+          "source_kind": "config_version",
+          "config_version_id": 77,
+          "show_output_id": null,
+          "artifact_id": null,
+          "command": null,
+          "line_no": 27,
+          "text": "switchport access vlan 110",
+          "sha256": "38e6acbcb89ef9894034373e7428a9e75c6c0a19723ca3d929364859d235a984",
+          "collected_at": "2027-01-01T02:00:00Z"
+        },
+        {
+          "source_kind": "config_version",
+          "config_version_id": 77,
+          "show_output_id": null,
+          "artifact_id": null,
+          "command": null,
+          "line_no": 28,
+          "text": "switchport mode access",
+          "sha256": "38e6acbcb89ef9894034373e7428a9e75c6c0a19723ca3d929364859d235a984",
+          "collected_at": "2027-01-01T02:00:00Z"
+        },
+        {
+          "source_kind": "config_version",
+          "config_version_id": 77,
+          "show_output_id": null,
+          "artifact_id": null,
+          "command": null,
+          "line_no": 29,
+          "text": "spanning-tree portfast",
+          "sha256": "38e6acbcb89ef9894034373e7428a9e75c6c0a19723ca3d929364859d235a984",
+          "collected_at": "2027-01-01T02:00:00Z"
+        },
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 14,
+          "artifact_id": null,
+          "command": "show interfaces status",
+          "line_no": 2,
+          "text": "Gi1/0/1   app-srv-01         connected    110        a-full  a-1000 10/100/1000BaseTX",
+          "sha256": "c6ed2e2ffff900d0bb34b6bb928a20f400ec3da83e18557c5534429155f39725",
+          "collected_at": "2027-01-01T02:00:00Z"
+        },
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 5,
+          "artifact_id": null,
+          "command": "show interfaces switchport",
+          "line_no": 1,
+          "text": "Name: Gi1/0/1",
+          "sha256": "60f93be9f0f4a31cfb9fc4f1b5f58b508a5747279026c42c9aa46f2511e0c31c",
+          "collected_at": "2027-01-01T02:00:00Z"
+        },
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 13,
+          "artifact_id": null,
+          "command": "show ip interface brief",
+          "line_no": 3,
+          "text": "GigabitEthernet1/0/1   unassigned      YES unset  up                    up",
+          "sha256": "c41b641f8e961ac0c8454696437396cfd2a9b5f15b19242683379c6d626e4445",
+          "collected_at": "2027-01-01T02:00:00Z"
+        }
+      ]
+    },
+    "GigabitEthernet1/0/47": {
+      "name": "GigabitEthernet1/0/47",
+      "admin_up": null,
+      "oper_up": null,
+      "status": "unknown",
+      "description": null,
+      "switchport_mode": "trunk",
+      "access_vlan": null,
+      "voice_vlan": null,
+      "native_vlan": 99,
+      "allowed_vlans": "10,110,120",
+      "active_vlans": null,
+      "pruned_vlans": null,
+      "trunk_encapsulation": null,
+      "dtp_mode": null,
+      "portfast": null,
+      "bpduguard": null,
+      "port_security": false,
+      "port_security_lines": [],
+      "channel_group": "Port-channel1",
+      "channel_members": [],
+      "vpc_id": null,
+      "is_vpc_peer_link": false,
+      "vrf": null,
+      "ip_addresses": [],
+      "encapsulation_vlan": null,
+      "nameif": null,
+      "security_level": null,
+      "pbr_route_map": null,
+      "evidence": [
+        {
+          "source_kind": "config_version",
+          "config_version_id": 77,
+          "show_output_id": null,
+          "artifact_id": null,
+          "command": null,
+          "line_no": 31,
+          "text": "interface GigabitEthernet1/0/47",
+          "sha256": "38e6acbcb89ef9894034373e7428a9e75c6c0a19723ca3d929364859d235a984",
+          "collected_at": "2027-01-01T02:00:00Z"
+        },
+        {
+          "source_kind": "config_version",
+          "config_version_id": 77,
+          "show_output_id": null,
+          "artifact_id": null,
+          "command": null,
+          "line_no": 32,
+          "text": "switchport trunk native vlan 99",
+          "sha256": "38e6acbcb89ef9894034373e7428a9e75c6c0a19723ca3d929364859d235a984",
+          "collected_at": "2027-01-01T02:00:00Z"
+        },
+        {
+          "source_kind": "config_version",
+          "config_version_id": 77,
+          "show_output_id": null,
+          "artifact_id": null,
+          "command": null,
+          "line_no": 33,
+          "text": "switchport trunk allowed vlan 10,110,120",
+          "sha256": "38e6acbcb89ef9894034373e7428a9e75c6c0a19723ca3d929364859d235a984",
+          "collected_at": "2027-01-01T02:00:00Z"
+        },
+        {
+          "source_kind": "config_version",
+          "config_version_id": 77,
+          "show_output_id": null,
+          "artifact_id": null,
+          "command": null,
+          "line_no": 34,
+          "text": "switchport mode trunk",
+          "sha256": "38e6acbcb89ef9894034373e7428a9e75c6c0a19723ca3d929364859d235a984",
+          "collected_at": "2027-01-01T02:00:00Z"
+        },
+        {
+          "source_kind": "config_version",
+          "config_version_id": 77,
+          "show_output_id": null,
+          "artifact_id": null,
+          "command": null,
+          "line_no": 35,
+          "text": "channel-group 1 mode active",
+          "sha256": "38e6acbcb89ef9894034373e7428a9e75c6c0a19723ca3d929364859d235a984",
+          "collected_at": "2027-01-01T02:00:00Z"
+        }
+      ]
+    },
+    "GigabitEthernet1/0/48": {
+      "name": "GigabitEthernet1/0/48",
+      "admin_up": null,
+      "oper_up": null,
+      "status": "unknown",
+      "description": null,
+      "switchport_mode": "trunk",
+      "access_vlan": null,
+      "voice_vlan": null,
+      "native_vlan": 99,
+      "allowed_vlans": "10,110,120",
+      "active_vlans": null,
+      "pruned_vlans": null,
+      "trunk_encapsulation": null,
+      "dtp_mode": null,
+      "portfast": null,
+      "bpduguard": null,
+      "port_security": false,
+      "port_security_lines": [],
+      "channel_group": "Port-channel1",
+      "channel_members": [],
+      "vpc_id": null,
+      "is_vpc_peer_link": false,
+      "vrf": null,
+      "ip_addresses": [],
+      "encapsulation_vlan": null,
+      "nameif": null,
+      "security_level": null,
+      "pbr_route_map": null,
+      "evidence": [
+        {
+          "source_kind": "config_version",
+          "config_version_id": 77,
+          "show_output_id": null,
+          "artifact_id": null,
+          "command": null,
+          "line_no": 37,
+          "text": "interface GigabitEthernet1/0/48",
+          "sha256": "38e6acbcb89ef9894034373e7428a9e75c6c0a19723ca3d929364859d235a984",
+          "collected_at": "2027-01-01T02:00:00Z"
+        },
+        {
+          "source_kind": "config_version",
+          "config_version_id": 77,
+          "show_output_id": null,
+          "artifact_id": null,
+          "command": null,
+          "line_no": 38,
+          "text": "switchport trunk native vlan 99",
+          "sha256": "38e6acbcb89ef9894034373e7428a9e75c6c0a19723ca3d929364859d235a984",
+          "collected_at": "2027-01-01T02:00:00Z"
+        },
+        {
+          "source_kind": "config_version",
+          "config_version_id": 77,
+          "show_output_id": null,
+          "artifact_id": null,
+          "command": null,
+          "line_no": 39,
+          "text": "switchport trunk allowed vlan 10,110,120",
+          "sha256": "38e6acbcb89ef9894034373e7428a9e75c6c0a19723ca3d929364859d235a984",
+          "collected_at": "2027-01-01T02:00:00Z"
+        },
+        {
+          "source_kind": "config_version",
+          "config_version_id": 77,
+          "show_output_id": null,
+          "artifact_id": null,
+          "command": null,
+          "line_no": 40,
+          "text": "switchport mode trunk",
+          "sha256": "38e6acbcb89ef9894034373e7428a9e75c6c0a19723ca3d929364859d235a984",
+          "collected_at": "2027-01-01T02:00:00Z"
+        },
+        {
+          "source_kind": "config_version",
+          "config_version_id": 77,
+          "show_output_id": null,
+          "artifact_id": null,
+          "command": null,
+          "line_no": 41,
+          "text": "channel-group 1 mode active",
+          "sha256": "38e6acbcb89ef9894034373e7428a9e75c6c0a19723ca3d929364859d235a984",
+          "collected_at": "2027-01-01T02:00:00Z"
+        }
+      ]
+    },
+    "Vlan10": {
+      "name": "Vlan10",
+      "admin_up": true,
+      "oper_up": true,
+      "status": "up",
+      "description": null,
+      "switchport_mode": "routed",
+      "access_vlan": null,
+      "voice_vlan": null,
+      "native_vlan": null,
+      "allowed_vlans": null,
+      "active_vlans": null,
+      "pruned_vlans": null,
+      "trunk_encapsulation": null,
+      "dtp_mode": null,
+      "portfast": null,
+      "bpduguard": null,
+      "port_security": false,
+      "port_security_lines": [],
+      "channel_group": null,
+      "channel_members": [],
+      "vpc_id": null,
+      "is_vpc_peer_link": false,
+      "vrf": null,
+      "ip_addresses": [
+        {
+          "address": "10.253.10.2/24",
+          "secondary": false
+        }
+      ],
+      "encapsulation_vlan": null,
+      "nameif": null,
+      "security_level": null,
+      "pbr_route_map": null,
+      "evidence": [
+        {
+          "source_kind": "config_version",
+          "config_version_id": 77,
+          "show_output_id": null,
+          "artifact_id": null,
+          "command": null,
+          "line_no": 43,
+          "text": "interface Vlan10",
+          "sha256": "38e6acbcb89ef9894034373e7428a9e75c6c0a19723ca3d929364859d235a984",
+          "collected_at": "2027-01-01T02:00:00Z"
+        },
+        {
+          "source_kind": "config_version",
+          "config_version_id": 77,
+          "show_output_id": null,
+          "artifact_id": null,
+          "command": null,
+          "line_no": 44,
+          "text": "ip address 10.253.10.2 255.255.255.0",
+          "sha256": "38e6acbcb89ef9894034373e7428a9e75c6c0a19723ca3d929364859d235a984",
+          "collected_at": "2027-01-01T02:00:00Z"
+        },
+        {
+          "source_kind": "config_version",
+          "config_version_id": 77,
+          "show_output_id": null,
+          "artifact_id": null,
+          "command": null,
+          "line_no": 45,
+          "text": "no shutdown",
+          "sha256": "38e6acbcb89ef9894034373e7428a9e75c6c0a19723ca3d929364859d235a984",
+          "collected_at": "2027-01-01T02:00:00Z"
+        },
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 13,
+          "artifact_id": null,
+          "command": "show ip interface brief",
+          "line_no": 2,
+          "text": "Vlan10                 10.253.10.2     YES NVRAM  up                    up",
+          "sha256": "c41b641f8e961ac0c8454696437396cfd2a9b5f15b19242683379c6d626e4445",
+          "collected_at": "2027-01-01T02:00:00Z"
+        }
+      ]
+    }
+  },
+  "port_channels": {
+    "Port-channel1": {
+      "name": "Port-channel1",
+      "members": [
+        "GigabitEthernet1/0/47",
+        "GigabitEthernet1/0/48"
+      ],
+      "protocol": "lacp",
+      "vpc_id": null,
+      "is_peer_link": false,
+      "evidence": [
+        {
+          "source_kind": "config_version",
+          "config_version_id": 77,
+          "show_output_id": null,
+          "artifact_id": null,
+          "command": null,
+          "line_no": 21,
+          "text": "interface Port-channel1",
+          "sha256": "38e6acbcb89ef9894034373e7428a9e75c6c0a19723ca3d929364859d235a984",
+          "collected_at": "2027-01-01T02:00:00Z"
+        },
+        {
+          "source_kind": "config_version",
+          "config_version_id": 77,
+          "show_output_id": null,
+          "artifact_id": null,
+          "command": null,
+          "line_no": 22,
+          "text": "switchport trunk native vlan 99",
+          "sha256": "38e6acbcb89ef9894034373e7428a9e75c6c0a19723ca3d929364859d235a984",
+          "collected_at": "2027-01-01T02:00:00Z"
+        },
+        {
+          "source_kind": "config_version",
+          "config_version_id": 77,
+          "show_output_id": null,
+          "artifact_id": null,
+          "command": null,
+          "line_no": 23,
+          "text": "switchport trunk allowed vlan 10,110,120",
+          "sha256": "38e6acbcb89ef9894034373e7428a9e75c6c0a19723ca3d929364859d235a984",
+          "collected_at": "2027-01-01T02:00:00Z"
+        },
+        {
+          "source_kind": "config_version",
+          "config_version_id": 77,
+          "show_output_id": null,
+          "artifact_id": null,
+          "command": null,
+          "line_no": 24,
+          "text": "switchport mode trunk",
+          "sha256": "38e6acbcb89ef9894034373e7428a9e75c6c0a19723ca3d929364859d235a984",
+          "collected_at": "2027-01-01T02:00:00Z"
+        },
+        {
+          "source_kind": "config_version",
+          "config_version_id": 77,
+          "show_output_id": null,
+          "artifact_id": null,
+          "command": null,
+          "line_no": 35,
+          "text": "channel-group 1 mode active",
+          "sha256": "38e6acbcb89ef9894034373e7428a9e75c6c0a19723ca3d929364859d235a984",
+          "collected_at": "2027-01-01T02:00:00Z"
+        },
+        {
+          "source_kind": "config_version",
+          "config_version_id": 77,
+          "show_output_id": null,
+          "artifact_id": null,
+          "command": null,
+          "line_no": 41,
+          "text": "channel-group 1 mode active",
+          "sha256": "38e6acbcb89ef9894034373e7428a9e75c6c0a19723ca3d929364859d235a984",
+          "collected_at": "2027-01-01T02:00:00Z"
+        },
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 6,
+          "artifact_id": null,
+          "command": "show etherchannel summary",
+          "line_no": 8,
+          "text": "1      Po1(SU)         LACP      Gi1/0/47(P) Gi1/0/48(P)",
+          "sha256": "00aff80f204abe4987dc56d6133423ae66e83b27a5819d05a1e1a5137cd9ae4f",
+          "collected_at": "2027-01-01T02:00:00Z"
+        }
+      ]
+    }
+  },
+  "stp": {
+    "mode": "rapid-pvst",
+    "root_bridges": {
+      "110": "0011.2233.4455"
+    },
+    "priorities": {
+      "110": 24686
+    },
+    "port_states": [
+      {
+        "vlan": 110,
+        "port": "GigabitEthernet1/0/1",
+        "role": "Desg",
+        "state": "forwarding",
+        "evidence": [
+          {
+            "source_kind": "show_output",
+            "config_version_id": null,
+            "show_output_id": 7,
+            "artifact_id": null,
+            "command": "show spanning-tree",
+            "line_no": 13,
+            "text": "Gi1/0/1             Desg FWD 4         128.1    P2p Edge",
+            "sha256": "5232014ce40d4773459b1ffbf00b32833b4b5eec324906596c498eb2aee34409",
+            "collected_at": "2027-01-01T02:00:00Z"
+          }
+        ]
+      },
+      {
+        "vlan": 110,
+        "port": "Port-channel1",
+        "role": "Root",
+        "state": "forwarding",
+        "evidence": [
+          {
+            "source_kind": "show_output",
+            "config_version_id": null,
+            "show_output_id": 7,
+            "artifact_id": null,
+            "command": "show spanning-tree",
+            "line_no": 14,
+            "text": "Po1                 Root FWD 3         128.100  P2p",
+            "sha256": "5232014ce40d4773459b1ffbf00b32833b4b5eec324906596c498eb2aee34409",
+            "collected_at": "2027-01-01T02:00:00Z"
+          }
+        ]
+      }
+    ],
+    "evidence": [
+      {
+        "source_kind": "show_output",
+        "config_version_id": null,
+        "show_output_id": 8,
+        "artifact_id": null,
+        "command": "show spanning-tree summary",
+        "line_no": 2,
+        "text": "Root bridge for: none",
+        "sha256": "a82ae4586d77c9b2a8b5efd59b2ba2aee2a43978603d6c7b4fd623f8504e9495",
+        "collected_at": "2027-01-01T02:00:00Z"
+      }
+    ]
+  },
+  "vpc": null,
+  "fhrp": [
+    {
+      "protocol": "hsrp",
+      "group_id": 110,
+      "interface": "GigabitEthernet0/0/1.110",
+      "vrf": null,
+      "virtual_ip": "10.253.110.1",
+      "state": "active",
+      "priority": 110,
+      "evidence": [
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 17,
+          "artifact_id": null,
+          "command": "show standby brief",
+          "line_no": 4,
+          "text": "Gi0/0/1.110 110  110 P Active  local           10.253.110.3    10.253.110.1",
+          "sha256": "765aa1aba577eb12fc7badf18fc049b29df433d1a9b9fed2dfbfb2018ee71e81",
+          "collected_at": "2027-01-01T02:00:00Z"
+        }
+      ]
+    }
+  ],
+  "neighbors": [
+    {
+      "protocol": "cdp",
+      "local_interface": "Port-channel1",
+      "remote_device": "isr4431-gw-01.example.com",
+      "remote_interface": "GigabitEthernet0/0/1",
+      "remote_platform": "cisco ISR4431/K9",
+      "capabilities": [
+        "Router",
+        "Switch",
+        "IGMP"
+      ],
+      "evidence": [
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 9,
+          "artifact_id": null,
+          "command": "show cdp neighbors detail",
+          "line_no": 2,
+          "text": "Device ID: isr4431-gw-01.example.com",
+          "sha256": "1a4440f1bc4ddf219873db8191cbb1982cbf7f67c3fa42912a6d07fa6459608d",
+          "collected_at": "2027-01-01T02:00:00Z"
+        }
+      ]
+    },
+    {
+      "protocol": "lldp",
+      "local_interface": "Port-channel1",
+      "remote_device": "isr4431-gw-01.example.com",
+      "remote_interface": "GigabitEthernet0/0/1",
+      "remote_platform": null,
+      "capabilities": [],
+      "evidence": [
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 10,
+          "artifact_id": null,
+          "command": "show lldp neighbors detail",
+          "line_no": 5,
+          "text": "System Name: isr4431-gw-01.example.com",
+          "sha256": "4348f516dfd9a9f70724d206fed3696a39fb0f43cba79bb361fab2c301b46c68",
+          "collected_at": "2027-01-01T02:00:00Z"
+        }
+      ]
+    }
+  ],
+  "mac_table": [
+    {
+      "vlan": 110,
+      "mac": "0050.5680.1101",
+      "port": "GigabitEthernet1/0/1",
+      "entry_type": "dynamic",
+      "evidence": [
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 11,
+          "artifact_id": null,
+          "command": "show mac address-table",
+          "line_no": 6,
+          "text": "110    0050.5680.1101    DYNAMIC     Gi1/0/1",
+          "sha256": "09a9038d226f5fd73679b86c6f34faa0f13cc0b7f997bda69609dc0711cd60fd",
+          "collected_at": "2027-01-01T02:00:00Z"
+        }
+      ]
+    },
+    {
+      "vlan": 110,
+      "mac": "0011.2233.4455",
+      "port": "Port-channel1",
+      "entry_type": "dynamic",
+      "evidence": [
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 11,
+          "artifact_id": null,
+          "command": "show mac address-table",
+          "line_no": 7,
+          "text": "110    0011.2233.4455    DYNAMIC     Po1",
+          "sha256": "09a9038d226f5fd73679b86c6f34faa0f13cc0b7f997bda69609dc0711cd60fd",
+          "collected_at": "2027-01-01T02:00:00Z"
+        }
+      ]
+    }
+  ],
+  "arp_table": [
+    {
+      "ip": "10.253.10.1",
+      "mac": "0011.2233.4455",
+      "interface": "Vlan10",
+      "vrf": null,
+      "state": "resolved",
+      "evidence": [
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 12,
+          "artifact_id": null,
+          "command": "show ip arp",
+          "line_no": 2,
+          "text": "Internet  10.253.10.1             3   0011.2233.4455  ARPA   Vlan10",
+          "sha256": "468b7a358dcfab70af3ec2aca602eb41bb653ed273f5128aed8f692e6e5deeec",
+          "collected_at": "2027-01-01T02:00:00Z"
+        }
+      ]
+    },
+    {
+      "ip": "10.253.10.2",
+      "mac": "00aa.bbcc.dd01",
+      "interface": "Vlan10",
+      "vrf": null,
+      "state": "resolved",
+      "evidence": [
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 12,
+          "artifact_id": null,
+          "command": "show ip arp",
+          "line_no": 3,
+          "text": "Internet  10.253.10.2             -   00aa.bbcc.dd01  ARPA   Vlan10",
+          "sha256": "468b7a358dcfab70af3ec2aca602eb41bb653ed273f5128aed8f692e6e5deeec",
+          "collected_at": "2027-01-01T02:00:00Z"
+        }
+      ]
+    }
+  ],
+  "routes": [
+    {
+      "vrf": null,
+      "prefix": "0.0.0.0/0",
+      "protocol": "static",
+      "next_hop": "10.253.10.1",
+      "interface": null,
+      "distance": 1,
+      "metric": 0,
+      "tag": null,
+      "is_default": true,
+      "is_connected": false,
+      "evidence": [
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 15,
+          "artifact_id": null,
+          "command": "show ip route",
+          "line_no": 3,
+          "text": "S*    0.0.0.0/0 [1/0] via 10.253.10.1",
+          "sha256": "785c57ba004727b42cbdea9f780f994c09015472cddb545ee45518dd1bd7a788",
+          "collected_at": "2027-01-01T02:00:00Z"
+        }
+      ]
+    },
+    {
+      "vrf": null,
+      "prefix": "10.253.10.0/24",
+      "protocol": "connected",
+      "next_hop": null,
+      "interface": "Vlan10",
+      "distance": null,
+      "metric": null,
+      "tag": null,
+      "is_default": false,
+      "is_connected": true,
+      "evidence": [
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 15,
+          "artifact_id": null,
+          "command": "show ip route",
+          "line_no": 5,
+          "text": "C        10.253.10.0/24 is directly connected, Vlan10",
+          "sha256": "785c57ba004727b42cbdea9f780f994c09015472cddb545ee45518dd1bd7a788",
+          "collected_at": "2027-01-01T02:00:00Z"
+        }
+      ]
+    },
+    {
+      "vrf": null,
+      "prefix": "10.253.10.2/32",
+      "protocol": "local",
+      "next_hop": null,
+      "interface": "Vlan10",
+      "distance": null,
+      "metric": null,
+      "tag": null,
+      "is_default": false,
+      "is_connected": true,
+      "evidence": [
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 15,
+          "artifact_id": null,
+          "command": "show ip route",
+          "line_no": 6,
+          "text": "L        10.253.10.2/32 is directly connected, Vlan10",
+          "sha256": "785c57ba004727b42cbdea9f780f994c09015472cddb545ee45518dd1bd7a788",
+          "collected_at": "2027-01-01T02:00:00Z"
+        }
+      ]
+    },
+    {
+      "vrf": "VRF_APP",
+      "prefix": "10.253.110.0/24",
+      "protocol": "connected",
+      "next_hop": null,
+      "interface": "GigabitEthernet0/0/1.110",
+      "distance": null,
+      "metric": null,
+      "tag": null,
+      "is_default": false,
+      "is_connected": true,
+      "evidence": [
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 16,
+          "artifact_id": null,
+          "command": "show ip route vrf *",
+          "line_no": 5,
+          "text": "C        10.253.110.0/24 is directly connected, GigabitEthernet0/0/1.110",
+          "sha256": "2079025bec1763429c1e3af2fe91c0dc2110c0b73219d18d4cb7e51be1f62c32",
+          "collected_at": "2027-01-01T02:00:00Z"
+        }
+      ]
+    },
+    {
+      "vrf": "VRF_APP",
+      "prefix": "10.253.110.1/32",
+      "protocol": "local",
+      "next_hop": null,
+      "interface": "GigabitEthernet0/0/1.110",
+      "distance": null,
+      "metric": null,
+      "tag": null,
+      "is_default": false,
+      "is_connected": true,
+      "evidence": [
+        {
+          "source_kind": "show_output",
+          "config_version_id": null,
+          "show_output_id": 16,
+          "artifact_id": null,
+          "command": "show ip route vrf *",
+          "line_no": 6,
+          "text": "L        10.253.110.1/32 is directly connected, GigabitEthernet0/0/1.110",
+          "sha256": "2079025bec1763429c1e3af2fe91c0dc2110c0b73219d18d4cb7e51be1f62c32",
+          "collected_at": "2027-01-01T02:00:00Z"
+        }
+      ]
+    }
+  ],
+  "redistributions": [],
+  "failover": null,
+  "unknown_facts": [],
+  "parse_errors": []
+}
