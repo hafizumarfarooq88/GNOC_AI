@@ -578,3 +578,27 @@ def test_toolkit_logs_go_to_redacted_stderr_not_stdout(test_cred, capsys):
         assert test_cred.password not in captured.err
     finally:
         configure_logging(_logging.WARNING)
+
+
+def test_d8_tls_error_hint_names_worker_env_and_cli_flags(test_cred, monkeypatch):
+    """D-8: FmcClient defaults verify=True and TLS failure hints name both GAI_VERIFY_TLS and CLI flags."""
+    import requests
+
+    client_default = FmcClient("fmc.example.com", test_cred)
+    assert client_default.verify is True
+
+    with responses.RequestsMock() as rsps:
+        rsps.add(
+            responses.POST,
+            GENERATE,
+            body=requests.exceptions.SSLError("CERTIFICATE_VERIFY_FAILED: self-signed certificate"),
+        )
+        with pytest.raises(FmcError) as exc_info:
+            with FmcClient("fmc.example.com", test_cred):
+                pass
+    msg = str(exc_info.value)
+    assert "GAI_VERIFY_TLS" in msg
+    assert "/etc/gai-jobs/certs" in msg
+    assert "--ca-bundle" in msg
+    assert "--insecure" in msg
+

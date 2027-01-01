@@ -403,7 +403,7 @@ cmd_audit_verify() {
   load_config
   [[ -s "$GAI_STACK_ENV" ]] || die "Stack secrets are not rendered (is OpenBao sealed? run: gaictl unseal)."
   install -d -m 2770 -g "$GAI_JOBS_GROUP" "$GAI_JOBS" 2>/dev/null || true
-  install -d -m 755 -g "$GAI_JOBS_GROUP" "$GAI_JOBS/metrics" 2>/dev/null || true
+  install -d -m 2775 -g "$GAI_JOBS_GROUP" "$GAI_JOBS/metrics" 2>/dev/null || true
   compose --profile tools run --rm -T \
     -e PYTHONPATH=/gai -e GAI_AUDIT_ANCHOR_FILE="$AUDIT_ANCHOR_FILE" \
     -e GAI_AUDIT_METRICS_FILE="$AUDIT_METRICS_FILE" \

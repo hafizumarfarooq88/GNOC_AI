@@ -599,5 +599,22 @@ describe("FirewallListPage and FirewallDetailPage", () => {
 
     fireEvent.click(screen.getByRole("tab", { name: /Show outputs/i }));
     expect(await screen.findByText("Cisco NX-OS 10.3(4)")).toBeInTheDocument();
+
+    mockAuthState.apiPost.mockResolvedValue({
+      data: {
+        workflow_id: "wf-dev-5",
+        run_id: "run-dev-5",
+        channel: "config_backup",
+        kind: "config",
+        requested_device_count: 1,
+      },
+      response: new Response(null, { status: 202 }),
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Back up now/i }));
+    await waitFor(() => expect(mockAuthState.apiPost).toHaveBeenCalled());
+    const backupCall = mockAuthState.apiPost.mock.calls.find((c) => c[0] === "/api/v1/backups") as
+      | [string, { body?: { backup_kind?: string } }]
+      | undefined;
+    expect(backupCall?.[1].body?.backup_kind).toBe("all");
   });
 });

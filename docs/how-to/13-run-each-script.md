@@ -1223,6 +1223,8 @@ portal way.
 | `--inventory FILE` | Inventory file, used when `GAI_DATABASE_URL` is not set. |
 | `--configs-dir DIR` | Store root (default `$GAI_JOBS/configs`). |
 | `--output FILE` | Also write the full job report as JSON. |
+| `--ca-bundle FILE` | PEM CA bundle for verifying FMC TLS certificates (overrides `GAI_VERIFY_TLS`). |
+| `--insecure` | Disable FMC TLS certificate verification (lab use only). |
 
 You must give one of `--devices`, `--select` or `--all`.
 
@@ -1376,10 +1378,13 @@ this machine to the FMC. FMC 6.6.4 and 7.0.x, single domain.
 | `--inventory FILE` | Inventory file for `--fmc`. |
 | `--replay DIR` | Recorded API answers instead of HTTPS. |
 | `--output DIR` | Folder for the JSON files, one sub-folder per FMC. |
+| `--ca-bundle FILE` | PEM CA bundle for verifying the FMC's TLS certificate. |
 | `--insecure` | Do not check the FMC's TLS certificate. Lab only. |
 
 **Exit codes and files:** `0`, `1` or `2`. Files: `<output>/<fmc>/*.json` and `manifest.json`.
-Nothing is written to the database; `device-backups-run.py` stores FMC exports as versions.
+If any object, rule, interface, or route request fails or times out, the FMC fails and no partial
+JSON files are written. Nothing is written to the database; `device-backups-run.py` stores FMC
+exports as versions.
 
 **Troubleshooting**
 
@@ -1388,7 +1393,8 @@ Nothing is written to the database; `device-backups-run.py` stores FMC exports a
 | `FmcError: Credential reference (--cred-ref) is required to connect to FMC 192.0.2.80` | Add `--cred-ref`. |
 | `FmcError: FMC authentication to <host> failed` | The login did not work. This message is printed for a wrong password **and** for an unreachable FMC or wrong port. The `[ERROR] ... FMC authentication failed: <reason>` line just above it on standard error gives the real cause (connection refused, timeout, TLS). |
 | `More than one domain returned (...); single domain expected` | GAI supports single-domain FMCs only. |
-| TLS certificate errors | Install the FMC's CA certificate on the server and point `GAI_VERIFY_TLS` at it, or use `--insecure` in a lab only. |
+| `Incomplete FMC policy export (... error(s)...)` | One or more `GET` calls failed or timed out; partial exports are refused so lost objects are never stored as changes. Re-run once the FMC is responsive. |
+| TLS certificate errors | Install the FMC's CA certificate under `/etc/gai-jobs/certs/` and set `GAI_VERIFY_TLS=/etc/gai-jobs/certs/<file>.pem` (or pass `--ca-bundle FILE`), or set `GAI_VERIFY_TLS=0` / pass `--insecure` in a lab only. |
 | Others | Section 5. |
 
 ### `fmc-system-backup-check.py`
@@ -2817,7 +2823,8 @@ header, or the FMC rule or object ID). **Changes devices:** no.
 
 **What it does:** writes the configuration-integrity report for auditors, per device. It lists every
 changed version with its matched FCR (FCR number, GCR, GNOC CR) or drift resolution, and marks open
-drift `unresolved`. It also gives backup coverage (days with a good backup divided by days in the
+drift `unresolved` (a non-drift version with no matched FCRs is marked `no_fcr_match`, never
+`fcr_matched`). It also gives backup coverage (days with a good backup divided by days in the
 period) and, for IOS, NX-OS and ASA, whether startup matches running. **Changes devices:** no; it
 reads the database only.
 

@@ -773,3 +773,194 @@ def test_device_transport_column_and_worker_helpers(db: psycopg.Connection[tuple
                 wconn.execute("SELECT gai.worker_set_device_transport('nope', 'ssh')")
             wconn.execute("SELECT gai.worker_set_device_transport('sw-tel-01', 'ssh')")
             assert wconn.execute("SELECT * FROM gai.worker_device_transports()").fetchall() == []
+
+
+def test_d6_migration_0024_and_fmc_manager_drift_detection(
+    db: psycopg.Connection[tuple[Any, ...]],
+    tmp_path: pathlib.Path,
+) -> None:
+    """D-6: migration 0024 up/down/up + FMC manager policy drift matches FTD FCRs without device_id collision."""
+    import json
+
+    from gai.configstore.store import store_fmc_policy_export
+
+    with _clean_rows(db):
+        _alembic("downgrade", "0023")
+        try:
+            cnt = db.execute(
+                "SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace "
+                "WHERE n.nspname = 'gai' AND p.proname = 'worker_fcr_changes_for_manager'"
+            ).fetchone()
+            assert cnt == (0,)
+        finally:
+            _alembic("upgrade", "head")
+
+        # Create an unrelated device and two FMC managers (one without FCR match, one with FTD FCR match).
+        unrelated_id = _insert_device(db, "rtr-unrelated-01", platform="ios", role="router", site="dc1")
+        _insert_manager(db, "fmc-d6-01", site="dc1")
+        mgr_matched = _insert_manager(db, "fmc-d6-02", site="dc1")
+        ftd_id = int(
+            db.execute(
+                "INSERT INTO gai.devices (name, platform, role, manager_id, mgmt_host, site) "
+                "VALUES ('ftd-d6-02', 'ftd', 'perimeter', %s, '192.0.2.30', 'dc1') RETURNING id",
+                (mgr_matched,),
+            ).fetchone()[0]
+        )
+
+        # Insert an FCR plan on the unrelated device (must NEVER match either FMC manager).
+        fcr_unrel = _insert_fcr(db, idx=61)
+        int_unrel = db.execute(
+            "INSERT INTO gai.fcr_intents (fcr_id, version, schema_version, intent, created_by) "
+            "VALUES (%s, 1, '1', '{}'::jsonb, 'test') RETURNING id",
+            (fcr_unrel,),
+        ).fetchone()[0]
+        plan_unrel = db.execute(
+            "INSERT INTO gai.plans (fcr_id, intent_id, version, status, schema_version, plan, plan_sha256) "
+            "VALUES (%s, %s, 1, 'draft', '1', '{}'::jsonb, %s) RETURNING id",
+            (fcr_unrel, int_unrel, _sha("u")),
+        ).fetchone()[0]
+        db.execute(
+            "INSERT INTO gai.plan_changes (plan_id, device_id, seq, change_type, payload) "
+            "VALUES (%s, %s, 1, 'edit_access_rule', %s::jsonb)",
+            (
+                plan_unrel,
+                unrelated_id,
+                json.dumps({"name": "Allow-Manual-NoMatch", "before": {"name": "Allow-Base"}}),
+            ),
+        )
+        db.execute("UPDATE gai.plans SET status = 'proposed' WHERE id = %s", (plan_unrel,))
+
+        # Insert an FCR plan on the managed FTD device under mgr_matched.
+        fcr_ftd = _insert_fcr(db, idx=62)
+        int_ftd = db.execute(
+            "INSERT INTO gai.fcr_intents (fcr_id, version, schema_version, intent, created_by) "
+            "VALUES (%s, 1, '1', '{}'::jsonb, 'test') RETURNING id",
+            (fcr_ftd,),
+        ).fetchone()[0]
+        plan_ftd = db.execute(
+            "INSERT INTO gai.plans (fcr_id, intent_id, version, status, schema_version, plan, plan_sha256) "
+            "VALUES (%s, %s, 1, 'draft', '1', '{}'::jsonb, %s) RETURNING id",
+            (fcr_ftd, int_ftd, _sha("m")),
+        ).fetchone()[0]
+        db.execute(
+            "INSERT INTO gai.plan_changes (plan_id, device_id, seq, change_type, payload) "
+            "VALUES (%s, %s, 1, 'edit_access_rule', %s::jsonb)",
+            (
+                plan_ftd,
+                ftd_id,
+                json.dumps({"name": "Allow-Approved-FTD-Rule", "before": {"name": "Allow-Base"}}),
+            ),
+        )
+        db.execute("UPDATE gai.plans SET status = 'proposed' WHERE id = %s", (plan_ftd,))
+
+        configs_root = tmp_path / "configs"
+        metrics_file = tmp_path / "metrics" / "config_drift.prom"
+        t0 = datetime.datetime.now(datetime.UTC) - datetime.timedelta(hours=2)
+        t1 = datetime.datetime.now(datetime.UTC) + datetime.timedelta(minutes=5)
+
+        def _export(rule_name: str) -> str:
+            return json.dumps(
+                {
+                    "server_version": {"serverVersion": "7.2.5"},
+                    "version_family": "7.0",
+                    "domain_uuid": "00000000-0000-0000-0000-000000000001",
+                    "access_policies": [
+                        {
+                            "id": "acp-1",
+                            "name": "Lab-ACP",
+                            "rules": [{"id": "r-1", "name": rule_name, "action": "ALLOW"}],
+                        }
+                    ],
+                }
+            )
+
+        with psycopg.connect(_role_url("gai_worker", _GAI_WORKER_TEST_PW)) as wconn:
+            # 1. Unmatched FMC rule rename on fmc-d6-01 -> drift=True (unrelated device FCR ignored).
+            assert (
+                store_fmc_policy_export(
+                    wconn, manager_name="fmc-d6-01", export_json=_export("Allow-Base"),
+                    collected_at=t0, configs_root=configs_root, metrics_file=metrics_file,
+                ).drift
+                is False
+            )
+            r1 = store_fmc_policy_export(
+                wconn, manager_name="fmc-d6-01", export_json=_export("Allow-Manual-NoMatch"),
+                collected_at=t1, configs_root=configs_root, metrics_file=metrics_file,
+            )
+            assert r1.status == "stored"
+            assert r1.drift is True
+            assert r1.matched_fcr_ids == []
+
+            # 2. Matched FTD FCR rule rename on fmc-d6-02 -> drift=False, matched_fcr_ids=[fcr_ftd].
+            assert (
+                store_fmc_policy_export(
+                    wconn, manager_name="fmc-d6-02", export_json=_export("Allow-Base"),
+                    collected_at=t0, configs_root=configs_root, metrics_file=metrics_file,
+                ).drift
+                is False
+            )
+            r2 = store_fmc_policy_export(
+                wconn, manager_name="fmc-d6-02", export_json=_export("Allow-Approved-FTD-Rule"),
+                collected_at=t1, configs_root=configs_root, metrics_file=metrics_file,
+            )
+            assert r2.status == "stored"
+            assert r2.drift is False
+            assert r2.matched_fcr_ids == [fcr_ftd]
+
+
+def test_d19_revert_to_identical_hash_flags_drift_until_explicitly_resolved(
+    db: psycopg.Connection[tuple[Any, ...]],
+    tmp_path: pathlib.Path,
+) -> None:
+    """D-19 (per WP-20 spec): an unmatched revert to a prior hash flags drift until resolved by an engineer."""
+    from gai.configstore.drift import resolve_drift
+    from gai.configstore.store import store_config_artifact
+    from gai.drivers.base import ConfigArtifact
+
+    with _clean_rows(db):
+        _insert_device(db, "rtr-d19-01", platform="ios", role="router", site="dc1")
+        configs_root = tmp_path / "configs"
+        metrics_file = tmp_path / "metrics" / "config_drift.prom"
+        t0 = datetime.datetime(2026, 4, 1, 1, 0, tzinfo=datetime.UTC)
+        base_cfg = "hostname rtr-d19-01\ninterface Loopback0\n ip address 192.0.2.1 255.255.255.255\nend\n"
+        changed_cfg = "hostname rtr-d19-01\ninterface Loopback0\n description GAI-LAB-TEST\n ip address 192.0.2.1 255.255.255.255\nend\n"
+
+        with psycopg.connect(_role_url("gai_worker", _GAI_WORKER_TEST_PW)) as wconn:
+            v1 = store_config_artifact(
+                wconn, device_name="rtr-d19-01", platform="ios",
+                artifact=ConfigArtifact(kind="running", content=base_cfg, os_version="15.9", collected_at=t0),
+                configs_root=configs_root, metrics_file=metrics_file,
+            )
+            v2 = store_config_artifact(
+                wconn, device_name="rtr-d19-01", platform="ios",
+                artifact=ConfigArtifact(kind="running", content=changed_cfg, os_version="15.9",
+                                        collected_at=t0 + datetime.timedelta(hours=1)),
+                configs_root=configs_root, metrics_file=metrics_file,
+            )
+            v3 = store_config_artifact(
+                wconn, device_name="rtr-d19-01", platform="ios",
+                artifact=ConfigArtifact(kind="running", content=base_cfg, os_version="15.9",
+                                        collected_at=t0 + datetime.timedelta(hours=2)),
+                configs_root=configs_root, metrics_file=metrics_file,
+            )
+            assert v1.drift is False
+            assert v2.drift is True
+            assert v3.normalised_sha256 == v1.normalised_sha256
+            assert v3.drift is True
+
+            # Unresolved count is 2 until engineer explicitly resolves v2 (reverted) and v3 (expected).
+            assert wconn.execute("SELECT device, unresolved_count FROM gai.worker_unresolved_drift_counts()").fetchall() == [
+                ("rtr-d19-01", 2)
+            ]
+            resolve_drift(
+                wconn, version_id=v2.version_id, resolution="reverted",
+                reverted_by_version_id=v3.version_id, resolved_by="eng1", metrics_file=metrics_file,
+            )
+            resolve_drift(
+                wconn, version_id=v3.version_id, resolution="expected",
+                reason=f"Reverted drift v{v2.version_id}", resolved_by="eng1", metrics_file=metrics_file,
+            )
+            assert wconn.execute("SELECT device, unresolved_count FROM gai.worker_unresolved_drift_counts()").fetchall() == [
+                ("rtr-d19-01", 0)
+            ]
+

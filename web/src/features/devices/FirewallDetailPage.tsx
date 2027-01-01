@@ -262,7 +262,7 @@ export function FirewallDetailPage({
     try {
       const started = await startBackupJob(apiClient, {
         kind: "config",
-        backup_kind: "running",
+        backup_kind: "all",
         ...(targetType === "manager"
           ? { device_names: [device.name] }
           : { device_ids: [device.id] }),

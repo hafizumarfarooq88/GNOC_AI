@@ -314,3 +314,24 @@ def test_alloy_drop_rule_matches_real_preview_lines() -> None:
     assert pattern.search('    | PREVIEW {"rows": []}')
     assert not pattern.search("STEP {\"id\": \"auth\"}")
     assert not pattern.search("Rendering previews for dashboard")
+
+
+def test_d9_worker_mounts_metrics_and_installer_uses_group_writable_mode() -> None:
+    """D-9: worker mounts $GAI_JOBS/metrics rw and installer/lib/gaictl set 2775 root:$GAI_JOBS_GROUP."""
+    compose = _load_compose()
+    worker_vols = [str(v) for v in compose["services"]["worker"]["volumes"]]  # type: ignore[index]
+    assert any(
+        "${GAI_JOBS:-/var/lib/gai-jobs}/metrics:/var/lib/gai-jobs/metrics" in v
+        and not v.endswith(":ro")
+        for v in worker_vols
+    ), worker_vols
+
+    inst = (ROOT / "install.sh").read_text(encoding="utf-8")
+    lib = (ROOT / "deploy" / "lib.sh").read_text(encoding="utf-8")
+    gaictl = (ROOT / "bin" / "gaictl").read_text(encoding="utf-8")
+    assert 'install -d -m 2775 -o root -g "$GAI_JOBS_GROUP" "$GAI_JOBS/metrics"' in inst
+    assert '755 -o root -g "$GAI_JOBS_GROUP" "$GAI_JOBS/metrics"' not in inst
+    assert 'install -d -m 2775 "$GAI_JOBS/metrics"' in lib
+    assert 'install -d -m 2775 "$metrics_dir"' in lib
+    assert 'install -d -m 2775 -g "$GAI_JOBS_GROUP" "$GAI_JOBS/metrics"' in gaictl
+

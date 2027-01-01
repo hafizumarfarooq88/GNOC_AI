@@ -572,5 +572,33 @@ def test_ssh_host_key_deploy_wiring_and_docs() -> None:
     assert "GAI_SSH_KNOWN_HOSTS" in doc01
 
 
+def test_d8_worker_receives_gai_verify_tls_and_certs_mount_never_insecure() -> None:
+    """D-8: worker passes GAI_VERIFY_TLS (default true), mounts certs ro (never /etc/gai/tls)."""
+    compose = _load_compose()
+    worker = compose["services"]["worker"]  # type: ignore[index]
+    env = worker["environment"]
+    assert env["GAI_VERIFY_TLS"] == "${GAI_VERIFY_TLS:-true}"
+
+    vols = [str(v) for v in worker["volumes"]]
+    assert any(
+        "${GAI_JOBS_ETC:-/etc/gai-jobs}/certs:/etc/gai-jobs/certs:ro" in v
+        for v in vols
+    ), vols
+    assert not any("/etc/gai/tls" in v for v in vols), "worker must never mount Caddy's /etc/gai/tls private key dir"
+
+    lib_text = (ROOT / "deploy" / "lib.sh").read_text(encoding="utf-8")
+    assert 'GAI_VERIFY_TLS="${GAI_VERIFY_TLS:-true}"' in lib_text
+    assert 'echo "GAI_VERIFY_TLS=${GAI_VERIFY_TLS}"' in lib_text
+    assert "$GAI_JOBS_ETC/certs" in lib_text
+
+    inst_text = (ROOT / "install.sh").read_text(encoding="utf-8")
+    assert "$GAI_JOBS_ETC/certs" in inst_text
+
+    env_ex = (ROOT / "gai.env.example").read_text(encoding="utf-8")
+    assert "GAI_VERIFY_TLS=true" in env_ex
+    assert "/etc/gai-jobs/certs" in env_ex
+
+
+
 
 

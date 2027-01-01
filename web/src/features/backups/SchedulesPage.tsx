@@ -242,7 +242,7 @@ export function SchedulesPage({ onNavigate, onJobStarted }: SchedulesPageProps) 
     try {
       const started = await startBackupJob(apiClient, {
         kind: sch.kind === "show" ? "show" : "config",
-        backup_kind: "running",
+        backup_kind: "all",
         selector: sch.selector,
         command_set_id: sch.command_set_id ?? undefined,
       });

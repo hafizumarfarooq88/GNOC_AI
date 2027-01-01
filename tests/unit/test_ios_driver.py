@@ -230,6 +230,39 @@ def test_normalised_sha256_stable_across_transient_capture_differences() -> None
     assert sha256_hex(norm_a) == sha256_hex(norm_b)
 
 
+def test_d12_normalise_ios_startup_strips_using_bytes_header() -> None:
+    """D-12: IOS router and switch startup headers 'Using N out of M bytes...' must normalise away."""
+    running = (
+        "Building configuration...\n"
+        "Current configuration : 1407 bytes\n"
+        "!\n"
+        "! Last configuration change at 05:30:00 UTC Fri Jan 1 2027\n"
+        "hostname QA-RTR1\n"
+        "end\n"
+    )
+    startup_router = (
+        "Using 1398 out of 524288 bytes\n"
+        "!\n"
+        "! NVRAM config last updated at 05:31:00 UTC Fri Jan 1 2027\n"
+        "hostname QA-RTR1\n"
+        "end\n"
+    )
+    startup_switch = (
+        "Using 909 out of 524288 bytes, uncompressed size = 1334 bytes\n"
+        "!\n"
+        "hostname QA-RTR1\n"
+        "end\n"
+    )
+    norm_run = normalise_ios_config(running)
+    norm_rtr = normalise_ios_config(startup_router)
+    norm_sw = normalise_ios_config(startup_switch)
+    assert "Using " not in norm_rtr
+    assert "Using " not in norm_sw
+    assert norm_run == norm_rtr == norm_sw
+    assert sha256_hex(norm_run) == sha256_hex(norm_rtr) == sha256_hex(norm_sw)
+
+
+
 # ---------------------------------------------------------------------------
 # 3. Masking (all 18 forms + hash-change + idempotency + raw disk check)
 # ---------------------------------------------------------------------------

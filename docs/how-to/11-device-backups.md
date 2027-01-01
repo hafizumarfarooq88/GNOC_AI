@@ -199,6 +199,9 @@ sudo gaictl ssh-key-forget 192.0.2.11 2222
      not only the visible rows on screen), then click **Back up selected**.
    - **One device:** click **Back up now** in that device's **Actions** column (or open the device's
      page `/devices/<id>` and click **Back up now**).
+   - Portal **Back up selected**, **Back up now**, **Retry failed devices**, and schedule **Run now**
+     all request `backup_kind="all"` (collecting both `running` and `startup` where supported),
+     matching scheduled runs.
 4. Follow the **Backup job panel** (also available anytime under **Devices → Backup jobs**
    `/devices/backups`):
    - Live worker lines stream over Server-Sent Events (SSE) alongside a progress percentage and
@@ -445,16 +448,38 @@ Migration `0016` seeds two read-only sets across all six CLI platforms (`ios`, `
 
 ### What drift means and how 7-day escalation works
 
-When a backup finds changed lines compared to the previous version, GAI checks those lines against
+When a backup finds changed lines compared to the previous version (including FMC policy exports,
+which are checked against FCRs of FTD devices managed by that FMC), GAI checks those lines against
 FCR artifacts, `plan_changes` from the preceding 24 hours, and remark matching. If any changed line
 does not match an FCR:
 
 - `gai.config_versions.drift` is set to `true` and an audit event (`config.drift_detected`) is written.
-- `gai_config_drift_unresolved{device="<name>"}` is updated in `/var/lib/gai-jobs/metrics/config_drift.prom`.
+- `gai_config_drift_unresolved{device="<name>"}` is updated in `/var/lib/gai-jobs/metrics/config_drift.prom`
+  (mounted into `worker` and host-writable by group `gai`, mode `2775`).
 - The change appears on **Devices → Reports & Drift** (`/devices/reports`) under **Unexpected
   changes (drift)** (with every unresolved drift listed first, newest first).
 - **7-day escalation:** any unresolved drift older than 7 days (`collected_at < now - 7 days`) is
   counted in the KPI summary (`N escalated (unresolved for 7+ days)`) for final-approver follow-up.
+- **Reverting an unexpected change:** per WP-20 change governance, reverting a device back to its
+  pre-drift configuration without an FCR creates a new version whose changed lines have no matching
+  FCR, so that revert version is also flagged `drift=true` and never auto-clears an open drift
+  without engineer review. Resolve the original drift as **Reverted on device** (`--reverted-by
+  <revert_version_id>`) and resolve the revert version itself as **Expected change** (for example
+  `--reason "Reverted drift v<N>"`):
+
+```bash
+/var/lib/gai-jobs/venv/bin/python scripts/device-drift-resolve.py \
+  --version 44 --reverted-by 45 --json
+/var/lib/gai-jobs/venv/bin/python scripts/device-drift-resolve.py \
+  --version 45 --expected --reason "Reverted drift v44" --json
+```
+
+  - **Purpose:** links the original drift `v44` to the reverting backup `v45` and closes `v45` with
+    an audited reason so `gai_config_drift_unresolved` returns to `0`.
+  - **Expected output:** exit `0` for both commands, ending with `unresolved_total=0` once no other
+    drift is open.
+  - **If it fails:** verify `45` is a newer version on the same device and kind as `44`, and pass a
+    non-empty `--reason` with `--expected`.
 
 ### The three drift resolutions (and who may resolve)
 
@@ -510,9 +535,9 @@ Generate a configuration-integrity evidence report (PCI DSS 4.0 1.2.2 / 1.2.8 ev
 ```
 
 - **Purpose:** lists every changed config version in the date range with its matched `FCR` / `GCR` /
-  `GNOC CR` or drift resolution (`unresolved` if still open), backup coverage percentage
-  (`backup_days / total_days`), and `startup` vs `running` parity (`match`, `mismatch`,
-  `not_collected`, `n/a`) for IOS, IOS-XE, NX-OS, and ASA.
+  `GNOC CR` or drift resolution (`unresolved` if still open; `no_fcr_match` if a non-drift version
+  has no matched FCRs), backup coverage percentage (`backup_days / total_days`), and `startup` vs
+  `running` parity (`match`, `mismatch`, `not_collected`, `n/a`) for IOS, IOS-XE, NX-OS, and ASA.
 - **Plain explanation:** `--format` writes either `csv` (for spreadsheets) or self-contained `html`
   (print to PDF from your browser when an auditor asks for PDF).
 - **Expected output:** writes the file and prints `Wrote CSV/HTML evidence report (<N> device(s)) to <FILE>`
@@ -558,7 +583,35 @@ Cisco Firepower Management Center (FMC) has two separate backup mechanisms in GA
    read-only `GET` endpoints (supporting FMC 6.6.4 and 7.0.x) to export devices, HA pairs, policy
    assignments, expanded access/NAT/prefilter rules, referenced objects, intrusion/file/platform
    settings names, interfaces, and static routes as deterministic canonical JSON so diffs show only
-   real policy changes.
+   real policy changes (including single-line diffs when an access/NAT/prefilter rule is renamed).
+   If any policy, interface, route, or object `GET` fails or times out, the FMC backup fails
+   (`IncompleteFmcExport`) and never stores a partial version.
+
+### Trusting an FMC HTTPS certificate (`GAI_VERIFY_TLS`)
+
+GAI verifies FMC HTTPS certificates by default (`GAI_VERIFY_TLS=true`) and never defaults to
+insecure mode.
+
+- **Signed by an internal/enterprise CA (recommended):** copy the CA certificate to
+  `/etc/gai-jobs/certs/fmc-ca.pem` (readable by group `gai`), add
+  `GAI_VERIFY_TLS=/etc/gai-jobs/certs/fmc-ca.pem` to `/etc/gai/gai.env`, and apply:
+
+  ```bash
+  sudo install -d -m 755 /etc/gai-jobs/certs
+  sudo install -m 644 /path/to/fmc-ca.pem /etc/gai-jobs/certs/fmc-ca.pem
+  echo 'GAI_VERIFY_TLS=/etc/gai-jobs/certs/fmc-ca.pem' | sudo tee -a /etc/gai/gai.env
+  sudo ./install.sh --upgrade
+  ```
+
+  - **Purpose:** makes `/etc/gai-jobs/certs/fmc-ca.pem` available inside both the `worker`
+    container and host scripts via `GAI_VERIFY_TLS`.
+  - **Expected output:** `install.sh --upgrade` finishes with `[ OK ] All checks passed`, and
+    portal/scheduled FMC backups verify the certificate without `--insecure`.
+  - **If it fails:** if the FMC uses its factory self-signed certificate (CN `firepower`, no IP/SAN)
+    and you are in a **lab only**, set `GAI_VERIFY_TLS=0` in `/etc/gai/gai.env` and re-run
+    `sudo ./install.sh --upgrade` (or pass `--insecure` to `device-backups-run.py` for one-off CLI
+    testing). Do not use `GAI_VERIFY_TLS=0` or `--insecure` in production; install a certificate
+    with the FMC's IP/DNS SAN instead.
 2. **FMC system backup check (`scripts/fmc-system-backup-check.py`):** GAI **never triggers** an FMC
    system backup (no REST endpoint exists on FMC 6.6/7.0). Instead, configure the FMC itself to push
    its scheduled system backup (`.tar` / `.tar.gz`) to an SFTP target, and let GAI check that SFTP

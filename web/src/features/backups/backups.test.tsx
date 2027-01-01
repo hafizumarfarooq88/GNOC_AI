@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { startBackupJob } from "./api";
 import { BackupJobPanel } from "./BackupJobPanel";
 import { DevicesGridPage } from "./DevicesGridPage";
 import { JobsPage } from "./JobsPage";
@@ -272,10 +273,85 @@ describe("DevicesGridPage, BackupJobPanel, SchedulesPage, ReportsPage", () => {
 
     await waitFor(() => expect(mockAuthState.apiPost).toHaveBeenCalled());
     const retryCall = mockAuthState.apiPost.mock.calls.find((c) => c[0] === "/api/v1/backups") as
-      | [string, { body?: { device_names?: string[] } }]
+      | [string, { body?: { device_names?: string[]; backup_kind?: string } }]
       | undefined;
     expect(retryCall?.[1].body?.device_names).toEqual(["sw-02.example.com"]);
+    expect(retryCall?.[1].body?.backup_kind).toBe("all");
     expect(onOpenJob).toHaveBeenCalledWith("wf-bkp-43");
+  });
+
+  it("D-15: portal bulk backup, schedule Run now, and startBackupJob send backup_kind 'all'", async () => {
+    const fleet = makeFakeDevices(3);
+    mockAuthState.apiGet.mockImplementation((path: string) => {
+      if (path === "/api/v1/devices") {
+        return Promise.resolve({ data: fleet, response: new Response(null, { status: 200 }) });
+      }
+      if (path === "/api/v1/backup-schedules") {
+        return Promise.resolve({
+          data: {
+            items: [
+              {
+                id: 7,
+                name: "nightly-dc-east",
+                kind: "config",
+                selector: { sites: ["dc-east"] },
+                command_set_id: null,
+                rrule: "RRULE:FREQ=DAILY;BYHOUR=2;BYMINUTE=0",
+                tz: "UTC",
+                enabled: true,
+                active: true,
+                version: 1,
+                created_by: "alice.engineer",
+                created_at: "2026-12-01T00:00:00Z",
+                updated_at: "2026-12-01T00:00:00Z",
+              },
+            ],
+            total: 1,
+            limit: 50,
+            offset: 0,
+          },
+          response: new Response(null, { status: 200 }),
+        });
+      }
+      if (path === "/api/v1/command-sets") {
+        return Promise.resolve({ data: { items: [], total: 0, limit: 50, offset: 0 }, response: new Response(null, { status: 200 }) });
+      }
+      return Promise.resolve({ data: null, response: new Response(null, { status: 200 }) });
+    });
+    mockAuthState.apiPost.mockResolvedValue({
+      data: {
+        workflow_id: "wf-bkp-all",
+        run_id: "run-bkp-all",
+        channel: "config_backup",
+        kind: "config",
+        requested_device_count: 3,
+      },
+      response: new Response(null, { status: 202 }),
+    });
+
+    const expectLastBackupKindAll = () => {
+      const lastCall = mockAuthState.apiPost.mock.calls.at(-1) as
+        | [string, { body?: { backup_kind?: string } }]
+        | undefined;
+      expect(lastCall?.[0]).toBe("/api/v1/backups");
+      expect(lastCall?.[1].body?.backup_kind).toBe("all");
+    };
+
+    await startBackupJob(mockAuthState.apiClient as never, { kind: "config", all: true });
+    expectLastBackupKindAll();
+
+    renderPage(<DevicesGridPage onSelectDevice={vi.fn()} />);
+    expect(await screen.findByText(/3 devices/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Select all matching/i }));
+    fireEvent.click(screen.getByRole("button", { name: /Back up selected/i }));
+    await waitFor(() => expect(mockAuthState.apiPost).toHaveBeenCalledTimes(2));
+    expectLastBackupKindAll();
+
+    renderPage(<SchedulesPage />);
+    expect(await screen.findByText("nightly-dc-east")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Run now/i }));
+    await waitFor(() => expect(mockAuthState.apiPost).toHaveBeenCalledTimes(3));
+    expectLastBackupKindAll();
   });
 
   it("shows live device count on Schedules selector builder and allows pause/resume/run-now", async () => {

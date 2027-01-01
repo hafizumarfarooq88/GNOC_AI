@@ -349,6 +349,7 @@ services:
       GAI_SSH_HOST_KEY_MODE: ${GAI_SSH_HOST_KEY_MODE:-tofu}
       # QA-D-1: Telnet for IOS lab devices without SSH; off unless set to 1 in gai.env.
       GAI_ALLOW_TELNET: ${GAI_ALLOW_TELNET:-0}
+      GAI_VERIFY_TLS: ${GAI_VERIFY_TLS:-true}
       GAI_TZ: ${GAI_TZ:-UTC}
       GAI_BACKUP_PARALLEL: ${GAI_BACKUP_PARALLEL:-20}
       GAI_BACKUP_PER_SITE: ${GAI_BACKUP_PER_SITE:-4}
@@ -362,6 +363,8 @@ services:
       - ${GAI_JOBS:-/var/lib/gai-jobs}/output:/var/lib/gai-jobs/output
       - ${GAI_JOBS:-/var/lib/gai-jobs}/configs:/var/lib/gai-jobs/configs
       - ${GAI_JOBS:-/var/lib/gai-jobs}/ssh:/var/lib/gai-jobs/ssh
+      - ${GAI_JOBS:-/var/lib/gai-jobs}/metrics:/var/lib/gai-jobs/metrics
+      - ${GAI_JOBS_ETC:-/etc/gai-jobs}/certs:/etc/gai-jobs/certs:ro
       - ${GAI_JOBS_ETC:-/etc/gai-jobs}/devices.toml:/etc/gai-jobs/devices.toml:ro
     group_add:
       - "${GAI_JOBS_GID:-1000}"

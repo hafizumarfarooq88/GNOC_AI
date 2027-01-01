@@ -997,6 +997,7 @@ def _run_fmc_config_backup(
     configs_root: Path,
     actor: str,
     cancel_event: threading.Event | None = None,
+    fmc_verify: bool | str | None = None,
 ) -> BackupDeviceOutcome:
     if backup_kind == "startup":
         return BackupDeviceOutcome(
@@ -1011,12 +1012,13 @@ def _run_fmc_config_backup(
             summary="unsupported (no startup config on FMC)",
         )
     _check_cancelled(cancel_event)
+    resolved_verify = get_settings().gai_verify_tls if fmc_verify is None else fmc_verify
     fmc_target = FmcTarget(
         name=target.name,
         host=target.mgmt_host or target.name,
         port=target.port if target.port != 22 else 443,
         cred_ref=None if target.replay_dir is not None else target.cred_ref,
-        verify=get_settings().gai_verify_tls,
+        verify=resolved_verify,
         replay_dir=target.replay_dir,
     )
     if fmc_target.replay_dir is not None:
@@ -1046,6 +1048,25 @@ def _run_fmc_config_backup(
             export_obj = export_fmc_policy(client=live_client, credential=cred)
 
     _check_cancelled(cancel_event)
+    if export_obj.errors:
+        first = export_obj.errors[0]
+        loc = f"{first.section} {first.resource_name or first.resource_id or ''}".strip()
+        msg = redact_text(
+            f"Incomplete FMC policy export ({len(export_obj.errors)} error(s), "
+            f"first at {loc}: {first.error}); refusing to store partial export"
+        )[:500]
+        return BackupDeviceOutcome(
+            device_name=target.name,
+            target_type="manager",
+            target_id=target.target_id,
+            platform="fmc",
+            site=target.site,
+            status="failed",
+            error_class="IncompleteFmcExport",
+            error_message=msg,
+            summary=f"failed (IncompleteFmcExport: {len(export_obj.errors)} error(s))",
+        )
+
     stored = store.store_fmc_export(target, export_obj, configs_root=configs_root, actor=actor)
     return BackupDeviceOutcome(
         device_name=target.name,
@@ -1072,6 +1093,7 @@ def run_single_device_backup(
     lock_provider: Callable[[BackupTarget], Any] | None = None,
     transport_factory: Callable[[BackupTarget], ChannelTransport] | None = None,
     on_driver_created: Callable[[Driver | None], None] | None = None,
+    fmc_verify: bool | str | None = None,
 ) -> BackupDeviceOutcome:
     """Back up one device or FMC manager using per-platform library functions and store via configstore."""
     root = configs_root or default_configs_root()
@@ -1108,6 +1130,7 @@ def run_single_device_backup(
                 configs_root=root,
                 actor=actor,
                 cancel_event=cancel_event,
+                fmc_verify=fmc_verify,
             )
         except InterruptedError:
             return BackupDeviceOutcome(
@@ -1336,6 +1359,7 @@ def run_single_device_show(
     lock_provider: Callable[[BackupTarget], Any] | None = None,
     transport_factory: Callable[[BackupTarget], ChannelTransport] | None = None,
     on_driver_created: Callable[[Driver | None], None] | None = None,
+    fmc_verify: bool | str | None = None,
 ) -> BackupDeviceOutcome:
     """Run an allowlisted show command set on one device and store outputs through configstore."""
     root = configs_root or default_configs_root()
@@ -1588,6 +1612,7 @@ def run_fanout_job(
     lock_provider: Callable[[BackupTarget], Any] | None = None,
     transport_factory: Callable[[BackupTarget], ChannelTransport] | None = None,
     on_line: Callable[[str], None] | None = None,
+    fmc_verify: bool | str | None = None,
 ) -> BackupJobResult:
     """Execute a bounded-concurrency, per-site-capped backup or show job across targets."""
     max_parallel = max(1, parallel if parallel is not None else default_backup_parallel())
@@ -1637,6 +1662,7 @@ def run_fanout_job(
                 cancel_event=cancel_event,
                 lock_provider=lock_provider,
                 transport_factory=transport_factory,
+                fmc_verify=fmc_verify,
             )
         else:
             out = run_single_device_show(

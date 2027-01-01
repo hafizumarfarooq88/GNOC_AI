@@ -161,6 +161,24 @@ class BackupJob:
                             summary=f"failed ({type(res).__name__})",
                         )
                     )
+                else:
+                    res_type = f"{type(res).__module__}.{type(res).__qualname__}"
+                    if workflow.in_workflow():
+                        workflow.logger.error(
+                            "BackupJob received unexpected result type %s for target %s",
+                            res_type,
+                            target.name,
+                        )
+                    outcomes.append(
+                        BackupDeviceActivityOutput(
+                            device_name=target.name,
+                            site=target.site,
+                            status="failed",
+                            error_class="UnexpectedActivityResult",
+                            error_message=f"Unexpected activity result type: {res_type}"[:500],
+                            summary=f"failed (unexpected result type {type(res).__name__})",
+                        )
+                    )
         except asyncio.CancelledError:
             cancelled = True
             for task in tasks:

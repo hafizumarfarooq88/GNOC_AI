@@ -17,7 +17,12 @@ import psycopg
 from pydantic import BaseModel, ConfigDict, Field
 
 from gai.configstore.diff import diff_configs
-from gai.configstore.drift import RemarkMatcherFn, detect_drift_for_device, refresh_drift_metrics
+from gai.configstore.drift import (
+    RemarkMatcherFn,
+    detect_drift_for_device,
+    fmc_changed_entities,
+    refresh_drift_metrics,
+)
 from gai.db import audit
 from gai.device_names import normalise_platform_name, sanitise_dir_segment, sha256_hex
 from gai.drivers.asa import (
@@ -429,6 +434,12 @@ def store_config_artifact(
             changed_line_texts: list[str] = []
         else:
             prev_text = read_gzip_text(prev_path)
+            # AUDIT-T12B-2: clean the stored previous version with today's normaliser, so a rule
+            # added in an upgrade (e.g. the IOS startup size header) is not reported as drift.
+            try:
+                prev_text = normalise_for_platform(norm_plat, artifact.kind, prev_text)
+            except (ValueError, KeyError):
+                pass
             new_text = normalised_text
             since = mask_key_since()
             if since is not None and prev_collected_at < since:
@@ -444,13 +455,20 @@ def store_config_artifact(
             )
             changed_lines_count = diff_res.changed_lines
             changed_line_texts = [*diff_res.added_lines, *diff_res.removed_lines]
-        if target_type == "device" and changed_line_texts:
+            if changed_line_texts and (norm_plat == "fmc" or artifact.kind == "fmc_policy_export"):
+                # AUDIT-T12B-1: match FMC changes per rule/object, not per JSON line.
+                try:
+                    changed_line_texts = fmc_changed_entities(prev_text, new_text) or changed_line_texts
+                except (ValueError, TypeError):
+                    pass
+        if changed_line_texts:
             drift_res = detect_drift_for_device(
                 conn,
                 device_id=target_id,
                 previous_collected_at=prev_collected_at,
                 current_collected_at=artifact.collected_at,
                 changed_lines=changed_line_texts,
+                target_type=target_type,
                 artifacts_root=artifacts_root,
                 remark_matcher=remark_matcher,
             )
@@ -551,9 +569,20 @@ def store_fmc_policy_export(
 ) -> StoredVersionResult:
     """Store a canonical masked FMC policy export under kind ``fmc_policy_export``."""
     if not isinstance(export_json, str):
+        if export_json.errors:
+            raise ValueError(
+                f"Refusing to store incomplete FMC policy export for {manager_name!r} "
+                f"({len(export_json.errors)} error(s))"
+            )
         content = canonical_json_dumps(export_json.model_dump(mode="json"))
         resolved_ver = os_version or str(export_json.server_version.get("serverVersion") or "") or None
     else:
+        parsed = json.loads(export_json)
+        if isinstance(parsed, dict) and parsed.get("errors"):
+            raise ValueError(
+                f"Refusing to store incomplete FMC policy export for {manager_name!r} "
+                f"({len(parsed['errors'])} error(s))"
+            )
         content = export_json
         resolved_ver = os_version
 

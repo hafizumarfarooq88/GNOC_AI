@@ -58,8 +58,13 @@ def _auth_error_cause(exc: Exception, host: str, timeout: object) -> str:
     """Plain-words cause of a failed FMC login request."""
     text = str(exc)
     if isinstance(exc, requests.exceptions.SSLError) or "CERTIFICATE_VERIFY_FAILED" in text:
-        return ("the FMC's TLS certificate could not be verified (self-signed or unknown CA): "
-                "pass --ca-bundle FILE, or --insecure on a lab FMC only")
+        return (
+            "the FMC's TLS certificate could not be verified (self-signed, unknown CA, or "
+            "hostname mismatch): install the CA certificate under /etc/gai-jobs/certs and set "
+            "GAI_VERIFY_TLS=/etc/gai-jobs/certs/<file>.pem (or pass --ca-bundle FILE on the CLI); "
+            "on a lab FMC with a factory self-signed certificate only, set GAI_VERIFY_TLS=0 in "
+            "/etc/gai/gai.env or pass --insecure"
+        )
     if isinstance(exc, requests.exceptions.Timeout):
         return f"no answer from {host} within {timeout} s (address, port or firewall?)"
     if isinstance(exc, requests.exceptions.ConnectionError):
@@ -437,7 +442,21 @@ class FmcClient:
                     "X-auth-access-token": self._token or "",
                     "Content-Type": "application/json",
                 }
-                resp = requests.get(url, headers=headers, verify=self.verify, timeout=self.timeout)
+                try:
+                    resp = requests.get(url, headers=headers, verify=self.verify, timeout=self.timeout)
+                except (requests.exceptions.Timeout, requests.exceptions.ConnectionError) as exc:
+                    # AUDIT-T12B-3 (plan D-5): a busy FMC times out now and then (three in one lab
+                    # run). Retry with the same back-off instead of failing the whole backup; a
+                    # TLS error is a ConnectionError subclass that must not be retried.
+                    if isinstance(exc, requests.exceptions.SSLError) or _attempt == max_retries - 1:
+                        raise
+                    wait = min(60, 2 ** (_attempt + 1))
+                    logger.warning("FMC request %s (%s). Retrying in %ds...",
+                                   "timed out" if isinstance(exc, requests.exceptions.Timeout)
+                                   else "could not connect", urlsplit(url).path, wait)
+                    status = 0
+                    time.sleep(wait)
+                    continue
                 status = resp.status_code
 
                 if status == 429:
@@ -532,8 +551,18 @@ class FmcClient:
     def get_all(self, path: str, expanded: bool = True) -> list[dict[str, Any]]:
         """Fetch all items from a paginated FMC endpoint."""
         items: list[dict[str, Any]] = []
+        expected: int | None = None
         for page in self.get_pages(path, expanded=expanded):
             items.extend(page.get("items", []))
+            paging = page.get("paging")
+            if expected is None and isinstance(paging, dict) and isinstance(paging.get("count"), int):
+                expected = paging["count"]
+        # AUDIT-T12B-4: paging that stops before paging.count is a partial list, never "all".
+        if expected is not None and len(items) < expected:
+            raise FmcError(
+                f"GET {path} returned {len(items)} of {expected} items (paging ended early); "
+                "stopping rather than storing a partial export"
+            )
         return items
 
     def get_item(self, path: str) -> dict[str, Any]:
