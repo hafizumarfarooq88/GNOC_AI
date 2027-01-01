@@ -154,6 +154,29 @@ def _restore_masked_tags(text: str) -> str:
     return _PLACEHOLDER_RE.sub(lambda m: f"<masked sha256:{m.group(1)}>", text)
 
 
+def _json_string_values(text: str) -> list[str] | None:
+    """Every string (values and keys) in ``text`` if it is a JSON document, else None."""
+    stripped = text.strip()
+    if not stripped or stripped[0] not in "{[":
+        return None
+    try:
+        doc = json.loads(stripped)
+    except ValueError:
+        return None
+    found: list[str] = []
+    stack: list[object] = [doc]
+    while stack:
+        node = stack.pop()
+        if isinstance(node, str):
+            found.append(node)
+        elif isinstance(node, dict):
+            found.extend(str(k) for k in node)
+            stack.extend(node.values())
+        elif isinstance(node, list):
+            stack.extend(node)
+    return found
+
+
 def _mask_all_platforms(text: str) -> str:
     """Apply the IOS, NX-OS, ASA and Onyx maskers (a fixture may come from any of them)."""
     from gai.drivers.asa import mask_asa_secrets
@@ -434,7 +457,17 @@ class Sanitizer:
         return obj
 
     def verify_safe(self, text: str) -> None:
-        """Assert no public IPv4 addresses or unredacted secrets exist in text."""
+        """Assert no public IPv4 addresses or unredacted secrets exist in text.
+
+        AUDIT-T7-1: JSON text is also checked string by string. The device-secret patterns start
+        at the beginning of a line, and inside JSON every config line sits after ``"text": "``,
+        so a secret in a JSON string value was never seen.
+        """
+        json_strings = _json_string_values(text)
+        if json_strings is not None:
+            for value in json_strings:
+                if value:
+                    self.verify_safe(value)
         for pat in SECRET_PATTERNS:
             for line in text.splitlines():
                 m = pat.search(line)

@@ -58,8 +58,17 @@ class Evidence(BaseModel):
             raise ValueError("collected_at must be timezone-aware (UTC)")
         return value
 
+    @field_validator("text", "command")
+    @classmethod
+    def _check_single_line(cls, value: str | None) -> str | None:
+        # AUDIT-T7-5: NUL is refused by Postgres text/jsonb; evidence is one quoted line.
+        if value is not None and re.search(r"[\x00-\x08\x0a-\x1f\x7f]", value):
+            raise ValueError("evidence text must be one line without control characters")
+        return value
+
     @model_validator(mode="after")
     def _check_source_ids(self) -> Evidence:
+        # Source ids are required when evidence is stored (T12); parsers and fixtures may omit them.
         if self.source_kind == "config_version":
             if self.show_output_id is not None or self.artifact_id is not None:
                 raise ValueError(

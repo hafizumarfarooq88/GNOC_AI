@@ -7,7 +7,7 @@ import json
 import re
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, field_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from gai.netstate.evidence import Evidence, compute_sha256
 from gai.netstate.vlanset import MAX_VLAN_ID, MIN_VLAN_ID, VlanSet
@@ -34,7 +34,41 @@ def _validate_vlan_int(value: Any) -> int:
     return value
 
 
-class L2Membership(BaseModel):
+
+# AUDIT-T7-6 / T7-7: every text field in the network state comes from a device or a user. One rule
+# for all of them: no control characters (a newline in a port name could become a second CLI
+# command) and a bounded length; lists are bounded too.
+_CONTROL_RE = re.compile(r"[\x00-\x08\x0a-\x1f\x7f\u2028\u2029]")
+MAX_FIELD_TEXT = 1024
+MAX_LIST_ITEMS = 100_000
+
+
+def _check_text(value: str) -> str:
+    if _CONTROL_RE.search(value):
+        raise ValueError("control characters (newline, NUL, ...) are not allowed in network state text")
+    if len(value) > MAX_FIELD_TEXT:
+        raise ValueError(f"text longer than {MAX_FIELD_TEXT} characters")
+    return value
+
+
+class _NetModel(BaseModel):
+    """Base of every NetState model: checks every string and list of strings."""
+
+    @field_validator("*", mode="after")
+    @classmethod
+    def _check_all_text(cls, value: Any) -> Any:
+        if isinstance(value, str):
+            return _check_text(value)
+        if isinstance(value, (list, tuple, set, frozenset)):
+            if len(value) > MAX_LIST_ITEMS:
+                raise ValueError(f"more than {MAX_LIST_ITEMS} items")
+            for item in value:
+                if isinstance(item, str):
+                    _check_text(item)
+        return value
+
+
+class L2Membership(_NetModel):
     """Canonical L2 port-to-VLAN membership across Cisco, FortiOS, and RouterOS."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -54,7 +88,7 @@ class L2Membership(BaseModel):
         return _validate_vlan_int(value)
 
 
-class InterfaceAddress(BaseModel):
+class InterfaceAddress(_NetModel):
     """IP interface address in canonical CIDR notation (e.g. ``192.0.2.1/24``)."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -69,7 +103,7 @@ class InterfaceAddress(BaseModel):
         return str(iface)
 
 
-class VlanState(BaseModel):
+class VlanState(_NetModel):
     """Parsed VLAN table / config entry."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -86,7 +120,7 @@ class VlanState(BaseModel):
         return _validate_vlan_int(value)
 
 
-class VtpState(BaseModel):
+class VtpState(_NetModel):
     """Parsed VTP mode, version, domain, and revision."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -100,7 +134,7 @@ class VtpState(BaseModel):
     evidence: list[Evidence] = Field(default_factory=list)
 
 
-class InterfaceState(BaseModel):
+class InterfaceState(_NetModel):
     """Parsed physical, LAG, SVI, or L3 sub-interface state."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -155,7 +189,7 @@ class InterfaceState(BaseModel):
         return _validate_vlan_int(value)
 
 
-class PortChannelState(BaseModel):
+class PortChannelState(_NetModel):
     """Aggregated LAG / EtherChannel / vPC port-channel membership."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -168,7 +202,7 @@ class PortChannelState(BaseModel):
     evidence: list[Evidence] = Field(default_factory=list)
 
 
-class StpPortState(BaseModel):
+class StpPortState(_NetModel):
     """Per-VLAN spanning-tree port role and forwarding state."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -185,7 +219,7 @@ class StpPortState(BaseModel):
         return _validate_vlan_int(value)
 
 
-class StpState(BaseModel):
+class StpState(_NetModel):
     """Device-level spanning-tree state."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -197,7 +231,7 @@ class StpState(BaseModel):
     evidence: list[Evidence] = Field(default_factory=list)
 
 
-class VpcEntry(BaseModel):
+class VpcEntry(_NetModel):
     """Single vPC member port-channel entry from ``show vpc brief``."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -211,7 +245,7 @@ class VpcEntry(BaseModel):
     evidence: list[Evidence] = Field(default_factory=list)
 
 
-class VpcConsistencyItem(BaseModel):
+class VpcConsistencyItem(_NetModel):
     """Global vPC consistency-parameter check entry."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -224,7 +258,7 @@ class VpcConsistencyItem(BaseModel):
     evidence: list[Evidence] = Field(default_factory=list)
 
 
-class VpcVlanConsistency(BaseModel):
+class VpcVlanConsistency(_NetModel):
     """Per-VLAN vPC consistency check entry."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -241,7 +275,7 @@ class VpcVlanConsistency(BaseModel):
         return _validate_vlan_int(value)
 
 
-class VpcState(BaseModel):
+class VpcState(_NetModel):
     """NX-OS vPC domain, peer-link, and consistency state."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -257,7 +291,7 @@ class VpcState(BaseModel):
     evidence: list[Evidence] = Field(default_factory=list)
 
 
-class FhrpGroup(BaseModel):
+class FhrpGroup(_NetModel):
     """HSRP / VRRP / GLBP first-hop redundancy group state."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -277,7 +311,7 @@ class FhrpGroup(BaseModel):
         return str(ipaddress.ip_address(value))
 
 
-class NeighborLink(BaseModel):
+class NeighborLink(_NetModel):
     """Parsed CDP or LLDP adjacency."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -291,7 +325,7 @@ class NeighborLink(BaseModel):
     evidence: list[Evidence] = Field(default_factory=list)
 
 
-class MacEntry(BaseModel):
+class MacEntry(_NetModel):
     """Parsed MAC address table entry."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -308,7 +342,7 @@ class MacEntry(BaseModel):
         return _validate_vlan_int(value)
 
 
-class ArpEntry(BaseModel):
+class ArpEntry(_NetModel):
     """Parsed ARP table entry."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -326,7 +360,7 @@ class ArpEntry(BaseModel):
         return str(ipaddress.ip_address(value))
 
 
-class RouteEntry(BaseModel):
+class RouteEntry(_NetModel):
     """Parsed RIB entry (per VRF)."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -356,7 +390,7 @@ class RouteEntry(BaseModel):
         return str(ipaddress.ip_address(value))
 
 
-class RedistributionEntry(BaseModel):
+class RedistributionEntry(_NetModel):
     """Routing redistribution stanza (used for route-map & static redistribution warnings)."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -368,7 +402,7 @@ class RedistributionEntry(BaseModel):
     evidence: list[Evidence] = Field(default_factory=list)
 
 
-class FailoverState(BaseModel):
+class FailoverState(_NetModel):
     """Firewall HA failover state (e.g. ASA active/standby)."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -380,7 +414,7 @@ class FailoverState(BaseModel):
     evidence: list[Evidence] = Field(default_factory=list)
 
 
-class UnknownFact(BaseModel):
+class UnknownFact(_NetModel):
     """Marks a specific aspect as unknown when a command output is missing or fails to parse."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -391,7 +425,7 @@ class UnknownFact(BaseModel):
     evidence: list[Evidence] = Field(default_factory=list)
 
 
-class ParseErrorRecord(BaseModel):
+class ParseErrorRecord(_NetModel):
     """Non-fatal parse error recorded for observability and unknown marking."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -402,7 +436,7 @@ class ParseErrorRecord(BaseModel):
     artifact_id: int | None = Field(default=None, ge=1)
 
 
-class NetState(BaseModel):
+class NetState(_NetModel):
     """Vendor-neutral parsed state of one network device with fact-level evidence."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
@@ -437,6 +471,20 @@ class NetState(BaseModel):
     failover: FailoverState | None = None
     unknown_facts: list[UnknownFact] = Field(default_factory=list)
     parse_errors: list[ParseErrorRecord] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _check_keys_match_items(self) -> NetState:
+        # AUDIT-T7-6: {0: VlanState(vlan_id=10)} must not be accepted.
+        for key, vlan in self.vlans.items():
+            if key != vlan.vlan_id:
+                raise ValueError(f"vlans key {key} does not match vlan_id {vlan.vlan_id}")
+        for if_key, iface in self.interfaces.items():
+            if if_key != iface.name:
+                raise ValueError(f"interfaces key {if_key!r} does not match name {iface.name!r}")
+        for pc_key, pc in self.port_channels.items():
+            if pc_key != pc.name:
+                raise ValueError(f"port_channels key {pc_key!r} does not match name {pc.name!r}")
+        return self
 
     @field_validator("built_at", "oldest_input_at")
     @classmethod

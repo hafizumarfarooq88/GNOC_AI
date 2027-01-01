@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import importlib
 import importlib.metadata as md
+import logging
 from typing import Any
 
 from gai.vendors.contract import (
@@ -19,6 +20,9 @@ from gai.vendors.contract import (
 VENDOR_ENTRY_POINT_GROUP = "gai.vendors"
 
 
+
+logger = logging.getLogger("gai.vendors")
+
 class VendorError(Exception):
     """Base exception for vendor plugin discovery and contract violations."""
 
@@ -31,9 +35,38 @@ class VendorContractError(VendorError, ValueError):
     """Raised when a vendor plugin violates the ``VendorModule`` / ``VendorMeta`` contract."""
 
 
-def discover_vendor_entry_points() -> tuple[md.EntryPoint, ...]:
-    """Return registered ``gai.vendors`` entry points in deterministic sorted order."""
-    eps = md.entry_points(group=VENDOR_ENTRY_POINT_GROUP)
+# AUDIT-T7-2: the API and worker images copy the source and never pip-install gai, so package
+# entry points do not exist there. GAI's own vendors are listed here as "module:attribute" of their
+# VendorMeta (T8-T10 add one line each); installed plug-ins are still found through entry points.
+BUILTIN_VENDOR_METAS: tuple[str, ...] = ()
+
+
+class _BuiltinEntry:
+    """Entry-point look-alike for a built-in vendor (same ``name``, ``value``, ``load``)."""
+
+    def __init__(self, value: str) -> None:
+        self.value = value
+        self.name = value.split(":", 1)[0].rsplit(".", 1)[-1]
+        self.dist = None
+
+    def load(self) -> Any:
+        mod_name, attr = self.value.split(":", 1)
+        return getattr(importlib.import_module(mod_name), attr)
+
+
+_BROKEN: dict[str, str] = {}
+
+
+def broken_vendors() -> dict[str, str]:
+    """Plug-ins skipped at the last discovery because they failed to load (name -> reason)."""
+    return dict(_BROKEN)
+
+
+def discover_vendor_entry_points() -> tuple[Any, ...]:
+    """Return built-in vendors and registered ``gai.vendors`` entry points in sorted order."""
+    eps: list[Any] = [_BuiltinEntry(v) for v in BUILTIN_VENDOR_METAS]
+    builtin_values = {e.value for e in eps}
+    eps += [ep for ep in md.entry_points(group=VENDOR_ENTRY_POINT_GROUP) if ep.value not in builtin_values]
     # Deduplicate identical distribution+entry-point entries when sys.path overlaps.
     seen: set[tuple[str | None, str, str]] = set()
     unique: list[md.EntryPoint] = []
@@ -47,19 +80,22 @@ def discover_vendor_entry_points() -> tuple[md.EntryPoint, ...]:
 
 
 def _meta_from_entry_point(ep: md.EntryPoint) -> tuple[VendorMeta, Any | None]:
+    # AUDIT-T7-4: refuse before importing anything: an entry point names a light metadata module
+    # (``<package>.meta:META``). Importing the vendor module itself would load parser libraries
+    # inside gai-api (rule G-10).
+    module_path, _, attr = str(ep.value).partition(":")
+    if attr != "META" and not module_path.endswith(".meta"):
+        raise VendorContractError(
+            f"Entry point {ep.name!r} ({ep.value!r}) must name a VendorMeta as '<package>.meta:META'"
+        )
     loaded = ep.load()
     if isinstance(loaded, VendorMeta):
         return loaded, None
-    if isinstance(loaded, VendorModule):
-        meta = VendorMeta(
-            vendor_id=loaded.vendor_id,
-            platforms=loaded.platforms,
-            capabilities=loaded.capabilities,
-            item_kinds=loaded.item_kinds,
-        )
-        return meta, loaded
+    # AUDIT-T7-4: an entry point must name the light VendorMeta. Naming the full VendorModule would
+    # import parser libraries inside gai-api (rule G-10).
     raise VendorContractError(
-        f"Entry point {ep.name!r} ({ep.value!r}) must resolve to VendorMeta or VendorModule"
+        f"Entry point {ep.name!r} ({ep.value!r}) must resolve to a VendorMeta (with module_target), "
+        "not the vendor module itself"
     )
 
 
@@ -67,8 +103,15 @@ def list_vendor_metas() -> list[VendorMeta]:
     """Load and validate lightweight ``VendorMeta`` descriptors without importing parsers."""
     metas: dict[str, VendorMeta] = {}
     platform_owners: dict[str, str] = {}
+    _BROKEN.clear()
     for ep in discover_vendor_entry_points():
-        meta, _ = _meta_from_entry_point(ep)
+        # AUDIT-T7-3: one plug-in that fails to load is skipped and reported, not fatal for all.
+        try:
+            meta, _ = _meta_from_entry_point(ep)
+        except Exception as exc:  # noqa: BLE001 - any plug-in failure is isolated
+            _BROKEN[str(ep.name)] = f"{type(exc).__name__}: {exc}"
+            logger.warning("Skipping vendor plug-in %s (%s): %s", ep.name, ep.value, exc)
+            continue
         if meta.vendor_id in metas:
             raise VendorContractError(
                 f"Duplicate vendor_id {meta.vendor_id!r} registered in {VENDOR_ENTRY_POINT_GROUP}"
@@ -137,6 +180,8 @@ def get_vendor(vendor_id: str) -> VendorModule:
     # Ensure global uniqueness & consistency checks run first.
     list_vendor_metas()
     for ep in discover_vendor_entry_points():
+        if str(ep.name) in _BROKEN:
+            continue
         meta, _ = _meta_from_entry_point(ep)
         if meta.vendor_id == norm:
             return _load_module_for_entry(ep)
@@ -148,6 +193,8 @@ def get_vendor_for_platform(platform: str) -> VendorModule:
     norm = platform.strip().lower()
     list_vendor_metas()
     for ep in discover_vendor_entry_points():
+        if str(ep.name) in _BROKEN:
+            continue
         meta, _ = _meta_from_entry_point(ep)
         if norm in meta.platforms:
             return _load_module_for_entry(ep)
@@ -161,6 +208,7 @@ def list_vendors() -> list[VendorModule]:
 
 
 __all__ = [
+    "BUILTIN_VENDOR_METAS",
     "VENDOR_ENTRY_POINT_GROUP",
     "DeviceCommands",
     "PlannedStep",
@@ -173,6 +221,7 @@ __all__ = [
     "VendorMeta",
     "VendorModule",
     "VendorNotFoundError",
+    "broken_vendors",
     "discover_vendor_entry_points",
     "get_vendor",
     "get_vendor_for_platform",

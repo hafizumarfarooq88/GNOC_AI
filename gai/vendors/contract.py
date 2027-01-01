@@ -38,13 +38,17 @@ _MODULE_TARGET_RE = re.compile(
 )
 
 
+
+# AUDIT-T7-7: one device output (show command or running config) is at most 5 MB.
+MAX_DEVICE_OUTPUT = 5 * 1024 * 1024
+
 class ShowOutputInput(BaseModel):
     """Single stored show-command output passed into ``VendorModule.parse``."""
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     command: str = Field(min_length=1, max_length=256)
-    text: str
+    text: str = Field(max_length=MAX_DEVICE_OUTPUT)  # AUDIT-T7-7: the WP's 5 MB per output
     show_output_id: int | None = Field(default=None, ge=1)
     artifact_id: int | None = Field(default=None, ge=1)
     sha256: str | None = None
@@ -63,6 +67,8 @@ class ShowOutputInput(BaseModel):
             object.__setattr__(self, "sha256", compute_sha256(self.text))
         else:
             validate_sha256_hex(self.sha256)
+            if self.sha256 != compute_sha256(self.text):  # AUDIT-T7-7
+                raise ValueError("sha256 does not match the show output text")
         return self
 
 
@@ -74,7 +80,7 @@ class StateInputs(BaseModel):
     hostname: str = Field(min_length=1, max_length=128)
     platform: str = Field(min_length=1, max_length=32)
     device_id: int | None = Field(default=None, ge=1)
-    running_config: str | None = None
+    running_config: str | None = Field(default=None, max_length=MAX_DEVICE_OUTPUT)  # AUDIT-T7-7
     config_version_id: int | None = Field(default=None, ge=1)
     config_sha256: str | None = None
     config_collected_at: datetime.datetime | None = None
@@ -94,6 +100,8 @@ class StateInputs(BaseModel):
                 object.__setattr__(self, "config_sha256", compute_sha256(self.running_config))
             else:
                 validate_sha256_hex(self.config_sha256)
+                if self.config_sha256 != compute_sha256(self.running_config):  # AUDIT-T7-7
+                    raise ValueError("config_sha256 does not match the running config")
         elif self.config_sha256 is not None:
             validate_sha256_hex(self.config_sha256)
         return self
