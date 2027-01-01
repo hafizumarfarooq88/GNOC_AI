@@ -1,0 +1,18 @@
+[Unit]
+Description=GAI: check each FMC's scheduled system backup on its SFTP target and archive a copy
+After=gai.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=@GAI_JOBS_USER@
+Group=gai
+UMask=0007
+EnvironmentFile=@GAI_JOBS_ETC@/jobs.env
+Environment=GAI_RUNS_SPOOL_DIR=@GAI_JOBS@/runs-spool
+Environment=GAI_RUN_TRIGGER=timer
+# T12 lab gate AUDIT-T12B-9: without a schedule the GaiFmcBackupStale alert could never fire.
+# Skipped (not failed) until an FMC SFTP target is configured (GAI_FMC_BACKUP_<FMC>_HOST).
+ExecCondition=/bin/sh -c 'env | grep -Eq "^GAI_FMC_BACKUP_[A-Z0-9_]+_HOST=."'
+ExecStart=@GAI_ROOT@/deploy/systemd/gai-job @GAI_VENV@/bin/python @GAI_ROOT@ @GAI_JOBS@ - fmc-system-backup-check.py
+TimeoutStartSec=2h

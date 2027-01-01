@@ -602,3 +602,20 @@ def test_d8_tls_error_hint_names_worker_env_and_cli_flags(test_cred, monkeypatch
     assert "--ca-bundle" in msg
     assert "--insecure" in msg
 
+
+
+def test_fmc_client_warns_when_tls_verification_is_off(caplog: pytest.LogCaptureFixture) -> None:
+    """AUDIT-T12B-7: turning certificate checking off is logged, never silent."""
+    import logging
+
+    from gai.fmc.client import FmcClient
+    from gai.secrets import Credential
+
+    cred = Credential(username="gai-api-user", password="dummy-test-password-123")
+    with caplog.at_level(logging.WARNING, logger="gai.fmc"):
+        FmcClient("fmc.example.com", cred, verify=False)
+    assert any("verification is OFF" in r.getMessage() for r in caplog.records)
+    caplog.clear()
+    with caplog.at_level(logging.WARNING, logger="gai.fmc"):
+        FmcClient("fmc.example.com", cred, verify=True)
+    assert not any("verification is OFF" in r.getMessage() for r in caplog.records)

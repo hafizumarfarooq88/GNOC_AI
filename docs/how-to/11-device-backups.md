@@ -587,6 +587,11 @@ Cisco Firepower Management Center (FMC) has two separate backup mechanisms in GA
    If any policy, interface, route, or object `GET` fails or times out, the FMC backup fails
    (`IncompleteFmcExport`) and never stores a partial version.
 
+2. **FMC system backup check (`scripts/fmc-system-backup-check.py`):** GAI **never triggers** an FMC
+   system backup (no REST endpoint exists on FMC 6.6/7.0). Instead, configure the FMC itself to push
+   its scheduled system backup (`.tar` / `.tar.gz`) to an SFTP target, and let GAI check that SFTP
+   directory and archive an encrypted copy.
+
 ### Trusting an FMC HTTPS certificate (`GAI_VERIFY_TLS`)
 
 GAI verifies FMC HTTPS certificates by default (`GAI_VERIFY_TLS=true`) and never defaults to
@@ -603,19 +608,22 @@ insecure mode.
   sudo ./install.sh --upgrade
   ```
 
-  - **Purpose:** makes `/etc/gai-jobs/certs/fmc-ca.pem` available inside both the `worker`
-    container and host scripts via `GAI_VERIFY_TLS`.
+  - **Purpose:** `/etc/gai/gai.env` is read by the `worker` container, so this covers backups
+    started from the portal and by schedules.
+  - **Scripts you run by hand on the VM** read `/etc/gai-jobs/jobs.env` instead (guide 13,
+    section 1). For those, also add the same line there:
+    `echo 'GAI_VERIFY_TLS=/etc/gai-jobs/certs/fmc-ca.pem' | sudo tee -a /etc/gai-jobs/jobs.env`,
+    or pass `--ca-bundle /etc/gai-jobs/certs/fmc-ca.pem` to the script.
   - **Expected output:** `install.sh --upgrade` finishes with `[ OK ] All checks passed`, and
     portal/scheduled FMC backups verify the certificate without `--insecure`.
   - **If it fails:** if the FMC uses its factory self-signed certificate (CN `firepower`, no IP/SAN)
-    and you are in a **lab only**, set `GAI_VERIFY_TLS=0` in `/etc/gai/gai.env` and re-run
-    `sudo ./install.sh --upgrade` (or pass `--insecure` to `device-backups-run.py` for one-off CLI
+    and you are in a **lab only**, set `GAI_VERIFY_TLS=0` in `/etc/gai/gai.env` (and in
+    `/etc/gai-jobs/jobs.env` for hand-run scripts) and re-run `sudo ./install.sh --upgrade` (or pass `--insecure` to `device-backups-run.py` for one-off CLI
     testing). Do not use `GAI_VERIFY_TLS=0` or `--insecure` in production; install a certificate
     with the FMC's IP/DNS SAN instead.
-2. **FMC system backup check (`scripts/fmc-system-backup-check.py`):** GAI **never triggers** an FMC
-   system backup (no REST endpoint exists on FMC 6.6/7.0). Instead, configure the FMC itself to push
-   its scheduled system backup (`.tar` / `.tar.gz`) to an SFTP target, and let GAI check that SFTP
-   directory and archive an encrypted copy.
+  - **When checking is off,** every FMC backup writes the warning
+    `TLS certificate verification is OFF for FMC <name>` in the worker log
+    (`sudo gaictl logs worker`), so it is never silent.
 
 ### Required `/etc/gai/gai.env` settings for FMC system backups
 
@@ -682,6 +690,22 @@ rm -f /tmp/sftp-hostkey.pub
   for full JSON fields).
 - **If it fails:** read `"error"` in the JSON output (missing `/etc/gai/known_hosts` entry, wrong
   OpenBao credential, size over `GAI_FMC_BACKUP_MAX_GB`, or insufficient disk space).
+
+**It also runs by itself every day.** The installer sets up the timer `gai-fmc-backup-check`
+(06:30 each day). Put the `GAI_FMC_BACKUP_<FMC>_*` settings in `/etc/gai-jobs/jobs.env` (the
+timer reads that file); until at least one `GAI_FMC_BACKUP_<FMC>_HOST` is set there, the timer is
+skipped, not failed.
+
+```bash
+systemctl list-timers gai-fmc-backup-check.timer
+systemctl status gai-fmc-backup-check.service
+```
+
+- **Purpose:** the first shows when the check runs next; the second shows how the last run ended.
+- **Expected output:** a `NEXT` time tomorrow at 06:30; the status shows `status=0/SUCCESS`, or
+  `ExecCondition ... status=1` with "skipped" when no FMC SFTP target is set yet.
+- **If it fails:** run `sudo journalctl -u gai-fmc-backup-check.service -n 50` and read the
+  `"error"` line, as above.
 
 ---
 

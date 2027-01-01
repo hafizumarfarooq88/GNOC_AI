@@ -752,6 +752,10 @@ def _export_with_client(
         attempted.add(key)
         base_seg = OBJECT_ENDPOINTS.get(obj_type)
         if not base_seg:
+            # AUDIT-T12B-10: say what is left out instead of skipping it quietly.
+            note = f"object type {obj_type!r} is not exported (referenced object {obj_id} left out)"
+            if note not in warnings:
+                warnings.append(note)
             continue
         try:
             obj = client.get_item(f"{base_seg}/{obj_id}")
