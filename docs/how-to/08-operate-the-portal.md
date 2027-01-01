@@ -1301,6 +1301,15 @@ T10 lands, engineers (`BACKUP_SCHEDULE_MANAGE` / `SHOW_SET_MANAGE` for senior+ r
 
 ## Part U: The VM's address changed
 
+**With `GAI_BIND_ADDR=auto` (the default since 1 January 2027) you do nothing:** GAI finds the VM's
+address again at every start and upgrade. After a DHCP change, run `sudo gaictl restart` (or reboot)
+and the portal listens on the new address; `sudo gaictl doctor` shows
+`[ OK ] Portal address GAI_BIND_ADDR=auto (found 192.0.2.52) is on this VM`. To switch an older
+install to `auto`: `sudo sed -i 's/^GAI_BIND_ADDR=.*/GAI_BIND_ADDR=auto/' /etc/gai/gai.env` and then
+`sudo ./install.sh --upgrade`.
+
+The rest of this part applies when a **fixed** address is set.
+
 GAI's web front door (Caddy) listens on the address in `GAI_BIND_ADDR` in `/etc/gai/gai.env`. If
 the VM gets a new address (for example from DHCP after a reboot), Caddy has nothing to listen on:
 the portal stops answering, but Docker can still show the containers as healthy.

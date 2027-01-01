@@ -209,7 +209,7 @@ Every setting in `gai.env` (defaults match `gai.env.example` and `deploy/lib.sh`
 
 | Setting | Default | What it means and when to change it |
 | --- | --- | --- |
-| `GAI_BIND_ADDR` | `127.0.0.1` | `127.0.0.1` keeps Caddy reachable only over SSH tunnels (safest). Set to the VM's LAN IP or `0.0.0.0` (which opens ports `80`/`443` in `ufw`) so engineers can open HTTPS directly |
+| `GAI_BIND_ADDR` | `auto` | `auto` (default): GAI uses this VM's own address, found at every start and upgrade from the network card that carries the default route, so it works on any VM and after a DHCP change. `127.0.0.1` keeps the portal reachable only over SSH tunnels (safest). `0.0.0.0` listens on every network card; a fixed address (for example `192.0.2.10`) is for a server with several network cards. Any value other than `127.0.0.1` opens ports `80` and `443` in `ufw`. |
 | `NETBOX_PORT` | `8000` | Loopback port (`127.0.0.1`) for NetBox admin tunnel access; change only if `8000` is in use on the VM |
 | `TEMPORAL_UI_PORT` | `8088` | Loopback port (`127.0.0.1`) for Temporal UI SSH tunnel access; change only if `8088` conflicts |
 | `KEYCLOAK_ADMIN_PORT` | `8089` | Loopback port (`127.0.0.1`) for the Keycloak master admin console tunnel; change only if `8089` conflicts |
@@ -248,7 +248,7 @@ Choose one mode in `gai.env` before running the installer:
    - Caddy automatically acts as its own internal Certification Authority and exports its public root certificate to `/etc/gai/caddy-root.crt` (and Ubuntu's trust store).
    - Engineers copy `/etc/gai/caddy-root.crt` to their workstations once (see D3 step 2).
 2. **`GAI_TLS_MODE=acme` (automated certificate authority):**
-   - Set `GAI_BIND_ADDR` to your VM's IP or `0.0.0.0` (never `127.0.0.1`), set `GAI_ACME_EMAIL=noc@example.com`, and set `GAI_ACME_CA` if using an internal corporate ACME server instead of public Let's Encrypt.
+   - Keep `GAI_BIND_ADDR=auto` (or set `0.0.0.0`; never `127.0.0.1`), set `GAI_ACME_EMAIL=noc@example.com`, and set `GAI_ACME_CA` if using an internal corporate ACME server instead of public Let's Encrypt.
    - Ensure DNS records for all five hostnames point to the VM and ports `80`/`443` reach Caddy from the ACME server for HTTP-01/TLS-ALPN-01 challenges.
 3. **`GAI_TLS_MODE=custom` (corporate wildcard or SAN certificate):**
    - Obtain one PEM certificate chain covering all five portal hostnames (`portal.<domain>`, `auth.<domain>`, `api.<domain>`, `netbox.<domain>`, `grafana.<domain>`) plus its unencrypted private key.

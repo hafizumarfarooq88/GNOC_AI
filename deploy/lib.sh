@@ -101,6 +101,26 @@ host_addresses() {
   ip -o -4 addr show scope global 2>/dev/null \
     | awk '$2 !~ /^(docker|br-|veth)/ {split($4, a, "/"); print a[1]}' | paste -sd' ' -
 }
+# GAI_BIND_ADDR=auto (the default for new installs): the IPv4 address of the network card that
+# carries the default route, worked out again at every start and upgrade, so GAI works on any VM
+# and follows a DHCP change. A fixed address or 0.0.0.0 can still be set for special networks.
+detect_primary_ipv4() {
+  local addr
+  addr="$(ip -4 route get 192.0.2.1 2>/dev/null \
+    | awk '{for (i = 1; i < NF; i++) if ($i == "src") {print $(i + 1); exit}}')"
+  if [[ -z "$addr" ]]; then  # no default route: first global address outside Docker's bridges
+    addr="$(host_addresses | awk '{print $1}')"
+  fi
+  printf '%s' "$addr"
+}
+resolve_bind_addr() {
+  GAI_BIND_ADDR_SETTING="${GAI_BIND_ADDR:-127.0.0.1}"
+  if [[ "${GAI_BIND_ADDR_SETTING,,}" == "auto" ]]; then
+    GAI_BIND_ADDR="$(detect_primary_ipv4)"
+    [[ -n "$GAI_BIND_ADDR" ]] || die "GAI_BIND_ADDR=auto: no IPv4 address found on this VM's network cards (ip -4 addr). Connect the network or set GAI_BIND_ADDR to an address in ${GAI_ETC}/gai.env."
+  fi
+  export GAI_BIND_ADDR GAI_BIND_ADDR_SETTING
+}
 bind_addr_on_host() {
   local addr="${GAI_BIND_ADDR:-127.0.0.1}"
   [[ "$addr" == "127.0.0.1" || "$addr" == "0.0.0.0" ]] && return 0
@@ -108,7 +128,7 @@ bind_addr_on_host() {
 }
 require_bind_addr_on_host() {
   bind_addr_on_host && return 0
-  die "GAI_BIND_ADDR=${GAI_BIND_ADDR} in ${GAI_ETC}/gai.env is not an address of this VM (this VM has: $(host_addresses)). The VM's address probably changed. Nothing was changed. Fix: replace the old address in ${GAI_ETC}/gai.env (guide 08, section 'The VM's address changed'), then run this again."
+  die "GAI_BIND_ADDR=${GAI_BIND_ADDR} in ${GAI_ETC}/gai.env is not an address of this VM (this VM has: $(host_addresses)). The VM's address probably changed. Nothing was changed. Fix: set GAI_BIND_ADDR=auto in ${GAI_ETC}/gai.env so GAI finds the address itself (guide 08, section 'The VM's address changed'), then run this again."
 }
 
 require_root() { [[ $EUID -eq 0 ]] || die "Run as root (sudo)."; }
@@ -122,6 +142,7 @@ load_config() {
   # shellcheck source=deploy/versions.env
   . "$GAI_ROOT/deploy/versions.env"
   set +a
+  resolve_bind_addr
   portal_env_defaults
 }
 
