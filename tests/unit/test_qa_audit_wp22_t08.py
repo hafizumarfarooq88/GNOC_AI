@@ -542,7 +542,11 @@ def test_audit_t8_21_iosxe_router_on_a_stick_fixture_proves_state() -> None:
     # Every captured output of the device, not only show ip interface brief: the whole fixture
     # must be consistent with its config (a missing command is itself an unknown, AUDIT-T8-20).
     shows = {
-        f.stem.replace("_", " "): f.read_text(encoding="utf-8")
+        (
+            f"show ip arp vrf {f.stem.removeprefix('show_ip_arp_vrf_')}"
+            if f.stem.startswith("show_ip_arp_vrf_")
+            else f.stem.replace("_", " ")
+        ): f.read_text(encoding="utf-8")
         for f in sorted(dev.glob("show_*.txt"))
         if f.name not in ("show_running-config.txt", "show_startup-config.txt")
     }

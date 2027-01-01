@@ -34,6 +34,7 @@ from gai.netstate.model import (
     VlanState,
     VtpState,
     one_line,
+    text_ok,
 )
 from gai.netstate.vlanset import MAX_VLAN_ID, VlanSet
 from gai.sanitize import Sanitizer
@@ -475,6 +476,8 @@ def _split_mac_row(stripped: str) -> tuple[str, str, str, str] | None:
     Catalyst: ``vlan mac type port``; Cat4500: ``vlan mac type protocols port``; Cat6500:
     ``[flag] vlan mac type learn age port``.
     """
+    if "," in stripped:
+        return None  # a port list ("Gi1/0/1, Gi1/0/2") is never truncated to one port (AGY-T8-6)
     tokens = stripped.split()
     if tokens and tokens[0] in _MAC_FLAG_TOKENS:
         tokens = tokens[1:]
@@ -847,6 +850,15 @@ def parse_ios_state(inputs: StateInputs) -> NetState:
                     p for raw_p in row.get("interfaces", []) if (p := _safe_norm_if(str(raw_p))) is not None
                 ]
                 v_name = str(row.get("vlan_name", "")).strip() or None
+                if not text_ok(v_name):
+                    _record_failure(
+                        show=show_vlan,
+                        aspect="vlans",
+                        message=f"VLAN {vid} name is too long or has control characters",
+                        unknown_facts=unknown_facts,
+                        parse_errors=parse_errors,
+                    )
+                    v_name = None
                 v_status = _map_vlan_status(str(row.get("status", "")))
                 existing = vlans.get(vid)
                 try:
@@ -908,6 +920,15 @@ def parse_ios_state(inputs: StateInputs) -> NetState:
                 dom_raw = str(row.get("domain", "")).strip()
                 prun_raw = str(row.get("pruning", "")).strip().lower()
                 prun_val = True if prun_raw == "enabled" else (False if prun_raw == "disabled" else None)
+                if not text_ok(dom_raw):
+                    _record_failure(
+                        show=show_vtp,
+                        aspect="vtp",
+                        message="VTP domain name is too long or has control characters",
+                        unknown_facts=unknown_facts,
+                        parse_errors=parse_errors,
+                    )
+                    dom_raw = ""
                 vtp_state = VtpState(
                     mode=mode,
                     version=int(ver_raw) if ver_raw.isdigit() and 1 <= int(ver_raw) <= 3 else None,
@@ -970,6 +991,15 @@ def parse_ios_state(inputs: StateInputs) -> NetState:
                 st, admin_up, oper_up = _map_if_status(str(row.get("status", "")))
                 desc = str(row.get("name", "")).strip()
                 desc_val = desc if desc and desc != "--" else None
+                if not text_ok(desc_val):
+                    _record_failure(
+                        show=show_if_status,
+                        aspect=f"interface:{norm_port}",
+                        message="Interface description is too long or has control characters",
+                        unknown_facts=unknown_facts,
+                        parse_errors=parse_errors,
+                    )
+                    desc_val = None
                 existing_if = interfaces.get(norm_port)
                 if existing_if is None:
                     interfaces[norm_port] = InterfaceState(
@@ -1777,13 +1807,12 @@ def parse_ios_state(inputs: StateInputs) -> NetState:
                                 unknown_facts=unknown_facts,
                                 parse_errors=parse_errors,
                             )
-                    else:
+                    elif len(unknown_facts) < MAX_RECORDS:
                         unknown_facts.append(
                             UnknownFact(
                                 aspect=f"interface:{norm_if[:50]}",
-                                reason=(
-                                    f"IP address {ip_raw} has unknown prefix length "
-                                    "(missing from running-config)"
+                                reason=one_line(
+                                    f"IP address {ip_raw} has unknown prefix length (not in running-config)"
                                 ),
                                 command=show_ip_if.command,
                             )
@@ -1867,12 +1896,25 @@ def parse_ios_state(inputs: StateInputs) -> NetState:
     expected = dict(_EXPECTED_ROUTER_COMMANDS)
     if cfg_data.has_l2_config:
         expected.update(_EXPECTED_SWITCH_COMMANDS)
+    for vrf_name in sorted(cfg_data.vrfs):
+        # IOS has no all-VRF ARP command: each VRF with an IP interface needs its own (T8(6)).
+        if any(i.vrf == vrf_name and i.ip_addresses for i in interfaces.values()):
+            expected[f"show ip arp vrf {vrf_name}"] = "arp_table"
     for exp_cmd, exp_aspect in expected.items():
         if _find_show(inputs, exp_cmd) is None and len(unknown_facts) < MAX_RECORDS:
             unknown_facts.append(
                 UnknownFact(aspect=exp_aspect, reason=f"{exp_cmd} was not collected", command=exp_cmd)
             )
 
+    if not text_ok(os_version):
+        # An over-long version string must not take the whole state with it (AGY-T8-3).
+        os_version = None
+        if len(unknown_facts) < MAX_RECORDS:
+            unknown_facts.append(
+                UnknownFact(
+                    aspect="os_version", reason="OS version text too long or has control characters"
+                )
+            )
     # Provenance aggregates
     show_ids = sorted(
         {s.show_output_id for s in inputs.show_outputs.values() if s.show_output_id is not None}

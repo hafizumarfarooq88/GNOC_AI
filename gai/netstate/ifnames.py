@@ -81,11 +81,14 @@ _PREFIX_MAP: dict[str, tuple[str, str]] = {
     "dialer": ("Dialer", "unit"),
     "se": ("Serial", "slot"),
     "serial": ("Serial", "slot"),
+    "ce": ("Cellular", "slot"),
+    "cellular": ("Cellular", "slot"),
     "nve": ("nve", "unit"),
 }
 
 _RAW_SPLIT_RE = re.compile(r"^([A-Za-z]+(?:-[A-Za-z]+)?)[ ]*([0-9].*)$")
-_SLOT_NUM_RE = re.compile(r"^[0-9]{1,3}(?:/[0-9]{1,3}){0,3}(?:\.[1-9][0-9]{0,3})?$")
+# Optional ":N" channel (channelized serial, Serial0/0/0:0) before a sub-interface number.
+_SLOT_NUM_RE = re.compile(r"^[0-9]{1,3}(?:/[0-9]{1,3}){0,3}(?::[0-9]{1,2})?(?:\.[1-9][0-9]{0,3})?$")
 _CHANNEL_NUM_RE = re.compile(r"^[1-9][0-9]{0,3}(?:\.[1-9][0-9]{0,3})?$")
 _UNIT_NUM_RE = re.compile(r"^[0-9]{1,4}(?:\.[1-9][0-9]{0,3})?$")
 _VLAN_NUM_RE = re.compile(r"^[1-9][0-9]{0,3}$")

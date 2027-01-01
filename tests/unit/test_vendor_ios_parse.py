@@ -1,4 +1,5 @@
 """Unit and contract tests for Cisco IOS / IOS-XE vendor module and parsers (WP-22 T8)."""
+
 from __future__ import annotations
 
 import datetime
@@ -25,6 +26,7 @@ from gai.vendors import (
     list_vendor_metas,
 )
 from gai.vendors.contract import MAX_DEVICE_OUTPUT, ShowOutputInput, StateInputs
+from gai.vendors.ios.parse import parse_ios_state
 from gai.vendors.ios.vendor import IosVendor
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -243,9 +245,19 @@ def test_t8_1_all_t1_fixtures_parse_cleanly_and_secret_free(
     [
         ("ios", "normal", "lab-sw1", "ios_normal_lab-sw1_expected_netstate.json"),
         ("ios", "stp_blocked", "lab-sw1", "ios_stp_blocked_lab-sw1_expected_netstate.json"),
-        ("ios", "router_subif_gateway", "lab-rtr1", "ios_router_subif_gateway_lab-rtr1_expected_netstate.json"),
+        (
+            "ios",
+            "router_subif_gateway",
+            "lab-rtr1",
+            "ios_router_subif_gateway_lab-rtr1_expected_netstate.json",
+        ),
         ("iosxe", "normal", "cat9300-acc-01", "iosxe_normal_cat9300-acc-01_expected_netstate.json"),
-        ("iosxe", "router_subif_gateway", "isr4431-gw-01", "iosxe_router_subif_gateway_isr4431-gw-01_expected_netstate.json"),
+        (
+            "iosxe",
+            "router_subif_gateway",
+            "isr4431-gw-01",
+            "iosxe_router_subif_gateway_isr4431-gw-01_expected_netstate.json",
+        ),
     ],
 )
 def test_t8_1_golden_netstate_exact_match(
@@ -587,9 +599,7 @@ def test_t8_5_five_megabyte_hostile_output_finishes_within_five_seconds(mode: st
         row = "Gi1/0/1             Desg FWD 4         128.1    P2p Edge\n"
         count = (MAX_DEVICE_OUTPUT - len(header) - 16) // len(row)
         shows = {
-            "show spanning-tree": ShowOutputInput(
-                command="show spanning-tree", text=header + row * count
-            )
+            "show spanning-tree": ShowOutputInput(command="show spanning-tree", text=header + row * count)
         }
     else:  # huge_mac (~4.8 MB, 74k rows)
         header = (
@@ -599,14 +609,11 @@ def test_t8_5_five_megabyte_hostile_output_finishes_within_five_seconds(mode: st
             "----    -----------       --------    -----\n"
         )
         rows = "".join(
-            f"  10    0050.5600.{i & 0xFFFF:04x}    DYNAMIC     Gi1/0/{(i % 48) + 1}\n"
-            for i in range(74_000)
+            f"  10    0050.5600.{i & 0xFFFF:04x}    DYNAMIC     Gi1/0/{(i % 48) + 1}\n" for i in range(74_000)
         )
         assert len(header + rows) <= MAX_DEVICE_OUTPUT
         shows = {
-            "show mac address-table": ShowOutputInput(
-                command="show mac address-table", text=header + rows
-            )
+            "show mac address-table": ShowOutputInput(command="show mac address-table", text=header + rows)
         }
 
     t0 = time.monotonic()
@@ -701,7 +708,15 @@ def test_t8_7_router_on_a_stick_subinterfaces_parse_as_gateway_candidates() -> N
 @pytest.mark.parametrize(
     ("line", "vrf", "prefix", "nh", "iface", "dist", "tag"),
     [
-        ("ip route 198.51.100.0 255.255.255.0 192.0.2.1", None, "198.51.100.0/24", "192.0.2.1", None, None, None),
+        (
+            "ip route 198.51.100.0 255.255.255.0 192.0.2.1",
+            None,
+            "198.51.100.0/24",
+            "192.0.2.1",
+            None,
+            None,
+            None,
+        ),
         (
             "ip route vrf VRF_APP 198.51.100.0 255.255.255.0 192.0.2.1 250 tag 100 name TO-APP permanent track 10",
             "VRF_APP",
@@ -872,6 +887,175 @@ def test_t8_live_stp_blocked_and_priorities_fixtures() -> None:
 
     prios = vendor.parse(_load_t1_inputs("ios", "stp_priorities", "lab-sw1"))
     assert prios.stp is not None
-    assert (prios.stp.priorities[110], prios.stp.priorities[120], prios.stp.priorities[1]) == (8192, 16384, 4096)
+    assert (prios.stp.priorities[110], prios.stp.priorities[120], prios.stp.priorities[1]) == (
+        8192,
+        16384,
+        4096,
+    )
     et13 = prios.interfaces["Ethernet1/3"]
     assert (et13.portfast, et13.bpduguard, et13.access_vlan) == (True, True, 110)
+
+
+# --- Regression tests for agy's independent review of fix round 1 (AGY-T8-1..11) -------------
+
+
+def _p(cfg: str | None = None, shows: dict[str, str] | None = None, platform: str = "ios") -> NetState:
+    return parse_ios_state(
+        StateInputs(
+            hostname="sw-review-01",
+            platform=platform,
+            running_config=cfg,
+            show_outputs={c: ShowOutputInput(command=c, text=t) for c, t in (shows or {}).items()},
+        )
+    )
+
+
+def test_agy_t8_1_indented_bang_does_not_close_the_section() -> None:
+    bgp = _p(
+        "ip vrf VRF_APP\n!\nrouter bgp 65000\n bgp log-neighbor-changes\n !\n"
+        " address-family ipv4 vrf VRF_APP\n  redistribute static route-map RM_APP\n exit-address-family\n!\n"
+    )
+    assert [(r.vrf, r.target_protocol, r.route_map) for r in bgp.redistributions] == [
+        ("VRF_APP", "bgp", "RM_APP")
+    ]
+    evc = _p(
+        "interface GigabitEthernet0/0/2\n service instance 10 ethernet\n  encapsulation dot1q 10\n !\n"
+        " description after-evc\n standby 10 ip 192.0.2.1\n!\n",
+        platform="iosxe",
+    )
+    gi = evc.interfaces["GigabitEthernet0/0/2"]
+    assert gi.description == "after-evc" and gi.encapsulation_vlan is None
+    assert [(g.protocol, g.group_id) for g in evc.fhrp] == [("hsrp", 10)]
+
+
+def test_agy_t8_2_banner_delimiters() -> None:
+    inline = _p(
+        "banner motd @\nAuthorized users only @\nip route 203.0.113.0 255.255.255.0 192.0.2.99\n"
+        "interface Gi0/1\n ip address 192.0.2.1 255.255.255.0\n!\n"
+    )
+    assert [r.prefix for r in inline.routes] == ["203.0.113.0/24"]
+    assert "GigabitEthernet0/1" in inline.interfaces
+    timeout = _p("banner prompt-timeout 15\ninterface Gi0/1\n ip address 192.0.2.1 255.255.255.0\n!\n")
+    assert "GigabitEthernet0/1" in timeout.interfaces
+
+
+def test_agy_t8_3_4_oversized_text_never_raises() -> None:
+    long = "A" * 1100
+    state = _p(f"version {long}\n")
+    assert state.os_version is None and "os_version" in {u.aspect for u in state.unknown_facts}
+    vtp = _p(
+        None,
+        {
+            "show vtp status": f"VTP Version capable             : 1 to 3\nVTP Domain Name                 : {long}\n"
+            "VTP Operating Mode              : Transparent\n"
+        },
+    )
+    assert isinstance(vtp, NetState)
+    status = _p(
+        "interface GigabitEthernet1/0/1\n switchport mode access\n!\n",
+        {
+            "show interfaces status": "\nPort      Name               Status       Vlan       Duplex  Speed Type\n"
+            f"Gi1/0/1   {'X' * 1100} connected    10         a-full a-1000 10/100/1000BaseTX\n"
+        },
+    )
+    assert isinstance(status, NetState)
+    assert status.interfaces["GigabitEthernet1/0/1"].description is None
+
+
+def test_agy_t8_5_mst_instance_vlan_list_with_spaces() -> None:
+    cfg = (
+        "spanning-tree mode mst\nspanning-tree mst configuration\n instance 1 vlan 10, 20\n!\n"
+        "vlan 10\n!\nvlan 20\n!\nvlan 30\n!\n"
+    )
+    mst = (
+        "\nMST0\n  Spanning tree enabled protocol mstp\n  Root ID    Priority    32768\n"
+        "             Address     0011.2233.4455\n             This bridge is the root\n\n"
+        "Interface           Role Sts Cost      Prio.Nbr Type\n"
+        "------------------- ---- --- --------- -------- --------------------------------\n"
+        "Gi1/0/1             Desg FWD 20000     128.1    P2p\n\n"
+        "MST1\n  Spanning tree enabled protocol mstp\n  Root ID    Priority    24577\n"
+        "             Address     0011.2233.4400\n             Cost        20000\n"
+        "             Port        1 (GigabitEthernet1/0/1)\n\n"
+        "Interface           Role Sts Cost      Prio.Nbr Type\n"
+        "------------------- ---- --- --------- -------- --------------------------------\n"
+        "Gi1/0/1             Root FWD 20000     128.1    P2p\n"
+    )
+    state = _p(cfg, {"show spanning-tree": mst})
+    assert state.stp is not None
+    assert state.stp.root_bridges[10] == "0011.2233.4400"
+    assert state.stp.root_bridges[20] == "0011.2233.4400"
+    assert state.stp.root_bridges[30] == "0011.2233.4455"
+    assert "stp" not in {u.aspect for u in state.unknown_facts}
+
+
+def test_agy_t8_6_mac_port_list_is_not_truncated() -> None:
+    text = (
+        "Vlan    Mac Address       Type        Ports\n----    -----------       --------    -----\n"
+        "  10    0100.5e00.0001    STATIC      Gi1/0/1, Gi1/0/2\n"
+    )
+    state = _p(None, {"show mac address-table": text})
+    assert state.mac_table == [] and "mac_table" in {u.aspect for u in state.unknown_facts}
+
+
+def test_agy_t8_7_channelized_serial_and_cellular_names() -> None:
+    from gai.netstate.ifnames import normalize_interface_name
+
+    assert normalize_interface_name("Serial0/0/0:0") == "Serial0/0/0:0"
+    assert normalize_interface_name("Cellular0/1/0") == "Cellular0/1/0"
+
+
+def test_agy_t8_8_fhrp_headers_and_wrapped_rows() -> None:
+    hsrp = (
+        "Load for five secs: 1%/0%; one minute: 1%; five minutes: 1%\n"
+        "Time source is NTP, 10:00:00.000 UTC Fri Jan 1 2027\n\n"
+        "                     P indicates configured to preempt.\n                     |\n"
+        "Interface   Grp  Pri P State   Active          Standby         Virtual IP\n"
+        "Vl10        10   110 P Active  local           192.0.2.3       192.0.2.1\n"
+    )
+    s_hsrp = _p(None, {"show standby brief": hsrp})
+    assert [(g.group_id, g.virtual_ip) for g in s_hsrp.fhrp] == [(10, "192.0.2.1")]
+    vrrp = (
+        "Interface          Grp  A-F Pri  Time Own Pre State   Master addr/Group addr\n"
+        "Gi0/0/1.1100\n                     1 IPv4 120  3531  N   Y  MASTER  192.0.2.2(local) 192.0.2.1\n"
+    )
+    s_vrrp = _p(None, {"show vrrp brief": vrrp}, platform="iosxe")
+    assert [(g.interface, g.group_id, g.virtual_ip) for g in s_vrrp.fhrp] == [
+        ("GigabitEthernet0/0/1.1100", 1, "192.0.2.1")
+    ]
+    orphan = hsrp.replace("Vl10        10", "Gi0/0/1.1100\nGi0/0/1.1200\n            10")
+    assert "fhrp" in {u.aspect for u in _p(None, {"show standby brief": orphan}).unknown_facts}
+
+
+def test_agy_t8_9_mst_ext_cost_and_rem_hops() -> None:
+    mst = (
+        "\nMST0\n  Spanning tree enabled protocol mstp\n  Root ID    Priority    24576\n"
+        "             Address     0011.2233.4400\n             Cost        0\n"
+        "             Port        1 (GigabitEthernet1/0/1)\n"
+        "             Hello Time   2 sec  Max Age 20 sec  Forward Delay 15 sec\n\n"
+        "  Bridge ID  Priority    32768  (priority 32768 sys-id-ext 0)\n"
+        "             Address     0011.2233.4455\n             Ext Cost    20000\n             Rem Hops    19\n\n"
+        "Interface           Role Sts Cost      Prio.Nbr Type\n"
+        "------------------- ---- --- --------- -------- --------------------------------\n"
+        "Gi1/0/1             Root FWD 20000     128.1    P2p\n"
+    )
+    state = _p("spanning-tree mode mst\n", {"show spanning-tree": mst})
+    assert "stp" not in {u.aspect for u in state.unknown_facts}
+
+
+def test_agy_t8_10_empty_vrf_table_notice() -> None:
+    rib = (
+        "Routing Table: VRF_EMPTY\n% Routing Table VRF_EMPTY is empty\n"
+        "Routing Table: VRF_A\nC        192.0.2.0/24 is directly connected, GigabitEthernet0/0\n"
+    )
+    state = _p(None, {"show ip route vrf *": rib})
+    assert [(r.vrf, r.prefix) for r in state.routes] == [("VRF_A", "192.0.2.0/24")]
+    assert "routes" not in {u.aspect for u in state.unknown_facts}
+
+
+def test_agy_t8_11_missing_per_vrf_arp_is_unknown() -> None:
+    cfg = "ip vrf VRF_APP\n!\ninterface Gi0/1\n ip vrf forwarding VRF_APP\n ip address 192.0.2.1 255.255.255.0\n!\n"
+    arp = "Protocol  Address          Age (min)  Hardware Addr   Type   Interface\n"
+    state = _p(cfg, {"show ip arp": arp})
+    assert any(
+        u.aspect == "arp_table" and u.command == "show ip arp vrf VRF_APP" for u in state.unknown_facts
+    )

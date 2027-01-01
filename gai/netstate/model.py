@@ -46,6 +46,11 @@ MAX_RECORDS = MAX_LIST_ITEMS - 1
 _ONE_LINE_RE = re.compile(r"[\x00-\x1f\x7f\u2028\u2029]+")
 
 
+def text_ok(value: str | None) -> bool:
+    """True when ``value`` would pass every NetState text check (one line, bounded)."""
+    return value is None or (not _CONTROL_RE.search(value) and len(value) <= MAX_FIELD_TEXT)
+
+
 def one_line(text: str, limit: int = 512) -> str:
     """Make a parser message safe for ``UnknownFact`` / ``ParseErrorRecord``: one line, bounded.
 

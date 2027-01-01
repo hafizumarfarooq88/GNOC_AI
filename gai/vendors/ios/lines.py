@@ -70,7 +70,7 @@ _RT_CONNECTED_RE = re.compile(r"^is\s+(?:directly\s+connected|a\s+summary)(?P<ex
 _RT_TABLE_RE = re.compile(r"^Routing\s+Table:\s+(\S+)\s*$")
 _RT_IGNORE_RE = re.compile(
     r"^(?:Gateway\s+of\s+last\s+resort\s+is|Load\s+for\s|Time\s+source\s+is|"
-    r"Routing\s+entry\s+for|\s*$)",
+    r"Routing\s+entry\s+for|%\s*Routing\s+Table\s+\S+\s+is\s+empty|\s*$)",
     re.IGNORECASE,
 )
 
@@ -274,7 +274,8 @@ def parse_arp_lines(text: str, deadline: float) -> tuple[list[ArpRow], list[str]
 # --------------------------------------------------------------------------------------------
 
 _FHRP_IGNORE_RE = re.compile(
-    r"^(?:\s*P\s+indicates\s+configured\s+to\s+preempt\.?|\s*\|\s*|Interface\s+Grp\b.*|\s*$)",
+    r"^(?:\s*P\s+indicates\s+configured\s+to\s+preempt\.?|\s*\|\s*|Interface\s+Grp\b.*|"
+    r"Load\s+for\s.*|Time\s+source\s+is.*|\s*$)",
     re.IGNORECASE,
 )
 
@@ -302,8 +303,12 @@ def parse_standby_brief(text: str, deadline: float) -> tuple[list[FhrpRow], list
             continue
         tokens = line.split()
         if not line[:1].isspace() and len(tokens) == 1:
+            if pending_if is not None and len(errors) < MAX_ERRORS:
+                errors.append(f"line {idx}: HSRP row for {pending_if!r} has no data line")
             pending_if = tokens[0]  # wrapped row: the data follows on the next line
             continue
+        if not line[:1].isspace() and pending_if is not None and len(errors) < MAX_ERRORS:
+            errors.append(f"line {idx}: HSRP row for {pending_if!r} has no data line")
         if line[:1].isspace():
             if pending_if is None:
                 if len(errors) < MAX_ERRORS:
@@ -340,12 +345,23 @@ def parse_vrrp_brief(text: str, deadline: float) -> tuple[list[FhrpRow], list[st
     """``show vrrp brief`` (VRRPv2 and the IOS-XE VRRPv3 ``A-F`` column)."""
     rows: list[FhrpRow] = []
     errors: list[str] = []
+    pending_if: str | None = None
     for idx, line in enumerate(split_lines(text)):
         if _check_deadline(idx, deadline):
             return rows, errors, True
         if _FHRP_IGNORE_RE.match(line):
             continue
         t = line.split()
+        if not line[:1].isspace() and len(t) == 1:
+            if pending_if is not None and len(errors) < MAX_ERRORS:
+                errors.append(f"line {idx}: VRRP row for {pending_if!r} has no data line")
+            pending_if = t[0]  # long interface name: the data is on the next line (AGY-T8-8)
+            continue
+        if line[:1].isspace() and pending_if is not None:
+            t = [pending_if, *t]
+        elif pending_if is not None and len(errors) < MAX_ERRORS:
+            errors.append(f"line {idx}: VRRP row for {pending_if!r} has no data line")
+        pending_if = None
         pos = 3 if len(t) > 2 and t[2] in ("IPv4", "IPv6") else 2
         ok = len(t) >= pos + 4 and t[1].isdigit() and t[pos].isdigit() and t[-3].lower() in _VRRP_STATES
         if not ok:
@@ -363,6 +379,8 @@ def parse_vrrp_brief(text: str, deadline: float) -> tuple[list[FhrpRow], list[st
                 text=line.strip(),
             )
         )
+    if pending_if is not None and len(errors) < MAX_ERRORS:
+        errors.append(f"VRRP row for {pending_if!r} has no data line")
     return rows, errors, False
 
 
@@ -378,7 +396,7 @@ _STP_BRIDGE_RE = re.compile(
 )
 _STP_ADDR_RE = re.compile(r"^\s+Address\s+([0-9a-fA-F.]+)\s*$")
 _STP_IGNORE_RE = re.compile(
-    r"^(?:\s+(?:This\s+bridge\s+is\s+the\s+root|Cost\s+\d+|Port\s+\d+.*|Hello\s+Time\b.*|"
+    r"^(?:\s+(?:This\s+bridge\s+is\s+the\s+root|(?:Ext\s+|Int\s+)?Cost\s+\d+|Rem\s+Hops\s+\d+|Port\s+\d+.*|Hello\s+Time\b.*|"
     r"Aging\s+Time\b.*|Max\s+Age\b.*|Forward\s+Delay\b.*)|Interface\s+Role\s+Sts\s+Cost\s+Prio\.Nbr\s+Type\s*|"
     r"-+(?:\s+-+)*|No\s+spanning\s+tree\s+instances?\s+exists?\.?|Load\s+for\s.*|Time\s+source\s+is.*|\s*)$",
     re.IGNORECASE,

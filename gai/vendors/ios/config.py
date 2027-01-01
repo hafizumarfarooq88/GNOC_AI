@@ -25,17 +25,20 @@ from gai.netstate.model import (
     UnknownFact,
     VlanState,
     one_line,
+    text_ok,
 )
 from gai.netstate.vlanset import MAX_VLAN_ID, VlanSet
 
 # C0 and C1 controls plus the Unicode line and paragraph separators (AUDIT-T8-9).
 _CONTROL_RE = re.compile(r"[\x00-\x08\x0a-\x1f\x7f-\x9f\u2028\u2029]")
-_BANNER_RE = re.compile(r"^banner\s+\S+\s*(.*)$", re.IGNORECASE)
+# Only these banners carry a delimited body (AGY-T8-2).
+_BANNER_RE = re.compile(r"^banner\s+(?:exec|incoming|login|motd|slip-ppp|config-save)\s*(.*)$", re.IGNORECASE)
 _ROUTER_VRF_RE = re.compile(r"^router\s+\S+(?:\s+\S+)?\s+vrf\s+(\S+)", re.IGNORECASE)
 _VRRP3_GROUP_RE = re.compile(r"^vrrp\s+(\d+)\s+address-family\s+ipv4\s*$", re.IGNORECASE)
 _VRRP3_ADDR_RE = re.compile(r"^address\s+(\S+)(?:\s+primary)?\s*$", re.IGNORECASE)
 _VRRP3_PRIO_RE = re.compile(r"^priority\s+(\d+)\s*$", re.IGNORECASE)
-_MST_INSTANCE_RE = re.compile(r"^instance\s+(\d+)\s+vlan\s+(\S+)\s*$", re.IGNORECASE)
+_MST_INSTANCE_RE = re.compile(r"^instance\s+(\d+)\s+vlan\s+(.+?)\s*$", re.IGNORECASE)
+_MST_OTHER_RE = re.compile(r"^(?:name\s+\S+|revision\s+\d+|private-vlan\s+synchronize)\s*$", re.IGNORECASE)
 _REDIST_STATIC_RE = re.compile(
     r"^redistribute\s+static\b(.*)$",
     re.IGNORECASE,
@@ -208,6 +211,7 @@ _NON_L2_PREFIXES = (
     "AppGigabitEthernet",
     "Bluetooth",
     "Serial",
+    "Cellular",
 )
 
 
@@ -396,6 +400,7 @@ def parse_ios_running_config(
     if_sub: str | None = None
     if_sub_group: int | None = None
     skip_until: str | None = None
+    skip_mode: Literal["banner", "macro"] = "banner"
 
     po_members: dict[str, list[str]] = {}
     po_protocols: dict[str, Literal["lacp", "pagp", "on", "unknown"]] = {}
@@ -449,16 +454,22 @@ def parse_ios_running_config(
 
         # Banner and macro bodies are free text, never configuration (AUDIT-T8-4, T8-17).
         if skip_until is not None:
-            if (skip_until == "@" and raw_line.strip() == "@") or (
-                skip_until != "@" and skip_until in raw_line
+            # A banner ends at its delimiter anywhere on the line; a macro body at a lone "@".
+            if (skip_mode == "macro" and raw_line.strip() == "@") or (
+                skip_mode == "banner" and skip_until in raw_line
             ):
                 skip_until = None
             continue
 
         stripped = raw_line.strip(" \t")
         if not stripped or stripped.startswith("!"):
-            if stripped == "!":
+            # Only a top-level "!" ends a section; an indented " !" separates sub-blocks
+            # (BGP address families, EVC service instances) inside it (AGY-T8-1).
+            if stripped == "!" and not raw_line[:1].isspace():
                 _close_section()
+            elif section == "interface":
+                if_sub = None
+                if_sub_group = None
             continue
 
         if _CONTROL_RE.search(stripped):
@@ -488,8 +499,10 @@ def parse_ios_running_config(
                 delim = "^C" if rest.startswith("^C") else rest[:1]
                 if delim and delim not in rest[len(delim) :]:
                     skip_until = delim
+                    skip_mode = "banner"
             elif low.startswith("macro name "):
                 skip_until = "@"
+                skip_mode = "macro"
             elif low.startswith("ip route static "):
                 pass  # "ip route static bfd ..." and similar: not a route (AUDIT-T8-17)
             elif low == "spanning-tree mst configuration":
@@ -576,7 +589,11 @@ def parse_ios_running_config(
                 _append_evidence(data.vtp_evidence, ev)
             elif low.startswith("vtp domain "):
                 data.has_l2_config = True
-                data.vtp_domain = stripped.split(None, 2)[2].strip().strip('"')
+                vtp_dom = stripped.split(None, 2)[2].strip().strip('"')
+                if text_ok(vtp_dom):
+                    data.vtp_domain = vtp_dom
+                else:
+                    _record_cfg_error(data, aspect="vtp", message="VTP domain name is too long")
                 _append_evidence(data.vtp_evidence, ev)
             elif low.startswith("vtp version "):
                 data.has_l2_config = True
@@ -669,6 +686,10 @@ def parse_ios_running_config(
                     _append_evidence(data.stp_evidence, ev)
                 except ValueError as exc:
                     _record_cfg_error(data, aspect="stp", message=str(exc))
+            elif not _MST_OTHER_RE.match(stripped):
+                _record_cfg_error(
+                    data, aspect="stp", message=f"MST line not understood: {stripped!r}"
+                )
         elif section == "vlan" and cur_vlan_id is not None:
             slot_v = vlan_slots[cur_vlan_id]
             _append_evidence(slot_v.evidence, ev)
