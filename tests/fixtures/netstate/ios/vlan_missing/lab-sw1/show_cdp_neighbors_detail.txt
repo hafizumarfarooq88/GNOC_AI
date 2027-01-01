@@ -32,10 +32,10 @@ Management address(es):
   IP address: 10.141.0.100
 
 -------------------------
-Device ID: ios-sw-02.afi.local
+Device ID: ios-sw-02.example.com
 Entry address(es): 
   IP address: 10.141.0.112
-Platform: Linux Unix,  Capabilities: Router host-82.example.com IGMP 
+Platform: Linux Unix,  Capabilities: Router Switch IGMP 
 Interface: Ethernet0/3,  Port ID (outgoing port): Ethernet0/0
 Holdtime : 149 sec
 

@@ -59,6 +59,7 @@ dev = [
 
 [project.entry-points."gai.vendors"]
 # Built-in vendor plugins (ios, nxos, asa, etc.) register here in T8-T10.
+ios = "gai.vendors.ios.meta:META"
 nxos = "gai.vendors.nxos.meta:META"
 
 [tool.setuptools.packages.find]
@@ -67,6 +68,7 @@ include = ["gai*", "fwexpert*"]
 
 [tool.setuptools.package-data]
 "gai.netchange" = ["assets/*.xlsx", "table_headers.toml"]
+"gai.vendors.ios" = ["templates/*.textfsm"]
 "gai.vendors.nxos" = ["templates/*.textfsm"]
 
 [tool.ruff]

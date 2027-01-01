@@ -9,8 +9,6 @@ Codes: L - local, C - connected, S - static, R - RIP, M - mobile, B - BGP
 
 Gateway of last resort is not set
 
-      10.8.0.0/8 is variably subnetted, 4 subnets, 2 masks
-C        10.8.0.0/24 is directly connected, Vlan1
-L        10.8.0.111/32 is directly connected, Vlan1
-C        10.129.110.0/24 is directly connected, Vlan110
-L        10.129.110.2/32 is directly connected, Vlan110
+      10.161.0.0/8 is variably subnetted, 2 subnets, 2 masks
+C        10.161.0.0/24 is directly connected, Vlan1
+L        10.161.0.111/32 is directly connected, Vlan1

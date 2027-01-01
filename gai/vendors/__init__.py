@@ -39,6 +39,7 @@ class VendorContractError(VendorError, ValueError):
 # entry points do not exist there. GAI's own vendors are listed here as "module:attribute" of their
 # VendorMeta (T8-T10 add one line each); installed plug-ins are still found through entry points.
 BUILTIN_VENDOR_METAS: tuple[str, ...] = (
+    "gai.vendors.ios.meta:META",
     "gai.vendors.nxos.meta:META",
 )
 

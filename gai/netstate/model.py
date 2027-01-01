@@ -41,6 +41,23 @@ def _validate_vlan_int(value: Any) -> int:
 _CONTROL_RE = re.compile(r"[\x00-\x08\x0a-\x1f\x7f\u2028\u2029]")
 MAX_FIELD_TEXT = 1024
 MAX_LIST_ITEMS = 100_000
+# Parsers keep unknown facts and parse errors below this so one overflow marker always fits.
+MAX_RECORDS = MAX_LIST_ITEMS - 1
+_ONE_LINE_RE = re.compile(r"[\x00-\x1f\x7f\u2028\u2029]+")
+
+
+def text_ok(value: str | None) -> bool:
+    """True when ``value`` would pass every NetState text check (one line, bounded)."""
+    return value is None or (not _CONTROL_RE.search(value) and len(value) <= MAX_FIELD_TEXT)
+
+
+def one_line(text: str, limit: int = 512) -> str:
+    """Make a parser message safe for ``UnknownFact`` / ``ParseErrorRecord``: one line, bounded.
+
+    Validation errors (pydantic, lxml, ...) span several lines; a raw message would make the
+    record itself fail validation and lose the whole device state (AUDIT-T8-3).
+    """
+    return _ONE_LINE_RE.sub(" ", text).strip()[:limit]
 
 
 def _check_text(value: str) -> str:

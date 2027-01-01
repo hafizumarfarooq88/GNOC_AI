@@ -271,58 +271,61 @@
               "sha256": "d15ff8f55c874629d7d1f003ef4de69b80e855e86996becfb283c00cb9d853b9"
             },
             "router_subif_gateway/isr4431-gw-01/show_version.txt": {
-              "sha256": "c40d768853d1aef4909b5e2e9a384e5bdd3444c4ef68c139b4272db0401ac589"
+              "sha256": "74f112391de62f364200ab0c567a4957ca34a85d9f2e965e2f3aff88993f0a33"
             },
             "router_subif_gateway/isr4431-gw-01/show_vlan_brief.txt": {
-              "sha256": "7198b343bd3cbf75834614d281d7a15cb85c7765b2d19fc757f61e51eda2fc5c"
+              "sha256": "5489afead8cc911a3601ba18a46b982060b65224f0a7857f822b27b52b0f65b5"
             },
             "router_subif_gateway/isr4431-gw-01/show_vtp_status.txt": {
-              "sha256": "2237295bbbbadcf86e9ebd126d7084914a4d6016483487b67b35a706310403bb"
+              "sha256": "e65f8b6bef6744a21b2d1a099695e2bd71f73dd4aa18e2164f4600803dae4904"
             },
             "router_subif_gateway/isr4431-gw-01/show_interfaces_trunk.txt": {
-              "sha256": "103ab56dd29405630b9119aa984948546b424135c81f9dbe261251fc2393b62e"
+              "sha256": "0bfd9cf3263a230b07b65ac9923b56a94b26ff35e77f5f12d25ca34d75ca8b56"
             },
             "router_subif_gateway/isr4431-gw-01/show_interfaces_switchport.txt": {
-              "sha256": "60f93be9f0f4a31cfb9fc4f1b5f58b508a5747279026c42c9aa46f2511e0c31c"
+              "sha256": "1b087c805c60767b1ad778b88d3b59a007621c605e42d81d63db4b97a87635b3"
             },
             "router_subif_gateway/isr4431-gw-01/show_etherchannel_summary.txt": {
-              "sha256": "00aff80f204abe4987dc56d6133423ae66e83b27a5819d05a1e1a5137cd9ae4f"
+              "sha256": "89c7994120bdd3e1920e57d6468438876a8302a847f4328e935377f3eb4986a4"
             },
             "router_subif_gateway/isr4431-gw-01/show_spanning-tree.txt": {
-              "sha256": "5232014ce40d4773459b1ffbf00b32833b4b5eec324906596c498eb2aee34409"
+              "sha256": "db7d9d54712f39eff8ffa8b630141197486a1658d7e1331ffa19ab58ce019a1c"
             },
             "router_subif_gateway/isr4431-gw-01/show_spanning-tree_summary.txt": {
-              "sha256": "a82ae4586d77c9b2a8b5efd59b2ba2aee2a43978603d6c7b4fd623f8504e9495"
+              "sha256": "5968d83ee9432e9b2ece002689039aeef41ad3d6a53d70a368e871ac869d607a"
             },
             "router_subif_gateway/isr4431-gw-01/show_cdp_neighbors_detail.txt": {
-              "sha256": "bc3655912e48252efbd20e104334612f4f5eab5c8447e7e6dd77fc400217068f"
+              "sha256": "ab1f4b00017806254a71978061d647252b5872468a7fed421aae460ad811f902"
             },
             "router_subif_gateway/isr4431-gw-01/show_lldp_neighbors_detail.txt": {
-              "sha256": "4348f516dfd9a9f70724d206fed3696a39fb0f43cba79bb361fab2c301b46c68"
+              "sha256": "4135607fe98acfedbef4f2d3305b4ade7e5e833130f049f310b68f32ce451c66"
             },
             "router_subif_gateway/isr4431-gw-01/show_mac_address-table.txt": {
-              "sha256": "09a9038d226f5fd73679b86c6f34faa0f13cc0b7f997bda69609dc0711cd60fd"
+              "sha256": "8ba4594b2c893bdf9284139c3108278e7964845605be3ff8d3394b2a14b38734"
             },
             "router_subif_gateway/isr4431-gw-01/show_ip_arp.txt": {
-              "sha256": "d3b9ddcbc23e38954ced79256d2264c18056300b0a189b18bf10972eb0f0d544"
+              "sha256": "a003321c5bef21a1451b896043772f0bb0b8e2bd155e6d8c42c0715f1fa071e9"
             },
             "router_subif_gateway/isr4431-gw-01/show_ip_interface_brief.txt": {
-              "sha256": "90745c9703f419094a652534200840db6f642c605cf4e15b44710b861c6ce5ad"
+              "sha256": "0ebd53424b9188b3ff5513ccaa8433906360954b7f1960788943d07dfa20766c"
             },
             "router_subif_gateway/isr4431-gw-01/show_interfaces_status.txt": {
-              "sha256": "c6ed2e2ffff900d0bb34b6bb928a20f400ec3da83e18557c5534429155f39725"
+              "sha256": "751724c2982bbcf786d800a3a712738fd8e8e23f2e23ebb670c85b32a06c46ad"
             },
             "router_subif_gateway/isr4431-gw-01/show_ip_route.txt": {
-              "sha256": "be7655b45520b22252bded0d0cc8572e7ae9b19d370b20a2743a37e4574f0e04"
+              "sha256": "5ddbcc2de535f1fb4aa53807270dd0b30ea7834842a26373d32c801cac73f951"
             },
             "router_subif_gateway/isr4431-gw-01/show_ip_route_vrf_star.txt": {
-              "sha256": "34c7e213eb09edf1fa85f46b7e77f25fdff6d6f5447a20548bf58ccc09b04eb9"
+              "sha256": "2a6603a09862acab527b4f6966adb6ec0bdb4f7e9d408fd0799a2503d0ebcab8"
             },
             "router_subif_gateway/isr4431-gw-01/show_standby_brief.txt": {
               "sha256": "6237ede2963a037aa821198539bf5ada56a0c3e521ec0982def2bb7fd8c5ae9a"
             },
             "router_subif_gateway/isr4431-gw-01/show_vrrp_brief.txt": {
-              "sha256": "83a0d170306903a529db20b94a76871ec9562348128079c06c5e99955ad7a609"
+              "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+            },
+            "router_subif_gateway/isr4431-gw-01/show_ip_arp_vrf_VRF_APP.txt": {
+              "sha256": "32fb6e2f020b64b1a8de672cdd7d97d0eb0029b4920ca55c39caed4f6342ef83"
             }
           }
         }
@@ -336,58 +339,61 @@
               "sha256": "685be7b597d171a0a485fd5da9a0e635ca20888f86e676366c3f666df1c00953"
             },
             "static_route_missing/isr4431-gw-01/show_version.txt": {
-              "sha256": "c40d768853d1aef4909b5e2e9a384e5bdd3444c4ef68c139b4272db0401ac589"
+              "sha256": "74f112391de62f364200ab0c567a4957ca34a85d9f2e965e2f3aff88993f0a33"
             },
             "static_route_missing/isr4431-gw-01/show_vlan_brief.txt": {
-              "sha256": "7198b343bd3cbf75834614d281d7a15cb85c7765b2d19fc757f61e51eda2fc5c"
+              "sha256": "5489afead8cc911a3601ba18a46b982060b65224f0a7857f822b27b52b0f65b5"
             },
             "static_route_missing/isr4431-gw-01/show_vtp_status.txt": {
-              "sha256": "2237295bbbbadcf86e9ebd126d7084914a4d6016483487b67b35a706310403bb"
+              "sha256": "e65f8b6bef6744a21b2d1a099695e2bd71f73dd4aa18e2164f4600803dae4904"
             },
             "static_route_missing/isr4431-gw-01/show_interfaces_trunk.txt": {
-              "sha256": "103ab56dd29405630b9119aa984948546b424135c81f9dbe261251fc2393b62e"
+              "sha256": "0bfd9cf3263a230b07b65ac9923b56a94b26ff35e77f5f12d25ca34d75ca8b56"
             },
             "static_route_missing/isr4431-gw-01/show_interfaces_switchport.txt": {
-              "sha256": "60f93be9f0f4a31cfb9fc4f1b5f58b508a5747279026c42c9aa46f2511e0c31c"
+              "sha256": "1b087c805c60767b1ad778b88d3b59a007621c605e42d81d63db4b97a87635b3"
             },
             "static_route_missing/isr4431-gw-01/show_etherchannel_summary.txt": {
-              "sha256": "00aff80f204abe4987dc56d6133423ae66e83b27a5819d05a1e1a5137cd9ae4f"
+              "sha256": "89c7994120bdd3e1920e57d6468438876a8302a847f4328e935377f3eb4986a4"
             },
             "static_route_missing/isr4431-gw-01/show_spanning-tree.txt": {
-              "sha256": "5232014ce40d4773459b1ffbf00b32833b4b5eec324906596c498eb2aee34409"
+              "sha256": "db7d9d54712f39eff8ffa8b630141197486a1658d7e1331ffa19ab58ce019a1c"
             },
             "static_route_missing/isr4431-gw-01/show_spanning-tree_summary.txt": {
-              "sha256": "a82ae4586d77c9b2a8b5efd59b2ba2aee2a43978603d6c7b4fd623f8504e9495"
+              "sha256": "5968d83ee9432e9b2ece002689039aeef41ad3d6a53d70a368e871ac869d607a"
             },
             "static_route_missing/isr4431-gw-01/show_cdp_neighbors_detail.txt": {
-              "sha256": "57e23a9c002cec2a32c94cba736f71e7c336a58681994d10a0ef2c9296766312"
+              "sha256": "db67ca81a7483f90af339a8a4fe4a9f251020207d3510bf71da7d16cea9ea100"
             },
             "static_route_missing/isr4431-gw-01/show_lldp_neighbors_detail.txt": {
-              "sha256": "4348f516dfd9a9f70724d206fed3696a39fb0f43cba79bb361fab2c301b46c68"
+              "sha256": "4135607fe98acfedbef4f2d3305b4ade7e5e833130f049f310b68f32ce451c66"
             },
             "static_route_missing/isr4431-gw-01/show_mac_address-table.txt": {
-              "sha256": "09a9038d226f5fd73679b86c6f34faa0f13cc0b7f997bda69609dc0711cd60fd"
+              "sha256": "8ba4594b2c893bdf9284139c3108278e7964845605be3ff8d3394b2a14b38734"
             },
             "static_route_missing/isr4431-gw-01/show_ip_arp.txt": {
-              "sha256": "d7781e1d10e99232245f7d5ef5b452b7cbf463b5b5fe94f12228e3ee62998384"
+              "sha256": "a003321c5bef21a1451b896043772f0bb0b8e2bd155e6d8c42c0715f1fa071e9"
             },
             "static_route_missing/isr4431-gw-01/show_ip_interface_brief.txt": {
-              "sha256": "f3c62102eeca15f510185cb429abb91684217229fe1bbc1cd8db9dd23ed4ef5c"
+              "sha256": "d4d55e92211f995ea773d48bb5d352f384e59f8da8658f796675d31c367a12dc"
             },
             "static_route_missing/isr4431-gw-01/show_interfaces_status.txt": {
-              "sha256": "c6ed2e2ffff900d0bb34b6bb928a20f400ec3da83e18557c5534429155f39725"
+              "sha256": "751724c2982bbcf786d800a3a712738fd8e8e23f2e23ebb670c85b32a06c46ad"
             },
             "static_route_missing/isr4431-gw-01/show_ip_route.txt": {
-              "sha256": "3ccdde1ad8fd63f4fe0bb81d07884e3e57444cc37f225f632cb76e65f24eb7c9"
+              "sha256": "5ddbcc2de535f1fb4aa53807270dd0b30ea7834842a26373d32c801cac73f951"
             },
             "static_route_missing/isr4431-gw-01/show_ip_route_vrf_star.txt": {
-              "sha256": "531d81ab73d4361839a4e9ea2aef3875a261d1899ebecd3e0a229214eee12451"
+              "sha256": "d8a758085703b765854154b3f3b14798db8f38abb535262ec84b4a771df35cdd"
             },
             "static_route_missing/isr4431-gw-01/show_standby_brief.txt": {
               "sha256": "3178819d3d86412a9b8c9333826845dbc8f794d8b6d32cdedf37fae356c5aa15"
             },
             "static_route_missing/isr4431-gw-01/show_vrrp_brief.txt": {
-              "sha256": "83a0d170306903a529db20b94a76871ec9562348128079c06c5e99955ad7a609"
+              "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+            },
+            "static_route_missing/isr4431-gw-01/show_ip_arp_vrf_VRF_APP.txt": {
+              "sha256": "3e6be7704527bb194fef0f3b69eec82a1bf180457852a918180afcc013b539b3"
             }
           }
         }

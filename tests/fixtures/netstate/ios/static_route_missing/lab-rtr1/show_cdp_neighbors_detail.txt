@@ -2,7 +2,7 @@
 Device ID: host-646.example.com
 Entry address(es): 
   IP address: 10.27.0.111
-Platform: Linux Unix,  Capabilities: Router host-646.example.com IGMP 
+Platform: Linux Unix,  Capabilities: Router Switch IGMP 
 Interface: Ethernet0/0,  Port ID (outgoing port): Ethernet0/1
 Holdtime : 130 sec
 Second Port Status: Unknown

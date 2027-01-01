@@ -236,6 +236,9 @@ def test_audit_t9_9_broken_builtin_does_not_hide_other_builtins(monkeypatch: pyt
         "BUILTIN_VENDOR_METAS",
         ("gai.vendors.nxos.meta:META", "gai.vendors.audit_missing_vendor.meta:META"),
     )
+    # Only the two built-ins above: an installed package also registers "ios" as an entry point
+    # (T8), which made this test depend on how the package was installed.
+    monkeypatch.setattr(gv.md, "entry_points", lambda **_kw: [])
     assert [m.vendor_id for m in gv.list_vendor_metas()] == ["nxos"]
     assert gv.get_vendor("nxos").vendor_id == "nxos"
 

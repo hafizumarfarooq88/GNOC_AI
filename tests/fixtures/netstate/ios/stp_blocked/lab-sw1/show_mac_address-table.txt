@@ -5,12 +5,8 @@ Vlan    Mac Address       Type        Ports
 ----    -----------       --------    -----
    1    000c.296e.e321    DYNAMIC     Et0/0
    1    0855.31f5.02b7    DYNAMIC     Et0/0
-   1    28c5.c859.cb1c    DYNAMIC     Et0/0
    1    38f3.ab2e.dc3d    DYNAMIC     Et0/0
    1    501c.e200.0c01    DYNAMIC     Et1/1
-   1    5089.6900.0f01    DYNAMIC     Et0/3
-   1    50d0.7200.0e01    DYNAMIC     Et0/3
    1    50fd.3200.0a00    DYNAMIC     Et0/2
    1    aabb.cc00.0300    DYNAMIC     Et0/1
-   1    fae4.e785.44d7    DYNAMIC     Et1/1
-Total Mac Addresses for this criterion: 10
+Total Mac Addresses for this criterion: 6

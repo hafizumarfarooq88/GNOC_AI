@@ -4,7 +4,7 @@ Compiled Mon 16-Dec-13 13:50 by mmen
 
 ROM: Bootstrap program is Linux
 
-host-703.example.com uptime is 9 hours, 14 minutes
+host-910.example.com uptime is 1 day, 9 hours, 38 minutes
 System returned to ROM by reload at 0
 System image file is "unix:/opt/unetlab/tmp/1/2/i86bi_linux_l2-adventerprise-ms.nov11-2013-"
 Last reload reason: Unknown reason
@@ -13,7 +13,8 @@ Last reload reason: Unknown reason
 Linux Unix (Intel-x86) processor with 981578K bytes of memory.
 Processor board ID 67112962
 8 Ethernet interfaces
-2 Virtual Ethernet interfaces
+1 Virtual Ethernet interface
 1024K bytes of NVRAM.
 
 Configuration register is 0x0
+
