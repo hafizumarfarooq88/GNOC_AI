@@ -136,9 +136,15 @@ SECRET_PATTERNS = [
 ]
 
 # A device config line that still carries a secret value (not masked, REDACTED or starred).
+# AUDIT-T9R-1/-2: the mid-line forms skip description/remark/name lines (free text), and consume a
+# key id and a hash name atomically ("ntp authentication-key 42 md5 <value> 7"), so the value
+# checked is the key itself, never the key id.
 PLAIN_DEVICE_SECRET_RE = re.compile(
-    r"(?im)^\s*(?:(?:enable\s+)?(?:password|secret)|key-string|key-octet-string|"
-    r"username\s+\S+\s+(?:password|secret)|snmp-server\s+community)(?:\s+\d)?\s+"
+    r"(?im)(?:^\s*(?:(?:enable\s+)?(?:password|secret)|key-string|key-octet-string|"
+    r"username\s+\S+\s+(?:password|secret)|snmp-server\s+community)(?:\s+\d)?\s+|"
+    r"^(?!\s*(?:description|remark|name|banner|alias)\b)[^\n]*?"
+    r"\b(?:key-string(?>(?:\s+[0367])?)|authentication\s+text(?>(?:\s+\d)?)|"
+    r"authentication-key(?>(?:\s+\d+)?)(?>(?:\s+(?:md5|sha\S*))?))\s+)"
     r"(?!<masked|REDACTED\b|\*{3,}|encryption\b|level\b|\d\s)(\S+)"
 )
 
@@ -240,7 +246,7 @@ _ASA_NAME_DEFS = [
 ]
 
 
-class SanitizationRefusalError(Exception):
+class SanitizationRefusalError(ValueError):
     """Raised when sanitization refuses to accept or write output due to leak detection."""
 
 
@@ -456,6 +462,25 @@ class Sanitizer:
             return res
         return obj
 
+    def verify_no_secrets(self, text: str) -> None:
+        """Assert no unredacted secret or clear-text device credential exists in ``text``."""
+        json_strings = _json_string_values(text)
+        if json_strings is not None:
+            for value in json_strings:
+                if value:
+                    self.verify_no_secrets(value)
+        for pat in SECRET_PATTERNS:
+            for m in pat.finditer(text):
+                if not SECRET_ALLOW.search(m.group(0)):
+                    raise SanitizationRefusalError(
+                        f"Refusing output: possible unredacted secret found: {m.group(0)!r}"
+                    )
+
+        if plain_m := PLAIN_DEVICE_SECRET_RE.search(text):
+            raise SanitizationRefusalError(
+                f"Refusing output: a device secret is still in clear text ({plain_m.group(0).split()[0]} ...)"
+            )
+
     def verify_safe(self, text: str) -> None:
         """Assert no public IPv4 addresses or unredacted secrets exist in text.
 
@@ -463,23 +488,7 @@ class Sanitizer:
         at the beginning of a line, and inside JSON every config line sits after ``"text": "``,
         so a secret in a JSON string value was never seen.
         """
-        json_strings = _json_string_values(text)
-        if json_strings is not None:
-            for value in json_strings:
-                if value:
-                    self.verify_safe(value)
-        for pat in SECRET_PATTERNS:
-            for line in text.splitlines():
-                m = pat.search(line)
-                if m and not SECRET_ALLOW.search(m.group(0)):
-                    raise SanitizationRefusalError(
-                        f"Refusing output: possible unredacted secret found: {m.group(0)!r}"
-                    )
-
-        if m := PLAIN_DEVICE_SECRET_RE.search(text):
-            raise SanitizationRefusalError(
-                f"Refusing output: a device secret is still in clear text ({m.group(0).split()[0]} ...)"
-            )
+        self.verify_no_secrets(text)
 
         if self.asa_names:
             for token in TOKEN_RE.findall(text):

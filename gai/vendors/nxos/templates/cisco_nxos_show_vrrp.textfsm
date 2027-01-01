@@ -1,0 +1,27 @@
+Value INTERFACE (\S+)
+Value GROUP_NUMBER (\d+)
+Value STATE (\S+)
+Value PRIORITY (\d+)
+Value VIRTUAL_IP (\S+)
+
+Start
+  ^\s*$$
+  ^Interface\s+Grp\s+Pri\s+Time\s+(?:Own\s+)?(?:Pre\s+)?State\s+Master\s+addr\s+Group\s+addr\s*$$ -> SummaryTable
+  ^${INTERFACE}\s+-\s+Group\s+${GROUP_NUMBER}(?:\s+.*)?\s*$$ -> GroupBlock
+  ^VRRP\s+not\s+configured\s*$$
+  ^. -> Error
+
+SummaryTable
+  ^\s*$$ -> Start
+  ^-+(?:\s+-+)*\s*$$
+  ^${INTERFACE}\s+${GROUP_NUMBER}\s+${PRIORITY}\s+\d+(?:\s+[YN-])?(?:\s+[YN-])?\s+${STATE}\s+\S+\s+${VIRTUAL_IP}\s*$$ -> Record
+  ^. -> Error
+
+GroupBlock
+  ^\s+State\s+is\s+${STATE}\s*$$
+  ^\s+Virtual\s+IP\s+address\s+is\s+${VIRTUAL_IP}\s*$$
+  ^\s+Priority\s+is\s+${PRIORITY}(?:\s+.*)?\s*$$
+  ^\s+.*$$
+  ^\s*$$ -> Record Start
+  ^${INTERFACE}\s+-\s+Group\s+${GROUP_NUMBER}(?:\s+.*)?\s*$$ -> Record GroupBlock
+  ^. -> Error

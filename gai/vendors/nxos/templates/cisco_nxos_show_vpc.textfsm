@@ -1,0 +1,59 @@
+Value Filldown DOMAIN_ID (\d+)
+Value Filldown PEER_STATUS (.*)
+Value Filldown KEEPALIVE_STATUS (.*)
+Value Filldown CONFIG_CONSISTENCY (.*)
+Value Filldown PER_VLAN_CONSISTENCY (.*)
+Value Filldown TYPE2_CONSISTENCY (.*)
+Value Filldown ROLE (.*)
+Value ID (\d+)
+Value PORT (\S+)
+Value STATUS (\S+)
+Value CONSISTENCY (\S+)
+Value REASON (\S+(?: \S+)*?)
+Value List ACTIVE_VLANS ([0-9,-]+|none|-)
+
+Start
+  ^\s*$$
+  ^Legend:\s*$$
+  ^\s+\(\*\)\s+-.*$$
+  ^vPC\s+domain\s+id\s*:\s*${DOMAIN_ID}\s*$$
+  ^Peer\s+status\s*:\s*${PEER_STATUS}\s*$$
+  ^vPC\s+keep-alive\s+status\s*:\s*${KEEPALIVE_STATUS}\s*$$
+  ^Configuration\s+consistency\s+status\s*:\s*${CONFIG_CONSISTENCY}\s*$$
+  ^Per-vlan\s+consistency\s+status\s*:\s*${PER_VLAN_CONSISTENCY}\s*$$
+  ^Type-2\s+consistency\s+status\s*:\s*${TYPE2_CONSISTENCY}\s*$$
+  ^vPC\s+role\s*:\s*${ROLE}\s*$$
+  ^[A-Za-z][A-Za-z0-9 _\-()/]*\s+:\s*.*$$
+  ^vPC\s+Peer-link\s+status\s*$$ -> PeerLinkHeader
+  ^vPC\s+status\s*$$ -> VpcTableHeader
+  ^vPC\s+not\s+configured\s*$$
+  ^. -> Error
+
+PeerLinkHeader
+  ^-+\s*$$
+  ^id\s+Port\s+Status\s+Active\s+vlans\s*$$
+  ^--\s+----\s+------\s+-+\s*$$ -> PeerLinkTable
+  ^\s*$$ -> Start
+  ^. -> Error
+
+PeerLinkTable
+  ^\s*$$ -> Record Start
+  ^vPC\s+status\s*$$ -> Record VpcTableHeader
+  ^\d+\s+ -> Continue.Record
+  ^${ID}\s+${PORT}\s+${STATUS}\s+${ACTIVE_VLANS}\s*$$
+  ^\s+${ACTIVE_VLANS}\s*$$
+  ^. -> Error
+
+VpcTableHeader
+  ^-+\s*$$
+  ^Id\s+Port\s+Status\s+Consistency\s+Reason\s+Active\s+vlans\s*$$
+  ^--\s+-+\s+-+\s+-+\s+-+\s+-+\s*$$ -> VpcTable
+  ^\s*$$ -> Start
+  ^. -> Error
+
+VpcTable
+  ^\s*$$ -> Record Start
+  ^\d+\s+ -> Continue.Record
+  ^${ID}\s+${PORT}\s+${STATUS}\s+${CONSISTENCY}\s+${REASON}\s+${ACTIVE_VLANS}\s*$$
+  ^\s+${ACTIVE_VLANS}\s*$$
+  ^. -> Error

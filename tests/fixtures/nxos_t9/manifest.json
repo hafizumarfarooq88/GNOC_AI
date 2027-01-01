@@ -1,0 +1,17 @@
+{
+  "synthetic": true,
+  "note": "Realistic synthetic Cisco NX-OS 9.x/10.x fixtures (RFC 5737 / RFC 1918 addresses only) and golden NetState outputs for AUDIT-T9-4/11/12/13.",
+  "files": [
+    "nx9k_real_format/show_running-config.txt",
+    "nx9k_real_format/show_vpc.txt",
+    "nx9k_real_format/show_vpc_consistency-parameters_global.txt",
+    "nx9k_real_format/show_vpc_consistency-parameters_vlans.txt",
+    "nx9k_real_format/show_spanning-tree.txt",
+    "nx9k_real_format/show_vrrp.txt",
+    "nx9k_real_format/show_interface_trunk.txt",
+    "golden/normal_n9k-vpc-pri_expected_netstate.json",
+    "golden/normal_n9k-vpc-sec_expected_netstate.json",
+    "golden/vpc_one_sided_n9k-vpc-pri_expected_netstate.json",
+    "golden/vpc_one_sided_n9k-vpc-sec_expected_netstate.json"
+  ]
+}

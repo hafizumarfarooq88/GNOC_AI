@@ -1,0 +1,7 @@
+Legend:
+        Type 1 : vPC will be suspended in case of mismatch
+
+Name                        Type  Local Value            Peer Value
+-------------               ----  ---------------------- -----------------------
+STP Mode                    1     Rapid-PVST             Rapid-PVST
+Network QoS (MTU)           1     (1500, 0, 0, 0, 0, 0) (9216, 1500, 1500, 1500, 1500, 1500)

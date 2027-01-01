@@ -59,10 +59,14 @@ dev = [
 
 [project.entry-points."gai.vendors"]
 # Built-in vendor plugins (ios, nxos, asa, etc.) register here in T8-T10.
+nxos = "gai.vendors.nxos.meta:META"
 
 [tool.setuptools.packages.find]
 where = ["."]
 include = ["gai*", "fwexpert*"]
+
+[tool.setuptools.package-data]
+"gai.vendors.nxos" = ["templates/*.textfsm"]
 
 [tool.ruff]
 line-length = 110
@@ -87,9 +91,12 @@ ignore_errors = true
 [[tool.mypy.overrides]]
 module = [
     "netmiko.*",
+    "ntc_templates.*",
     "pynetbox.*",
+    "textfsm.*",
 ]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
 pythonpath = ["."]
+markers = ["bench: performance benchmark tests"]
