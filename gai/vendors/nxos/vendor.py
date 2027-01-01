@@ -39,9 +39,13 @@ _COMMAND_SETS: dict[str, list[str]] = {
     ],
     "baseline": [
         "show version",
-        "show running-config",
-        "show startup-config",
         "show inventory",
+        "show interface status",
+        "show ip interface brief",
+        "show cdp neighbors",
+        "show lldp neighbors",
+        "show vlan brief",
+        "show spanning-tree summary",
     ],
 }
 

@@ -1,0 +1,57 @@
+!Command: show running-config
+version 10.2(6)
+hostname n9k-real-01.example.com
+
+feature interface-vlan
+feature vrrp
+feature lacp
+feature vpc
+
+vlan dot1Q tag native
+vlan 1,10,20,30,40,99,110,120
+vlan 10
+  name APP_WEB
+vlan configuration 10
+  ip igmp snooping
+
+interface breakout module 1 port 49 map 10g-4x
+
+vrf context VRF_APP
+  ip route 198.51.100.0/24 192.0.2.1 250
+  ip route 198.51.100.128/25 192.0.2.1 tag 100
+  ip route 203.0.113.64/26 192.0.2.9 name TO-X
+  ip route 203.0.113.0/24 Ethernet1/10 192.0.2.5
+
+vpc domain 100
+  role priority 20
+
+interface port-channel100
+  switchport
+  switchport mode trunk
+  switchport trunk native vlan 99
+  switchport trunk allowed vlan 10,20
+  switchport trunk allowed vlan add 30,40
+  vpc peer-link
+
+interface port-channel101
+  switchport
+  switchport mode trunk
+  switchport trunk native vlan 99
+  switchport trunk allowed vlan 10,20,30,40
+  vpc 101
+
+interface Ethernet1/10
+  no switchport
+  vrf member VRF_APP
+  ip address 192.0.2.4/30
+  ip ospf authentication-key 3 <masked sha256:11112222>
+  no shutdown
+
+interface Vlan10
+  no shutdown
+  vrf member VRF_APP
+  ip address 192.0.2.1/24 tag 5
+  vrrp 10
+    priority 120
+    authentication text <masked sha256:33334444>
+    address 192.0.2.254

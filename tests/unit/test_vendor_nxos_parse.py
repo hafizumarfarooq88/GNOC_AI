@@ -12,11 +12,12 @@ import time
 
 import pytest
 
+from gai.drivers.nxos import mask_nxos_secrets
 from gai.netstate.evidence import compute_sha256
 from gai.netstate.metrics import get_parse_failure_count
 from gai.netstate.model import InterfaceAddress, NetState
 from gai.netstate.vlanset import VlanSet
-from gai.sanitize import Sanitizer
+from gai.sanitize import SanitizationRefusalError, Sanitizer
 from gai.vendors import (
     VendorMeta,
     get_vendor,
@@ -309,6 +310,13 @@ def test_t8_1_t1_fixtures_yield_expected_netstate_and_secret_free_json(
     assert by_prefix["198.51.100.0/24"].vrf == "VRF_APP"
     assert by_prefix["10.222.110.0/24" if state_name == "normal" else "10.94.110.0/24"].is_connected is True
 
+    # Exact golden NetState comparison (T8(1) / AUDIT-T9-11)
+    golden_path = (
+        REPO_ROOT / "tests" / "fixtures" / "nxos_t9" / "golden" / f"{state_name}_{device_name}_expected_netstate.json"
+    )
+    expected_golden = json.loads(golden_path.read_text(encoding="utf-8"))
+    assert state.model_dump(mode="json") == expected_golden
+
     # No secret patterns in dumped JSON (T7 acceptance 4 / AUDIT-T7-1)
     Sanitizer().verify_safe(json.dumps(state.model_dump(mode="json"), indent=2))
 
@@ -318,7 +326,7 @@ def test_t8_1_wp20_nxos_fixtures_parse_cleanly() -> None:
     vendor = get_vendor("nxos")
     for dev in ("n9k-core-01", "n9k-leaf-01"):
         dev_dir = NXOS_WP20_ROOT / dev
-        cfg = (dev_dir / "show_running-config.txt").read_text(encoding="utf-8")
+        cfg = mask_nxos_secrets((dev_dir / "show_running-config.txt").read_text(encoding="utf-8"))
         ver = (dev_dir / "show_version.txt").read_text(encoding="utf-8")
         state = vendor.parse(
             StateInputs(
@@ -730,10 +738,12 @@ def test_nxos_wrapped_trunk_lines_vrrp_redistribution_and_multiword_vpc_reason()
     po10 = state.interfaces["Port-channel10"]
     assert po10.allowed_vlans == VlanSet.parse("10,20,30,40,50")
     assert po10.active_vlans == VlanSet.parse("10,20,30,40")
-    assert po10.pruned_vlans == VlanSet.parse("50")
+    assert po10.pruned_vlans is None
 
     assert state.vpc is not None
     assert state.vpc.role == "secondary"
+    assert state.vpc.config_consistency == "failed"
+    assert state.vpc.per_vlan_consistency == "success"
     assert state.vpc.entries[0].consistency_status == "Consistency Check Not Performed"
     assert state.vpc.entries[0].active_vlans is None
 
@@ -748,4 +758,303 @@ def test_nxos_wrapped_trunk_lines_vrrp_redistribution_and_multiword_vpc_reason()
         ("bgp", "VRF_APP", "RM_STATIC"),
         ("ospf", None, None),
     }
+
+
+def test_audit_t9_4_realistic_nxos_formats_fixture_set() -> None:
+    """AUDIT-T9-4/12/13: realistic NX-OS 9.x/10.x synthetic fixture parses cleanly."""
+    vendor = get_vendor("nxos")
+    fix_dir = REPO_ROOT / "tests" / "fixtures" / "nxos_t9" / "nx9k_real_format"
+    cfg = (fix_dir / "show_running-config.txt").read_text(encoding="utf-8")
+    shows = {
+        "show vpc": ShowOutputInput(command="show vpc", text=(fix_dir / "show_vpc.txt").read_text(encoding="utf-8")),
+        "show vpc consistency-parameters global": ShowOutputInput(
+            command="show vpc consistency-parameters global",
+            text=(fix_dir / "show_vpc_consistency-parameters_global.txt").read_text(encoding="utf-8"),
+        ),
+        "show vpc consistency-parameters vlans": ShowOutputInput(
+            command="show vpc consistency-parameters vlans",
+            text=(fix_dir / "show_vpc_consistency-parameters_vlans.txt").read_text(encoding="utf-8"),
+        ),
+        "show spanning-tree": ShowOutputInput(
+            command="show spanning-tree",
+            text=(fix_dir / "show_spanning-tree.txt").read_text(encoding="utf-8"),
+        ),
+        "show vrrp": ShowOutputInput(command="show vrrp", text=(fix_dir / "show_vrrp.txt").read_text(encoding="utf-8")),
+        "show interface trunk": ShowOutputInput(
+            command="show interface trunk",
+            text=(fix_dir / "show_interface_trunk.txt").read_text(encoding="utf-8"),
+        ),
+    }
+    state = vendor.parse(
+        StateInputs(hostname="n9k-real-01.example.com", platform="nxos", running_config=cfg, show_outputs=shows)
+    )
+    assert state.parse_errors == []
+    assert state.unknown_facts == []
+
+    # Trunk union + wrapped lines + Feature section ignored safely + pruned not conflated with STP-blocked
+    po100 = state.interfaces["Port-channel100"]
+    assert po100.allowed_vlans == VlanSet.parse("10,20,30,40")
+    assert po100.active_vlans == VlanSet.parse("10,20,30,40")
+    po101 = state.interfaces["Port-channel101"]
+    assert po101.allowed_vlans == VlanSet.parse("10,20,30,40")
+    assert po101.active_vlans == VlanSet.parse("10,20,30")
+    assert po101.pruned_vlans is None
+
+    # vPC wrapped active vlans + peer-link status + domain consistency fields
+    assert state.vpc is not None
+    assert state.vpc.domain_id == 100
+    assert state.vpc.role == "secondary"
+    assert state.vpc.peer_link_port == "Port-channel100"
+    assert state.vpc.peer_link_status == "up"
+    assert state.vpc.peer_link_active_vlans == VlanSet.parse("10,20,30,40")
+    assert state.vpc.config_consistency == "success"
+    assert state.vpc.per_vlan_consistency == "success"
+    assert state.vpc.entries[0].active_vlans == VlanSet.parse("10,20,30,40")
+
+    # AUDIT-T9-12: column-position split on single-space tuple values
+    by_name = {c.name: c for c in state.vpc.global_consistency}
+    assert by_name["STP Mode"].consistent is True
+    assert by_name["Network QoS (MTU)"].local_value == "(1500, 0, 0, 0, 0, 0)"
+    assert by_name["Network QoS (MTU)"].peer_value == "(9216, 1500, 1500, 1500, 1500, 1500)"
+    assert by_name["Network QoS (MTU)"].consistent is False
+
+    # Per-VLAN consistency: Reason Code + Allowed VLANs + suspended VLAN 40
+    by_vlan = {c.vlan_id: c for c in state.vpc.vlan_consistency}
+    assert by_vlan[10].consistent is True
+    assert by_vlan[30].consistent is False
+    assert by_vlan[40].consistent is False
+    assert by_vlan[40].suspended is True
+
+    # VRRP summary table
+    assert len(state.fhrp) == 1
+    assert state.fhrp[0].protocol == "vrrp"
+    assert state.fhrp[0].interface == "Vlan10"
+    assert state.fhrp[0].group_id == 10
+    assert state.fhrp[0].virtual_ip == "192.0.2.254"
+    assert state.fhrp[0].state == "master"
+    assert state.fhrp[0].priority == 120
+    assert state.fhrp[0].vrf == "VRF_APP"
+
+    # STP Bridge ID sys-id-ext
+    assert state.stp is not None
+    assert len(state.stp.port_states) == 2
+
+    # Non-fact lines (authentication) excluded from interface evidence
+    eth10_ev = [e.text for e in state.interfaces["Ethernet1/10"].evidence]
+    assert not any("authentication-key" in t for t in eth10_ev)
+    vlan10_ev = [e.text for e in state.interfaces["Vlan10"].evidence]
+    assert not any("authentication" in t for t in vlan10_ev)
+
+
+def test_audit_t9_5_valid_4_66_mib_mac_table_under_five_seconds() -> None:
+    """AUDIT-T9-5 / T8(5): a valid 4.66 MiB show mac address-table (74,000 rows) parses in <= 5.0 s."""
+    vendor = get_vendor("nxos")
+    header = (
+        "Legend:\n"
+        "   VLAN     MAC Address      Type      age     Secure NTFY Ports\n"
+        "---------+-----------------+--------+---------+------+----+------------------\n"
+    )
+    row = "*  110     0050.5680.{:04x}   dynamic  0         F      F    Eth1/1\n"
+    mac_text = header + "".join(row.format(i % 65536) for i in range(74_000))
+    assert len(mac_text.encode("utf-8")) <= MAX_DEVICE_OUTPUT
+
+    inputs = StateInputs(
+        hostname="n9k-mac-bench",
+        platform="nxos",
+        running_config="hostname n9k-mac-bench\n",
+        show_outputs={
+            "show mac address-table": ShowOutputInput(command="show mac address-table", text=mac_text),
+        },
+    )
+    t0 = time.perf_counter()
+    state = vendor.parse(inputs)
+    elapsed = time.perf_counter() - t0
+    assert elapsed <= 5.0, f"4.66 MiB MAC table parse took {elapsed:.2f}s (limit 5.0s)"
+    assert len(state.mac_table) == 74_000
+    assert state.parse_errors == []
+
+
+def test_audit_t9_6_invalid_vcons_zero_vlan_and_row_errors_are_recorded() -> None:
+    """AUDIT-T9-6: invalid VLAN 0-4095 row and invalid route/ARP rows record parse errors."""
+    vendor = get_vendor("nxos")
+    vcons_bad = (
+        "Name                        Type  Local Value            Peer Value\n"
+        "-------------               ----  ---------------------- -----------------------\n"
+        "VLAN 0-4095                       Allowed VLANs on vPC          0-4095\n"
+    )
+    state = vendor.parse(
+        StateInputs(
+            hostname="n9k-bad",
+            platform="nxos",
+            running_config="hostname n9k-bad\n",
+            show_outputs={
+                "show vpc consistency-parameters vlans": ShowOutputInput(
+                    command="show vpc consistency-parameters vlans",
+                    text=vcons_bad,
+                ),
+            },
+        )
+    )
+    assert state.parse_errors
+    assert any(u.aspect == "vpc_vlan_consistency" for u in state.unknown_facts)
+
+
+def test_audit_t9_8_arp_evidence_exact_ip_token() -> None:
+    """AUDIT-T9-8: 192.0.2.1 ARP evidence quotes 192.0.2.1 row, not 192.0.2.10."""
+    vendor = get_vendor("nxos")
+    arp_text = (
+        "IP ARP Table for all contexts\n"
+        "Total number of entries: 2\n"
+        "Address         Age       MAC Address     Interface       Physical Interface Flags\n"
+        "192.0.2.10      00:01:00  0050.5680.0010  Vlan10          Ethernet1/1\n"
+        "192.0.2.1       00:01:00  0050.5680.0001  Vlan10          Ethernet1/2\n"
+    )
+    state = vendor.parse(
+        StateInputs(
+            hostname="n9k-arp",
+            platform="nxos",
+            running_config="hostname n9k-arp\n",
+            show_outputs={"show ip arp detail vrf all": ShowOutputInput(command="show ip arp detail vrf all", text=arp_text)},
+        )
+    )
+    by_ip = {a.ip: a for a in state.arp_table}
+    assert by_ip["192.0.2.1"].evidence[0].text.startswith("192.0.2.1 ")
+
+
+def test_audit_t9_10_ip_brief_without_config_does_not_invent_slash32() -> None:
+    """AUDIT-T9-10: show ip interface brief without config prefix length marks unknown instead of /32."""
+    vendor = get_vendor("nxos")
+    ip_brief = (
+        'IP Interface Status for VRF "default"(1)\n'
+        "Interface            IP Address      Interface Status\n"
+        "Vlan10               192.0.2.1       protocol-up/link-up/admin-up\n"
+    )
+    state = vendor.parse(
+        StateInputs(
+            hostname="n9k-ip",
+            platform="nxos",
+            running_config="hostname n9k-ip\n",
+            show_outputs={
+                "show ip interface brief vrf all": ShowOutputInput(
+                    command="show ip interface brief vrf all",
+                    text=ip_brief,
+                )
+            },
+        )
+    )
+    assert state.interfaces["Vlan10"].ip_addresses == []
+    assert any(u.aspect == "interface:Vlan10" for u in state.unknown_facts)
+
+
+def test_audit_t9_11_trunk_add_default_native_and_vpc_peerlink_without_config() -> None:
+    """AUDIT-T9-11: allowed vlan add union, trunk default native 1, and peer-link without config."""
+    vendor = get_vendor("nxos")
+    cfg = textwrap.dedent(
+        """\
+        hostname n9k-t11
+        interface Ethernet1/1
+          switchport
+          switchport mode trunk
+          switchport trunk allowed vlan 10,20
+          switchport trunk allowed vlan add 30,40
+        """
+    )
+    vpc_out = textwrap.dedent(
+        """\
+        vPC domain id                     : 55
+        Peer status                       : peer adjacency formed ok
+        vPC keep-alive status             : peer is alive
+        Configuration consistency status  : success
+        Per-vlan consistency status       : success
+        vPC role                          : primary
+
+        vPC Peer-link status
+        ---------------------------------------------------------------------
+        id   Port   Status Active vlans
+        --   ----   ------ -------------------------------------------------
+        1    Po55   up     10,20,30,40
+        """
+    )
+    state = vendor.parse(
+        StateInputs(
+            hostname="n9k-t11",
+            platform="nxos",
+            running_config=cfg,
+            show_outputs={"show vpc": ShowOutputInput(command="show vpc", text=vpc_out)},
+        )
+    )
+    eth1 = state.interfaces["Ethernet1/1"]
+    assert eth1.native_vlan == 1
+    assert eth1.allowed_vlans == VlanSet.parse("10,20,30,40")
+    assert state.vpc is not None
+    assert state.vpc.peer_link_port == "Port-channel55"
+    assert state.vpc.peer_link_status == "up"
+    assert state.vpc.peer_link_active_vlans == VlanSet.parse("10,20,30,40")
+
+
+def test_audit_t9_14_sanitizer_midline_secrets_and_parse_refusal() -> None:
+    """AUDIT-T9-14: verify_safe catches mid-line secrets and parse() refuses unmasked secrets."""
+    sanitizer = Sanitizer()
+    for line in (
+        "  authentication md5 key-string S3cretKey99",
+        "  authentication text S3cretText",
+        "  ip ospf authentication-key S3cretKey99",
+        "  ip ospf authentication-key 3 S3cretKey99",
+    ):
+        with pytest.raises(SanitizationRefusalError):
+            sanitizer.verify_safe(line)
+
+    vendor = get_vendor("nxos")
+    dirty_cfg = "hostname n9k-dirty\ninterface Vlan10\n  hsrp 10\n    authentication md5 key-string S3cretKey99\n"
+    with pytest.raises(SanitizationRefusalError):
+        vendor.parse(StateInputs(hostname="n9k-dirty", platform="nxos", running_config=dirty_cfg))
+
+
+def test_audit_t9_15_baseline_command_set_matches_db() -> None:
+    """AUDIT-T9-15: NxosVendor.command_set('baseline') matches DB baseline command set."""
+    vendor = get_vendor("nxos")
+    assert vendor.command_set("baseline") == [
+        "show version",
+        "show inventory",
+        "show interface status",
+        "show ip interface brief",
+        "show cdp neighbors",
+        "show lldp neighbors",
+        "show vlan brief",
+        "show spanning-tree summary",
+    ]
+
+
+def test_audit_t9_17_per_protocol_fhrp_config_fallback() -> None:
+    """AUDIT-T9-17: show hsrp all present without show vrrp keeps config VRRP groups."""
+    vendor = get_vendor("nxos")
+    cfg = textwrap.dedent(
+        """\
+        hostname n9k-fhrp
+        interface Vlan10
+          vrrp 10
+            priority 110
+            address 192.0.2.254
+        """
+    )
+    hsrp_out = textwrap.dedent(
+        """\
+        Vlan20 - Group 20 (HSRP-V2) (IPv4)
+          Local state is Active, priority 100 (Cfged 100)
+          Virtual IP address is 198.51.100.1 (Cfged)
+        """
+    )
+    state = vendor.parse(
+        StateInputs(
+            hostname="n9k-fhrp",
+            platform="nxos",
+            running_config=cfg,
+            show_outputs={"show hsrp all": ShowOutputInput(command="show hsrp all", text=hsrp_out)},
+        )
+    )
+    assert {(g.protocol, g.group_id, g.virtual_ip) for g in state.fhrp} == {
+        ("hsrp", 20, "198.51.100.1"),
+        ("vrrp", 10, "192.0.2.254"),
+    }
+
 

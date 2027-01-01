@@ -284,7 +284,12 @@ class VpcState(_NetModel):
     role: Literal["primary", "secondary", "unknown"] = "unknown"
     peer_status: str | None = None
     peer_link_port: str | None = None
+    peer_link_status: str | None = None
+    peer_link_active_vlans: VlanSet | None = None
     peer_keepalive_status: str | None = None
+    config_consistency: str | None = None
+    per_vlan_consistency: str | None = None
+    type2_consistency: str | None = None
     entries: list[VpcEntry] = Field(default_factory=list)
     global_consistency: list[VpcConsistencyItem] = Field(default_factory=list)
     vlan_consistency: list[VpcVlanConsistency] = Field(default_factory=list)

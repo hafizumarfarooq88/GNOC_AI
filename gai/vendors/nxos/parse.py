@@ -5,6 +5,7 @@ import functools
 import io
 import pathlib
 import re
+import time
 from typing import Any, Literal
 
 import ntc_templates.parse as ntc_parse
@@ -14,6 +15,7 @@ from gai.netstate.evidence import Evidence, compute_sha256
 from gai.netstate.ifnames import normalize_interface_name
 from gai.netstate.metrics import record_parse_failure
 from gai.netstate.model import (
+    MAX_LIST_ITEMS,
     ArpEntry,
     FhrpGroup,
     InterfaceAddress,
@@ -35,8 +37,9 @@ from gai.netstate.model import (
     VtpState,
 )
 from gai.netstate.vlanset import VlanSet
+from gai.sanitize import Sanitizer
 from gai.vendors.contract import ShowOutputInput, StateInputs
-from gai.vendors.nxos.config import parse_nxos_running_config
+from gai.vendors.nxos.config import MAX_EVIDENCE_PER_FACT, parse_nxos_running_config
 
 _TEMPLATE_DIR = pathlib.Path(__file__).resolve().parent / "templates"
 _LINE_CONTROL_RE = re.compile(r"[\x00-\x08\x0a-\x1f\x7f]")
@@ -46,6 +49,26 @@ _EMPTY_BANNER_RE = re.compile(
     r"No spanning tree instances?|Route not found|Total number of entries:\s*0)\b",
     re.IGNORECASE,
 )
+_EMPTY_OUTPUT_DISALLOWED_COMMANDS = frozenset(
+    {
+        "show version",
+        "show vlan brief",
+        "show interface status",
+        "show interface switchport",
+        "show ip interface brief vrf all",
+        "show ip route vrf all",
+        "show spanning-tree summary",
+    }
+)
+_MAC_ROW_RE = re.compile(
+    r"^\s*(?:[*+GOC~()]+\s+)?(\d+|-)\s+([0-9a-fA-F.:-]+)\s+(\S+)\s+\S+\s+[TF]\s+[TF]\s+(\S+)\s*$"
+)
+_MAC_IGNORE_RE = re.compile(
+    r"^(?:Legend:|[*+GOC~]\s+-|age\s+-|\(T\)\s+-|VLAN\s+MAC\s+Address\s+|Total\s+MAC\s+Addresses|-+(?:\+-+)+)",
+    re.IGNORECASE,
+)
+_MAC_SPECIAL_PORTS = frozenset({"drop", "router", "switch", "cpu"})
+_MAX_PARSE_SECONDS = 4.8
 
 
 @functools.lru_cache(maxsize=32)
@@ -71,52 +94,70 @@ def _source_id_kwargs(show: ShowOutputInput) -> dict[str, Any]:
     return {"source_kind": "show_output"}
 
 
+def _line_matches_needles(
+    candidate: str,
+    needles: tuple[str, ...],
+    *,
+    anchor_start: bool,
+) -> bool:
+    if not needles:
+        return False
+    if anchor_start and len(needles) == 1:
+        pat = re.compile(
+            rf"^{re.escape(needles[0])}(?=$|\s|\()",
+            re.IGNORECASE,
+        )
+        return pat.match(candidate) is not None
+    for idx, needle in enumerate(needles):
+        if idx == 0 and anchor_start:
+            pat = re.compile(rf"^{re.escape(needle)}(?=$|\s|\()", re.IGNORECASE)
+            if pat.match(candidate) is None:
+                return False
+        else:
+            pat = re.compile(
+                rf"(?<![A-Za-z0-9./-]){re.escape(needle)}(?![A-Za-z0-9./-])",
+                re.IGNORECASE,
+            )
+            if pat.search(candidate) is None:
+                return False
+    return True
+
+
 def _line_evidence(
     show: ShowOutputInput,
     lines: list[str],
     needles: tuple[str, ...],
     *,
     start_idx: int = 0,
+    anchor_start: bool = False,
 ) -> tuple[Evidence, int]:
-    """Find the first matching line at or after ``start_idx`` and build an ``Evidence``."""
-    lowered_needles = tuple(n.lower() for n in needles if n)
-    chosen_idx = 0
+    """Find the matching line using token boundaries and build an ``Evidence``."""
+    clean_needles = tuple(n.strip() for n in needles if n and n.strip())
+    sha = show.sha256 or compute_sha256(show.text)
     for pass_start in (start_idx, 0):
         for idx in range(pass_start, len(lines)):
             candidate = lines[idx].strip()
             if not candidate or _LINE_CONTROL_RE.search(candidate):
                 continue
-            low = candidate.lower()
-            if all(n in low for n in lowered_needles):
-                chosen_idx = idx
-                text = candidate[:4096]
+            if _line_matches_needles(candidate, clean_needles, anchor_start=anchor_start):
                 return (
                     Evidence(
                         **_source_id_kwargs(show),
                         command=show.command,
                         line_no=idx + 1,
-                        text=text,
-                        sha256=show.sha256 or compute_sha256(show.text),
+                        text=candidate[:4096],
+                        sha256=sha,
                         collected_at=show.collected_at,
                     ),
-                    chosen_idx + 1,
+                    idx + 1,
                 )
-    # Fallback to first non-empty printable line
-    for idx, raw in enumerate(lines):
-        candidate = raw.strip()
-        if candidate and not _LINE_CONTROL_RE.search(candidate):
-            return (
-                Evidence(
-                    **_source_id_kwargs(show),
-                    command=show.command,
-                    line_no=idx + 1,
-                    text=candidate[:4096],
-                    sha256=show.sha256 or compute_sha256(show.text),
-                    collected_at=show.collected_at,
-                ),
-                idx + 1,
-            )
-    raise ValueError("No valid evidence line found in show output")
+    raise ValueError(f"Could not locate evidence line matching {clean_needles!r} in {show.command}")
+
+
+def _append_evidence(target: list[Evidence], ev: Evidence) -> list[Evidence]:
+    if len(target) >= MAX_EVIDENCE_PER_FACT:
+        return target
+    return [*target, ev]
 
 
 def _safe_norm_if(raw: str) -> str | None:
@@ -168,7 +209,7 @@ def _record_failure(
     )
     unknown_facts.append(
         UnknownFact(
-            aspect=aspect,
+            aspect=aspect[:64],
             reason=message[:512],
             command=show.command,
         )
@@ -282,6 +323,15 @@ def _parse_show_table(
         )
         return [], False
     if _is_effectively_empty(show.text):
+        if show.command.strip().lower() in _EMPTY_OUTPUT_DISALLOWED_COMMANDS:
+            _record_failure(
+                show=show,
+                aspect=aspect,
+                message=f"Empty output for {show.command}",
+                unknown_facts=unknown_facts,
+                parse_errors=parse_errors,
+            )
+            return [], False
         return [], True
     try:
         rows = (
@@ -311,12 +361,222 @@ def _parse_show_table(
     return rows, True
 
 
+def _split_global_vcons_values(
+    line: str,
+    *,
+    col_local: int | None,
+    col_peer: int | None,
+) -> tuple[str, str] | None:
+    """Split ``Local Value`` and ``Peer Value`` using dashed header column offsets."""
+    if col_local is not None and col_peer is not None and len(line) > col_peer:
+        if line[col_peer - 1].isspace() and not line[col_peer].isspace():
+            lval = line[col_local:col_peer].strip()
+            pval = line[col_peer:].strip()
+            if lval and pval:
+                return lval, pval
+    m_head = re.match(r"^(\S+(?: \S+)*)\s{2,}(1|2|-)\s+(.+)$", line)
+    if not m_head:
+        return None
+    rest = m_head.group(3).strip()
+    if "  " in rest:
+        parts = re.split(r"\s{2,}", rest, maxsplit=1)
+        if len(parts) == 2 and parts[0].strip() and parts[1].strip():
+            return parts[0].strip(), parts[1].strip()
+    # Balanced delimiter split for single-space separated tuples like "(1500, 0) (9216, 1500)"
+    depth = 0
+    for idx, ch in enumerate(rest):
+        if ch in "([":
+            depth += 1
+        elif ch in ")]":
+            depth = max(0, depth - 1)
+        elif ch == " " and depth == 0 and idx > 0 and idx + 1 < len(rest):
+            left = rest[:idx].strip()
+            right = rest[idx + 1 :].strip()
+            if left and right:
+                return left, right
+    return None
+
+
+def _merge_vlan_consistency(
+    vlan_cons_map: dict[int, VpcVlanConsistency],
+    vid: int,
+    *,
+    consistent: bool | None,
+    reason: str | None,
+    suspended: bool,
+    ev: Evidence,
+) -> None:
+    """Merge per-VLAN vPC consistency without ever upgrading inconsistent -> consistent."""
+    prev = vlan_cons_map.get(vid)
+    if prev is None:
+        vlan_cons_map[vid] = VpcVlanConsistency(
+            vlan_id=vid,
+            consistent=consistent,
+            reason=reason,
+            suspended=suspended,
+            evidence=[ev],
+        )
+        return
+
+    if prev.consistent is False or consistent is False:
+        merged_consistent: bool | None = False
+    elif prev.consistent is True and consistent is True:
+        merged_consistent = True
+    else:
+        merged_consistent = None
+
+    merged_suspended = prev.suspended or suspended
+    if prev.consistent is False and consistent is True:
+        merged_reason = prev.reason
+    elif consistent is False and prev.consistent is not False:
+        merged_reason = reason
+    elif suspended and not prev.suspended and reason:
+        merged_reason = reason
+    else:
+        merged_reason = prev.reason or reason
+
+    vlan_cons_map[vid] = VpcVlanConsistency(
+        vlan_id=vid,
+        consistent=merged_consistent,
+        reason=merged_reason,
+        suspended=merged_suspended,
+        evidence=_append_evidence(prev.evidence, ev),
+    )
+
+
+def _parse_mac_table_fast(
+    show_mac: ShowOutputInput,
+    *,
+    deadline: float,
+    unknown_facts: list[UnknownFact],
+    parse_errors: list[ParseErrorRecord],
+) -> list[MacEntry]:
+    """Fast linear-time parser for ``show mac address-table`` (bounded for 5 MB outputs)."""
+    if _MULTILINE_CONTROL_RE.search(show_mac.text):
+        _record_failure(
+            show=show_mac,
+            aspect="mac_table",
+            message="Output contains forbidden control characters",
+            unknown_facts=unknown_facts,
+            parse_errors=parse_errors,
+        )
+        return []
+    if _is_effectively_empty(show_mac.text):
+        return []
+
+    sha = show_mac.sha256 or compute_sha256(show_mac.text)
+    source_kw = _source_id_kwargs(show_mac)
+    collected_at = show_mac.collected_at
+    cmd = show_mac.command
+    norm_cache: dict[str, str | None] = {}
+    entries: list[MacEntry] = []
+    saw_header = False
+    unrecognised_lines = 0
+    row_error_msg: str | None = None
+
+    for lineno, raw_line in enumerate(show_mac.text.splitlines(), start=1):
+        if lineno & 4095 == 0 and time.monotonic() > deadline:
+            _record_failure(
+                show=show_mac,
+                aspect="mac_table",
+                message="MAC table parse exceeded wall-clock budget",
+                unknown_facts=unknown_facts,
+                parse_errors=parse_errors,
+            )
+            return entries
+
+        stripped = raw_line.strip()
+        if not stripped:
+            continue
+
+        m = _MAC_ROW_RE.match(stripped)
+        if m is None:
+            if _MAC_IGNORE_RE.match(stripped):
+                saw_header = True
+            else:
+                unrecognised_lines += 1
+                if row_error_msg is None:
+                    row_error_msg = f"Unrecognised MAC table line {lineno}: {stripped[:120]}"
+            continue
+
+        vid_raw, mac_addr, type_raw, port_raw = m.groups()
+        if not vid_raw.isdigit():
+            # Gateway MAC rows ('G - ... sup-eth1(R)') have '-' as VLAN
+            continue
+        if port_raw.lower() in _MAC_SPECIAL_PORTS or port_raw.lower().startswith(("sup-eth", "vpc")):
+            continue
+
+        if port_raw not in norm_cache:
+            norm_cache[port_raw] = _safe_norm_if(port_raw)
+        port_norm = norm_cache[port_raw]
+        if port_norm is None:
+            if row_error_msg is None:
+                row_error_msg = f"Invalid port {port_raw!r} on MAC table line {lineno}"
+            continue
+
+        if len(entries) >= MAX_LIST_ITEMS:
+            _record_failure(
+                show=show_mac,
+                aspect="mac_table",
+                message=f"MAC table exceeded {MAX_LIST_ITEMS} entry limit",
+                unknown_facts=unknown_facts,
+                parse_errors=parse_errors,
+            )
+            return entries
+
+        t_low = type_raw.lower()
+        etype: Literal["dynamic", "static", "unknown"] = (
+            t_low if t_low in ("dynamic", "static") else "unknown"  # type: ignore[assignment]
+        )
+        ev = Evidence(
+            **source_kw,
+            command=cmd,
+            line_no=lineno,
+            text=stripped[:4096],
+            sha256=sha,
+            collected_at=collected_at,
+        )
+        try:
+            entries.append(
+                MacEntry(
+                    vlan=int(vid_raw),
+                    mac=mac_addr,
+                    port=port_norm,
+                    entry_type=etype,
+                    evidence=[ev],
+                )
+            )
+        except ValueError as exc:
+            if row_error_msg is None:
+                row_error_msg = f"MAC row {lineno}: {exc}"
+
+    if not entries and not saw_header:
+        _record_failure(
+            show=show_mac,
+            aspect="mac_table",
+            message=row_error_msg or f"Unrecognised non-empty output for {cmd}",
+            unknown_facts=unknown_facts,
+            parse_errors=parse_errors,
+        )
+    elif row_error_msg is not None and (unrecognised_lines > 0 or entries):
+        _record_failure(
+            show=show_mac,
+            aspect="mac_table",
+            message=row_error_msg,
+            unknown_facts=unknown_facts,
+            parse_errors=parse_errors,
+        )
+    return entries
+
+
 def parse_nxos_state(inputs: StateInputs) -> NetState:
     """Parse NX-OS masked ``running-config`` and ``show`` outputs into ``NetState``."""
+    deadline = time.monotonic() + _MAX_PARSE_SECONDS
     unknown_facts: list[UnknownFact] = []
     parse_errors: list[ParseErrorRecord] = []
 
     if inputs.running_config is not None:
+        Sanitizer().verify_no_secrets(inputs.running_config)
         cfg_data = parse_nxos_running_config(
             inputs.running_config,
             config_sha256=inputs.config_sha256,
@@ -379,25 +639,46 @@ def parse_nxos_state(inputs: StateInputs) -> NetState:
                 if not vid_raw.isdigit():
                     continue
                 vid = int(vid_raw)
-                ev, cursor = _line_evidence(show_vlan, lines, (vid_raw,), start_idx=cursor)
+                try:
+                    ev, cursor = _line_evidence(
+                        show_vlan, lines, (vid_raw,), start_idx=cursor, anchor_start=True
+                    )
+                except ValueError as exc:
+                    _record_failure(
+                        show=show_vlan,
+                        aspect="vlans",
+                        message=str(exc),
+                        unknown_facts=unknown_facts,
+                        parse_errors=parse_errors,
+                    )
+                    continue
                 norm_ports = [
                     p for raw_p in row.get("interfaces", []) if (p := _safe_norm_if(str(raw_p))) is not None
                 ]
                 v_name = str(row.get("vlan_name", "")).strip() or None
                 v_status = _map_vlan_status(str(row.get("status", "")))
                 existing = vlans.get(vid)
-                if existing is None:
-                    vlans[vid] = VlanState(
-                        vlan_id=vid, name=v_name, status=v_status, ports=norm_ports, evidence=[ev]
-                    )
-                else:
-                    vlans[vid] = existing.model_copy(
-                        update={
-                            "name": existing.name or v_name,
-                            "status": v_status,
-                            "ports": norm_ports or existing.ports,
-                            "evidence": [*existing.evidence, ev],
-                        }
+                try:
+                    if existing is None:
+                        vlans[vid] = VlanState(
+                            vlan_id=vid, name=v_name, status=v_status, ports=norm_ports, evidence=[ev]
+                        )
+                    else:
+                        vlans[vid] = existing.model_copy(
+                            update={
+                                "name": existing.name or v_name,
+                                "status": v_status,
+                                "ports": norm_ports or existing.ports,
+                                "evidence": _append_evidence(existing.evidence, ev),
+                            }
+                        )
+                except ValueError as exc:
+                    _record_failure(
+                        show=show_vlan,
+                        aspect="vlans",
+                        message=f"VLAN {vid}: {exc}",
+                        unknown_facts=unknown_facts,
+                        parse_errors=parse_errors,
                     )
 
     # 3. show vtp status
@@ -412,23 +693,35 @@ def parse_nxos_state(inputs: StateInputs) -> NetState:
         if ok and rows:
             row = rows[0]
             lines = show_vtp.text.splitlines()
-            ev, _ = _line_evidence(show_vtp, lines, ("VTP Operating Mode",))
-            mode_raw = str(row.get("OPERATING_MODE", "")).strip().lower()
-            mode: Literal["server", "client", "transparent", "off", "unknown"] = (
-                mode_raw if mode_raw in ("server", "client", "transparent", "off") else "unknown"  # type: ignore[assignment]
-            )
-            ver_raw = str(row.get("VERSION", "")).strip()
-            rev_raw = str(row.get("REVISION", "")).strip()
-            dom_raw = str(row.get("DOMAIN", "")).strip()
-            prun_raw = str(row.get("PRUNING", "")).strip().lower()
-            vtp_state = VtpState(
-                mode=mode,
-                version=int(ver_raw) if ver_raw.isdigit() and 1 <= int(ver_raw) <= 3 else None,
-                domain=dom_raw if dom_raw and dom_raw.lower() != "none" else None,
-                revision=int(rev_raw) if rev_raw.isdigit() else None,
-                pruning_mode=True if prun_raw == "enabled" else (False if prun_raw == "disabled" else None),
-                evidence=[ev],
-            )
+            vtp_ev: Evidence | None = None
+            try:
+                vtp_ev, _ = _line_evidence(show_vtp, lines, ("VTP Operating Mode",))
+            except ValueError as exc:
+                _record_failure(
+                    show=show_vtp,
+                    aspect="vtp",
+                    message=str(exc),
+                    unknown_facts=unknown_facts,
+                    parse_errors=parse_errors,
+                )
+            if vtp_ev is not None:
+                mode_raw = str(row.get("OPERATING_MODE", "")).strip().lower()
+                mode: Literal["server", "client", "transparent", "off", "unknown"] = (
+                    mode_raw if mode_raw in ("server", "client", "transparent", "off") else "unknown"  # type: ignore[assignment]
+                )
+                ver_raw = str(row.get("VERSION", "")).strip()
+                rev_raw = str(row.get("REVISION", "")).strip()
+                dom_raw = str(row.get("DOMAIN", "")).strip()
+                prun_raw = str(row.get("PRUNING", "")).strip().lower()
+                prun_val = True if prun_raw == "enabled" else (False if prun_raw == "disabled" else None)
+                vtp_state = VtpState(
+                    mode=mode,
+                    version=int(ver_raw) if ver_raw.isdigit() and 1 <= int(ver_raw) <= 3 else None,
+                    domain=dom_raw if dom_raw and dom_raw.lower() != "none" else None,
+                    revision=int(rev_raw) if rev_raw.isdigit() else None,
+                    pruning_mode=prun_val,
+                    evidence=[vtp_ev],
+                )
 
     # 4. show interface status
     if show_if_status := _find_show(inputs, "show interface status"):
@@ -446,8 +739,28 @@ def parse_nxos_state(inputs: StateInputs) -> NetState:
                 raw_port = str(row.get("port", "")).strip()
                 norm_port = _safe_norm_if(raw_port)
                 if norm_port is None:
+                    if raw_port:
+                        _record_failure(
+                            show=show_if_status,
+                            aspect="interfaces_status",
+                            message=f"Invalid port name {raw_port!r}",
+                            unknown_facts=unknown_facts,
+                            parse_errors=parse_errors,
+                        )
                     continue
-                ev, cursor = _line_evidence(show_if_status, lines, (raw_port,), start_idx=cursor)
+                try:
+                    ev, cursor = _line_evidence(
+                        show_if_status, lines, (raw_port,), start_idx=cursor, anchor_start=True
+                    )
+                except ValueError as exc:
+                    _record_failure(
+                        show=show_if_status,
+                        aspect=f"interface:{norm_port}",
+                        message=str(exc),
+                        unknown_facts=unknown_facts,
+                        parse_errors=parse_errors,
+                    )
+                    continue
                 st, admin_up, oper_up = _map_if_status(str(row.get("status", "")))
                 desc = str(row.get("name", "")).strip()
                 desc_val = desc if desc and desc != "--" else None
@@ -468,7 +781,7 @@ def parse_nxos_state(inputs: StateInputs) -> NetState:
                             "admin_up": admin_up if admin_up is not None else existing_if.admin_up,
                             "oper_up": oper_up if oper_up is not None else existing_if.oper_up,
                             "description": existing_if.description or desc_val,
-                            "evidence": [*existing_if.evidence, ev],
+                            "evidence": _append_evidence(existing_if.evidence, ev),
                         }
                     )
 
@@ -488,8 +801,28 @@ def parse_nxos_state(inputs: StateInputs) -> NetState:
                 raw_if = str(row.get("interface", "")).strip()
                 norm_if = _safe_norm_if(raw_if)
                 if norm_if is None:
+                    if raw_if:
+                        _record_failure(
+                            show=show_swp,
+                            aspect="switchport",
+                            message=f"Invalid interface name {raw_if!r}",
+                            unknown_facts=unknown_facts,
+                            parse_errors=parse_errors,
+                        )
                     continue
-                ev, cursor = _line_evidence(show_swp, lines, (raw_if,), start_idx=cursor)
+                try:
+                    ev, cursor = _line_evidence(
+                        show_swp, lines, ("Name:", raw_if), start_idx=cursor, anchor_start=True
+                    )
+                except ValueError as exc:
+                    _record_failure(
+                        show=show_swp,
+                        aspect=f"interface:{norm_if}",
+                        message=str(exc),
+                        unknown_facts=unknown_facts,
+                        parse_errors=parse_errors,
+                    )
+                    continue
                 mode_raw = str(row.get("mode", "")).strip().lower()
                 swp_enabled = str(row.get("switchport", "")).strip().lower()
                 mode_val: Literal["access", "trunk", "dynamic_auto", "dynamic_desirable", "routed", "unknown"]
@@ -512,23 +845,40 @@ def parse_nxos_state(inputs: StateInputs) -> NetState:
                 if trunk_vlans_raw:
                     try:
                         allowed_val = VlanSet.parse(trunk_vlans_raw)
-                    except ValueError:
-                        pass
+                    except ValueError as exc:
+                        allowed_val = None
+                        _record_failure(
+                            show=show_swp,
+                            aspect=f"interface:{norm_if}",
+                            message=f"Invalid trunking VLANs {trunk_vlans_raw!r} on {norm_if}: {exc}",
+                            unknown_facts=unknown_facts,
+                            parse_errors=parse_errors,
+                        )
                 native_val = (
                     int(nat_raw)
                     if nat_raw.isdigit()
                     else (existing_if.native_vlan if existing_if.native_vlan is not None else 1)
                 )
-                interfaces[norm_if] = existing_if.model_copy(
-                    update={
-                        "switchport_mode": mode_val if mode_val != "unknown" else existing_if.switchport_mode,
-                        "access_vlan": int(acc_raw) if acc_raw.isdigit() else existing_if.access_vlan,
-                        "voice_vlan": int(voice_raw) if voice_raw.isdigit() else existing_if.voice_vlan,
-                        "native_vlan": native_val,
-                        "allowed_vlans": allowed_val,
-                        "evidence": [*existing_if.evidence, ev],
-                    }
-                )
+                swp_mode = mode_val if mode_val != "unknown" else existing_if.switchport_mode
+                try:
+                    interfaces[norm_if] = existing_if.model_copy(
+                        update={
+                            "switchport_mode": swp_mode,
+                            "access_vlan": int(acc_raw) if acc_raw.isdigit() else existing_if.access_vlan,
+                            "voice_vlan": int(voice_raw) if voice_raw.isdigit() else existing_if.voice_vlan,
+                            "native_vlan": native_val,
+                            "allowed_vlans": allowed_val,
+                            "evidence": _append_evidence(existing_if.evidence, ev),
+                        }
+                    )
+                except ValueError as exc:
+                    _record_failure(
+                        show=show_swp,
+                        aspect=f"interface:{norm_if}",
+                        message=f"Switchport {norm_if}: {exc}",
+                        unknown_facts=unknown_facts,
+                        parse_errors=parse_errors,
+                    )
 
     # 6. show interface trunk (GAI template)
     if show_trunk := _find_show(inputs, "show interface trunk"):
@@ -552,17 +902,41 @@ def parse_nxos_state(inputs: StateInputs) -> NetState:
                     sec = "allowed"
                 elif row.get("ERR_DISABLED_VLANS"):
                     sec = "err_disabled"
+                elif row.get("NOT_PRUNED_VLANS"):
+                    sec = "not_pruned"
+                elif row.get("FEATURE_NAME") or row.get("FEATURE_VLANS"):
+                    sec = "feature"
                 else:
                     sec = "stp_forwarding"
 
                 if raw_port:
                     norm_port = _safe_norm_if(raw_port)
                     if norm_port is None:
+                        _record_failure(
+                            show=show_trunk,
+                            aspect="trunk",
+                            message=f"Invalid trunk port {raw_port!r}",
+                            unknown_facts=unknown_facts,
+                            parse_errors=parse_errors,
+                        )
                         continue
                     last_port_per_section[sec] = norm_port
-                    ev, cursor = _line_evidence(show_trunk, lines, (raw_port,), start_idx=cursor)
+                    try:
+                        ev, cursor = _line_evidence(
+                            show_trunk, lines, (raw_port,), start_idx=cursor, anchor_start=True
+                        )
+                    except ValueError as exc:
+                        _record_failure(
+                            show=show_trunk,
+                            aspect=f"interface:{norm_port}",
+                            message=str(exc),
+                            unknown_facts=unknown_facts,
+                            parse_errors=parse_errors,
+                        )
+                        continue
                     slot = trunk_data.setdefault(norm_port, {"evidence": []})
-                    slot["evidence"].append(ev)
+                    if len(slot["evidence"]) < MAX_EVIDENCE_PER_FACT:
+                        slot["evidence"].append(ev)
                 else:
                     norm_port = last_port_per_section.get(sec, "")
                     if not norm_port:
@@ -583,6 +957,11 @@ def parse_nxos_state(inputs: StateInputs) -> NetState:
                     if chunk and chunk.lower() != "none":
                         prev = str(slot.get("err_expr", "")).strip(",")
                         slot["err_expr"] = f"{prev},{chunk}" if prev else chunk
+                elif sec == "not_pruned":
+                    chunk = str(row.get("NOT_PRUNED_VLANS", "")).strip().strip(",")
+                    prev = str(slot.get("not_pruned_expr", "")).strip(",")
+                    if chunk:
+                        slot["not_pruned_expr"] = f"{prev},{chunk}" if prev else chunk
                 elif sec == "stp_forwarding":
                     chunk = str(row.get("STP_FORWARDING_VLANS", "")).strip().strip(",")
                     prev = str(slot.get("fwd_expr", "")).strip(",")
@@ -595,32 +974,86 @@ def parse_nxos_state(inputs: StateInputs) -> NetState:
                 if "allowed_expr" in tslot:
                     try:
                         allowed_set = VlanSet.parse(str(tslot["allowed_expr"]))
-                    except ValueError:
-                        pass
+                    except ValueError as exc:
+                        allowed_set = None
+                        _record_failure(
+                            show=show_trunk,
+                            aspect=f"interface:{norm_port}",
+                            message=f"Invalid allowed VLANs on {norm_port}: {exc}",
+                            unknown_facts=unknown_facts,
+                            parse_errors=parse_errors,
+                        )
+
                 active_set = existing_if.active_vlans
                 if "fwd_expr" in tslot:
                     try:
                         active_set = VlanSet.parse(str(tslot["fwd_expr"]))
-                    except ValueError:
-                        pass
+                    except ValueError as exc:
+                        active_set = None
+                        _record_failure(
+                            show=show_trunk,
+                            aspect=f"interface:{norm_port}",
+                            message=f"Invalid STP forwarding VLANs on {norm_port}: {exc}",
+                            unknown_facts=unknown_facts,
+                            parse_errors=parse_errors,
+                        )
+
                 pruned_set = existing_if.pruned_vlans
-                if allowed_set is not None and active_set is not None:
-                    pruned_set = allowed_set - active_set
-                elif "err_expr" in tslot:
+                if "not_pruned_expr" in tslot:
                     try:
-                        pruned_set = VlanSet.parse(str(tslot["err_expr"]))
-                    except ValueError:
-                        pass
-                interfaces[norm_port] = existing_if.model_copy(
-                    update={
-                        "switchport_mode": "trunk",
-                        "native_vlan": tslot.get("native_vlan", existing_if.native_vlan or 1),
-                        "allowed_vlans": allowed_set,
-                        "active_vlans": active_set,
-                        "pruned_vlans": pruned_set,
-                        "evidence": [*existing_if.evidence, *tslot["evidence"]],
-                    }
-                )
+                        not_pruned_set = VlanSet.parse(str(tslot["not_pruned_expr"]))
+                        if active_set is None:
+                            active_set = not_pruned_set
+                        if allowed_set is not None:
+                            pruned_set = allowed_set - not_pruned_set
+                    except ValueError as exc:
+                        pruned_set = None
+                        _record_failure(
+                            show=show_trunk,
+                            aspect=f"interface:{norm_port}",
+                            message=f"Invalid not-pruned VLANs on {norm_port}: {exc}",
+                            unknown_facts=unknown_facts,
+                            parse_errors=parse_errors,
+                        )
+
+                if "err_expr" in tslot:
+                    try:
+                        err_set = VlanSet.parse(str(tslot["err_expr"]))
+                        pruned_set = (pruned_set | err_set) if pruned_set is not None else err_set
+                    except ValueError as exc:
+                        _record_failure(
+                            show=show_trunk,
+                            aspect=f"interface:{norm_port}",
+                            message=f"Invalid err-disabled VLANs on {norm_port}: {exc}",
+                            unknown_facts=unknown_facts,
+                            parse_errors=parse_errors,
+                        )
+
+                evs_merged = list(existing_if.evidence)
+                for ev in tslot["evidence"]:
+                    if len(evs_merged) >= MAX_EVIDENCE_PER_FACT:
+                        break
+                    evs_merged.append(ev)
+
+                try:
+                    interfaces[norm_port] = existing_if.model_copy(
+                        update={
+                            "switchport_mode": "trunk",
+                            "native_vlan": tslot.get("native_vlan", existing_if.native_vlan or 1),
+                            "allowed_vlans": allowed_set,
+                            "active_vlans": active_set,
+                            "pruned_vlans": pruned_set,
+                            "evidence": evs_merged,
+                        }
+                    )
+                except ValueError as exc:
+                    _record_failure(
+                        show=show_trunk,
+                        aspect=f"interface:{norm_port}",
+                        message=f"Trunk {norm_port}: {exc}",
+                        unknown_facts=unknown_facts,
+                        parse_errors=parse_errors,
+                    )
 
     # 7. show port-channel summary
     if show_pc := _find_show(inputs, "show port-channel summary"):
@@ -638,8 +1071,26 @@ def parse_nxos_state(inputs: StateInputs) -> NetState:
                 raw_bundle = str(row.get("bundle_name", "")).strip()
                 norm_po = _safe_norm_if(raw_bundle)
                 if norm_po is None:
+                    if raw_bundle:
+                        _record_failure(
+                            show=show_pc,
+                            aspect="port_channels",
+                            message=f"Invalid port-channel name {raw_bundle!r}",
+                            unknown_facts=unknown_facts,
+                            parse_errors=parse_errors,
+                        )
                     continue
-                ev, cursor = _line_evidence(show_pc, lines, (raw_bundle,), start_idx=cursor)
+                try:
+                    ev, cursor = _line_evidence(show_pc, lines, (raw_bundle,), start_idx=cursor)
+                except ValueError as exc:
+                    _record_failure(
+                        show=show_pc,
+                        aspect="port_channels",
+                        message=str(exc),
+                        unknown_facts=unknown_facts,
+                        parse_errors=parse_errors,
+                    )
+                    continue
                 proto_raw = str(row.get("bundle_protocol", "")).strip().lower()
                 proto: Literal["lacp", "pagp", "on", "unknown"] = (
                     "lacp"
@@ -660,7 +1111,10 @@ def parse_nxos_state(inputs: StateInputs) -> NetState:
                         interfaces[mem] = interfaces[mem].model_copy(update={"channel_group": norm_po})
                 if norm_po in interfaces:
                     interfaces[norm_po] = interfaces[norm_po].model_copy(
-                        update={"channel_members": members, "evidence": [*interfaces[norm_po].evidence, ev]}
+                        update={
+                            "channel_members": members,
+                            "evidence": _append_evidence(interfaces[norm_po].evidence, ev),
+                        }
                     )
                 existing_pc = port_channels.get(norm_po)
                 if existing_pc is None:
@@ -677,7 +1131,7 @@ def parse_nxos_state(inputs: StateInputs) -> NetState:
                         update={
                             "members": members or existing_pc.members,
                             "protocol": proto if proto != "unknown" else existing_pc.protocol,
-                            "evidence": [*existing_pc.evidence, ev],
+                            "evidence": _append_evidence(existing_pc.evidence, ev),
                         }
                     )
 
@@ -687,9 +1141,14 @@ def parse_nxos_state(inputs: StateInputs) -> NetState:
     vpc_role: Literal["primary", "secondary", "unknown"] = "unknown"
     peer_status: str | None = None
     keepalive_status: str | None = None
+    config_consistency: str | None = None
+    per_vlan_consistency: str | None = None
+    type2_consistency: str | None = None
     peer_link_port: str | None = next(
         (n for n, i in interfaces.items() if i.is_vpc_peer_link), None
     )
+    peer_link_status: str | None = None
+    peer_link_active_vlans: VlanSet | None = None
     vpc_evs: list[Evidence] = list(cfg_data.vpc_evidence)
 
     for cmd_name in ("show vpc", "show vpc brief"):
@@ -710,10 +1169,19 @@ def parse_nxos_state(inputs: StateInputs) -> NetState:
                     peer_status = str(first["PEER_STATUS"]).strip()
                 if first.get("KEEPALIVE_STATUS"):
                     keepalive_status = str(first["KEEPALIVE_STATUS"]).strip()
+                if first.get("CONFIG_CONSISTENCY"):
+                    config_consistency = str(first["CONFIG_CONSISTENCY"]).strip()
+                if first.get("PER_VLAN_CONSISTENCY"):
+                    per_vlan_consistency = str(first["PER_VLAN_CONSISTENCY"]).strip()
+                if first.get("TYPE2_CONSISTENCY"):
+                    type2_consistency = str(first["TYPE2_CONSISTENCY"]).strip()
                 if first.get("ROLE"):
                     vpc_role = _map_vpc_role(str(first["ROLE"]))
-                ev_dom, _ = _line_evidence(show_vpc, lines, ("vPC domain id",))
-                vpc_evs.append(ev_dom)
+                try:
+                    ev_dom, _ = _line_evidence(show_vpc, lines, ("vPC domain id",))
+                    vpc_evs = _append_evidence(vpc_evs, ev_dom)
+                except ValueError:
+                    pass
 
                 cursor = 0
                 for row in rows:
@@ -723,34 +1191,84 @@ def parse_nxos_state(inputs: StateInputs) -> NetState:
                         continue
                     norm_port = _safe_norm_if(raw_port)
                     if norm_port is None:
+                        _record_failure(
+                            show=show_vpc,
+                            aspect="vpc",
+                            message=f"Invalid vPC port {raw_port!r}",
+                            unknown_facts=unknown_facts,
+                            parse_errors=parse_errors,
+                        )
                         continue
-                    ev_row, cursor = _line_evidence(show_vpc, lines, (raw_port,), start_idx=cursor)
+                    try:
+                        ev_row, cursor = _line_evidence(
+                            show_vpc, lines, (raw_id, raw_port), start_idx=cursor, anchor_start=True
+                        )
+                    except ValueError as exc:
+                        _record_failure(
+                            show=show_vpc,
+                            aspect="vpc",
+                            message=str(exc),
+                            unknown_facts=unknown_facts,
+                            parse_errors=parse_errors,
+                        )
+                        continue
+
+                    raw_act_val = row.get("ACTIVE_VLANS", "")
+                    if isinstance(raw_act_val, list):
+                        act_raw = "".join(str(x).strip() for x in raw_act_val).strip(",")
+                    else:
+                        act_raw = str(raw_act_val).strip().strip(",")
+
+                    active_vlans: VlanSet | None = None
+                    if act_raw and act_raw != "-":
+                        try:
+                            active_vlans = VlanSet.parse(act_raw)
+                        except ValueError as exc:
+                            active_vlans = None
+                            _record_failure(
+                                show=show_vpc,
+                                aspect="vpc",
+                                message=f"Invalid vPC active VLANs {act_raw!r} on {norm_port}: {exc}",
+                                unknown_facts=unknown_facts,
+                                parse_errors=parse_errors,
+                            )
+
                     consistency_val = str(row.get("CONSISTENCY", "")).strip()
+                    row_status = str(row.get("STATUS", "unknown")).strip() or "unknown"
                     if not consistency_val:
                         # Peer-link status table row
                         peer_link_port = norm_port
-                        vpc_evs.append(ev_row)
+                        peer_link_status = row_status
+                        if active_vlans is not None:
+                            peer_link_active_vlans = active_vlans
+                        vpc_evs = _append_evidence(vpc_evs, ev_row)
                         if norm_port in interfaces:
                             interfaces[norm_port] = interfaces[norm_port].model_copy(
                                 update={"is_vpc_peer_link": True}
+                            )
+                        else:
+                            interfaces[norm_port] = InterfaceState(
+                                name=norm_port,
+                                switchport_mode="trunk",
+                                is_vpc_peer_link=True,
+                                evidence=[ev_row],
                             )
                         if norm_port in port_channels:
                             port_channels[norm_port] = port_channels[norm_port].model_copy(
                                 update={"is_peer_link": True}
                             )
+                        else:
+                            port_channels[norm_port] = PortChannelState(
+                                name=norm_port,
+                                is_peer_link=True,
+                                evidence=[ev_row],
+                            )
                     else:
                         vid_num = int(raw_id)
-                        act_raw = str(row.get("ACTIVE_VLANS", "")).strip()
-                        active_vlans: VlanSet | None = None
-                        if act_raw and act_raw != "-":
-                            try:
-                                active_vlans = VlanSet.parse(act_raw)
-                            except ValueError:
-                                pass
                         entry = VpcEntry(
                             vpc_id=vid_num,
                             port=norm_port,
-                            status=str(row.get("STATUS", "unknown")).strip() or "unknown",
+                            status=row_status,
                             consistency=consistency_val,
                             consistency_status=str(row.get("REASON", "")).strip() or None,
                             active_vlans=active_vlans,
@@ -759,7 +1277,7 @@ def parse_nxos_state(inputs: StateInputs) -> NetState:
                         if vid_num in vpc_entries_by_id:
                             prev_e = vpc_entries_by_id[vid_num]
                             entry = entry.model_copy(
-                                update={"evidence": [*prev_e.evidence, ev_row]}
+                                update={"evidence": _append_evidence(prev_e.evidence, ev_row)}
                             )
                         vpc_entries_by_id[vid_num] = entry
                         if norm_port in interfaces:
@@ -782,18 +1300,49 @@ def parse_nxos_state(inputs: StateInputs) -> NetState:
         )
         if ok:
             lines = show_gcons.text.splitlines()
+            col_local: int | None = None
+            col_peer: int | None = None
+            for ln in lines:
+                if re.match(r"^-+\s+-+\s+-+\s+-+\s*$", ln.strip()):
+                    spans = [m.start() for m in re.finditer(r"-+", ln)]
+                    if len(spans) >= 4:
+                        col_local = spans[2]
+                        col_peer = spans[3]
+                    break
             cursor = 0
             for row in rows:
                 name = str(row.get("NAME", "")).strip()
                 if not name:
                     continue
-                ev, cursor = _line_evidence(show_gcons, lines, (name,), start_idx=cursor)
+                try:
+                    ev, cursor = _line_evidence(
+                        show_gcons, lines, (name,), start_idx=cursor, anchor_start=True
+                    )
+                except ValueError as exc:
+                    _record_failure(
+                        show=show_gcons,
+                        aspect="vpc_global_consistency",
+                        message=str(exc),
+                        unknown_facts=unknown_facts,
+                        parse_errors=parse_errors,
+                    )
+                    continue
                 ptype_raw = str(row.get("TYPE", "")).strip()
                 ptype: Literal["1", "2", "unknown"] = (
                     ptype_raw if ptype_raw in ("1", "2") else "unknown"  # type: ignore[assignment]
                 )
-                lval = str(row.get("LOCAL_VALUE", "")).strip() or None
-                pval = str(row.get("PEER_VALUE", "")).strip() or None
+                split_vals = _split_global_vcons_values(
+                    lines[ev.line_no - 1] if ev.line_no else ev.text,
+                    col_local=col_local,
+                    col_peer=col_peer,
+                )
+                lval: str | None
+                pval: str | None
+                if split_vals is not None:
+                    lval, pval = split_vals
+                else:
+                    lval = str(row.get("LOCAL_VALUE", "")).strip() or None
+                    pval = str(row.get("PEER_VALUE", "")).strip() or None
                 consistent = (lval == pval) if (lval is not None and pval is not None) else None
                 global_cons.append(
                     VpcConsistencyItem(
@@ -818,82 +1367,208 @@ def parse_nxos_state(inputs: StateInputs) -> NetState:
         if ok:
             lines = show_vcons.text.splitlines()
             cursor = 0
+            known_pass_universe: set[int] = set()
+            reason_rows: list[tuple[str, str, VlanSet | None, Evidence]] = []
+
             for row in rows:
                 name = str(row.get("NAME", "")).strip()
                 vlan_list = str(row.get("VLAN_LIST", "")).strip()
                 lval = str(row.get("LOCAL_VALUE", "")).strip()
                 pval = str(row.get("PEER_VALUE", "")).strip()
-                needle = vlan_list or name
-                ev, cursor = _line_evidence(show_vcons, lines, (needle,), start_idx=cursor)
+                reason_parts = row.get("REASON_CODE", [])
+                pass_parts = row.get("PASS_VLANS", [])
+
+                if reason_parts or pass_parts:
+                    reason_text = " ".join(str(x).strip() for x in reason_parts if str(x).strip())
+                    pass_expr = "".join(str(x).strip() for x in pass_parts if str(x).strip()).strip(",")
+                    try:
+                        ev, cursor = _line_evidence(
+                            show_vcons, lines, (name,), start_idx=cursor, anchor_start=True
+                        )
+                    except ValueError as exc:
+                        _record_failure(
+                            show=show_vcons,
+                            aspect="vpc_vlan_consistency",
+                            message=str(exc),
+                            unknown_facts=unknown_facts,
+                            parse_errors=parse_errors,
+                        )
+                        continue
+                    pass_set: VlanSet | None = None
+                    if pass_expr and pass_expr.lower() not in ("-", "none"):
+                        try:
+                            pass_set = VlanSet.parse(pass_expr)
+                            known_pass_universe.update(pass_set.to_list())
+                        except ValueError as exc:
+                            _record_failure(
+                                show=show_vcons,
+                                aspect="vpc_vlan_consistency",
+                                message=f"Invalid Pass Vlans {pass_expr!r} for {name}: {exc}",
+                                unknown_facts=unknown_facts,
+                                parse_errors=parse_errors,
+                            )
+                            continue
+                    elif pass_expr.lower() in ("-", "none"):
+                        pass_set = VlanSet.none()
+                    reason_rows.append((name, reason_text, pass_set, ev))
+                    continue
+
+                needles = (f"VLAN {vlan_list}",) if vlan_list else (name,)
+                try:
+                    ev, cursor = _line_evidence(
+                        show_vcons, lines, needles, start_idx=cursor, anchor_start=True
+                    )
+                except ValueError as exc:
+                    _record_failure(
+                        show=show_vcons,
+                        aspect="vpc_vlan_consistency",
+                        message=str(exc),
+                        unknown_facts=unknown_facts,
+                        parse_errors=parse_errors,
+                    )
+                    continue
 
                 if vlan_list:
                     try:
                         vids = VlanSet.parse(vlan_list).to_list()
-                    except ValueError:
-                        vids = []
+                    except ValueError as exc:
+                        _record_failure(
+                            show=show_vcons,
+                            aspect="vpc_vlan_consistency",
+                            message=f"Invalid VLAN list {vlan_list!r}: {exc}",
+                            unknown_facts=unknown_facts,
+                            parse_errors=parse_errors,
+                        )
+                        continue
+                    known_pass_universe.update(vids)
                     for vid in vids:
-                        vlan_cons_map[vid] = VpcVlanConsistency(
-                            vlan_id=vid,
+                        _merge_vlan_consistency(
+                            vlan_cons_map,
+                            vid,
                             consistent=True,
                             reason=name or None,
                             suspended=False,
-                            evidence=[ev],
+                            ev=ev,
                         )
                 elif "suspended" in name.lower():
                     for expr in (lval, pval):
                         if expr and expr not in ("-", "none"):
                             try:
-                                for vid in VlanSet.parse(expr).to_list():
-                                    prev_vc = vlan_cons_map.get(vid)
-                                    vlan_cons_map[vid] = VpcVlanConsistency(
-                                        vlan_id=vid,
-                                        consistent=False,
-                                        reason=name,
-                                        suspended=True,
-                                        evidence=[*(prev_vc.evidence if prev_vc else []), ev],
-                                    )
-                            except ValueError:
-                                pass
+                                vids = VlanSet.parse(expr).to_list()
+                            except ValueError as exc:
+                                _record_failure(
+                                    show=show_vcons,
+                                    aspect="vpc_vlan_consistency",
+                                    message=f"Invalid suspended VLAN list {expr!r}: {exc}",
+                                    unknown_facts=unknown_facts,
+                                    parse_errors=parse_errors,
+                                )
+                                continue
+                            known_pass_universe.update(vids)
+                            for vid in vids:
+                                _merge_vlan_consistency(
+                                    vlan_cons_map,
+                                    vid,
+                                    consistent=False,
+                                    reason=name,
+                                    suspended=True,
+                                    ev=ev,
+                                )
                 else:
                     local_set = VlanSet.none()
                     peer_set = VlanSet.none()
+                    parse_ok = True
                     if lval and lval not in ("-", "none"):
                         try:
                             local_set = VlanSet.parse(lval)
-                        except ValueError:
-                            pass
+                        except ValueError as exc:
+                            parse_ok = False
+                            _record_failure(
+                                show=show_vcons,
+                                aspect="vpc_vlan_consistency",
+                                message=f"Invalid Local Value VLAN list {lval!r}: {exc}",
+                                unknown_facts=unknown_facts,
+                                parse_errors=parse_errors,
+                            )
                     if pval and pval not in ("-", "none"):
                         try:
                             peer_set = VlanSet.parse(pval)
-                        except ValueError:
-                            pass
+                        except ValueError as exc:
+                            parse_ok = False
+                            _record_failure(
+                                show=show_vcons,
+                                aspect="vpc_vlan_consistency",
+                                message=f"Invalid Peer Value VLAN list {pval!r}: {exc}",
+                                unknown_facts=unknown_facts,
+                                parse_errors=parse_errors,
+                            )
+                    if not parse_ok:
+                        continue
+                    known_pass_universe.update((local_set | peer_set).to_list())
                     both = local_set & peer_set
                     diff = (local_set | peer_set) - both
                     for vid in both:
-                        if vid not in vlan_cons_map:
-                            vlan_cons_map[vid] = VpcVlanConsistency(
-                                vlan_id=vid,
-                                consistent=True,
-                                reason="Allowed VLANs match",
-                                suspended=False,
-                                evidence=[ev],
-                            )
+                        _merge_vlan_consistency(
+                            vlan_cons_map,
+                            vid,
+                            consistent=True,
+                            reason="Allowed VLANs match",
+                            suspended=False,
+                            ev=ev,
+                        )
                     for vid in diff:
-                        vlan_cons_map[vid] = VpcVlanConsistency(
-                            vlan_id=vid,
+                        _merge_vlan_consistency(
+                            vlan_cons_map,
+                            vid,
                             consistent=False,
                             reason="Allowed VLANs mismatch between local and peer",
                             suspended=False,
-                            evidence=[ev],
+                            ev=ev,
                         )
 
-    if vpc_domain is not None or vpc_entries_by_id or global_cons or vlan_cons_map:
+            for r_name, r_text, pass_set, ev in reason_rows:
+                is_pass_row = r_text.lower() == "success"
+                if pass_set is not None:
+                    for vid in pass_set:
+                        _merge_vlan_consistency(
+                            vlan_cons_map,
+                            vid,
+                            consistent=True,
+                            reason=f"{r_name}: {r_text}" if r_text else r_name,
+                            suspended=False,
+                            ev=ev,
+                        )
+                if not is_pass_row and known_pass_universe:
+                    passed_ids = set(pass_set.to_list()) if pass_set else set()
+                    failed_vids = sorted(known_pass_universe - passed_ids)
+                    for vid in failed_vids:
+                        _merge_vlan_consistency(
+                            vlan_cons_map,
+                            vid,
+                            consistent=False,
+                            reason=f"{r_name}: {r_text}" if r_text else r_name,
+                            suspended=False,
+                            ev=ev,
+                        )
+
+    if (
+        vpc_domain is not None
+        or peer_link_port is not None
+        or vpc_entries_by_id
+        or global_cons
+        or vlan_cons_map
+    ):
         vpc_state = VpcState(
             domain_id=vpc_domain,
             role=vpc_role,
             peer_status=peer_status,
             peer_link_port=peer_link_port,
+            peer_link_status=peer_link_status,
+            peer_link_active_vlans=peer_link_active_vlans,
             peer_keepalive_status=keepalive_status,
+            config_consistency=config_consistency,
+            per_vlan_consistency=per_vlan_consistency,
+            type2_consistency=type2_consistency,
             entries=[vpc_entries_by_id[k] for k in sorted(vpc_entries_by_id)],
             global_consistency=global_cons,
             vlan_consistency=[vlan_cons_map[k] for k in sorted(vlan_cons_map)],
@@ -917,8 +1592,17 @@ def parse_nxos_state(inputs: StateInputs) -> NetState:
         )
         if ok and rows:
             lines = show_stp_sum.text.splitlines()
-            ev, _ = _line_evidence(show_stp_sum, lines, ("Switch is in",))
-            stp_evs.append(ev)
+            try:
+                ev, _ = _line_evidence(show_stp_sum, lines, ("Switch is in",))
+                stp_evs.append(ev)
+            except ValueError as exc:
+                _record_failure(
+                    show=show_stp_sum,
+                    aspect="stp",
+                    message=str(exc),
+                    unknown_facts=unknown_facts,
+                    parse_errors=parse_errors,
+                )
             if rows[0].get("MODE"):
                 stp_mode = str(rows[0]["MODE"]).strip()
 
@@ -943,15 +1627,37 @@ def parse_nxos_state(inputs: StateInputs) -> NetState:
                 if str(row.get("ROOT_PRIORITY", "")).isdigit():
                     stp_prios[vid] = int(row["ROOT_PRIORITY"])
                 if not stp_evs and row.get("PROTOCOL"):
-                    ev_p, _ = _line_evidence(show_stp, lines, ("Spanning tree enabled",))
-                    stp_evs.append(ev_p)
+                    try:
+                        ev_p, _ = _line_evidence(show_stp, lines, ("Spanning tree enabled",))
+                        stp_evs.append(ev_p)
+                    except ValueError:
+                        pass
                 raw_port = str(row.get("PORT", "")).strip()
                 if not raw_port:
                     continue
                 norm_port = _safe_norm_if(raw_port)
                 if norm_port is None:
+                    _record_failure(
+                        show=show_stp,
+                        aspect="stp",
+                        message=f"Invalid STP port {raw_port!r}",
+                        unknown_facts=unknown_facts,
+                        parse_errors=parse_errors,
+                    )
                     continue
-                ev_port, cursor = _line_evidence(show_stp, lines, (raw_port,), start_idx=cursor)
+                try:
+                    ev_port, cursor = _line_evidence(
+                        show_stp, lines, (raw_port,), start_idx=cursor, anchor_start=True
+                    )
+                except ValueError as exc:
+                    _record_failure(
+                        show=show_stp,
+                        aspect="stp",
+                        message=str(exc),
+                        unknown_facts=unknown_facts,
+                        parse_errors=parse_errors,
+                    )
+                    continue
                 try:
                     stp_ports.append(
                         StpPortState(
@@ -962,8 +1668,14 @@ def parse_nxos_state(inputs: StateInputs) -> NetState:
                             evidence=[ev_port],
                         )
                     )
-                except ValueError:
-                    continue
+                except ValueError as exc:
+                    _record_failure(
+                        show=show_stp,
+                        aspect="stp",
+                        message=f"STP row VLAN {vid} {norm_port}: {exc}",
+                        unknown_facts=unknown_facts,
+                        parse_errors=parse_errors,
+                    )
 
     if stp_mode != "unknown" or stp_roots or stp_prios or stp_ports:
         stp_state = StpState(
@@ -974,10 +1686,9 @@ def parse_nxos_state(inputs: StateInputs) -> NetState:
             evidence=stp_evs,
         )
 
-    # 10. show hsrp all & show vrrp (fallback to config FHRP if neither provided)
-    parsed_any_fhrp_show = False
-    if show_hsrp := _find_show(inputs, "show hsrp all"):
-        parsed_any_fhrp_show = True
+    # 10. show hsrp all & show vrrp (per-protocol fallback to config FHRP when show missing)
+    show_hsrp = _find_show(inputs, "show hsrp all")
+    if show_hsrp is not None:
         rows, ok = _parse_show_table(
             show_hsrp,
             local_template="cisco_nxos_show_hsrp_all.textfsm",
@@ -994,8 +1705,27 @@ def parse_nxos_state(inputs: StateInputs) -> NetState:
                 vip = str(row.get("PRIMARY_IPV4_ADDRESS", "")).strip()
                 grp_raw = str(row.get("GROUP_NUMBER", "")).strip()
                 if norm_if is None or not vip or not grp_raw.isdigit():
+                    _record_failure(
+                        show=show_hsrp,
+                        aspect="fhrp",
+                        message=f"Invalid HSRP row: if={raw_if!r} grp={grp_raw!r} vip={vip!r}",
+                        unknown_facts=unknown_facts,
+                        parse_errors=parse_errors,
+                    )
                     continue
-                ev, cursor = _line_evidence(show_hsrp, lines, (raw_if, f"Group {grp_raw}"), start_idx=cursor)
+                try:
+                    ev, cursor = _line_evidence(
+                        show_hsrp, lines, (raw_if, f"Group {grp_raw}"), start_idx=cursor
+                    )
+                except ValueError as exc:
+                    _record_failure(
+                        show=show_hsrp,
+                        aspect="fhrp",
+                        message=str(exc),
+                        unknown_facts=unknown_facts,
+                        parse_errors=parse_errors,
+                    )
+                    continue
                 prio_raw = str(row.get("PRIORITY", "")).strip()
                 try:
                     fhrp_groups.append(
@@ -1010,11 +1740,19 @@ def parse_nxos_state(inputs: StateInputs) -> NetState:
                             evidence=[ev],
                         )
                     )
-                except ValueError:
-                    continue
+                except ValueError as exc:
+                    _record_failure(
+                        show=show_hsrp,
+                        aspect="fhrp",
+                        message=f"HSRP {norm_if} group {grp_raw}: {exc}",
+                        unknown_facts=unknown_facts,
+                        parse_errors=parse_errors,
+                    )
+    else:
+        fhrp_groups.extend(g for g in cfg_data.fhrp if g.protocol == "hsrp")
 
-    if show_vrrp := _find_show(inputs, "show vrrp"):
-        parsed_any_fhrp_show = True
+    show_vrrp = _find_show(inputs, "show vrrp")
+    if show_vrrp is not None:
         rows, ok = _parse_show_table(
             show_vrrp,
             local_template="cisco_nxos_show_vrrp.textfsm",
@@ -1031,8 +1769,32 @@ def parse_nxos_state(inputs: StateInputs) -> NetState:
                 vip = str(row.get("VIRTUAL_IP", "")).strip()
                 grp_raw = str(row.get("GROUP_NUMBER", "")).strip()
                 if norm_if is None or not vip or not grp_raw.isdigit():
+                    _record_failure(
+                        show=show_vrrp,
+                        aspect="fhrp",
+                        message=f"Invalid VRRP row: if={raw_if!r} grp={grp_raw!r} vip={vip!r}",
+                        unknown_facts=unknown_facts,
+                        parse_errors=parse_errors,
+                    )
                     continue
-                ev, cursor = _line_evidence(show_vrrp, lines, (raw_if, f"Group {grp_raw}"), start_idx=cursor)
+                try:
+                    ev, cursor = _line_evidence(
+                        show_vrrp, lines, (raw_if, f"Group {grp_raw}"), start_idx=cursor
+                    )
+                except ValueError:
+                    try:
+                        ev, cursor = _line_evidence(
+                            show_vrrp, lines, (raw_if, grp_raw, vip), start_idx=cursor, anchor_start=True
+                        )
+                    except ValueError as exc:
+                        _record_failure(
+                            show=show_vrrp,
+                            aspect="fhrp",
+                            message=str(exc),
+                            unknown_facts=unknown_facts,
+                            parse_errors=parse_errors,
+                        )
+                        continue
                 prio_raw = str(row.get("PRIORITY", "")).strip()
                 try:
                     fhrp_groups.append(
@@ -1047,11 +1809,16 @@ def parse_nxos_state(inputs: StateInputs) -> NetState:
                             evidence=[ev],
                         )
                     )
-                except ValueError:
-                    continue
-
-    if not parsed_any_fhrp_show:
-        fhrp_groups = list(cfg_data.fhrp)
+                except ValueError as exc:
+                    _record_failure(
+                        show=show_vrrp,
+                        aspect="fhrp",
+                        message=f"VRRP {norm_if} group {grp_raw}: {exc}",
+                        unknown_facts=unknown_facts,
+                        parse_errors=parse_errors,
+                    )
+    else:
+        fhrp_groups.extend(g for g in cfg_data.fhrp if g.protocol == "vrrp")
 
     # 11. show cdp neighbors detail & show lldp neighbors detail
     if show_cdp := _find_show(inputs, "show cdp neighbors detail"):
@@ -1072,8 +1839,25 @@ def parse_nxos_state(inputs: StateInputs) -> NetState:
                 remote_if_raw = str(row.get("neighbor_interface", "")).strip()
                 remote_if = _safe_norm_if(remote_if_raw) or remote_if_raw
                 if not local_norm or not remote_dev or not remote_if:
+                    _record_failure(
+                        show=show_cdp,
+                        aspect="neighbors",
+                        message=f"Incomplete CDP row: local={local_raw!r} remote={remote_dev!r}",
+                        unknown_facts=unknown_facts,
+                        parse_errors=parse_errors,
+                    )
                     continue
-                ev, cursor = _line_evidence(show_cdp, lines, (remote_dev,), start_idx=cursor)
+                try:
+                    ev, cursor = _line_evidence(show_cdp, lines, (remote_dev,), start_idx=cursor)
+                except ValueError as exc:
+                    _record_failure(
+                        show=show_cdp,
+                        aspect="neighbors",
+                        message=str(exc),
+                        unknown_facts=unknown_facts,
+                        parse_errors=parse_errors,
+                    )
+                    continue
                 caps_raw = str(row.get("capabilities", "")).strip()
                 try:
                     neighbors.append(
@@ -1087,8 +1871,14 @@ def parse_nxos_state(inputs: StateInputs) -> NetState:
                             evidence=[ev],
                         )
                     )
-                except ValueError:
-                    continue
+                except ValueError as exc:
+                    _record_failure(
+                        show=show_cdp,
+                        aspect="neighbors",
+                        message=f"CDP neighbor {remote_dev}: {exc}",
+                        unknown_facts=unknown_facts,
+                        parse_errors=parse_errors,
+                    )
 
     if show_lldp := _find_show(inputs, "show lldp neighbors detail"):
         rows, ok = _parse_show_table(
@@ -1108,8 +1898,25 @@ def parse_nxos_state(inputs: StateInputs) -> NetState:
                 remote_if_raw = str(row.get("neighbor_interface", "")).strip()
                 remote_if = _safe_norm_if(remote_if_raw) or remote_if_raw
                 if not local_norm or not remote_dev or not remote_if:
+                    _record_failure(
+                        show=show_lldp,
+                        aspect="neighbors",
+                        message=f"Incomplete LLDP row: local={local_raw!r} remote={remote_dev!r}",
+                        unknown_facts=unknown_facts,
+                        parse_errors=parse_errors,
+                    )
                     continue
-                ev, cursor = _line_evidence(show_lldp, lines, (remote_dev,), start_idx=cursor)
+                try:
+                    ev, cursor = _line_evidence(show_lldp, lines, (remote_dev,), start_idx=cursor)
+                except ValueError as exc:
+                    _record_failure(
+                        show=show_lldp,
+                        aspect="neighbors",
+                        message=str(exc),
+                        unknown_facts=unknown_facts,
+                        parse_errors=parse_errors,
+                    )
+                    continue
                 caps_raw = str(row.get("capabilities", "")).strip()
                 try:
                     neighbors.append(
@@ -1122,45 +1929,23 @@ def parse_nxos_state(inputs: StateInputs) -> NetState:
                             evidence=[ev],
                         )
                     )
-                except ValueError:
-                    continue
+                except ValueError as exc:
+                    _record_failure(
+                        show=show_lldp,
+                        aspect="neighbors",
+                        message=f"LLDP neighbor {remote_dev}: {exc}",
+                        unknown_facts=unknown_facts,
+                        parse_errors=parse_errors,
+                    )
 
-    # 12. show mac address-table
+    # 12. show mac address-table (fast bounded parser)
     if show_mac := _find_show(inputs, "show mac address-table"):
-        rows, ok = _parse_show_table(
+        mac_table = _parse_mac_table_fast(
             show_mac,
-            ntc_command="show mac address-table",
-            aspect="mac_table",
+            deadline=deadline,
             unknown_facts=unknown_facts,
             parse_errors=parse_errors,
         )
-        if ok:
-            lines = show_mac.text.splitlines()
-            cursor = 0
-            for row in rows:
-                vid_raw = str(row.get("vlan_id", "")).strip()
-                mac_addr = str(row.get("mac_address", "")).strip()
-                port_raw = str(row.get("ports", "")).strip()
-                port_norm = _safe_norm_if(port_raw)
-                if not vid_raw.isdigit() or not mac_addr or port_norm is None:
-                    continue
-                ev, cursor = _line_evidence(show_mac, lines, (mac_addr,), start_idx=cursor)
-                t_raw = str(row.get("type", "")).strip().lower()
-                etype: Literal["dynamic", "static", "unknown"] = (
-                    t_raw if t_raw in ("dynamic", "static") else "unknown"  # type: ignore[assignment]
-                )
-                try:
-                    mac_table.append(
-                        MacEntry(
-                            vlan=int(vid_raw),
-                            mac=mac_addr,
-                            port=port_norm,
-                            entry_type=etype,
-                            evidence=[ev],
-                        )
-                    )
-                except ValueError:
-                    continue
 
     # 13. show ip arp detail vrf all (or fallback show ip arp)
     show_arp = _find_show(inputs, "show ip arp detail vrf all", "show ip arp")
@@ -1191,7 +1976,19 @@ def parse_nxos_state(inputs: StateInputs) -> NetState:
                 vrf_val = None if vrf_raw in ("", "default") else vrf_raw
                 if vrf_val is None and if_norm and if_norm in interfaces:
                     vrf_val = interfaces[if_norm].vrf
-                ev, cursor = _line_evidence(show_arp, lines, (ip_raw,), start_idx=cursor)
+                try:
+                    ev, cursor = _line_evidence(
+                        show_arp, lines, (ip_raw,), start_idx=cursor, anchor_start=True
+                    )
+                except ValueError as exc:
+                    _record_failure(
+                        show=show_arp,
+                        aspect="arp_table",
+                        message=str(exc),
+                        unknown_facts=unknown_facts,
+                        parse_errors=parse_errors,
+                    )
+                    continue
                 incomplete = not mac_raw or mac_raw.upper() == "INCOMPLETE"
                 try:
                     arp_table.append(
@@ -1204,8 +2001,14 @@ def parse_nxos_state(inputs: StateInputs) -> NetState:
                             evidence=[ev],
                         )
                     )
-                except ValueError:
-                    continue
+                except ValueError as exc:
+                    _record_failure(
+                        show=show_arp,
+                        aspect="arp_table",
+                        message=f"ARP {ip_raw}: {exc}",
+                        unknown_facts=unknown_facts,
+                        parse_errors=parse_errors,
+                    )
 
     # 14. show ip interface brief vrf all
     if show_ip_if := _find_show(inputs, "show ip interface brief vrf all"):
@@ -1223,8 +2026,28 @@ def parse_nxos_state(inputs: StateInputs) -> NetState:
                 raw_if = str(row.get("interface", "")).strip()
                 norm_if = _safe_norm_if(raw_if)
                 if norm_if is None:
+                    if raw_if:
+                        _record_failure(
+                            show=show_ip_if,
+                            aspect="ip_interfaces",
+                            message=f"Invalid interface name {raw_if!r}",
+                            unknown_facts=unknown_facts,
+                            parse_errors=parse_errors,
+                        )
                     continue
-                ev, cursor = _line_evidence(show_ip_if, lines, (raw_if,), start_idx=cursor)
+                try:
+                    ev, cursor = _line_evidence(
+                        show_ip_if, lines, (raw_if,), start_idx=cursor, anchor_start=True
+                    )
+                except ValueError as exc:
+                    _record_failure(
+                        show=show_ip_if,
+                        aspect=f"interface:{norm_if}",
+                        message=str(exc),
+                        unknown_facts=unknown_facts,
+                        parse_errors=parse_errors,
+                    )
+                    continue
                 vrf_raw = str(row.get("vrf", "")).strip()
                 vrf_val = None if vrf_raw in ("", "default") else vrf_raw
                 ip_raw = str(row.get("ip_address", "")).strip()
@@ -1235,11 +2058,33 @@ def parse_nxos_state(inputs: StateInputs) -> NetState:
                 is_admin_up = str(row.get("status", "")).strip().lower() == "admin-up"
                 existing_if = interfaces.get(norm_if) or InterfaceState(name=norm_if)
                 addrs = list(existing_if.ip_addresses)
-                if not addrs and ip_raw and ip_raw.lower() != "unassigned":
-                    try:
-                        addrs = [InterfaceAddress(address=f"{ip_raw}/32")]
-                    except ValueError:
-                        pass
+                if (
+                    not addrs
+                    and ip_raw
+                    and ip_raw.lower() not in ("unassigned", "forward-enabled", "unnumbered")
+                ):
+                    if "/" in ip_raw:
+                        try:
+                            addrs = [InterfaceAddress(address=ip_raw)]
+                        except ValueError as exc:
+                            _record_failure(
+                                show=show_ip_if,
+                                aspect=f"interface:{norm_if}",
+                                message=f"Invalid IP address {ip_raw!r} on {norm_if}: {exc}",
+                                unknown_facts=unknown_facts,
+                                parse_errors=parse_errors,
+                            )
+                    else:
+                        unknown_facts.append(
+                            UnknownFact(
+                                aspect=f"interface:{norm_if[:50]}",
+                                reason=(
+                                    f"IP address {ip_raw} has unknown prefix length "
+                                    "(missing from running-config)"
+                                ),
+                                command=show_ip_if.command,
+                            )
+                        )
                 if_status: Literal["up", "down", "admin_down", "err_disabled", "unknown"] = (
                     "up"
                     if (is_up and is_admin_up)
@@ -1252,7 +2097,7 @@ def parse_nxos_state(inputs: StateInputs) -> NetState:
                         "admin_up": is_admin_up,
                         "oper_up": is_up,
                         "status": if_status,
-                        "evidence": [*existing_if.evidence, ev],
+                        "evidence": _append_evidence(existing_if.evidence, ev),
                     }
                 )
 
@@ -1283,7 +2128,17 @@ def parse_nxos_state(inputs: StateInputs) -> NetState:
                 dist_raw = str(row.get("distance", "")).strip()
                 metric_raw = str(row.get("metric", "")).strip()
                 tag_raw = str(row.get("tag", "")).strip().split(" ", 1)[0]
-                ev, cursor = _line_evidence(show_route, lines, (prefix,), start_idx=cursor)
+                try:
+                    ev, cursor = _line_evidence(show_route, lines, (prefix,), start_idx=cursor)
+                except ValueError as exc:
+                    _record_failure(
+                        show=show_route,
+                        aspect="routes",
+                        message=str(exc),
+                        unknown_facts=unknown_facts,
+                        parse_errors=parse_errors,
+                    )
+                    continue
                 try:
                     rib_routes.append(
                         RouteEntry(
@@ -1300,9 +2155,16 @@ def parse_nxos_state(inputs: StateInputs) -> NetState:
                             evidence=[ev],
                         )
                     )
-                except ValueError:
-                    continue
-            routes = rib_routes
+                except ValueError as exc:
+                    _record_failure(
+                        show=show_route,
+                        aspect="routes",
+                        message=f"Route {prefix}: {exc}",
+                        unknown_facts=unknown_facts,
+                        parse_errors=parse_errors,
+                    )
+            if rib_routes:
+                routes = rib_routes
 
     # Provenance aggregates
     show_ids = sorted(

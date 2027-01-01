@@ -4,6 +4,7 @@ from __future__ import annotations
 import datetime
 import ipaddress
 import re
+import time
 from dataclasses import dataclass, field
 from typing import Literal
 
@@ -28,8 +29,9 @@ _SYSTEM_VLAN_RESERVE_RE = re.compile(
     r"^system\s+vlan\s+(\d+)(?:-(\d+))?\s+reserve\s*$",
     re.IGNORECASE,
 )
-_IP_ROUTE_RE = re.compile(
-    r"^ip\s+route\s+(\S+?)(?:\s+(\d+\.\d+\.\d+\.\d+))?\s+(\S+)(.*)$",
+_IP_ROUTE_CIDR_RE = re.compile(r"^ip\s+route\s+(\S+/\d+)\s+(.+)$", re.IGNORECASE)
+_IP_ROUTE_MASK_RE = re.compile(
+    r"^ip\s+route\s+(\d+\.\d+\.\d+\.\d+)\s+(\d+\.\d+\.\d+\.\d+)\s+(.+)$",
     re.IGNORECASE,
 )
 _REDIST_STATIC_RE = re.compile(
@@ -41,12 +43,16 @@ _CHANNEL_GROUP_RE = re.compile(
     re.IGNORECASE,
 )
 _ENCAP_DOT1Q_RE = re.compile(r"^encapsulation\s+dot1q\s+(\d+)\b", re.IGNORECASE)
-_IP_ADDR_RE = re.compile(
-    r"^ip\s+address\s+(\S+)(?:\s+(\d+\.\d+\.\d+\.\d+))?(?:\s+(secondary))?\s*$",
-    re.IGNORECASE,
-)
 
 DEFAULT_NXOS_RESERVED_VLANS = "3968-4094"
+MAX_EVIDENCE_PER_FACT = 16
+MAX_VLAN_UPDATES = 500_000
+MAX_CONFIG_PARSE_SECONDS = 4.5
+
+
+def _append_evidence(target: list[Evidence], ev: Evidence) -> None:
+    if len(target) < MAX_EVIDENCE_PER_FACT:
+        target.append(ev)
 
 
 @dataclass
@@ -73,6 +79,14 @@ class NxosConfigData:
 
 
 @dataclass
+class _VlanSlot:
+    vlan_id: int
+    name: str | None = None
+    status: Literal["active", "suspended", "act/unsup", "shutdown", "unknown"] = "active"
+    evidence: list[Evidence] = field(default_factory=list)
+
+
+@dataclass
 class _InterfaceSlot:
     evidence: list[Evidence] = field(default_factory=list)
     mode: Literal["access", "trunk", "dynamic_auto", "dynamic_desirable", "routed", "unknown"] = "unknown"
@@ -82,6 +96,7 @@ class _InterfaceSlot:
     voice_vlan: int | None = None
     native_vlan: int | None = None
     allowed_vlans: VlanSet | None = None
+    allowed_vlans_error: bool = False
     portfast: bool | None = None
     bpduguard: bool | None = None
     port_security: bool = False
@@ -115,66 +130,92 @@ def _safe_evidence(
     )
 
 
+def _record_cfg_error(
+    data: NxosConfigData,
+    *,
+    aspect: str,
+    message: str,
+) -> None:
+    record_parse_failure("nxos", "running-config")
+    data.parse_errors.append(
+        ParseErrorRecord(command="running-config", message=message[:512])
+    )
+    data.unknown_facts.append(
+        UnknownFact(aspect=aspect[:64], reason=message[:512], command="running-config")
+    )
+
+
 def _parse_static_route(
     line: str,
     *,
     vrf: str | None,
     ev: Evidence,
-) -> RouteEntry | None:
-    m = _IP_ROUTE_RE.match(line)
-    if not m:
-        return None
-    raw_prefix = m.group(1)
-    mask_or_none = m.group(2)
-    target = m.group(3)
-    tail = (m.group(4) or "").strip()
-
-    if "/" in raw_prefix:
-        net = ipaddress.ip_network(raw_prefix, strict=False)
-        next_hop_or_if = target
-    elif mask_or_none is not None:
-        net = ipaddress.ip_network(f"{raw_prefix}/{mask_or_none}", strict=False)
-        next_hop_or_if = target
+) -> RouteEntry:
+    if m_cidr := _IP_ROUTE_CIDR_RE.match(line):
+        net = ipaddress.ip_network(m_cidr.group(1), strict=False)
+        rest_str = m_cidr.group(2)
+    elif m_mask := _IP_ROUTE_MASK_RE.match(line):
+        net = ipaddress.ip_network(f"{m_mask.group(1)}/{m_mask.group(2)}", strict=False)
+        rest_str = m_mask.group(3)
     else:
-        return None
+        raise ValueError(f"Unrecognised static route syntax: {line!r}")
 
+    tokens = rest_str.split()
+    if not tokens:
+        raise ValueError(f"Missing next-hop or interface in static route: {line!r}")
+
+    first = tokens[0]
     next_hop: str | None = None
     out_if: str | None = None
     try:
-        ipaddress.ip_address(next_hop_or_if)
-        next_hop = next_hop_or_if
+        ipaddress.ip_address(first)
+        next_hop = first
     except ValueError:
-        out_if = normalize_interface_name(next_hop_or_if)
+        out_if = normalize_interface_name(first)
+
+    idx = 1
+    if out_if is not None and idx < len(tokens):
+        try:
+            ipaddress.ip_address(tokens[idx])
+            next_hop = tokens[idx]
+            idx += 1
+        except ValueError:
+            pass
 
     distance: int | None = None
     tag: int | None = None
-    tokens = tail.split()
-    idx = 0
     while idx < len(tokens):
         tok = tokens[idx]
         low_tok = tok.lower()
-        if low_tok == "tag" and idx + 1 < len(tokens) and tokens[idx + 1].isdigit():
+        if low_tok == "tag":
+            if idx + 1 >= len(tokens) or not tokens[idx + 1].isdigit():
+                raise ValueError(f"Invalid tag option in static route: {line!r}")
             tag = int(tokens[idx + 1])
             idx += 2
-        elif low_tok == "name" and idx + 1 < len(tokens):
+        elif low_tok == "name":
+            if idx + 1 >= len(tokens):
+                raise ValueError(f"Missing route name in static route: {line!r}")
             idx += 2
-        elif low_tok == "vrf" and idx + 1 < len(tokens):
+        elif low_tok == "vrf":
+            if idx + 1 >= len(tokens):
+                raise ValueError(f"Missing VRF name in static route: {line!r}")
             idx += 2
-        elif tok.isdigit():
+        elif low_tok == "track":
+            if idx + 1 >= len(tokens) or not tokens[idx + 1].isdigit():
+                raise ValueError(f"Invalid track object in static route: {line!r}")
+            idx += 2
+        elif tok.isdigit() and distance is None:
             dist_val = int(tok)
-            if 1 <= dist_val <= 255:
-                distance = dist_val
+            if not (1 <= dist_val <= 255):
+                raise ValueError(f"Administrative distance {dist_val} out of range 1..255")
+            distance = dist_val
             idx += 1
         else:
             if out_if is None and next_hop is not None:
-                try:
-                    ipaddress.ip_address(tok)
-                except ValueError:
-                    try:
-                        out_if = normalize_interface_name(tok)
-                    except ValueError:
-                        pass
-            idx += 1
+                out_if = normalize_interface_name(tok)
+                idx += 1
+            else:
+                raise ValueError(f"Unrecognised token {tok!r} in static route: {line!r}")
 
     return RouteEntry(
         vrf=vrf,
@@ -190,12 +231,46 @@ def _parse_static_route(
     )
 
 
+def _parse_interface_ip_address(line: str) -> InterfaceAddress | None:
+    rest = line.split(None, 2)[2].strip() if len(line.split(None, 2)) >= 3 else ""
+    if not rest:
+        raise ValueError(f"Missing address in {line!r}")
+    tokens = rest.split()
+    first = tokens[0]
+    low_first = first.lower()
+    if low_first == "dhcp" or low_first == "unnumbered":
+        return None
+
+    idx = 1
+    if "/" in first:
+        cidr_str = first
+    else:
+        if idx >= len(tokens):
+            raise ValueError(f"Missing subnet mask in {line!r}")
+        cidr_str = f"{first}/{tokens[idx]}"
+        idx += 1
+
+    is_secondary = False
+    while idx < len(tokens):
+        tok = tokens[idx]
+        low_tok = tok.lower()
+        if low_tok == "secondary":
+            is_secondary = True
+            idx += 1
+        elif low_tok in ("tag", "route-preference"):
+            if idx + 1 >= len(tokens) or not tokens[idx + 1].isdigit():
+                raise ValueError(f"Invalid {low_tok} value in {line!r}")
+            idx += 2
+        else:
+            raise ValueError(f"Unrecognised option {tok!r} in {line!r}")
+
+    return InterfaceAddress(address=cidr_str, secondary=is_secondary)
+
+
 def _finalize_interface(
     name: str,
     slot: _InterfaceSlot,
     data: NxosConfigData,
-    *,
-    config_version_id: int | None,
 ) -> None:
     try:
         native_vlan = slot.native_vlan
@@ -227,18 +302,7 @@ def _finalize_interface(
         )
         data.interfaces[name] = iface
     except ValueError as exc:
-        record_parse_failure("nxos", "running-config")
-        data.parse_errors.append(
-            ParseErrorRecord(command="running-config", message=f"Interface {name}: {exc}")
-        )
-        data.unknown_facts.append(
-            UnknownFact(
-                aspect=f"interface:{name[:64]}",
-                reason=str(exc)[:512],
-                command="running-config",
-            )
-        )
-        _ = config_version_id
+        _record_cfg_error(data, aspect=f"interface:{name}", message=f"Interface {name}: {exc}")
 
 
 def parse_nxos_running_config(
@@ -247,10 +311,19 @@ def parse_nxos_running_config(
     config_sha256: str | None = None,
     config_version_id: int | None = None,
     collected_at: datetime.datetime | None = None,
+    max_parse_seconds: float = MAX_CONFIG_PARSE_SECONDS,
 ) -> NxosConfigData:
     """Parse masked NX-OS ``running-config`` into ``NxosConfigData``."""
+    t_start = time.monotonic()
     data = NxosConfigData()
     sha = config_sha256 or compute_sha256(running_config)
+
+    vlan_slots: dict[int, _VlanSlot] = {}
+    vlan_parse_cache: dict[str, tuple[int, ...]] = {}
+    vlanset_cache: dict[str, VlanSet] = {}
+    saturated_vlan_exprs: set[str] = set()
+    total_vlan_updates = 0
+    vlan_budget_exceeded = False
 
     section: str | None = None
     cur_vlan_id: int | None = None
@@ -291,10 +364,7 @@ def parse_nxos_running_config(
                     )
                 )
             except ValueError as exc:
-                record_parse_failure("nxos", "running-config")
-                data.parse_errors.append(
-                    ParseErrorRecord(command="running-config", message=f"FHRP {cur_if_name}: {exc}")
-                )
+                _record_cfg_error(data, aspect="fhrp", message=f"FHRP {cur_if_name}: {exc}")
         cur_fhrp_proto = None
         cur_fhrp_group = None
         cur_fhrp_vip = None
@@ -306,7 +376,7 @@ def parse_nxos_running_config(
         nonlocal cur_if_name, cur_if_slot
         _flush_fhrp()
         if section == "interface" and cur_if_name and cur_if_slot is not None:
-            _finalize_interface(cur_if_name, cur_if_slot, data, config_version_id=config_version_id)
+            _finalize_interface(cur_if_name, cur_if_slot, data)
         section = None
         cur_vlan_id = None
         cur_vrf = None
@@ -316,26 +386,25 @@ def parse_nxos_running_config(
         cur_if_slot = None
 
     for lineno, raw_line in enumerate(running_config.splitlines(), start=1):
+        if lineno & 4095 == 0 and (time.monotonic() - t_start) > max_parse_seconds:
+            _record_cfg_error(
+                data,
+                aspect="running_config",
+                message=f"Config parse exceeded {max_parse_seconds:.1f}s wall-clock budget at line {lineno}",
+            )
+            break
+
         stripped = raw_line.strip()
-        if not stripped or stripped == "!" or stripped.startswith("!"):
+        if not stripped or stripped.startswith("!"):
             if stripped == "!":
                 _close_section()
             continue
 
         if _CONTROL_RE.search(stripped):
-            record_parse_failure("nxos", "running-config")
-            data.parse_errors.append(
-                ParseErrorRecord(
-                    command="running-config",
-                    message=f"Line {lineno}: forbidden control characters",
-                )
-            )
-            data.unknown_facts.append(
-                UnknownFact(
-                    aspect="running_config",
-                    reason=f"Line {lineno} contains control characters",
-                    command="running-config",
-                )
+            _record_cfg_error(
+                data,
+                aspect="running_config",
+                message=f"Line {lineno}: forbidden control characters",
             )
             continue
 
@@ -366,31 +435,60 @@ def parse_nxos_running_config(
                     data.reserved_vlans = VlanSet.from_ids(range(start_v, min(end_v, MAX_VLAN_ID) + 1))
                     data.reserved_evidence = [ev]
                 except ValueError as exc:
-                    record_parse_failure("nxos", "running-config")
-                    data.parse_errors.append(ParseErrorRecord(command="running-config", message=str(exc)))
+                    _record_cfg_error(data, aspect="vlans", message=str(exc))
+            elif low == "vlan dot1q tag native":
+                continue
+            elif low.startswith("vlan configuration "):
+                section = "vlan_config"
+            elif low.startswith(("vlan access-map ", "vlan filter ")):
+                section = "vlan_misc"
             elif low.startswith("vlan "):
                 vlan_arg = stripped.split(None, 1)[1].strip()
-                try:
-                    vset = VlanSet.parse(vlan_arg)
-                except ValueError as exc:
-                    record_parse_failure("nxos", "running-config")
-                    data.parse_errors.append(ParseErrorRecord(command="running-config", message=str(exc)))
-                    data.unknown_facts.append(
-                        UnknownFact(aspect="vlans", reason=str(exc)[:512], command="running-config")
-                    )
+                if vlan_arg in saturated_vlan_exprs:
                     continue
-                vlan_ids = vset.to_list()
-                for vid in vlan_ids:
-                    existing = data.vlans.get(vid)
-                    if existing is None:
-                        data.vlans[vid] = VlanState(vlan_id=vid, status="active", evidence=[ev])
-                    else:
-                        data.vlans[vid] = existing.model_copy(
-                            update={"evidence": [*existing.evidence, ev]}
-                        )
+                vlan_ids = vlan_parse_cache.get(vlan_arg)
+                if vlan_ids is None:
+                    try:
+                        vlan_ids = tuple(VlanSet.parse(vlan_arg).to_list())
+                    except ValueError as exc:
+                        _record_cfg_error(data, aspect="vlans", message=str(exc))
+                        continue
+                    vlan_parse_cache[vlan_arg] = vlan_ids
+
                 if len(vlan_ids) == 1 and vlan_arg.isdigit():
+                    vid = vlan_ids[0]
+                    slot_v = vlan_slots.get(vid)
+                    if slot_v is None:
+                        slot_v = _VlanSlot(vlan_id=vid, status="active", evidence=[ev])
+                        vlan_slots[vid] = slot_v
+                    else:
+                        _append_evidence(slot_v.evidence, ev)
                     section = "vlan"
-                    cur_vlan_id = vlan_ids[0]
+                    cur_vlan_id = vid
+                    total_vlan_updates += 1
+                else:
+                    if total_vlan_updates + len(vlan_ids) > MAX_VLAN_UPDATES:
+                        if not vlan_budget_exceeded:
+                            vlan_budget_exceeded = True
+                            _record_cfg_error(
+                                data,
+                                aspect="vlans",
+                                message=f"VLAN expansion limit ({MAX_VLAN_UPDATES}) exceeded",
+                            )
+                        continue
+                    total_vlan_updates += len(vlan_ids)
+                    all_saturated = True
+                    for vid in vlan_ids:
+                        slot_v = vlan_slots.get(vid)
+                        if slot_v is None:
+                            vlan_slots[vid] = _VlanSlot(vlan_id=vid, status="active", evidence=[ev])
+                            all_saturated = False
+                        elif len(slot_v.evidence) < MAX_EVIDENCE_PER_FACT:
+                            slot_v.evidence.append(ev)
+                            if len(slot_v.evidence) < MAX_EVIDENCE_PER_FACT:
+                                all_saturated = False
+                    if all_saturated and len(vlan_ids) > 1:
+                        saturated_vlan_exprs.add(vlan_arg)
             elif low.startswith("vrf context "):
                 section = "vrf"
                 cur_vrf = stripped.split(None, 2)[2].strip()
@@ -399,26 +497,20 @@ def parse_nxos_running_config(
                 if tok.isdigit():
                     section = "vpc"
                     data.vpc_domain_id = int(tok)
-                    data.vpc_evidence.append(ev)
+                    _append_evidence(data.vpc_evidence, ev)
             elif low.startswith("router "):
                 section = "router"
                 parts = stripped.split()
                 cur_router_proto = parts[1].lower() if len(parts) > 1 else None
                 cur_router_vrf = None
+            elif low.startswith("interface breakout "):
+                continue
             elif low.startswith("interface "):
                 raw_if = stripped.split(None, 1)[1].strip()
                 try:
                     norm_if = normalize_interface_name(raw_if)
                 except ValueError as exc:
-                    record_parse_failure("nxos", "running-config")
-                    data.parse_errors.append(ParseErrorRecord(command="running-config", message=str(exc)))
-                    data.unknown_facts.append(
-                        UnknownFact(
-                            aspect=f"interface:{raw_if[:64]}",
-                            reason=str(exc)[:512],
-                            command="running-config",
-                        )
-                    )
+                    _record_cfg_error(data, aspect=f"interface:{raw_if}", message=str(exc))
                     continue
                 section = "interface"
                 cur_if_name = norm_if
@@ -430,16 +522,13 @@ def parse_nxos_running_config(
                 )
             elif low.startswith("ip route "):
                 try:
-                    rt = _parse_static_route(stripped, vrf=None, ev=ev)
-                    if rt is not None:
-                        data.routes.append(rt)
+                    data.routes.append(_parse_static_route(stripped, vrf=None, ev=ev))
                 except ValueError as exc:
-                    record_parse_failure("nxos", "running-config")
-                    data.parse_errors.append(ParseErrorRecord(command="running-config", message=str(exc)))
+                    _record_cfg_error(data, aspect="routes", message=str(exc))
             elif low == "archive":
                 section = "archive"
                 data.has_archive = True
-                data.archive_evidence.append(ev)
+                _append_evidence(data.archive_evidence, ev)
             continue
 
         # Indented line inside an open section
@@ -455,40 +544,32 @@ def parse_nxos_running_config(
 
         low = stripped.lower()
         if section == "vlan" and cur_vlan_id is not None:
-            cur_v = data.vlans[cur_vlan_id]
-            updates: dict[str, object] = {"evidence": [*cur_v.evidence, ev]}
+            slot_v = vlan_slots[cur_vlan_id]
+            _append_evidence(slot_v.evidence, ev)
             if low.startswith("name "):
-                updates["name"] = stripped.split(None, 1)[1].strip()
+                slot_v.name = stripped.split(None, 1)[1].strip()
             elif low == "state suspend":
-                updates["status"] = "suspended"
+                slot_v.status = "suspended"
             elif low == "state active":
-                updates["status"] = "active"
+                slot_v.status = "active"
             elif low == "shutdown":
-                updates["status"] = "shutdown"
+                slot_v.status = "shutdown"
             elif low == "no shutdown":
-                updates["status"] = "active"
-            try:
-                data.vlans[cur_vlan_id] = cur_v.model_copy(update=updates)
-            except ValueError as exc:
-                record_parse_failure("nxos", "running-config")
-                data.parse_errors.append(ParseErrorRecord(command="running-config", message=str(exc)))
+                slot_v.status = "active"
 
         elif section == "vrf" and cur_vrf is not None:
             if low.startswith("ip route "):
                 try:
-                    rt = _parse_static_route(stripped, vrf=cur_vrf, ev=ev)
-                    if rt is not None:
-                        data.routes.append(rt)
+                    data.routes.append(_parse_static_route(stripped, vrf=cur_vrf, ev=ev))
                 except ValueError as exc:
-                    record_parse_failure("nxos", "running-config")
-                    data.parse_errors.append(ParseErrorRecord(command="running-config", message=str(exc)))
+                    _record_cfg_error(data, aspect="routes", message=str(exc))
 
         elif section == "vpc":
-            data.vpc_evidence.append(ev)
             if low.startswith("role priority "):
                 tok = stripped.split()[-1]
                 if tok.isdigit():
                     data.vpc_role_priority = int(tok)
+                    _append_evidence(data.vpc_evidence, ev)
 
         elif section == "router" and cur_router_proto is not None:
             if indent <= 2 and low.startswith("vrf "):
@@ -505,35 +586,38 @@ def parse_nxos_running_config(
                 )
 
         elif section == "interface" and cur_if_name is not None and cur_if_slot is not None:
-            cur_if_slot.evidence.append(ev)
-
             if indent <= 2:
                 _flush_fhrp()
 
             if cur_fhrp_proto is not None and indent > 2:
-                cur_fhrp_evs.append(ev)
                 if low.startswith("ip "):
                     cur_fhrp_vip = stripped.split(None, 1)[1].strip().split()[0]
+                    _append_evidence(cur_fhrp_evs, ev)
                 elif low.startswith("address "):
                     cur_fhrp_vip = stripped.split(None, 1)[1].strip().split()[0]
+                    _append_evidence(cur_fhrp_evs, ev)
                 elif low.startswith("priority "):
                     ptok = stripped.split()[1]
                     if ptok.isdigit():
                         cur_fhrp_prio = int(ptok)
+                        _append_evidence(cur_fhrp_evs, ev)
                 continue
 
+            fact_used = True
             if low.startswith("hsrp "):
                 gtok = stripped.split()[1]
                 if gtok.isdigit():
                     cur_fhrp_proto = "hsrp"
                     cur_fhrp_group = int(gtok)
                     cur_fhrp_evs = [ev]
+                fact_used = False
             elif low.startswith("vrrp "):
                 gtok = stripped.split()[1]
                 if gtok.isdigit():
                     cur_fhrp_proto = "vrrp"
                     cur_fhrp_group = int(gtok)
                     cur_fhrp_evs = [ev]
+                fact_used = False
             elif low.startswith("description "):
                 cur_if_slot.description = stripped.split(None, 1)[1].strip()
             elif low == "shutdown":
@@ -548,32 +632,73 @@ def parse_nxos_running_config(
                 cur_if_slot.mode = "trunk"
             elif low.startswith("switchport access vlan "):
                 tok = stripped.rsplit(None, 1)[-1]
-                if tok.isdigit():
+                if tok.isdigit() and 1 <= int(tok) <= MAX_VLAN_ID:
                     cur_if_slot.access_vlan = int(tok)
                     if cur_if_slot.mode == "unknown":
                         cur_if_slot.mode = "access"
+                else:
+                    cur_if_slot.access_vlan = None
+                    _record_cfg_error(
+                        data,
+                        aspect=f"interface:{cur_if_name}",
+                        message=f"Invalid access VLAN in {stripped!r}",
+                    )
             elif low.startswith("switchport voice vlan "):
                 tok = stripped.rsplit(None, 1)[-1]
-                if tok.isdigit():
+                if tok.isdigit() and 1 <= int(tok) <= MAX_VLAN_ID:
                     cur_if_slot.voice_vlan = int(tok)
+                else:
+                    cur_if_slot.voice_vlan = None
+                    _record_cfg_error(
+                        data,
+                        aspect=f"interface:{cur_if_name}",
+                        message=f"Invalid voice VLAN in {stripped!r}",
+                    )
             elif low.startswith("switchport trunk native vlan "):
                 tok = stripped.rsplit(None, 1)[-1]
-                if tok.isdigit():
+                if tok.isdigit() and 1 <= int(tok) <= MAX_VLAN_ID:
                     cur_if_slot.native_vlan = int(tok)
+                else:
+                    cur_if_slot.native_vlan = None
+                    _record_cfg_error(
+                        data,
+                        aspect=f"interface:{cur_if_name}",
+                        message=f"Invalid native VLAN in {stripped!r}",
+                    )
             elif low.startswith("switchport trunk allowed vlan "):
                 expr = stripped.split("allowed vlan ", 1)[1].strip()
-                is_add = expr.lower().startswith("add ")
+                low_expr = expr.lower()
+                is_add = low_expr.startswith("add ")
+                is_remove = low_expr.startswith("remove ")
                 if is_add:
                     expr = expr[4:].strip()
+                elif is_remove:
+                    expr = expr[7:].strip()
                 try:
-                    parsed_set = VlanSet.parse(expr)
+                    parsed_set = vlanset_cache.get(expr)
+                    if parsed_set is None:
+                        parsed_set = VlanSet.parse(expr)
+                        vlanset_cache[expr] = parsed_set
                     if is_add and cur_if_slot.allowed_vlans is not None:
                         cur_if_slot.allowed_vlans = cur_if_slot.allowed_vlans | parsed_set
+                    elif is_remove:
+                        base_set = (
+                            cur_if_slot.allowed_vlans
+                            if cur_if_slot.allowed_vlans is not None
+                            else VlanSet.all()
+                        )
+                        cur_if_slot.allowed_vlans = base_set - parsed_set
                     else:
                         cur_if_slot.allowed_vlans = parsed_set
+                    cur_if_slot.allowed_vlans_error = False
                 except ValueError as exc:
-                    record_parse_failure("nxos", "running-config")
-                    data.parse_errors.append(ParseErrorRecord(command="running-config", message=str(exc)))
+                    cur_if_slot.allowed_vlans = None
+                    cur_if_slot.allowed_vlans_error = True
+                    _record_cfg_error(
+                        data,
+                        aspect=f"interface:{cur_if_name}",
+                        message=str(exc),
+                    )
             elif low in ("spanning-tree port type edge", "spanning-tree portfast"):
                 cur_if_slot.portfast = True
             elif low == "spanning-tree bpduguard enable":
@@ -585,7 +710,7 @@ def parse_nxos_running_config(
                 po_name = f"Port-channel{int(m_cg.group(1))}"
                 cur_if_slot.channel_group = po_name
                 po_members.setdefault(po_name, []).append(cur_if_name)
-                po_evidence.setdefault(po_name, []).append(ev)
+                _append_evidence(po_evidence.setdefault(po_name, []), ev)
                 proto_tok = (m_cg.group(2) or "").lower()
                 if proto_tok in ("active", "passive"):
                     po_protocols[po_name] = "lacp"
@@ -597,29 +722,48 @@ def parse_nxos_running_config(
                 vtok = stripped.split()[1]
                 if vtok.isdigit():
                     cur_if_slot.vpc_id = int(vtok)
+                else:
+                    fact_used = False
             elif low.startswith("vrf member "):
                 cur_if_slot.vrf = stripped.split(None, 2)[2].strip()
-            elif m_ip := _IP_ADDR_RE.match(stripped):
-                addr_raw = m_ip.group(1)
-                mask = m_ip.group(2)
-                is_sec = bool(m_ip.group(3))
-                cidr_str = f"{addr_raw}/{mask}" if mask else addr_raw
+            elif low.startswith("ip address "):
                 try:
-                    addr_obj = InterfaceAddress(address=cidr_str, secondary=is_sec)
-                    cur_if_slot.ip_addresses.append(addr_obj)
-                    if cur_if_slot.mode == "unknown":
-                        cur_if_slot.mode = "routed"
+                    addr_obj = _parse_interface_ip_address(stripped)
+                    if addr_obj is not None:
+                        cur_if_slot.ip_addresses.append(addr_obj)
+                        if cur_if_slot.mode == "unknown":
+                            cur_if_slot.mode = "routed"
                 except ValueError as exc:
-                    record_parse_failure("nxos", "running-config")
-                    data.parse_errors.append(ParseErrorRecord(command="running-config", message=str(exc)))
+                    _record_cfg_error(
+                        data,
+                        aspect=f"interface:{cur_if_name}",
+                        message=str(exc),
+                    )
             elif m_encap := _ENCAP_DOT1Q_RE.match(stripped):
                 cur_if_slot.encapsulation_vlan = int(m_encap.group(1))
                 if cur_if_slot.mode == "unknown":
                     cur_if_slot.mode = "routed"
             elif low.startswith("ip policy route-map "):
                 cur_if_slot.pbr_route_map = stripped.split(None, 3)[3].strip()
+            else:
+                fact_used = False
+
+            if fact_used:
+                _append_evidence(cur_if_slot.evidence, ev)
 
     _close_section()
+
+    # Build VlanState objects once at the end (no per-line model_copy)
+    for vid, slot_v in vlan_slots.items():
+        try:
+            data.vlans[vid] = VlanState(
+                vlan_id=vid,
+                name=slot_v.name,
+                status=slot_v.status,
+                evidence=slot_v.evidence,
+            )
+        except ValueError as exc:
+            _record_cfg_error(data, aspect="vlans", message=f"VLAN {vid}: {exc}")
 
     # Build PortChannelState entries from config channel-group + interface metadata
     for po_name in sorted(set(po_members) | {n for n in data.interfaces if n.startswith("Port-channel")}):
@@ -627,7 +771,7 @@ def parse_nxos_running_config(
         members = po_members.get(po_name, [])
         evs_po = list(po_evidence.get(po_name, []))
         if po_iface and po_iface.evidence:
-            evs_po = [*po_iface.evidence, *evs_po]
+            evs_po = [*po_iface.evidence, *evs_po][:MAX_EVIDENCE_PER_FACT]
         if po_iface is not None and members:
             data.interfaces[po_name] = po_iface.model_copy(update={"channel_members": members})
         data.port_channels[po_name] = PortChannelState(

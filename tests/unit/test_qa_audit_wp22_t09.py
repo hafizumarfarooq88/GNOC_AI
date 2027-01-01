@@ -1,8 +1,7 @@
 """QA audit findings for WP-22 T9 (NX-OS vendor module and parsers, PR #96).
 
-Each test reproduces one open finding and is marked ``xfail(strict=True)``: it fails today on the
-asserted defect and must start passing (and lose its marker) in the PR that fixes it.
-All addresses are RFC 5737; all configs and outputs are synthetic.
+Each test reproduces one finding from the QA audit; all strict xfail markers were removed in the
+commit fixing each finding. All addresses are RFC 5737; all configs and outputs are synthetic.
 """
 from __future__ import annotations
 
@@ -42,7 +41,6 @@ _VCONS_HEAD = (
 
 # AUDIT-T9-1 (S2): NX-OS static routes with a distance, tag or name are dropped, and a route with
 # an exit interface plus next hop loses its next hop.
-@pytest.mark.xfail(strict=True, reason="AUDIT-T9-1: static route tail (distance/tag/name) misparsed")
 @pytest.mark.parametrize(
     ("line", "prefix", "next_hop", "interface", "distance", "tag"),
     [
@@ -71,7 +69,6 @@ def test_audit_t9_1_static_route_forms(
 
 # AUDIT-T9-2 (S2): a later "VLAN <list> ..." pass row overwrites an earlier per-VLAN mismatch, so a
 # VLAN that is allowed on one peer only is reported consistent (SR-18 input flips to OK).
-@pytest.mark.xfail(strict=True, reason="AUDIT-T9-2: pass row overwrites per-VLAN vPC mismatch")
 def test_audit_t9_2_vlan_mismatch_not_overwritten_by_pass_row() -> None:
     body = (
         "Allowed VLANs               -     10,20                  10,20,120\n"
@@ -85,7 +82,6 @@ def test_audit_t9_2_vlan_mismatch_not_overwritten_by_pass_row() -> None:
 
 # AUDIT-T9-3 (S2): an empty output is accepted as a complete, empty answer for every command, so
 # a blank collection yields "no routes / no VLANs / no MACs" with no unknown fact.
-@pytest.mark.xfail(strict=True, reason="AUDIT-T9-3: empty show output is not marked unknown")
 @pytest.mark.parametrize(
     "command",
     ["show version", "show vlan brief", "show ip route vrf all", "show interface status"],
@@ -148,7 +144,6 @@ Eth1/5           Desg FWD 4         128.5    Edge P2p
 """
 
 
-@pytest.mark.xfail(strict=True, reason="AUDIT-T9-4: show vpc template refuses Type-2/Delay-restore lines")
 def test_audit_t9_4_real_show_vpc_format() -> None:
     state = _parse(None, **{"show vpc": _REAL_VPC})
     assert "vpc" not in _aspects(state)
@@ -156,7 +151,6 @@ def test_audit_t9_4_real_show_vpc_format() -> None:
     assert [e.vpc_id for e in state.vpc.entries] == [101]
 
 
-@pytest.mark.xfail(strict=True, reason="AUDIT-T9-4: show spanning-tree template refuses Bridge ID line")
 def test_audit_t9_4_real_show_spanning_tree_format() -> None:
     state = _parse(None, **{"show spanning-tree": _REAL_STP})
     assert "stp" not in _aspects(state)
@@ -165,7 +159,6 @@ def test_audit_t9_4_real_show_spanning_tree_format() -> None:
 
 # AUDIT-T9-5 (S2): quadratic work in the running-config parser; a small hostile config exceeds the
 # WP's parser time budget (T8 (4)/(5): 50k lines in 2 s, 5 MB in 5 s).
-@pytest.mark.xfail(strict=True, reason="AUDIT-T9-5: repeated VLAN range lines are quadratic")
 def test_audit_t9_5_repeated_vlan_range_lines_are_bounded() -> None:
     cfg = "vlan 1-4094\n" * 800  # 9.6 KB
     start = time.perf_counter()
@@ -173,7 +166,6 @@ def test_audit_t9_5_repeated_vlan_range_lines_are_bounded() -> None:
     assert time.perf_counter() - start <= 2.0
 
 
-@pytest.mark.xfail(strict=True, reason="AUDIT-T9-5: repeated lines in one vlan block are quadratic")
 def test_audit_t9_5_vlan_block_lines_are_bounded() -> None:
     cfg = "vlan 10\n" + "  name A\n" * 60000  # 540 KB
     start = time.perf_counter()
@@ -183,14 +175,12 @@ def test_audit_t9_5_vlan_block_lines_are_bounded() -> None:
 
 # AUDIT-T9-6 (S3): a value that fails to parse is dropped without a parse error, or an older value
 # is kept as if it were current.
-@pytest.mark.xfail(strict=True, reason="AUDIT-T9-6: unparsable vPC VLAN list silently becomes empty")
 def test_audit_t9_6_unparsable_vcons_value_is_recorded() -> None:
     body = "Allowed VLANs               -     10,20,XX               10,20\n"
     state = _parse(None, **{"show vpc consistency-parameters vlans": _VCONS_HEAD + body})
     assert state.parse_errors, "unparsable Local Value produced no parse error"
 
 
-@pytest.mark.xfail(strict=True, reason="AUDIT-T9-6: stale allowed list kept after unparsable line")
 def test_audit_t9_6_unparsable_allowed_vlan_line_does_not_keep_stale_set() -> None:
     cfg = (
         "interface Ethernet1/1\n"
@@ -206,7 +196,6 @@ def test_audit_t9_6_unparsable_allowed_vlan_line_does_not_keep_stale_set() -> No
 
 # AUDIT-T9-7 (S3): valid NX-OS global commands are reported as parse failures and mark the whole
 # "vlans" aspect (or an interface) unknown.
-@pytest.mark.xfail(strict=True, reason="AUDIT-T9-7: valid NX-OS lines reported as parse failures")
 @pytest.mark.parametrize(
     "line",
     [
@@ -223,7 +212,6 @@ def test_audit_t9_7_valid_global_lines_are_not_failures(line: str) -> None:
 
 # AUDIT-T9-8 (S3): substring search picks the wrong evidence line (VLAN 10 quotes VLAN 1's wrapped
 # port list "Eth1/10, Eth1/11").
-@pytest.mark.xfail(strict=True, reason="AUDIT-T9-8: evidence quotes the wrong show line")
 def test_audit_t9_8_vlan_evidence_quotes_its_own_row() -> None:
     text = (
         "\n"
@@ -253,7 +241,6 @@ def test_audit_t9_9_broken_builtin_does_not_hide_other_builtins(monkeypatch: pyt
 
 
 # AUDIT-T9-10 (S3): an interface address with an option is dropped with no parse error.
-@pytest.mark.xfail(strict=True, reason="AUDIT-T9-10: 'ip address ... tag N' silently dropped")
 def test_audit_t9_10_ip_address_with_tag_is_kept() -> None:
     cfg = "interface Vlan10\n  no shutdown\n  ip address 192.0.2.1/24 tag 5\n"
     state = _parse(cfg)

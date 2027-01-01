@@ -17,8 +17,8 @@ Start
 
 VlanBlock
   ^\s*Spanning\s+tree\s+enabled\s+protocol\s+${PROTOCOL}\s*$$
-  ^\s*Root\s+ID\s+Priority\s+${ROOT_PRIORITY}\s*$$ -> RootBlock
-  ^\s*Bridge\s+ID\s+Priority\s+\d+\s*$$ -> BridgeBlock
+  ^\s*Root\s+ID\s+Priority\s+${ROOT_PRIORITY}(?:\s+\(.*\))?\s*$$ -> RootBlock
+  ^\s*Bridge\s+ID\s+Priority\s+\d+(?:\s+\(.*\))?\s*$$ -> BridgeBlock
   ^\s*Interface\s+Role\s+Sts\s+Cost\s+Prio\.Nbr\s+Type\s*$$ -> PortTable
   ^\s*$$
   ^VLAN0*${VLAN_ID}\s*$$ -> VlanBlock
@@ -27,8 +27,8 @@ VlanBlock
 RootBlock
   ^\s+Address\s+${ROOT_ADDRESS}\s*$$
   ^\s+This\s+bridge\s+is\s+the\s+root\s*$$
-  ^\s+(?:Cost|Port|Hello\s+Time|Max\s+Age|Forward\s+Delay)\s+.*$$
-  ^\s*Bridge\s+ID\s+Priority\s+\d+\s*$$ -> BridgeBlock
+  ^\s+(?:Cost|Port|Hello\s+Time|Max\s+Age|Forward\s+Delay|Aging\s+Time)\s+.*$$
+  ^\s*Bridge\s+ID\s+Priority\s+\d+(?:\s+\(.*\))?\s*$$ -> BridgeBlock
   ^\s*Interface\s+Role\s+Sts\s+Cost\s+Prio\.Nbr\s+Type\s*$$ -> PortTable
   ^\s*$$ -> VlanBlock
   ^. -> Error
@@ -36,6 +36,7 @@ RootBlock
 BridgeBlock
   ^\s+(?:Address|Hello\s+Time|Aging\s+Time|Max\s+Age|Forward\s+Delay)\s+.*$$
   ^\s*Interface\s+Role\s+Sts\s+Cost\s+Prio\.Nbr\s+Type\s*$$ -> PortTable
+  ^VLAN0*${VLAN_ID}\s*$$ -> VlanBlock
   ^\s*$$ -> VlanBlock
   ^. -> Error
 
@@ -43,5 +44,5 @@ PortTable
   ^-+\s+.*$$
   ^\s*$$ -> Start
   ^VLAN0*${VLAN_ID}\s*$$ -> VlanBlock
-  ^${PORT}\s+${ROLE}\s+${STATUS}\s+${COST}\s+${PRIO_NBR}\s+${TYPE}\s*$$ -> Record
+  ^${PORT}\s+${ROLE}\s+${STATUS}\s+${COST}\s+${PRIO_NBR}(?:\s+${TYPE})?\s*$$ -> Record
   ^. -> Error

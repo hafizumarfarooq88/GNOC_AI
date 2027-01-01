@@ -3,20 +3,42 @@ Value TYPE (1|2|-)
 Value LOCAL_VALUE (\S+)
 Value PEER_VALUE (\S+)
 Value VLAN_LIST ([0-9,-]+)
+Value List REASON_CODE (\S+(?: \S+)*?)
+Value List PASS_VLANS ([0-9,-]+|none|-)
 
 Start
   ^\s*$$
   ^Legend:\s*$$
   ^\s+Type\s+[12]\s+:.*$$
-  ^Name\s+Type\s+Local\s+Value\s+Peer\s+Value\s*$$
-  ^-+\s+-+\s+-+\s+-+\s*$$ -> Data
+  ^Name\s+Type\s+Local\s+Value\s+Peer\s+Value\s*$$ -> LocalPeerHeader
+  ^Name\s+Type\s+Reason\s+Code\s+Pass\s+Vlans\s*$$ -> ReasonHeader
   ^. -> Error
 
-Data
-  ^\s*$$
+LocalPeerHeader
+  ^-+\s+-+\s+-+\s+-+\s*$$ -> LocalPeerData
+  ^. -> Error
+
+ReasonHeader
+  ^-+\s+-+\s+-+\s+-+\s*$$ -> ReasonData
+  ^. -> Error
+
+LocalPeerData
+  ^\s*$$ -> Start
   ^Legend:\s*$$ -> Start
-  ^Name\s+Type\s+Local\s+Value\s+Peer\s+Value\s*$$
+  ^Name\s+Type\s+Local\s+Value\s+Peer\s+Value\s*$$ -> LocalPeerHeader
+  ^Name\s+Type\s+Reason\s+Code\s+Pass\s+Vlans\s*$$ -> ReasonHeader
   ^-+\s+-+\s+-+\s+-+\s*$$
   ^VLAN\s+${VLAN_LIST}\s{2,}${NAME}\s{2,}${PEER_VALUE}\s*$$ -> Record
   ^${NAME}\s{2,}${TYPE}\s+${LOCAL_VALUE}\s+${PEER_VALUE}\s*$$ -> Record
+  ^. -> Error
+
+ReasonData
+  ^\s*$$ -> Record Start
+  ^Legend:\s*$$ -> Record Start
+  ^Name\s+Type\s+Local\s+Value\s+Peer\s+Value\s*$$ -> Record LocalPeerHeader
+  ^Name\s+Type\s+Reason\s+Code\s+Pass\s+Vlans\s*$$ -> Record ReasonHeader
+  ^\S.*?\s{2,}(?:1|2|-)\s+ -> Continue.Record
+  ^${NAME}\s{2,}${TYPE}\s+${REASON_CODE}\s+${PASS_VLANS}\s*$$
+  ^\s{10,}${PASS_VLANS}\s*$$
+  ^\s{10,}${REASON_CODE}\s*$$
   ^. -> Error

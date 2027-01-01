@@ -5,6 +5,9 @@ Value PORT_CHANNEL (\S+)
 Value ALLOWED_VLANS (\S+)
 Value ERR_DISABLED_VLANS (\S+)
 Value STP_FORWARDING_VLANS (\S+)
+Value NOT_PRUNED_VLANS (\S+)
+Value FEATURE_NAME (\S+)
+Value FEATURE_VLANS (\S+)
 
 Start
   ^\s*$$
@@ -12,7 +15,9 @@ Start
   ^Port\s+Native\s+Status\s+Port\s*$$ -> NativeHeader
   ^Port\s+Vlans\s+Allowed\s+on\s+Trunk\s*$$ -> AllowedSection
   ^Port\s+Vlans\s+Err-disabled\s+on\s+Trunk\s*$$ -> ErrDisabledSection
-  ^Port\s+(?:STP\s+Forwarding|Vlans\s+in\s+spanning\s+tree\s+forwarding(?:\s+state\s+and\s+not\s+pruned)?)\s*$$ -> StpForwardingSection
+  ^Port\s+STP\s+Forwarding\s*$$ -> StpForwardingSection
+  ^Port\s+Vlans\s+in\s+spanning\s+tree\s+forwarding(?:\s+state(?:\s+and\s+not\s+pruned)?)?\s*$$ -> NotPrunedSection
+  ^Port\s+Feature\s+Vlans\s*$$ -> FeatureSection
   ^. -> Error
 
 NativeHeader
@@ -31,7 +36,9 @@ AllowedSection
   ^-+\s*$$
   ^\s*$$ -> Start
   ^Port\s+Vlans\s+Err-disabled\s+on\s+Trunk\s*$$ -> ErrDisabledSection
-  ^Port\s+(?:STP\s+Forwarding|Vlans\s+in\s+spanning\s+tree\s+forwarding(?:\s+state\s+and\s+not\s+pruned)?)\s*$$ -> StpForwardingSection
+  ^Port\s+STP\s+Forwarding\s*$$ -> StpForwardingSection
+  ^Port\s+Vlans\s+in\s+spanning\s+tree\s+forwarding(?:\s+state(?:\s+and\s+not\s+pruned)?)?\s*$$ -> NotPrunedSection
+  ^Port\s+Feature\s+Vlans\s*$$ -> FeatureSection
   ^${PORT}\s+${ALLOWED_VLANS}\s*$$ -> Record
   ^\s+${ALLOWED_VLANS}\s*$$ -> Record
   ^. -> Error
@@ -39,7 +46,9 @@ AllowedSection
 ErrDisabledSection
   ^-+\s*$$
   ^\s*$$ -> Start
-  ^Port\s+(?:STP\s+Forwarding|Vlans\s+in\s+spanning\s+tree\s+forwarding(?:\s+state\s+and\s+not\s+pruned)?)\s*$$ -> StpForwardingSection
+  ^Port\s+STP\s+Forwarding\s*$$ -> StpForwardingSection
+  ^Port\s+Vlans\s+in\s+spanning\s+tree\s+forwarding(?:\s+state(?:\s+and\s+not\s+pruned)?)?\s*$$ -> NotPrunedSection
+  ^Port\s+Feature\s+Vlans\s*$$ -> FeatureSection
   ^${PORT}\s+${ERR_DISABLED_VLANS}\s*$$ -> Record
   ^\s+${ERR_DISABLED_VLANS}\s*$$ -> Record
   ^. -> Error
@@ -47,6 +56,25 @@ ErrDisabledSection
 StpForwardingSection
   ^-+\s*$$
   ^\s*$$ -> Start
+  ^Port\s+Feature\s+Vlans\s*$$ -> FeatureSection
   ^${PORT}\s+${STP_FORWARDING_VLANS}\s*$$ -> Record
   ^\s+${STP_FORWARDING_VLANS}\s*$$ -> Record
+  ^. -> Error
+
+NotPrunedSection
+  ^-+\s*$$
+  ^\s*$$ -> Start
+  ^Port\s+Feature\s+Vlans\s*$$ -> FeatureSection
+  ^${PORT}\s+${NOT_PRUNED_VLANS}\s*$$ -> Record
+  ^\s+${NOT_PRUNED_VLANS}\s*$$ -> Record
+  ^. -> Error
+
+FeatureSection
+  ^-+\s*$$
+  ^\s*$$ -> Start
+  ^Port\s+STP\s+Forwarding\s*$$ -> StpForwardingSection
+  ^Port\s+Vlans\s+in\s+spanning\s+tree\s+forwarding(?:\s+state(?:\s+and\s+not\s+pruned)?)?\s*$$ -> NotPrunedSection
+  ^${PORT}\s+${FEATURE_NAME}\s+${FEATURE_VLANS}\s*$$ -> Record
+  ^\s+${FEATURE_NAME}\s+${FEATURE_VLANS}\s*$$ -> Record
+  ^\s+${FEATURE_VLANS}\s*$$ -> Record
   ^. -> Error
