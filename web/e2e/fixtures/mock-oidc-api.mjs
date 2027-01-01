@@ -125,13 +125,12 @@ const ROLE_PERMISSIONS = {
     "admin.integrations_read",
     "admin.settings_read",
   ],
-  "gai-admin": [
-    "portal.read",
-    "fcr.read",
-    "schedule.read",
-    "device.read",
-    "ipam.read",
-    "audit.read",
+};
+// Decision of 2027-01-01: gai-admin holds every permission of every role (gai/api/rbac.py), plus
+// the admin-only ones.
+ROLE_PERMISSIONS["gai-admin"] = [
+  ...new Set([
+    ...Object.values(ROLE_PERMISSIONS).flat(),
     "admin.users_manage",
     "admin.roles_manage",
     "admin.settings_read",
@@ -139,8 +138,10 @@ const ROLE_PERMISSIONS = {
     "admin.integrations_read",
     "admin.integrations_manage",
     "admin.kill_switch",
-  ],
-};
+    "audit.export",
+    "defects.read",
+  ]),
+];
 
 function b64url(input) {
   return Buffer.from(input).toString("base64url");

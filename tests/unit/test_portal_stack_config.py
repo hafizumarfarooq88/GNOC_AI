@@ -190,7 +190,7 @@ def test_keycloak_realm_json_structure_mfa_stepup_tokens_and_security() -> None:
         assert name in groups[name].get("realmRoles", [])
 
     final_approver_groups = {name for name, g in groups.items() if "final-approver" in g.get("realmRoles", [])}
-    assert final_approver_groups == {"gai-senior", "gai-principal", "gai-hod"}
+    assert final_approver_groups == {"gai-senior", "gai-principal", "gai-hod", "gai-admin"}
 
     clients = {c["clientId"]: c for c in realm["clients"]}
     portal = clients["gai-portal"]

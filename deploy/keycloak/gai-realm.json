@@ -85,7 +85,7 @@
     {"name": "gai-hod", "path": "/gai-hod", "realmRoles": ["gai-hod", "final-approver"]},
     {"name": "gai-change-manager", "path": "/gai-change-manager", "realmRoles": ["gai-change-manager"]},
     {"name": "gai-auditor", "path": "/gai-auditor", "realmRoles": ["gai-auditor"]},
-    {"name": "gai-admin", "path": "/gai-admin", "realmRoles": ["gai-admin"]}
+    {"name": "gai-admin", "path": "/gai-admin", "realmRoles": ["gai-admin", "final-approver"]}
   ],
   "defaultDefaultClientScopes": ["basic", "profile", "email", "roles"],
   "defaultOptionalClientScopes": [],

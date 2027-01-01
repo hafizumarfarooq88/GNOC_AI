@@ -29,7 +29,7 @@ GAI_SECRETS=(
 )
 
 GAI_ROLES=(gai-engineer gai-senior gai-principal gai-hod gai-change-manager gai-auditor gai-admin)
-GAI_FINAL_APPROVER_ROLES=(gai-senior gai-principal gai-hod)
+GAI_FINAL_APPROVER_ROLES=(gai-senior gai-principal gai-hod gai-admin)
 
 # Minimum length of each generated secret. NetBox refuses to start when its SECRET_KEY or
 # API token pepper is shorter than 50 characters.

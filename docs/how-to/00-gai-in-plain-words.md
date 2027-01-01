@@ -141,8 +141,9 @@ Who signs in: **Engineers** (`gai-engineer`) and **Approvers** (`gai-senior`, `g
 `gai-hod`, mandatory MFA) view requests, upload approved FCRs, re-run checks, inspect firewalls,
 back up devices, run command sets and resolve drift; approvers also create and change schedules
 and command sets. **Change managers** (`gai-change-manager`) and **Auditors** (`gai-auditor`) have
-read-only visibility across requests, runs, devices and reports; **Admins** (`gai-admin`) configure
-**External Integrations** (such as Jira Cloud) with step-up MFA.
+read-only visibility across requests, runs, devices and reports; **Admins** (`gai-admin`) can do
+everything any other role can, and also manage users, settings and **External Integrations**
+(such as Jira Cloud, with step-up MFA).
 
 GAI's core promise does not change: **nothing in the portal changes a firewall, switch or router
 in Release 1.** Every portal action only reads devices, updates NetBox or GAI's own records, or
