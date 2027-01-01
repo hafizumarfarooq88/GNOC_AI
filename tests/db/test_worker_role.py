@@ -39,6 +39,7 @@ EXPECTED_GAI_WORKER_TABLE_PRIVILEGES: dict[str, frozenset[str]] = {
     "fcr_intents": frozenset(),
     "fcr_attachments": frozenset(),
     "fcr_attachment_metadata": frozenset({"SELECT", "INSERT", "UPDATE"}),
+    "change_items": frozenset({"SELECT", "INSERT"}),  # plus column-level UPDATE (status, error)
     "coverage_results": frozenset(),
     "plans": frozenset(),
     "plan_changes": frozenset(),
@@ -179,6 +180,7 @@ def test_gai_worker_exact_privileges_match_expected_table() -> None:
         ("audit_log_id_seq", "USAGE"),
         ("backup_job_devices_id_seq", "USAGE"),
         ("backup_jobs_id_seq", "USAGE"),
+        ("change_items_id_seq", "USAGE"),
         ("config_versions_id_seq", "USAGE"),
         ("drift_resolutions_id_seq", "USAGE"),
         ("integration_checks_id_seq", "USAGE"),
