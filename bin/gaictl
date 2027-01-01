@@ -44,6 +44,22 @@ cmd_status() {
   compose ps --format 'table {{.Service}}\t{{.State}}\t{{.Status}}'
 }
 
+# T12 lab gate D-11: on Docker 29 with the containerd image store, a rebuild with the same content
+# gets a new image-index ID (buildx adds a fresh provenance attestation) and Compose rightly keeps
+# the container, whose recorded index ID is then gone. The container is current when its recorded
+# image still exists OR its platform manifest is the one its image name now points to.
+container_image_current() {
+  local c="$1" img name manifest plat current
+  img="$(docker inspect -f '{{.Image}}' "$c" 2>/dev/null)" || return 0
+  docker image inspect "$img" >/dev/null 2>&1 && return 0
+  name="$(docker inspect -f '{{.Config.Image}}' "$c" 2>/dev/null)" || return 1
+  manifest="$(docker inspect -f '{{with .ImageManifestDescriptor}}{{.Digest}}{{end}}' "$c" 2>/dev/null)" || return 1
+  plat="$(docker inspect -f '{{with .ImageManifestDescriptor}}{{with .Platform}}{{.OS}}/{{.Architecture}}{{end}}{{end}}' "$c" 2>/dev/null)" || return 1
+  [[ -n "$manifest" && -n "$plat" ]] || return 1
+  current="$(docker image inspect --platform "$plat" -f '{{.Id}}' "$name" 2>/dev/null)" || return 1
+  [[ "$current" == "$manifest" ]]
+}
+
 cmd_doctor() {
   load_config
   local fails=0
@@ -312,10 +328,9 @@ PY
   check "Prometheus active targets all up" prometheus_targets_up_ok
   # QA-H-21: a container still running an image that was removed or re-tagged (an upgrade that did
   # not recreate it) cannot be matched to deploy/versions.env.
-  local stale=() c img
+  local stale=() c
   for c in $(docker ps --format '{{.Names}}' | grep '^gai-'); do
-    img="$(docker inspect -f '{{.Image}}' "$c" 2>/dev/null)" || continue
-    docker image inspect "$img" >/dev/null 2>&1 || stale+=("$c")
+    container_image_current "$c" || stale+=("$c")
   done
   if (( ${#stale[@]} == 0 )); then ok "Every container runs an image that is still installed"
   else

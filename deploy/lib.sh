@@ -527,9 +527,24 @@ render_empty_devices_toml() {
 # Create the device list once, empty. On upgrade, an untouched copy of the shipped example (still
 # the placeholder devices) is swapped for the empty list; an edited list is never changed.
 # Usage: ensure_devices_toml <dest> <example>. Prints "created" or "emptied" when it changes the file.
+# sha256 of every earlier version of deploy/devices.example.toml. An installed copy of one of them
+# holds only placeholder devices (T12 lab gate D-10: the NetBox sync failed every 30 minutes on an
+# old copy), so it is emptied like a copy of the current example. Add a line when the example changes.
+GAI_PAST_DEVICE_EXAMPLES=(
+  5bdb02d84f46bdbfb9170028c96b09eeb0ca76955a778c1bdeecbfa3e0245284
+)
+
+devices_toml_is_example() {
+  local dest="$1" example="$2" sum h
+  cmp -s "$dest" "$example" && return 0
+  sum="$(sha256sum "$dest" | cut -d' ' -f1)"
+  for h in "${GAI_PAST_DEVICE_EXAMPLES[@]}"; do [[ "$sum" == "$h" ]] && return 0; done
+  return 1
+}
+
 ensure_devices_toml() {
   local dest="$1" example="$2" tmp
-  if [[ -f "$dest" ]] && ! cmp -s "$dest" "$example"; then
+  if [[ -f "$dest" ]] && ! devices_toml_is_example "$dest" "$example"; then
     return 0
   fi
   tmp="$(mktemp)"

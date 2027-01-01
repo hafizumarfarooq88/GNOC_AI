@@ -37,7 +37,8 @@ _PATTERNS: list[tuple[re.Pattern[str], str]] = [
     # Authorization: Token X (DRF / NetBox) and URL userinfo https://user:pass@host.
     (re.compile(r"(?i)\b(Token)\s+[A-Za-z0-9._~+/=-]{8,}"), rf"\1 {REDACTED}"),
     (re.compile(r"(?i)\b([a-z][a-z0-9+.-]*://[^/\s:@]+:)[^@\s/]+@"), rf"\1{REDACTED}@"),
-    (re.compile(r"(?i)\b(password|passwd)(\s+)(?!is\b|for\b|of\b)\S+"), rf"\1\2{REDACTED}"),
+    # T12 D-17: same line only ("...username and password\n2. Incorrect SSH-key file" kept "2.").
+    (re.compile(r"(?i)\b(password|passwd)([ \t]+)(?!is\b|for\b|of\b)\S+"), rf"\1\2{REDACTED}"),
     (re.compile(r"(?i)(X-auth-access-token|X-auth-refresh-token|X-Vault-Token)(['\"]?\s*[:=]\s*['\"]?)"
                 r"[^'\"\s,}]+"), rf"\1\2{REDACTED}"),
     (re.compile(r"(?i)\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+"), rf"\1 {REDACTED}"),
