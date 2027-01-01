@@ -1,0 +1,2 @@
+Interface   Grp Pri Time  Own Pre State   Master addr     Group addr
+Vlan10      10  120 3531  N   Y   Master  192.0.2.1       192.0.2.254

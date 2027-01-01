@@ -1,0 +1,13 @@
+Legend:
+        Type 1 : vPC will be suspended in case of mismatch
+
+Name                        Type  Reason Code            Pass Vlans
+-------------               ----  ---------------------- -----------------------
+STP Mode                    1     success                10,20,30,40
+STP Port Type               1     vPC type-2             10,20
+                                  inconsistency
+
+Name                        Type  Local Value            Peer Value
+-------------               ----  ---------------------- -----------------------
+Allowed VLANs               -     10,20,30               10,20,30,40
+Local suspended VLANs       -     40                     -
