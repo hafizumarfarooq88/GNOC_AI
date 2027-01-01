@@ -209,6 +209,25 @@ sudo gaictl user-reset <username>
   `One-time password` once.
 - **If it fails:** verify `<username>` exists in `sudo gaictl user-list` and `keycloak` is running.
 
+**Forgot only the password? Keep the authenticator:**
+
+```bash
+sudo gaictl user-reset <username> --password-only
+```
+
+- **Purpose:** for a user who forgot the password but still has a working authenticator app (for
+  example Google Authenticator). It clears any lockout, gives a one-time password, asks for a new
+  password at the next sign-in and ends open sessions, but **keeps** the registered authenticator,
+  so there is no new QR code to scan. Without `--password-only` the authenticator is removed too,
+  which is right when the phone is lost or replaced.
+- **Expected:** `Cleared MFA creds: 0`, `Required actions: ["UPDATE_PASSWORD"]`, and the
+  `One-time password`. At sign-in: the one-time password, then the usual 6-digit code from the app,
+  then the new password.
+- **If the sign-in still asks for a QR code:** the user had no authenticator registered (or it was
+  removed by an earlier full reset); scan the code and, in the app, delete any old GAI entry.
+- The one-time password works once. Give it to the user by phone or in person, not by chat or
+  e-mail, and it stops working as soon as they choose their own password.
+
 ### C2. Switch MFA to mandatory (`GAI_PORTAL_MFA=required`)
 
 Before moving from lab to production, edit `/etc/gai/gai.env` and set:
