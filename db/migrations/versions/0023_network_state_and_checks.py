@@ -202,6 +202,40 @@ BEGIN
 END;
 $$;
 
+CREATE OR REPLACE FUNCTION gai.guard_network_check_results_insert() RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog, gai
+AS $$
+DECLARE
+  v_plan_fcr bigint;
+  v_plan_sha text;
+BEGIN
+  -- AUDIT-T3-5: the writer cannot choose the time (which result is "latest").
+  NEW.created_at := now();
+  IF NEW.kind = 'postcheck' AND (NEW.plan_id IS NULL OR NEW.plan_sha256 IS NULL) THEN
+    RAISE EXCEPTION 'a postcheck result must name its plan and plan_sha256';
+  END IF;
+  IF NEW.plan_id IS NOT NULL THEN
+    SELECT p.fcr_id, p.plan_sha256 INTO v_plan_fcr, v_plan_sha FROM gai.plans p WHERE p.id = NEW.plan_id;
+    IF NOT FOUND OR v_plan_fcr IS DISTINCT FROM NEW.fcr_id THEN
+      RAISE EXCEPTION 'plan % does not belong to fcr %', NEW.plan_id, NEW.fcr_id;
+    END IF;
+    IF NEW.plan_sha256 IS NOT NULL AND NEW.plan_sha256 IS DISTINCT FROM v_plan_sha THEN
+      RAISE EXCEPTION 'plan_sha256 does not match plan %', NEW.plan_id;
+    END IF;
+  END IF;
+  IF NEW.change_item_id IS NOT NULL AND NOT EXISTS (
+       SELECT 1 FROM gai.change_items ci WHERE ci.id = NEW.change_item_id AND ci.fcr_id = NEW.fcr_id) THEN
+    RAISE EXCEPTION 'change_item % does not belong to fcr %', NEW.change_item_id, NEW.fcr_id;
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+CREATE TRIGGER network_check_results_insert_guard
+  BEFORE INSERT ON gai.network_check_results
+  FOR EACH ROW EXECUTE FUNCTION gai.guard_network_check_results_insert();
+
 CREATE TRIGGER network_check_results_no_update
   BEFORE UPDATE OR DELETE ON gai.network_check_results
   FOR EACH ROW EXECUTE FUNCTION gai.guard_network_check_results_immutable();
@@ -240,12 +274,18 @@ BEGIN
     RAISE EXCEPTION 'network plan_change payload must be a JSON object';
   END IF;
 
-  IF NOT (NEW.payload ? 'change_item_ids') THEN
-    RETURN NEW;
+  -- AUDIT-T3-1: every switch/route command block must be backed by confirmed items (G-3).
+  IF NOT (NEW.payload ? 'change_item_ids')
+     OR jsonb_typeof(NEW.payload->'change_item_ids') <> 'array'
+     OR jsonb_array_length(NEW.payload->'change_item_ids') = 0 THEN
+    RAISE EXCEPTION 'payload.change_item_ids must be a non-empty JSON array of confirmed item ids';
   END IF;
-
-  IF jsonb_typeof(NEW.payload->'change_item_ids') <> 'array' THEN
-    RAISE EXCEPTION 'payload.change_item_ids must be a JSON array';
+  IF jsonb_array_length(NEW.payload->'change_item_ids') > 1000 THEN
+    RAISE EXCEPTION 'payload.change_item_ids has more than 1000 entries';
+  END IF;
+  IF (SELECT count(DISTINCT value) FROM jsonb_array_elements(NEW.payload->'change_item_ids'))
+     <> jsonb_array_length(NEW.payload->'change_item_ids') THEN
+    RAISE EXCEPTION 'payload.change_item_ids must not repeat an id';
   END IF;
 
   SELECT p.fcr_id INTO v_fcr_id
@@ -262,9 +302,11 @@ BEGIN
     END IF;
     v_item_id := (v_elem::text)::bigint;
 
+    -- AUDIT-T3-2: FOR SHARE, so an item edit cannot commit between this check and the plan.
     SELECT ci.fcr_id, ci.status INTO v_item_fcr_id, v_item_status
       FROM gai.change_items ci
-     WHERE ci.id = v_item_id;
+     WHERE ci.id = v_item_id
+       FOR SHARE;
     IF NOT FOUND THEN
       RAISE EXCEPTION 'change_item % does not exist', v_item_id;
     END IF;
@@ -305,7 +347,7 @@ BEGIN
     SELECT p.id, p.status
       FROM gai.plans p
      WHERE p.fcr_id = OLD.fcr_id
-       AND p.status IN ('draft', 'proposed', 'approved', 'executed', 'failed', 'rolled_back')
+       AND p.status IN ('draft', 'proposed', 'approved', 'executed', 'failed')
        AND EXISTS (
          SELECT 1
            FROM gai.plan_changes pc
@@ -318,7 +360,7 @@ BEGIN
      ORDER BY p.id ASC
      FOR UPDATE
   LOOP
-    IF v_plan.status IN ('approved', 'executed', 'failed', 'rolled_back') THEN
+    IF v_plan.status IN ('approved', 'executed', 'failed') THEN
       RAISE EXCEPTION 'change_item % is referenced by % plan % and cannot be modified',
         OLD.id, v_plan.status, v_plan.id;
     END IF;
@@ -385,6 +427,7 @@ DECLARE
   v_inverse jsonb;
   v_dry_run_output text;
   v_superseded_ids bigint[];
+  v_fcr_status text;
 BEGIN
   IF p_fcr_id IS NULL THEN
     RAISE EXCEPTION 'fcr_id must not be null';
@@ -401,13 +444,24 @@ BEGIN
   IF p_changes IS NULL OR jsonb_typeof(p_changes) <> 'array' THEN
     RAISE EXCEPTION 'changes must be a JSON array';
   END IF;
+  -- AUDIT-T3-6: the same kind of limits as the plan itself.
+  IF jsonb_array_length(p_changes) > 5000 THEN
+    RAISE EXCEPTION 'changes has more than 5000 entries';
+  END IF;
+  IF octet_length(p_changes::text) > 16777216 THEN
+    RAISE EXCEPTION 'changes exceeds 16 MiB limit';
+  END IF;
   IF p_run_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM gai.runs r WHERE r.id = p_run_id) THEN
     RAISE EXCEPTION 'run % does not exist', p_run_id;
   END IF;
 
-  PERFORM 1 FROM gai.fcrs f WHERE f.id = p_fcr_id FOR SHARE;
+  SELECT f.status INTO v_fcr_status FROM gai.fcrs f WHERE f.id = p_fcr_id FOR SHARE;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'fcr % does not exist', p_fcr_id;
+  END IF;
+  -- AUDIT-T3-7
+  IF v_fcr_status IN ('cancelled', 'completed', 'rejected', 'rolled_back') THEN
+    RAISE EXCEPTION 'fcr % is %; a closed FCR gets no new plan', p_fcr_id, v_fcr_status;
   END IF;
 
   PERFORM pg_advisory_xact_lock(hashtextextended('gai.plans.fcr:' || p_fcr_id::text, 0));
@@ -487,6 +541,11 @@ BEGIN
     END IF;
 
     v_dry_run_output := v_chg->>'dry_run_output';
+    IF octet_length(v_payload::text) > 1048576
+       OR (v_inverse IS NOT NULL AND octet_length(v_inverse::text) > 1048576)
+       OR (v_dry_run_output IS NOT NULL AND octet_length(v_dry_run_output) > 1048576) THEN
+      RAISE EXCEPTION 'plan change % payload, inverse or dry_run_output exceeds 1 MiB', v_idx;
+    END IF;
 
     INSERT INTO gai.plan_changes (
       plan_id, device_id, seq, change_type, payload, inverse, dry_run_output
@@ -565,7 +624,9 @@ AS $$
 DECLARE
   v_match_days integer;
 BEGIN
-  SELECT GREATEST(COALESCE((s.value #>> '{}')::integer, 14), 0)
+  -- AUDIT-T3-8: anything but a whole number of days (0..3650) means the default, 14.
+  SELECT CASE WHEN jsonb_typeof(s.value) = 'number' AND (s.value #>> '{}') ~ '^[0-9]{1,4}$'
+              THEN LEAST((s.value #>> '{}')::integer, 3650) ELSE 14 END
     INTO v_match_days
     FROM gai.settings s
    WHERE s.key = 'netchange.plan_match_days';
@@ -817,7 +878,10 @@ BEGIN
        SET active = false
      WHERE id = v_v2.id;
 
-    IF v_prev_id IS NOT NULL THEN
+    -- AUDIT-T3-4: an admin's newer active version stays; v1 comes back only if none is active.
+    IF v_prev_id IS NOT NULL AND NOT EXISTS (
+         SELECT 1 FROM gai.show_command_sets
+          WHERE name = 'l2-l3-state' AND platform = v_v2.platform AND active) THEN
       UPDATE gai.show_command_sets
          SET active = true
        WHERE id = v_prev_id;
@@ -916,6 +980,8 @@ ALTER TABLE gai.plan_changes
 DROP TRIGGER IF EXISTS network_check_results_no_truncate ON gai.network_check_results;
 DROP TRIGGER IF EXISTS network_check_results_no_update ON gai.network_check_results;
 DROP FUNCTION IF EXISTS gai.guard_network_check_results_immutable();
+DROP TRIGGER IF EXISTS network_check_results_insert_guard ON gai.network_check_results;
+DROP FUNCTION IF EXISTS gai.guard_network_check_results_insert();
 DROP TABLE IF EXISTS gai.network_check_results;
 
 DROP VIEW IF EXISTS gai.topology_drift;

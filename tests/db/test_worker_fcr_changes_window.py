@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import datetime
+import json
 import os
 import pathlib
 import subprocess
@@ -131,6 +132,25 @@ def _seed_firewall_and_network_fixtures(
         )
         return fid, iid
 
+    def _confirmed_item(fid: int) -> int:
+        # Network plan rows must name confirmed items (AUDIT-T3-1); make one the supported way.
+        db.execute("SET ROLE gai_api")
+        try:
+            item_id = int(
+                db.execute(
+                    "SELECT id FROM gai.api_add_change_items(%s, %s::jsonb, 'alice')",
+                    (fid, '[{"kind": "vlan_create", "params": {"vlan_id": 120}}]'),
+                ).fetchone()[0]
+            )
+            ver = int(db.execute("SELECT row_version FROM gai.change_items WHERE id = %s", (item_id,)).fetchone()[0])
+            db.execute(
+                "SELECT * FROM gai.api_confirm_change_items(%s, %s::jsonb, 'bob')",
+                (fid, json.dumps([{"id": item_id, "expected_row_version": ver}])),
+            )
+        finally:
+            db.execute("RESET ROLE")
+        return item_id
+
     # 1. Proposed switch_cli_block updated 3 days before [since, until] (inside 14d match window)
     fcr_3d, int_3d = _fcr("WIN-3D")
     p_3d = int(
@@ -142,8 +162,8 @@ def _seed_firewall_and_network_fixtures(
     )
     db.execute(
         "INSERT INTO gai.plan_changes (plan_id, device_id, seq, change_type, payload) "
-        "VALUES (%s, %s, 1, 'switch_cli_block', '{\"commands\": [\"vlan 120\"]}'::jsonb)",
-        (p_3d, sw_id),
+        "VALUES (%s, %s, 1, 'switch_cli_block', %s::jsonb)",
+        (p_3d, sw_id, json.dumps({"commands": ["vlan 120"], "change_item_ids": [_confirmed_item(fcr_3d)]})),
     )
     db.execute("UPDATE gai.plans SET status = 'proposed' WHERE id = %s", (p_3d,))
     db.execute("SET session_replication_role = replica")
@@ -161,8 +181,8 @@ def _seed_firewall_and_network_fixtures(
     )
     db.execute(
         "INSERT INTO gai.plan_changes (plan_id, device_id, seq, change_type, payload) "
-        "VALUES (%s, %s, 1, 'switch_cli_block', '{\"commands\": [\"vlan 121\"]}'::jsonb)",
-        (p_15d, sw_id),
+        "VALUES (%s, %s, 1, 'switch_cli_block', %s::jsonb)",
+        (p_15d, sw_id, json.dumps({"commands": ["vlan 121"], "change_item_ids": [_confirmed_item(fcr_15d)]})),
     )
     db.execute("UPDATE gai.plans SET status = 'proposed' WHERE id = %s", (p_15d,))
     db.execute("SET session_replication_role = replica")
@@ -180,8 +200,8 @@ def _seed_firewall_and_network_fixtures(
     )
     db.execute(
         "INSERT INTO gai.plan_changes (plan_id, device_id, seq, change_type, payload) "
-        "VALUES (%s, %s, 1, 'route_cli_block', '{\"commands\": [\"ip route 198.51.100.0 255.255.255.0 192.0.2.1\"]}'::jsonb)",
-        (p_10d, sw_id),
+        "VALUES (%s, %s, 1, 'route_cli_block', %s::jsonb)",
+        (p_10d, sw_id, json.dumps({"commands": ["ip route 198.51.100.0 255.255.255.0 192.0.2.1"], "change_item_ids": [_confirmed_item(fcr_10d)]})),
     )
     db.execute("UPDATE gai.plans SET status = 'proposed' WHERE id = %s", (p_10d,))
     db.execute(
