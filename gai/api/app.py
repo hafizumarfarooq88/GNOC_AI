@@ -36,6 +36,7 @@ from gai.api.routes import (
     dashboard_router,
     devices_router,
     fcrs_router,
+    network_router,
     runs_router,
     search_router,
 )
@@ -199,6 +200,7 @@ def create_app(
     application.include_router(runs_router, prefix="/api/v1")
     application.include_router(artifacts_router, prefix="/api/v1")
     application.include_router(devices_router, prefix="/api/v1")
+    application.include_router(network_router, prefix="/api/v1")
     application.include_router(search_router, prefix="/api/v1")
 
     @application.get("/api/v1/me", response_model=MeResponse, tags=["auth"])

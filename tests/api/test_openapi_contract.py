@@ -58,6 +58,7 @@ def test_openapi_schema_is_3_1_with_expected_paths_and_security(client: TestClie
         "/api/v1/command-sets/validate",
         "/api/v1/command-sets/{set_id}",
         "/api/v1/flow-check",
+        "/api/v1/network/capabilities",
         "/api/v1/search",
         "/api/v1/admin/integrations",
         "/api/v1/admin/integrations/ticketing/{provider}",
