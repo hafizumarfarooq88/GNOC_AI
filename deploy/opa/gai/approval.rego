@@ -6,8 +6,8 @@ import rego.v1
 # The database triggers remain the last line of defence.
 default allow := false
 
-review_roles := {"gai-engineer", "gai-senior", "gai-principal", "gai-hod"}
-final_approver_roles := {"gai-senior", "gai-principal", "gai-hod"}
+review_roles := {"gai-engineer", "gai-senior", "gai-principal", "gai-hod", "gai-admin"}
+final_approver_roles := {"gai-senior", "gai-principal", "gai-hod", "gai-admin"}
 
 # Usernames compare case-insensitively ("Bob" and "bob" are the same person for separation of duties).
 actor_username := lower(object.get(object.get(input, "actor", {}), "username", ""))
@@ -62,7 +62,7 @@ deny contains "separation of duties: uploader cannot review own change" if {
 	actor_username == uploader
 }
 
-deny contains "final approver must hold a final-approver role (senior, principal, or hod)" if {
+deny contains "final approver must hold a final-approver role (senior, principal, hod, or admin)" if {
 	input.action == "final_approve"
 	not has_final_approver_role
 }
@@ -79,7 +79,7 @@ deny contains "separation of duties: reviewer cannot final-approve own review" i
 	actor_username == reviewer
 }
 
-deny contains "second approver must hold a final-approver role (senior, principal, or hod)" if {
+deny contains "second approver must hold a final-approver role (senior, principal, hod, or admin)" if {
 	input.action == "second_approve"
 	not has_final_approver_role
 }

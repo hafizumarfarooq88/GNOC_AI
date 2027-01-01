@@ -86,7 +86,7 @@ test("shows exact role-based navigation across all seven GAI roles", async ({ pa
     { role: "gai-hod", pill: "HOD", hasQueue: true, hasSystem: false },
     { role: "gai-change-manager", pill: "Change manager", hasQueue: false, hasSystem: false },
     { role: "gai-auditor", pill: "Auditor", hasQueue: false, hasSystem: true },
-    { role: "gai-admin", pill: "Admin", hasQueue: false, hasSystem: true },
+    { role: "gai-admin", pill: "Admin", hasQueue: true, hasSystem: true },
   ];
 
   for (const c of cases) {

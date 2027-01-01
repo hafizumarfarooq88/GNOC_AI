@@ -99,12 +99,22 @@ uvicorn gai.api.app:app --host 127.0.0.1 --port "$API_PORT" --workers 4 --log-le
   >"$TMP_DIR/api.log" 2>&1 &
 API_PID=$!
 
-for _ in $(seq 1 40); do
+# Four workers on a busy CI runner can take well over 20 s to import the app; wait up to 90 s and
+# show the API's own log if it never answers (a bare "connection refused" hid the cause).
+api_up=0
+for _ in $(seq 1 180); do
   if python3 -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:${API_PORT}/api/v1/health', timeout=1)" >/dev/null 2>&1; then
+    api_up=1
     break
   fi
+  if ! kill -0 "$API_PID" 2>/dev/null; then break; fi
   sleep 0.5
 done
+if (( api_up == 0 )); then
+  echo "=== [LOAD] API did not start; its log follows ===" >&2
+  tail -n 80 "$TMP_DIR/api.log" >&2 || true
+  exit 1
+fi
 
 export GAI_LOAD_JWT
 GAI_LOAD_JWT="$(cat "$TMP_DIR/jwt.txt")"
