@@ -15,16 +15,19 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import math
+import posixpath
 import re
 import tomllib
 import zipfile
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from pathlib import Path
 from typing import Any, Literal
 
 import defusedxml.ElementTree as DefusedET
 import openpyxl
 import psycopg
+from defusedxml.common import DefusedXmlException
 from docx import Document
 from docx.table import Table
 from openpyxl.utils.cell import range_boundaries
@@ -221,13 +224,70 @@ def _cell_to_str(value: Any) -> str:
         return ""
     if isinstance(value, bool):
         return "true" if value else "false"
-    if isinstance(value, float) and value.is_integer():
-        text = str(int(value))
+    if isinstance(value, float):
+        if not math.isfinite(value):
+            raise TableImportError(f"Cell contains non-finite numeric value {value!r}.")
+        text = str(int(value)) if value.is_integer() else str(value).strip()
     else:
         text = str(value).strip()
     if len(text) > MAX_CELL_LEN:
         raise UploadValidationError(f"Cell value exceeds {MAX_CELL_LEN} characters.")
     return text
+
+
+_META_ROLES = frozenset({"device_ip", "current_config", "note", "description"})
+_CONSUMED_ROLES_BY_KIND: dict[ChangeItemKind, frozenset[str]] = {
+    "vlan_create": frozenset({"device", "action", "vlans", "vlan_name", "description"}),
+    "vlan_remove": frozenset({"device", "action", "vlans"}),
+    "trunk_vlan_add": frozenset({"device", "action", "interface", "vlans", "allowed_vlans"}),
+    "trunk_vlan_remove": frozenset({"device", "action", "interface", "vlans", "allowed_vlans"}),
+    "static_route_add": frozenset(
+        {"device", "action", "prefix", "next_hop", "vrf", "distance", "route_tag", "description"}
+    ),
+    "static_route_remove": frozenset({"device", "action", "prefix", "next_hop", "vrf"}),
+}
+
+
+def _consumed_roles_for_row(kind: ChangeItemKind, vals: Mapping[str, str]) -> frozenset[str] | None:
+    if kind != "port_mode_set":
+        return _CONSUMED_ROLES_BY_KIND[kind]
+    mode_raw = vals.get("mode", "").strip().lower()
+    if not mode_raw:
+        action_norm = _norm_action(vals.get("action", ""))
+        if action_norm == "access port":
+            mode_raw = "access"
+        elif action_norm == "trunk port":
+            mode_raw = "trunk"
+    if mode_raw == "access":
+        return frozenset(
+            {
+                "device",
+                "action",
+                "interface",
+                "mode",
+                "vlans",
+                "voice_vlan",
+                "description",
+                "no_shutdown",
+                "edge_protection",
+            }
+        )
+    if mode_raw == "trunk":
+        return frozenset(
+            {
+                "device",
+                "action",
+                "interface",
+                "mode",
+                "native_vlan",
+                "allowed_vlans",
+                "vlans",
+                "description",
+                "no_shutdown",
+                "edge_protection",
+            }
+        )
+    return None
 
 
 def _detect_header_row(rows: list[list[str]]) -> tuple[int, dict[int, str], list[str]] | None:
@@ -242,14 +302,26 @@ def _detect_header_row(rows: list[list[str]]) -> tuple[int, dict[int, str], list
         if len(set(non_empty)) < 2:
             continue
         col_map: dict[int, str] = {}
-        seen_roles: set[str] = set()
+        role_to_headers: dict[str, list[str]] = {}
         for col_idx, cell in enumerate(row):
             role = _HEADER_SYNONYMS.get(_norm_header(cell))
-            if role and role not in seen_roles:
-                col_map[col_idx] = role
-                seen_roles.add(role)
+            if role:
+                hdr_label = cell.strip() or f"col_{col_idx + 1}"
+                role_to_headers.setdefault(role, []).append(hdr_label)
+                col_map.setdefault(col_idx, role)
+        seen_roles = set(role_to_headers)
         # Require at least 2 mapped roles including a core identifier (device/action/interface/prefix).
         if len(col_map) >= 2 and (seen_roles & {"device", "action", "interface", "prefix", "vlans"}):
+            conflicts = [
+                f"{hdrs[0]!r} and {hdrs[1]!r} both map to '{role}'"
+                for role, hdrs in role_to_headers.items()
+                if len(hdrs) > 1
+            ]
+            if conflicts:
+                raise TableImportError(
+                    f"Ambiguous change table headers: {'; '.join(conflicts)}. "
+                    "Keep only one column per role."
+                )
             headers = [c.strip() or f"col_{i + 1}" for i, c in enumerate(row)]
             return idx, col_map, headers
     return None
@@ -398,13 +470,27 @@ def _parse_table_rows(
     location_val: str | int,
     start_row_no: int,
     cached_formula_coords: set[tuple[int, int]] | None = None,
-) -> list[ChangeTableRow]:
+    hidden_rows: set[int] | None = None,
+    hidden_cols: set[int] | None = None,
+    sheet_state: str = "visible",
+) -> tuple[list[ChangeTableRow], list[str]]:
     detected = _detect_header_row(raw_rows)
     if detected is None:
-        return []
+        return [], []
     header_idx, col_map, headers = detected
+    role_to_header = {role: headers[c_idx] for c_idx, role in col_map.items()}
+    metric_cols = [c_idx for c_idx, hdr in enumerate(headers) if _norm_header(hdr) == "metric"]
+
     parsed: list[ChangeTableRow] = []
+    warnings: list[str] = []
+    seen_hidden_row_or_col = False
+    seen_metric_warn = False
     row_counter = start_row_no
+
+    if sheet_state in ("hidden", "veryHidden"):
+        warnings.append(
+            f"Sheet '{location_val}' is {sheet_state} in Excel; rows from hidden sheets require review."
+        )
 
     for rel_r_idx, row in enumerate(raw_rows[header_idx + 1 :], start=header_idx + 1):
         if len(row) > MAX_XLSX_COLS:
@@ -425,21 +511,60 @@ def _parse_table_rows(
             if role:
                 role_vals[role] = cell_text
 
+        excel_row_no = rel_r_idx + 1
         has_cached_formula = bool(
             cached_formula_coords
-            and any((rel_r_idx + 1, c_idx + 1) in cached_formula_coords for c_idx in range(len(row)))
+            and any((excel_row_no, c_idx + 1) in cached_formula_coords for c_idx in range(len(row)))
+        )
+        is_hidden_row = bool(hidden_rows and excel_row_no in hidden_rows)
+        is_hidden_col = bool(
+            hidden_cols and any(cell.strip() and (c_idx + 1) in hidden_cols for c_idx, cell in enumerate(row))
         )
 
         src_ref: dict[str, Any] = {
             "file_sha256": file_sha256,
             location_key: location_val,
-            "row": rel_r_idx + 1,
+            "row": excel_row_no,
         }
         for meta_key in ("device_ip", "current_config", "note"):
             if role_vals.get(meta_key, "").strip():
                 src_ref[meta_key] = role_vals[meta_key].strip()
         if has_cached_formula:
             src_ref["formula_cached"] = True
+        if sheet_state in ("hidden", "veryHidden"):
+            src_ref["hidden"] = True
+            src_ref["sheet_state"] = sheet_state
+        if is_hidden_row or is_hidden_col:
+            src_ref["hidden"] = True
+            seen_hidden_row_or_col = True
+
+        if metric_cols and any(
+            c_idx < len(row) and row[c_idx].strip() for c_idx in metric_cols
+        ):
+            src_ref["unmapped_metric"] = True
+            if not seen_metric_warn:
+                warnings.append(
+                    f"Column 'Metric' in {location_val!r} is not mapped to administrative distance; "
+                    "use 'Distance' or 'AD' if administrative distance is intended."
+                )
+                seen_metric_warn = True
+
+        if sheet_state == "veryHidden":
+            parsed.append(
+                ChangeTableRow(
+                    row_no=row_counter,
+                    status="not_understood",
+                    kind=None,
+                    item=None,
+                    params={},
+                    source=source,
+                    source_ref=src_ref,
+                    raw_cells=raw_cells,
+                    error=f"Row is on veryHidden sheet '{location_val}'; review raw cells.",
+                )
+            )
+            row_counter += 1
+            continue
 
         # Formula-injection text or cached Excel formulas stay raw and never become typed.
         formula_like_cols = [k for k, v in raw_cells.items() if is_formula_like_cell(v)]
@@ -484,6 +609,33 @@ def _parse_table_rows(
             row_counter += 1
             continue
 
+        consumed = _consumed_roles_for_row(kind, role_vals)
+        if consumed is not None:
+            unused_cols = [
+                role_to_header[r]
+                for r, val in role_vals.items()
+                if val.strip() and r not in consumed and r not in _META_ROLES
+            ]
+            if unused_cols:
+                parsed.append(
+                    ChangeTableRow(
+                        row_no=row_counter,
+                        status="not_understood",
+                        kind=None,
+                        item=None,
+                        params={},
+                        source=source,
+                        source_ref=src_ref,
+                        raw_cells=raw_cells,
+                        error=(
+                            f"Column(s) {unused_cols!r} are not applicable to {kind}; "
+                            "review raw cells so values are not silently dropped."
+                        ),
+                    )
+                )
+                row_counter += 1
+                continue
+
         try:
             payload = _build_item_payload(kind, role_vals)
             item = parse_change_item(payload)
@@ -520,28 +672,55 @@ def _parse_table_rows(
         )
         row_counter += 1
 
-    return parsed
+    if seen_hidden_row_or_col:
+        warnings.append(
+            f"Sheet '{location_val}' contains hidden rows or hidden columns that were imported; "
+            "verify hidden cells."
+        )
+    return parsed, warnings
 
 
-def _inspect_xlsx_xml(data: bytes) -> dict[str, tuple[list[tuple[int, int, int, int]], set[tuple[int, int]]]]:
-    """Inspect workbook/worksheet XML via defusedxml for merge ranges and cached formula cells."""
-    out: dict[str, tuple[list[tuple[int, int, int, int]], set[tuple[int, int]]]] = {}
+def _resolve_xl_target(target: str) -> str:
+    cleaned = target.replace("\\", "/").strip()
+    if cleaned.startswith("/"):
+        return posixpath.normpath(cleaned.lstrip("/"))
+    return posixpath.normpath(posixpath.join("xl", cleaned))
+
+
+def _is_xml_truthy(val: str | None) -> bool:
+    return (val or "").strip().lower() in ("1", "true", "yes")
+
+
+def _parse_xlsx_xml_part(raw_xml: bytes, filename: str) -> Any:
+    try:
+        return DefusedET.fromstring(raw_xml, forbid_dtd=True)
+    except DefusedXmlException as exc:
+        raise UploadValidationError(
+            f"Excel .xlsx '{filename}' contains forbidden XML entity declarations."
+        ) from exc
+
+
+def _inspect_xlsx_xml(
+    data: bytes,
+    filename: str,
+) -> dict[str, tuple[list[tuple[int, int, int, int]], set[tuple[int, int]], set[int], set[int]]]:
+    """Inspect workbook/worksheet XML via defusedxml for merges, formulas, and hidden rows/cols."""
+    out: dict[str, tuple[list[tuple[int, int, int, int]], set[tuple[int, int]], set[int], set[int]]] = {}
     with zipfile.ZipFile(io.BytesIO(data), "r") as zf:
+        names_exact = set(zf.namelist())
+        names_lower = {n.lower(): n for n in names_exact}
         wb_xml = zf.read("xl/workbook.xml")
-        wb_root = DefusedET.fromstring(wb_xml)
+        wb_root = _parse_xlsx_xml_part(wb_xml, filename)
         rels_path = "xl/_rels/workbook.xml.rels"
         rid_to_target: dict[str, str] = {}
-        if rels_path in zf.namelist():
-            rels_root = DefusedET.fromstring(zf.read(rels_path))
+        if rels_path in names_exact:
+            rels_root = _parse_xlsx_xml_part(zf.read(rels_path), filename)
             for elem in rels_root.iter():
                 if elem.tag.rsplit("}", 1)[-1] == "Relationship":
                     rid = elem.attrib.get("Id")
                     target = elem.attrib.get("Target")
                     if rid and target:
-                        clean_target = target.lstrip("/")
-                        if not clean_target.startswith("xl/"):
-                            clean_target = f"xl/{clean_target}"
-                        rid_to_target[rid] = clean_target
+                        rid_to_target[rid] = _resolve_xl_target(target)
 
         sheet_targets: list[tuple[str, str]] = []
         for elem in wb_root.iter():
@@ -553,36 +732,97 @@ def _inspect_xlsx_xml(data: bytes) -> dict[str, tuple[list[tuple[int, int, int, 
                 )
                 target = rid_to_target.get(rid, "")
                 if name and target:
-                    sheet_targets.append((name, target))
+                    actual_target = target if target in names_exact else names_lower.get(target.lower(), "")
+                    if actual_target:
+                        sheet_targets.append((name, actual_target))
 
         for sheet_name, target in sheet_targets:
-            if target not in zf.namelist():
-                continue
-            ws_root = DefusedET.fromstring(zf.read(target))
+            ws_root = _parse_xlsx_xml_part(zf.read(target), filename)
             merges: list[tuple[int, int, int, int]] = []
             formula_coords: set[tuple[int, int]] = set()
+            hidden_rows: set[int] = set()
+            hidden_cols: set[int] = set()
+            current_row = 0
+
             for elem in ws_root.iter():
                 tag = elem.tag.rsplit("}", 1)[-1]
-                if tag == "mergeCell":
+                if tag == "col" and _is_xml_truthy(elem.attrib.get("hidden")):
+                    try:
+                        c_min = int(elem.attrib.get("min", "0"))
+                        c_max = int(elem.attrib.get("max", str(c_min)))
+                    except ValueError as exc:
+                        raise TableImportError(
+                            f"Excel .xlsx '{filename}' has an invalid column range."
+                        ) from exc
+                    if c_min >= 1 and c_max >= c_min:
+                        for c_idx in range(c_min, min(c_max, MAX_XLSX_COLS) + 1):
+                            hidden_cols.add(c_idx)
+                elif tag == "mergeCell":
                     ref = elem.attrib.get("ref")
                     if ref:
-                        min_col, min_row, max_col, max_row = range_boundaries(ref)
-                        if (
-                            min_row is not None
-                            and min_col is not None
-                            and max_row is not None
-                            and max_col is not None
-                        ):
-                            merges.append((min_row, min_col, max_row, max_col))
-                elif tag == "c":
-                    has_f = any(sub.tag.rsplit("}", 1)[-1] == "f" for sub in elem)
-                    if has_f:
-                        ref = elem.attrib.get("r") or ""
-                        if ref:
-                            c1, r1, _, _ = range_boundaries(ref)
-                            if r1 is not None and c1 is not None:
+                        try:
+                            min_col, min_row, max_col, max_row = range_boundaries(ref)
+                        except (ValueError, TypeError) as exc:
+                            raise TableImportError(
+                                f"Excel .xlsx '{filename}' contains an invalid mergeCell ref ({ref})."
+                            ) from exc
+                        if min_row is None or min_col is None or max_row is None or max_col is None:
+                            raise TableImportError(
+                                f"Excel .xlsx '{filename}' contains an incomplete mergeCell ref ({ref})."
+                            )
+                        merges.append((min_row, min_col, max_row, max_col))
+                elif tag == "row":
+                    r_attr = elem.attrib.get("r")
+                    if r_attr is not None:
+                        try:
+                            current_row = int(r_attr)
+                        except ValueError:
+                            current_row += 1
+                    else:
+                        current_row += 1
+                    if _is_xml_truthy(elem.attrib.get("hidden")):
+                        hidden_rows.add(current_row)
+
+                    current_col = 0
+                    for child in elem:
+                        if child.tag.rsplit("}", 1)[-1] != "c":
+                            continue
+                        c_ref = child.attrib.get("r") or ""
+                        if c_ref:
+                            try:
+                                c1, r1, _, _ = range_boundaries(c_ref)
+                            except (ValueError, TypeError) as exc:
+                                raise TableImportError(
+                                    f"Excel .xlsx '{filename}' contains an invalid cell ref ({c_ref})."
+                                ) from exc
+                            if r1 is None or c1 is None:
+                                raise TableImportError(
+                                    f"Excel .xlsx '{filename}' contains an invalid cell ref ({c_ref})."
+                                )
+                            current_col = c1
+                        else:
+                            current_col += 1
+                            r1 = current_row
+                            c1 = current_col
+                        for sub in child:
+                            if sub.tag.rsplit("}", 1)[-1] == "f":
                                 formula_coords.add((r1, c1))
-            out[sheet_name] = (merges, formula_coords)
+                                f_ref = sub.attrib.get("ref")
+                                if f_ref:
+                                    try:
+                                        fc1, fr1, fc2, fr2 = range_boundaries(f_ref)
+                                    except (ValueError, TypeError):
+                                        fc1 = fr1 = fc2 = fr2 = None
+                                    if (
+                                        fc1 is not None
+                                        and fr1 is not None
+                                        and fc2 is not None
+                                        and fr2 is not None
+                                    ):
+                                        for rr in range(fr1, min(fr2, fr1 + MAX_XLSX_DATA_ROWS) + 1):
+                                            for cc in range(fc1, min(fc2, MAX_XLSX_COLS) + 1):
+                                                formula_coords.add((rr, cc))
+            out[sheet_name] = (merges, formula_coords, hidden_rows, hidden_cols)
     return out
 
 
@@ -612,7 +852,7 @@ def _apply_xlsx_merges(
 
 def _read_xlsx_change_tables(data: bytes, filename: str, sha256: str) -> ParsedChangeTable:
     validate_xlsx_bytes(data, filename)
-    xml_meta = _inspect_xlsx_xml(data)
+    xml_meta = _inspect_xlsx_xml(data, filename)
     wb = openpyxl.load_workbook(io.BytesIO(data), read_only=True, data_only=True)
     try:
         if len(wb.sheetnames) > MAX_XLSX_SHEETS:
@@ -620,11 +860,18 @@ def _read_xlsx_change_tables(data: bytes, filename: str, sha256: str) -> ParsedC
                 f"Excel .xlsx '{filename}' has {len(wb.sheetnames)} sheets (maximum {MAX_XLSX_SHEETS})."
             )
         all_rows: list[ChangeTableRow] = []
+        all_warnings: list[str] = []
         total_data_rows = 0
         for sheet_name in wb.sheetnames:
             ws = wb[sheet_name]
+            ws.reset_dimensions()
             grid: list[list[str]] = []
+            sheet_non_empty = 0
             for raw_row in ws.iter_rows(values_only=True):
+                if len(grid) > 50000:
+                    raise UploadValidationError(
+                        f"Excel .xlsx '{filename}' exceeds maximum row scan limit."
+                    )
                 if len(raw_row) > MAX_XLSX_COLS:
                     non_empty_past_limit = any(
                         c is not None and str(c).strip() for c in raw_row[MAX_XLSX_COLS:]
@@ -636,18 +883,16 @@ def _read_xlsx_change_tables(data: bytes, filename: str, sha256: str) -> ParsedC
                     raw_row = raw_row[:MAX_XLSX_COLS]
                 str_row = [_cell_to_str(c) for c in raw_row]
                 if any(str_row):
-                    total_data_rows += 1
-                    if total_data_rows > MAX_XLSX_DATA_ROWS:
-                        raise UploadValidationError(
-                            f"Excel .xlsx '{filename}' exceeds {MAX_XLSX_DATA_ROWS} data rows."
-                        )
+                    sheet_non_empty += 1
                 grid.append(str_row)
 
-            merges, formula_coords = xml_meta.get(sheet_name, ([], set()))
+            merges, formula_coords, hidden_rows, hidden_cols = xml_meta.get(
+                sheet_name, ([], set(), set(), set())
+            )
             if merges:
                 _apply_xlsx_merges(grid, merges)
 
-            sheet_rows = _parse_table_rows(
+            sheet_rows, sheet_warnings = _parse_table_rows(
                 raw_rows=grid,
                 source="excel_table",
                 file_sha256=sha256,
@@ -655,8 +900,21 @@ def _read_xlsx_change_tables(data: bytes, filename: str, sha256: str) -> ParsedC
                 location_val=sheet_name,
                 start_row_no=len(all_rows) + 1,
                 cached_formula_coords=formula_coords,
+                hidden_rows=hidden_rows,
+                hidden_cols=hidden_cols,
+                sheet_state=str(getattr(ws, "sheet_state", "visible") or "visible"),
             )
+            if not sheet_rows and sheet_non_empty > MAX_XLSX_DATA_ROWS:
+                raise UploadValidationError(
+                    f"Excel .xlsx '{filename}' exceeds {MAX_XLSX_DATA_ROWS} data rows."
+                )
+            total_data_rows += len(sheet_rows)
+            if total_data_rows > MAX_XLSX_DATA_ROWS:
+                raise UploadValidationError(
+                    f"Excel .xlsx '{filename}' exceeds {MAX_XLSX_DATA_ROWS} data rows."
+                )
             all_rows.extend(sheet_rows)
+            all_warnings.extend(sheet_warnings)
     finally:
         wb.close()
 
@@ -667,7 +925,27 @@ def _read_xlsx_change_tables(data: bytes, filename: str, sha256: str) -> ParsedC
         file_name=Path(filename).name,
         file_sha256=sha256,
         rows=all_rows,
+        warnings=all_warnings,
     )
+
+
+def _iter_docx_tables(doc: Any) -> Iterator[tuple[Table, bool]]:
+    """Yield every top-level and nested ``Table`` in document order with ``is_nested`` flag."""
+    seen: set[int] = set()
+
+    def _walk(tbl: Table, *, nested: bool) -> Iterator[tuple[Table, bool]]:
+        tbl_id = id(tbl._tbl)
+        if tbl_id in seen:
+            return
+        seen.add(tbl_id)
+        yield tbl, nested
+        for row in tbl.rows:
+            for cell in row.cells:
+                for child_tbl in cell.tables:
+                    yield from _walk(child_tbl, nested=True)
+
+    for top_tbl in doc.tables:
+        yield from _walk(top_tbl, nested=False)
 
 
 def _read_docx_table_grid(table: Table) -> list[list[str]]:
@@ -686,15 +964,14 @@ def _read_docx_change_tables(data: bytes, filename: str, sha256: str) -> ParsedC
     validate_docx_bytes(data, filename)
     doc = Document(io.BytesIO(data))
     all_rows: list[ChangeTableRow] = []
+    all_warnings: list[str] = []
     total_data_rows = 0
-    for idx, tbl in enumerate(doc.tables, start=1):
+    saw_nested = False
+
+    for idx, (tbl, is_nested) in enumerate(_iter_docx_tables(doc), start=1):
         grid = _read_docx_table_grid(tbl)
-        total_data_rows += sum(1 for r in grid if any(c.strip() for c in r))
-        if total_data_rows > MAX_XLSX_DATA_ROWS:
-            raise UploadValidationError(
-                f"Word .docx '{filename}' exceeds {MAX_XLSX_DATA_ROWS} data rows."
-            )
-        tbl_rows = _parse_table_rows(
+        non_empty_count = sum(1 for r in grid if any(c.strip() for c in r))
+        tbl_rows, tbl_warnings = _parse_table_rows(
             raw_rows=grid,
             source="word_table",
             file_sha256=sha256,
@@ -702,7 +979,24 @@ def _read_docx_change_tables(data: bytes, filename: str, sha256: str) -> ParsedC
             location_val=idx,
             start_row_no=len(all_rows) + 1,
         )
+        if not tbl_rows and non_empty_count > MAX_XLSX_DATA_ROWS:
+            raise UploadValidationError(
+                f"Word .docx '{filename}' exceeds {MAX_XLSX_DATA_ROWS} data rows."
+            )
+        total_data_rows += len(tbl_rows)
+        if total_data_rows > MAX_XLSX_DATA_ROWS:
+            raise UploadValidationError(
+                f"Word .docx '{filename}' exceeds {MAX_XLSX_DATA_ROWS} data rows."
+            )
+        if is_nested and tbl_rows:
+            saw_nested = True
         all_rows.extend(tbl_rows)
+        all_warnings.extend(tbl_warnings)
+
+    if saw_nested:
+        all_warnings.append(
+            f"Word .docx '{Path(filename).name}' contains nested change table(s); verify all imported rows."
+        )
 
     if not all_rows:
         raise TableImportError(f"No change table rows found in '{filename}'.")
@@ -711,6 +1005,7 @@ def _read_docx_change_tables(data: bytes, filename: str, sha256: str) -> ParsedC
         file_name=Path(filename).name,
         file_sha256=sha256,
         rows=all_rows,
+        warnings=all_warnings,
     )
 
 
@@ -720,10 +1015,18 @@ def read_change_table_bytes(data: bytes, filename: str) -> ParsedChangeTable:
     suffix = Path(clean_name).suffix.lower()
     sha256 = hashlib.sha256(data).hexdigest()
 
-    if suffix == ".xlsx":
-        return _read_xlsx_change_tables(data, clean_name, sha256)
-    if suffix == ".docx":
-        return _read_docx_change_tables(data, clean_name, sha256)
+    try:
+        if suffix == ".xlsx":
+            return _read_xlsx_change_tables(data, clean_name, sha256)
+        if suffix == ".docx":
+            return _read_docx_change_tables(data, clean_name, sha256)
+    except (UploadValidationError, TableImportError):
+        raise
+    except Exception as exc:
+        raise TableImportError(
+            f"File '{clean_name}' could not be read as a change table ({type(exc).__name__})."
+        ) from exc
+
     if suffix in (".xlsm", ".xls", ".xlsb"):
         raise UploadValidationError(f"File '{clean_name}' must be an Excel .xlsx file.")
     if suffix == ".doc":
@@ -755,6 +1058,22 @@ def insert_change_items_via_api(
     rows = conn.execute(
         "SELECT id, item_no, row_version FROM gai.api_add_change_items(%s, %s::jsonb, %s)",
         (fcr_id, json.dumps(api_items), actor),
+    ).fetchall()
+    return [(int(r[0]), int(r[1]), int(r[2])) for r in rows]
+
+
+def insert_change_items_as_worker(
+    conn: psycopg.Connection[Any],
+    fcr_id: int,
+    parsed: ParsedChangeTable,
+) -> list[tuple[int, int, int]]:
+    """Persist imported change-table rows idempotently as ``gai_worker``."""
+    api_items = parsed.to_api_items()
+    if not api_items:
+        return []
+    rows = conn.execute(
+        "SELECT id, item_no, row_version FROM gai.worker_import_change_items(%s, %s::jsonb, %s)",
+        (fcr_id, json.dumps(api_items), parsed.file_sha256),
     ).fetchall()
     return [(int(r[0]), int(r[1]), int(r[2])) for r in rows]
 

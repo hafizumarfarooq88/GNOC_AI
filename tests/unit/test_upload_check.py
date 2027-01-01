@@ -10,6 +10,7 @@ import pytest
 from gai.fcr.upload_check import (
     MAX_XLSX_BYTES,
     UploadValidationError,
+    validate_docx_bytes,
     validate_xlsx_bytes,
 )
 
@@ -194,3 +195,89 @@ def test_validate_xlsx_refuses_sheet_limit_row_limit_and_uncached_formula() -> N
     formula_rows = [["Switch", "Action", "VLAN"], ["sw-01", "vlan_create", "=100+20"]]
     with pytest.raises(UploadValidationError, match="formula"):
         validate_xlsx_bytes(_make_xlsx_bytes(sheets=[("Items", formula_rows)]), "formula.xlsx")
+
+
+def test_validate_xlsx_accepts_2000_data_rows_and_refuses_2001() -> None:
+    """AUDIT-T5-7: header + 2,000 data rows accepted; header + 2,001 data rows refused."""
+    rows_2000 = [["Switch", "Action", "VLAN"]] + [
+        ["sw-01", "vlan_create", str(100 + (i % 900))] for i in range(2000)
+    ]
+    validate_xlsx_bytes(_make_xlsx_bytes(sheets=[("Items", rows_2000)]), "2000-rows.xlsx")
+
+    rows_2001 = [*rows_2000, ["sw-01", "vlan_create", "199"]]
+    with pytest.raises(UploadValidationError, match=r"2,000|2000|rows"):
+        validate_xlsx_bytes(_make_xlsx_bytes(sheets=[("Items", rows_2001)]), "2001-rows.xlsx")
+
+
+@pytest.mark.parametrize(
+    "rel_type",
+    [
+        "http://schemas.microsoft.com/office/2006/relationships/vbaProject",
+        "http://schemas.openxmlformats.org/officeDocument/2006/relationships/control",
+        "http://schemas.openxmlformats.org/officeDocument/2006/relationships/oleObject",
+        "http://schemas.openxmlformats.org/officeDocument/2006/relationships/package",
+        "http://schemas.openxmlformats.org/officeDocument/2006/relationships/aFChunk",
+    ],
+)
+def test_validate_refuses_dangerous_relationship_types_and_ole_magic(rel_type: str) -> None:
+    """AUDIT-T5-16: dangerous relationship types and OLE magic under media/ are refused."""
+    bad_rels = (
+        b'<?xml version="1.0" encoding="UTF-8"?>'
+        b'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        b'<Relationship Id="rId1" Type="' + rel_type.encode() + b'" Target="custom.bin"/>'
+        b"</Relationships>"
+    )
+    with pytest.raises(UploadValidationError):
+        validate_xlsx_bytes(
+            _make_xlsx_bytes(extra_members={"xl/worksheets/_rels/sheet1.xml.rels": bad_rels}),
+            "bad-rel-type.xlsx",
+        )
+
+    with pytest.raises(UploadValidationError, match="OLE"):
+        validate_xlsx_bytes(
+            _make_xlsx_bytes(extra_members={"xl/media/hidden.bin": b"\xd0\xcf\x11\xe0\xa1\xb1\x1a\xe1payload"}),
+            "ole-media.xlsx",
+        )
+
+
+def test_validate_docx_refuses_bad_xml_utf16_dtd_and_afchunk() -> None:
+    """AUDIT-T5-2/3/9/16: .docx checks every XML part for malformed XML, DTDs, and aFChunk."""
+    from docx import Document
+
+    doc = Document()
+    doc.add_paragraph("hello")
+    buf = io.BytesIO()
+    doc.save(buf)
+
+    def _patch_docx(repl: dict[str, bytes] | None = None, extra: dict[str, bytes] | None = None) -> bytes:
+        out = io.BytesIO()
+        with zipfile.ZipFile(io.BytesIO(buf.getvalue()), "r") as zin, zipfile.ZipFile(out, "w") as zout:
+            for item in zin.infolist():
+                zout.writestr(item.filename, (repl or {}).get(item.filename, zin.read(item.filename)))
+            for k, v in (extra or {}).items():
+                zout.writestr(k, v)
+        return out.getvalue()
+
+    with pytest.raises(UploadValidationError, match="invalid XML"):
+        validate_docx_bytes(_patch_docx(repl={"word/styles.xml": b"<w:styles><oops></w:styles>"}), "bad.docx")
+
+    utf16_dtd = '<?xml version="1.0" encoding="UTF-16"?><!DOCTYPE r [<!ENTITY a "x">]><Properties/>'.encode("utf-16")
+    with pytest.raises(UploadValidationError, match="entity"):
+        validate_docx_bytes(_patch_docx(repl={"docProps/core.xml": utf16_dtd}), "utf16.docx")
+
+    afchunk_rels = (
+        b'<?xml version="1.0" encoding="UTF-8"?>'
+        b'<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        b'<Relationship Id="rId9" '
+        b'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/aFChunk" '
+        b'Target="afchunk.mht"/>'
+        b"</Relationships>"
+    )
+    with pytest.raises(UploadValidationError):
+        validate_docx_bytes(
+            _patch_docx(
+                repl={"word/_rels/document.xml.rels": afchunk_rels},
+                extra={"word/afchunk.mht": b"MIME-Version: 1.0"},
+            ),
+            "afchunk.docx",
+        )

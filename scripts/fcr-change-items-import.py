@@ -23,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 from typing import Any
@@ -32,9 +33,11 @@ import psycopg
 from gai.asa.cli import now, write_json
 from gai.config import get_settings
 from gai.fcr.upload_check import UploadValidationError
+from gai.logging import redact_text
 from gai.netchange.tables import (
     ParsedChangeTable,
     TableImportError,
+    insert_change_items_as_worker,
     insert_change_items_via_api,
     read_change_table_file,
 )
@@ -55,9 +58,37 @@ def _resolve_input(raw_input: Path) -> tuple[Path, int | None, str | None]:
         )
         if not isinstance(data, dict) or not data.get("file"):
             raise ValueError("JSON/YAML input descriptor must be an object with a 'file' path")
-        target = Path(str(data["file"]))
-        if not target.is_absolute():
-            target = (raw_input.parent / target).resolve()
+        raw_target = str(data["file"])
+        if not raw_target or "\x00" in raw_target:
+            raise ValueError("Descriptor 'file' path must be non-empty without NUL bytes")
+        target_part = Path(raw_target)
+        if ".." in target_part.parts or ".." in raw_target:
+            raise ValueError("Descriptor 'file' path must not contain '..'")
+        target = (
+            target_part.resolve()
+            if target_part.is_absolute()
+            else (raw_input.resolve().parent / target_part).resolve()
+        )
+        worker_env_set = any(
+            os.environ.get(v, "").strip()
+            for v in (
+                "GAI_WORKER_ALLOWED_ROOTS",
+                "GAI_WORKER_ARTIFACTS_FILE",
+                "GAI_JOBS",
+                "GAI_RUN_SPOOL_DIR",
+                "GAI_JOBS_ETC",
+            )
+        )
+        if worker_env_set:
+            from gai.worker.allowlist import _allowed_path_roots
+
+            roots = _allowed_path_roots()
+            if not any(target == r or target.is_relative_to(r) for r in roots):
+                raise ValueError("Descriptor 'file' path must be inside allowed GAI directories")
+        else:
+            desc_dir = raw_input.resolve().parent
+            if target != desc_dir and not target.is_relative_to(desc_dir):
+                raise ValueError("Descriptor 'file' path must stay inside the descriptor directory")
         fcr_id = int(data["fcr_id"]) if data.get("fcr_id") is not None else None
         actor = str(data["actor"]) if data.get("actor") else None
         return target, fcr_id, actor
@@ -132,7 +163,8 @@ def main(args: argparse.Namespace) -> RunResult:
         )
 
     fcr_id = args.fcr_id if args.fcr_id is not None else desc_fcr_id
-    actor = args.actor or desc_actor or "import"
+    worker_mode = bool(os.environ.get("GAI_WORKER_ARTIFACTS_FILE"))
+    actor = "gai_worker" if worker_mode else (args.actor or desc_actor or "import")
     inserted: list[tuple[int, int, int]] | None = None
 
     if fcr_id is not None and not args.dry_run:
@@ -151,9 +183,28 @@ def main(args: argparse.Namespace) -> RunResult:
                 ],
             )
         clean_url = db_url.replace("postgresql+psycopg://", "postgresql://")
-        with psycopg.connect(clean_url) as conn:
-            inserted = insert_change_items_via_api(conn, fcr_id, parsed, actor=actor)
-            conn.commit()
+        try:
+            with psycopg.connect(clean_url) as conn:
+                role_row = conn.execute("SELECT current_user").fetchone()
+                if role_row and str(role_row[0]) == "gai_worker":
+                    inserted = insert_change_items_as_worker(conn, fcr_id, parsed)
+                else:
+                    inserted = insert_change_items_via_api(conn, fcr_id, parsed, actor=actor)
+                conn.commit()
+        except psycopg.Error as exc:
+            err_line = redact_text(str(exc).splitlines()[0] if str(exc) else type(exc).__name__)
+            return RunResult(
+                collector=NAME,
+                started_at=started,
+                finished_at=now(),
+                results=[
+                    DeviceResult(
+                        device=target_path.name,
+                        status="failed",
+                        error=f"Database error while importing change items: {err_line}",
+                    )
+                ],
+            )
 
     if args.output and not args.dry_run:
         write_json(Path(args.output), _build_output_payload(parsed, inserted))

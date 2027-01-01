@@ -7,12 +7,29 @@
         {
           "status": "unconfirmed",
           "kind": "vlan_create",
-          "device": "sw-acc-01"
+          "device": "sw-acc-01",
+          "params": {
+            "device": {
+              "hostname": "sw-acc-01",
+              "device_id": null
+            },
+            "vlan_id": 120,
+            "name": "APP_120",
+            "description": "App VLAN"
+          }
         },
         {
           "status": "unconfirmed",
           "kind": "trunk_vlan_add",
-          "device": "sw-acc-01"
+          "device": "sw-acc-01",
+          "params": {
+            "device": {
+              "hostname": "sw-acc-01",
+              "device_id": null
+            },
+            "interface": "GigabitEthernet1/0/48",
+            "vlans": "120"
+          }
         }
       ]
     },
@@ -23,12 +40,42 @@
         {
           "status": "unconfirmed",
           "kind": "port_mode_set",
-          "device": "sw-acc-02"
+          "device": "sw-acc-02",
+          "params": {
+            "device": {
+              "hostname": "sw-acc-02",
+              "device_id": null
+            },
+            "interface": "GigabitEthernet1/0/10",
+            "mode": "access",
+            "access_vlan": 120,
+            "voice_vlan": 150,
+            "native_vlan": null,
+            "allowed_vlans": null,
+            "description": "Host A",
+            "no_shutdown": false,
+            "edge_protection": false
+          }
         },
         {
           "status": "unconfirmed",
           "kind": "port_mode_set",
-          "device": "sw-core-01"
+          "device": "sw-core-01",
+          "params": {
+            "device": {
+              "hostname": "sw-core-01",
+              "device_id": null
+            },
+            "interface": "Port-channel10",
+            "mode": "trunk",
+            "access_vlan": null,
+            "voice_vlan": null,
+            "native_vlan": 99,
+            "allowed_vlans": "10,20,120",
+            "description": "Core Po10",
+            "no_shutdown": false,
+            "edge_protection": false
+          }
         }
       ]
     },
@@ -39,12 +86,33 @@
         {
           "status": "unconfirmed",
           "kind": "static_route_add",
-          "device": "rtr-edge-01"
+          "device": "rtr-edge-01",
+          "params": {
+            "device": {
+              "hostname": "rtr-edge-01",
+              "device_id": null
+            },
+            "prefix": "198.51.100.0/24",
+            "next_hop": "192.0.2.1",
+            "vrf": "CORP",
+            "distance": 10,
+            "tag": 65001,
+            "description": "Partner route"
+          }
         },
         {
           "status": "unconfirmed",
           "kind": "static_route_remove",
-          "device": "rtr-edge-01"
+          "device": "rtr-edge-01",
+          "params": {
+            "device": {
+              "hostname": "rtr-edge-01",
+              "device_id": null
+            },
+            "prefix": "203.0.113.0/24",
+            "next_hop": "192.0.2.1",
+            "vrf": "CORP"
+          }
         }
       ]
     },
@@ -55,17 +123,33 @@
         {
           "status": "unconfirmed",
           "kind": "trunk_vlan_remove",
-          "device": "sw-acc-03"
+          "device": "sw-acc-03",
+          "params": {
+            "device": {
+              "hostname": "sw-acc-03",
+              "device_id": null
+            },
+            "interface": "GigabitEthernet1/0/47",
+            "vlans": "119"
+          }
         },
         {
           "status": "unconfirmed",
           "kind": "vlan_remove",
-          "device": "sw-acc-03"
+          "device": "sw-acc-03",
+          "params": {
+            "device": {
+              "hostname": "sw-acc-03",
+              "device_id": null
+            },
+            "vlan_id": 119
+          }
         },
         {
           "status": "not_understood",
           "kind": null,
-          "device": null
+          "device": null,
+          "params": {}
         }
       ]
     },
@@ -76,12 +160,29 @@
         {
           "status": "unconfirmed",
           "kind": "vlan_create",
-          "device": "n9k-leaf-01"
+          "device": "n9k-leaf-01",
+          "params": {
+            "device": {
+              "hostname": "n9k-leaf-01",
+              "device_id": null
+            },
+            "vlan_id": 130,
+            "name": "WEB_130",
+            "description": null
+          }
         },
         {
           "status": "unconfirmed",
           "kind": "trunk_vlan_add",
-          "device": "n9k-leaf-01"
+          "device": "n9k-leaf-01",
+          "params": {
+            "device": {
+              "hostname": "n9k-leaf-01",
+              "device_id": null
+            },
+            "interface": "Ethernet1/1",
+            "vlans": "130"
+          }
         }
       ]
     },
@@ -92,12 +193,35 @@
         {
           "status": "unconfirmed",
           "kind": "port_mode_set",
-          "device": "sw-acc-04"
+          "device": "sw-acc-04",
+          "params": {
+            "device": {
+              "hostname": "sw-acc-04",
+              "device_id": null
+            },
+            "interface": "GigabitEthernet1/0/12",
+            "mode": "access",
+            "access_vlan": 130,
+            "voice_vlan": null,
+            "native_vlan": null,
+            "allowed_vlans": null,
+            "description": null,
+            "no_shutdown": false,
+            "edge_protection": false
+          }
         },
         {
           "status": "unconfirmed",
           "kind": "trunk_vlan_remove",
-          "device": "sw-acc-04"
+          "device": "sw-acc-04",
+          "params": {
+            "device": {
+              "hostname": "sw-acc-04",
+              "device_id": null
+            },
+            "interface": "Port-channel1",
+            "vlans": "110-112"
+          }
         }
       ]
     },
@@ -108,12 +232,27 @@
         {
           "status": "unconfirmed",
           "kind": "trunk_vlan_add",
-          "device": "n9k-leaf-02"
+          "device": "n9k-leaf-02",
+          "params": {
+            "device": {
+              "hostname": "n9k-leaf-02",
+              "device_id": null
+            },
+            "interface": "Ethernet1/2",
+            "vlans": "130-131"
+          }
         },
         {
           "status": "unconfirmed",
           "kind": "vlan_remove",
-          "device": "n9k-leaf-02"
+          "device": "n9k-leaf-02",
+          "params": {
+            "device": {
+              "hostname": "n9k-leaf-02",
+              "device_id": null
+            },
+            "vlan_id": 109
+          }
         }
       ]
     },
@@ -124,7 +263,22 @@
         {
           "status": "unconfirmed",
           "kind": "port_mode_set",
-          "device": "sw-core-02"
+          "device": "sw-core-02",
+          "params": {
+            "device": {
+              "hostname": "sw-core-02",
+              "device_id": null
+            },
+            "interface": "Port-channel20",
+            "mode": "trunk",
+            "access_vlan": null,
+            "voice_vlan": null,
+            "native_vlan": 99,
+            "allowed_vlans": "10,20,130",
+            "description": null,
+            "no_shutdown": false,
+            "edge_protection": false
+          }
         }
       ]
     },
@@ -135,12 +289,36 @@
         {
           "status": "unconfirmed",
           "kind": "static_route_add",
-          "device": "rtr-dc1-01"
+          "device": "rtr-dc1-01",
+          "params": {
+            "device": {
+              "hostname": "rtr-dc1-01",
+              "device_id": null
+            },
+            "prefix": "198.51.100.0/24",
+            "next_hop": "192.0.2.1",
+            "vrf": "CORP",
+            "distance": 10,
+            "tag": 65010,
+            "description": null
+          }
         },
         {
           "status": "unconfirmed",
           "kind": "static_route_add",
-          "device": "rtr-dc1-02"
+          "device": "rtr-dc1-02",
+          "params": {
+            "device": {
+              "hostname": "rtr-dc1-02",
+              "device_id": null
+            },
+            "prefix": "10.20.30.0/24",
+            "next_hop": "192.0.2.2",
+            "vrf": "DMZ",
+            "distance": 20,
+            "tag": null,
+            "description": null
+          }
         }
       ]
     },
@@ -151,12 +329,30 @@
         {
           "status": "unconfirmed",
           "kind": "static_route_remove",
-          "device": "rtr-dc1-01"
+          "device": "rtr-dc1-01",
+          "params": {
+            "device": {
+              "hostname": "rtr-dc1-01",
+              "device_id": null
+            },
+            "prefix": "203.0.113.0/24",
+            "next_hop": "192.0.2.1",
+            "vrf": "CORP"
+          }
         },
         {
           "status": "unconfirmed",
           "kind": "static_route_remove",
-          "device": "rtr-dc1-02"
+          "device": "rtr-dc1-02",
+          "params": {
+            "device": {
+              "hostname": "rtr-dc1-02",
+              "device_id": null
+            },
+            "prefix": "172.16.50.0/24",
+            "next_hop": null,
+            "vrf": null
+          }
         }
       ]
     },
@@ -167,7 +363,19 @@
         {
           "status": "unconfirmed",
           "kind": "static_route_add",
-          "device": "asa-edge-01"
+          "device": "asa-edge-01",
+          "params": {
+            "device": {
+              "hostname": "asa-edge-01",
+              "device_id": null
+            },
+            "prefix": "198.51.100.128/25",
+            "next_hop": "192.0.2.5",
+            "vrf": "inside",
+            "distance": 1,
+            "tag": null,
+            "description": null
+          }
         }
       ]
     },
@@ -178,12 +386,22 @@
         {
           "status": "unconfirmed",
           "kind": "static_route_remove",
-          "device": "rtr-dc1-03"
+          "device": "rtr-dc1-03",
+          "params": {
+            "device": {
+              "hostname": "rtr-dc1-03",
+              "device_id": null
+            },
+            "prefix": "192.168.99.0/24",
+            "next_hop": "192.0.2.9",
+            "vrf": "MGMT"
+          }
         },
         {
           "status": "not_understood",
           "kind": null,
-          "device": null
+          "device": null,
+          "params": {}
         }
       ]
     },
@@ -194,12 +412,35 @@
         {
           "status": "unconfirmed",
           "kind": "trunk_vlan_add",
-          "device": "sw-acc-05"
+          "device": "sw-acc-05",
+          "params": {
+            "device": {
+              "hostname": "sw-acc-05",
+              "device_id": null
+            },
+            "interface": "GigabitEthernet1/0/48",
+            "vlans": "120-121"
+          }
         },
         {
           "status": "unconfirmed",
           "kind": "port_mode_set",
-          "device": "sw-acc-05"
+          "device": "sw-acc-05",
+          "params": {
+            "device": {
+              "hostname": "sw-acc-05",
+              "device_id": null
+            },
+            "interface": "GigabitEthernet1/0/10",
+            "mode": "access",
+            "access_vlan": 120,
+            "voice_vlan": null,
+            "native_vlan": null,
+            "allowed_vlans": null,
+            "description": "Server NIC",
+            "no_shutdown": false,
+            "edge_protection": false
+          }
         }
       ]
     },
@@ -210,12 +451,35 @@
         {
           "status": "unconfirmed",
           "kind": "port_mode_set",
-          "device": "n9k-vpc-01"
+          "device": "n9k-vpc-01",
+          "params": {
+            "device": {
+              "hostname": "n9k-vpc-01",
+              "device_id": null
+            },
+            "interface": "Port-channel100",
+            "mode": "trunk",
+            "access_vlan": null,
+            "voice_vlan": null,
+            "native_vlan": 99,
+            "allowed_vlans": "10,20,120",
+            "description": "vPC trunk",
+            "no_shutdown": false,
+            "edge_protection": false
+          }
         },
         {
           "status": "unconfirmed",
           "kind": "trunk_vlan_remove",
-          "device": "n9k-vpc-01"
+          "device": "n9k-vpc-01",
+          "params": {
+            "device": {
+              "hostname": "n9k-vpc-01",
+              "device_id": null
+            },
+            "interface": "Port-channel101",
+            "vlans": "115"
+          }
         }
       ]
     },
@@ -226,12 +490,35 @@
         {
           "status": "unconfirmed",
           "kind": "trunk_vlan_add",
-          "device": "sw-acc-06"
+          "device": "sw-acc-06",
+          "params": {
+            "device": {
+              "hostname": "sw-acc-06",
+              "device_id": null
+            },
+            "interface": "GigabitEthernet1/0/24",
+            "vlans": "140"
+          }
         },
         {
           "status": "unconfirmed",
           "kind": "port_mode_set",
-          "device": "sw-acc-06"
+          "device": "sw-acc-06",
+          "params": {
+            "device": {
+              "hostname": "sw-acc-06",
+              "device_id": null
+            },
+            "interface": "GigabitEthernet1/0/25",
+            "mode": "access",
+            "access_vlan": 140,
+            "voice_vlan": null,
+            "native_vlan": null,
+            "allowed_vlans": null,
+            "description": "Host B",
+            "no_shutdown": false,
+            "edge_protection": false
+          }
         }
       ]
     },
@@ -242,7 +529,15 @@
         {
           "status": "unconfirmed",
           "kind": "trunk_vlan_remove",
-          "device": "sw-core-03"
+          "device": "sw-core-03",
+          "params": {
+            "device": {
+              "hostname": "sw-core-03",
+              "device_id": null
+            },
+            "interface": "TenGigabitEthernet1/0/1",
+            "vlans": "120"
+          }
         }
       ]
     },
@@ -253,17 +548,46 @@
         {
           "status": "unconfirmed",
           "kind": "vlan_create",
-          "device": "sw-acc-07"
+          "device": "sw-acc-07",
+          "params": {
+            "device": {
+              "hostname": "sw-acc-07",
+              "device_id": null
+            },
+            "vlan_id": 150,
+            "name": "APP_150",
+            "description": null
+          }
         },
         {
           "status": "unconfirmed",
           "kind": "trunk_vlan_add",
-          "device": "sw-acc-07"
+          "device": "sw-acc-07",
+          "params": {
+            "device": {
+              "hostname": "sw-acc-07",
+              "device_id": null
+            },
+            "interface": "GigabitEthernet1/0/48",
+            "vlans": "150"
+          }
         },
         {
           "status": "unconfirmed",
           "kind": "static_route_add",
-          "device": "rtr-core-01"
+          "device": "rtr-core-01",
+          "params": {
+            "device": {
+              "hostname": "rtr-core-01",
+              "device_id": null
+            },
+            "prefix": "198.51.100.64/26",
+            "next_hop": "192.0.2.10",
+            "vrf": "APP",
+            "distance": null,
+            "tag": null,
+            "description": null
+          }
         }
       ]
     },
@@ -274,12 +598,28 @@
         {
           "status": "unconfirmed",
           "kind": "vlan_remove",
-          "device": "sw-acc-08"
+          "device": "sw-acc-08",
+          "params": {
+            "device": {
+              "hostname": "sw-acc-08",
+              "device_id": null
+            },
+            "vlan_id": 108
+          }
         },
         {
           "status": "unconfirmed",
           "kind": "static_route_remove",
-          "device": "rtr-core-02"
+          "device": "rtr-core-02",
+          "params": {
+            "device": {
+              "hostname": "rtr-core-02",
+              "device_id": null
+            },
+            "prefix": "203.0.113.128/25",
+            "next_hop": "192.0.2.11",
+            "vrf": "CORP"
+          }
         }
       ]
     },
@@ -290,12 +630,36 @@
         {
           "status": "unconfirmed",
           "kind": "vlan_create",
-          "device": "n9k-leaf-03"
+          "device": "n9k-leaf-03",
+          "params": {
+            "device": {
+              "hostname": "n9k-leaf-03",
+              "device_id": null
+            },
+            "vlan_id": 160,
+            "name": "DB_160",
+            "description": null
+          }
         },
         {
           "status": "unconfirmed",
           "kind": "port_mode_set",
-          "device": "n9k-leaf-03"
+          "device": "n9k-leaf-03",
+          "params": {
+            "device": {
+              "hostname": "n9k-leaf-03",
+              "device_id": null
+            },
+            "interface": "Ethernet1/10",
+            "mode": "access",
+            "access_vlan": 160,
+            "voice_vlan": null,
+            "native_vlan": null,
+            "allowed_vlans": null,
+            "description": null,
+            "no_shutdown": false,
+            "edge_protection": false
+          }
         }
       ]
     },
@@ -306,12 +670,21 @@
         {
           "status": "unconfirmed",
           "kind": "trunk_vlan_remove",
-          "device": "sw-core-04"
+          "device": "sw-core-04",
+          "params": {
+            "device": {
+              "hostname": "sw-core-04",
+              "device_id": null
+            },
+            "interface": "Port-channel30",
+            "vlans": "105"
+          }
         },
         {
           "status": "not_understood",
           "kind": null,
-          "device": null
+          "device": null,
+          "params": {}
         }
       ]
     }

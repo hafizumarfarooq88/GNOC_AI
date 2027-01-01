@@ -21,6 +21,7 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 DB_DIR = ROOT / "db"
 URL = os.environ.get("GAI_TEST_DATABASE_URL")
 _GAI_API_TEST_PW = "gai-api-test-pw-only"
+_GAI_WORKER_TEST_PW = "gai-worker-test-pw-only"
 
 pytestmark = pytest.mark.skipif(not URL, reason="GAI_TEST_DATABASE_URL not set")
 
@@ -52,6 +53,8 @@ def db() -> Iterator[psycopg.Connection[tuple[Any, ...]]]:
     with psycopg.connect(_clean_url(URL), autocommit=True) as c:
         c.execute("SELECT set_config('gai.api_db_pw', %s, false)", (_GAI_API_TEST_PW,))
         c.execute((DB_DIR / "ensure_gai_api_role.sql").read_text(encoding="utf-8"))
+        c.execute("SELECT set_config('gai.worker_db_pw', %s, false)", (_GAI_WORKER_TEST_PW,))
+        c.execute((DB_DIR / "ensure_gai_worker_role.sql").read_text(encoding="utf-8"))
         yield c
 
 
@@ -169,3 +172,66 @@ def test_import_script_populates_db_via_api_add_change_items(
             (None, "not_understood"),
         ]
         assert db_rows[2][2] is not None
+
+
+def test_import_is_idempotent_for_same_fcr_and_file_sha256_for_api_and_worker(
+    db: psycopg.Connection[tuple[Any, ...]],
+) -> None:
+    """AUDIT-T5-5 & T5-14(a): importing the same file twice does not append duplicates; gai_worker works."""
+    with _clean_fcrs(db):
+        row = db.execute(
+            """
+            INSERT INTO gai.fcrs (
+              source, gcr_number, gnoc_cr_number, fcr_number, summary,
+              requester, business_reason, rule_owner
+            )
+            VALUES (
+              'portal_form', 'GCR-2252', 'GNOC-CR-2252', 'FCR-2252',
+              'Idempotent import test', 'NetOps', 'Decommission VLAN 119', 'App Owner'
+            )
+            RETURNING id
+            """
+        ).fetchone()
+        assert row is not None
+        fcr_id = int(row[0])
+
+        fixture = ROOT / "tests" / "fixtures" / "change_tables" / "req04_l1_decommission_word.docx"
+        # 1. Run twice as gai_worker via script.
+        for _ in range(2):
+            proc = subprocess.run(
+                [
+                    sys.executable,
+                    str(ROOT / "scripts" / "fcr-change-items-import.py"),
+                    "--input",
+                    str(fixture),
+                    "--fcr-id",
+                    str(fcr_id),
+                    "--database-url",
+                    _role_url("gai_worker", _GAI_WORKER_TEST_PW),
+                    "--json",
+                ],
+                cwd=ROOT,
+                capture_output=True,
+                text=True,
+                timeout=30,
+            )
+            assert proc.returncode == 2, proc.stderr
+
+        count_after_worker = db.execute(
+            "SELECT count(*) FROM gai.change_items WHERE fcr_id = %s",
+            (fcr_id,),
+        ).fetchone()
+        assert count_after_worker == (3,)
+
+        # 2. Re-running as gai_api with the same file sha256 also returns existing rows without duplicating.
+        parsed = read_change_table_file(fixture)
+        with psycopg.connect(_role_url("gai_api", _GAI_API_TEST_PW)) as aconn:
+            second = insert_change_items_via_api(aconn, fcr_id, parsed, actor="alice.submit")
+            aconn.commit()
+        assert len(second) == 3
+
+        count_after_api = db.execute(
+            "SELECT count(*) FROM gai.change_items WHERE fcr_id = %s",
+            (fcr_id,),
+        ).fetchone()
+        assert count_after_api == (3,)

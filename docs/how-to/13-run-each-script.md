@@ -1573,17 +1573,20 @@ read. File: the intent JSON.
 Excel (`.xlsx`) file into GAI's typed change-item format (`vlan_create`, `vlan_remove`,
 `trunk_vlan_add`, `trunk_vlan_remove`, `port_mode_set`, `static_route_add`, `static_route_remove`).
 Before opening any file, it checks magic bytes, file size (`<= 10 MB`), archive compression ratios
-and decompressed byte limits (`<= 50 MB`), refuses macros (`vbaProject.bin`, `.xlsm`), embedded
-objects, ActiveX controls, external links/hyperlinks, XML entity declarations (XXE / billion
-laughs), unevaluated Excel formulas, and oversized sheets/rows/columns/cells. Any unmapped action
-word, cached Excel formula, or formula-like text (`=`, `+`, `-`, `@`, tab, carriage return) is
-kept as raw text in `not_understood` and never guessed. When `--fcr-id` is given (without
-`--dry-run`), it feeds `gai.change_items` exclusively through `gai.api_add_change_items`.
-**Changes devices:** no.
+(`<= 100`) and decompressed byte limits (`<= 50 MB`) for both `.xlsx` and `.docx`, refuses macros
+(`vbaProject.bin`, `.xlsm`), embedded OLE/ActiveX objects, `altChunk` parts, active Word field
+codes (including character-referenced or prefixed forms), external links/hyperlinks, XML entity
+declarations (XXE / billion laughs in any encoding and any XML part), unevaluated Excel formulas,
+and oversized sheets/rows/columns/cells (`<= 2,000` data rows excluding headers). Any unmapped
+action word, cached Excel formula, formula-like text (`=`, `+`, `-`, `@`, tab, carriage return),
+or row on a `veryHidden` sheet is kept as raw text in `not_understood` and never guessed. When
+`--fcr-id` is given (without `--dry-run`), it feeds `gai.change_items` idempotently (keyed on
+`file_sha256`) via `gai.api_add_change_items` (`gai_api`) or `gai.worker_import_change_items`
+(`gai_worker`). **Changes devices:** no.
 
 **Before you start:** save the spreadsheet as `.xlsx` or the document as `.docx` (`.xls`,
 `.xlsm`, and `.doc` are refused). If passing `--fcr-id`, export `GAI_DATABASE_URL` (or pass
-`--database-url`) using a role that can execute `gai.api_add_change_items` (`gai_api`).
+`--database-url`) using `gai_worker` or `gai_api`.
 
 **Step by step**
 
@@ -1676,7 +1679,7 @@ JSON or YAML list of custom row objects via `--input`.
    ```
 
    - **Purpose (plain words):** writes the `.xlsx` workbook to `--output` and prints JSON status.
-   - **Expected output:** one JSON document on stdout with `status == "ok"` and the `.xlsx` file
+   - **Expected output:** one JSON document on stdout with `results[0].status == "ok"` and the `.xlsx` file
      saved at `output/change-table-template.xlsx`.
    - **If it fails:** see below.
 

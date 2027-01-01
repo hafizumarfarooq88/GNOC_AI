@@ -220,7 +220,7 @@ ALLOWED_SCRIPTS: Mapping[str, AllowedScriptSpec] = MappingProxyType(
             filename="fcr-change-items-import.py",
             parser_factory=_fcr_change_items_import_parser,
             retry_safe=True,
-            blocked_flags=frozenset({"-h", "--help", "--database-url"}),
+            blocked_flags=frozenset({"-h", "--help", "--database-url", "--actor"}),
             path_flags=frozenset({"--input", "--output"}),
         ),
         "fcr-intake-plan.py": AllowedScriptSpec(

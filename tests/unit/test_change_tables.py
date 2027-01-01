@@ -3,12 +3,15 @@ from __future__ import annotations
 
 import io
 import json
+import zipfile
 from pathlib import Path
 from typing import Any
 
 import openpyxl
+import pytest
 from docx import Document
 
+from gai.fcr.upload_check import UploadValidationError
 from gai.netchange.items import CHANGE_ITEM_KINDS, parse_change_item
 from gai.netchange.tables import (
     ParsedChangeTable,
@@ -92,6 +95,9 @@ def test_twenty_fixture_requests_meet_accuracy_and_zero_guessing() -> None:
                     matched_expected_typed += 1
                     if got.status == "unconfirmed":
                         assert got.item is not None
+                        assert got.params == exp["params"], (
+                            f"{entry['file']} row {got.row_no}: params mismatch"
+                        )
                         # Params round-trip cleanly into typed ChangeItem.
                         assert parse_change_item({"kind": got.kind, **got.params}) == got.item
 
@@ -113,13 +119,19 @@ def test_five_header_layouts_give_exact_expected_rows() -> None:
         first = entries[0]
         parsed = read_change_table_file(FIXTURES_DIR / first["file"])
         assert [
-            {"status": r.status, "kind": r.kind, "device": r.params.get("device", {}).get("hostname")}
+            {
+                "status": r.status,
+                "kind": r.kind,
+                "device": r.params.get("device", {}).get("hostname"),
+                "params": r.params,
+            }
             for r in parsed.rows
         ] == [
             {
                 "status": er["status"],
                 "kind": er["kind"],
                 "device": er.get("device"),
+                "params": er.get("params", {}),
             }
             for er in first["rows"]
         ], f"Layout {layout_name} mismatch"
@@ -281,3 +293,71 @@ def test_insert_change_items_via_api_calls_api_add_change_items_only() -> None:
     payload = json.loads(params[1])
     assert len(payload) == 1
     assert payload[0]["kind"] == "vlan_remove"
+
+
+def test_hidden_rows_and_hidden_columns_in_xlsx_are_flagged() -> None:
+    """AUDIT-T5-11: hidden rows and hidden columns record hidden=True and emit a warning."""
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    assert ws is not None
+    ws.append(["Switch", "Action", "VLAN", "VLAN Name"])
+    ws.append(["sw-acc-01", "create vlan", "10", "V10"])
+    ws.append(["sw-acc-02", "create vlan", "20", "V20"])
+    ws.row_dimensions[3].hidden = True
+    buf = io.BytesIO()
+    wb.save(buf)
+
+    parsed = read_change_table_bytes(buf.getvalue(), "hidden-row.xlsx")
+    assert len(parsed.rows) == 2
+    assert parsed.warnings
+    assert parsed.rows[0].source_ref.get("hidden") is not True
+    assert parsed.rows[1].source_ref.get("hidden") is True
+
+
+def test_docx_2000_data_rows_accepted_and_2001_refused() -> None:
+    """AUDIT-T5-7: .docx accepts header + 2,000 data rows and refuses header + 2,001."""
+    fixture = FIXTURES_DIR / "req04_l1_decommission_word.docx"
+
+    with zipfile.ZipFile(io.BytesIO(fixture.read_bytes()), "r") as zf:
+        members = {i.filename: zf.read(i.filename) for i in zf.infolist()}
+
+    def _tc(text: str) -> str:
+        return f"<w:tc><w:p><w:r><w:t>{text}</w:t></w:r></w:p></w:tc>"
+
+    def _make_docx_rows(n: int) -> bytes:
+        hdr = "<w:tr>" + "".join(_tc(h) for h in ["Switch", "Action", "VLAN", "VLAN Name"]) + "</w:tr>"
+        body = "".join(
+            "<w:tr>" + "".join(_tc(v) for v in ["sw-acc-01", "create vlan", str(10 + (i % 900)), "V"]) + "</w:tr>"
+            for i in range(n)
+        )
+        m = dict(members)
+        m["word/document.xml"] = (
+            b'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            b'<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+            b"<w:body><w:tbl>" + hdr.encode() + body.encode() + b"</w:tbl></w:body></w:document>"
+        )
+        out = io.BytesIO()
+        with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as zout:
+            for k, v in m.items():
+                zout.writestr(k, v)
+        return out.getvalue()
+
+    parsed = read_change_table_bytes(_make_docx_rows(2000), "2000.docx")
+    assert len(parsed.rows) == 2000
+
+    with pytest.raises(UploadValidationError, match=r"2,000|2000|rows"):
+        read_change_table_bytes(_make_docx_rows(2001), "2001.docx")
+
+
+def test_metric_header_is_not_silently_mapped_to_distance() -> None:
+    """AUDIT-T5-13: Metric column is unmapped (not silently treated as admin distance)."""
+    xlsx = _xlsx_bytes(
+        [
+            ["Router", "Action", "Destination", "Next Hop", "Metric"],
+            ["rtr-edge-01", "add route", "198.51.100.0/24", "192.0.2.1", "200"],
+        ]
+    )
+    parsed = read_change_table_bytes(xlsx, "metric.xlsx")
+    assert len(parsed.rows) == 1
+    assert parsed.rows[0].params.get("distance") is None
+    assert parsed.rows[0].raw_cells["Metric"] == "200"

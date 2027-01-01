@@ -244,17 +244,75 @@ def test_formula_injection_export_escaping(raw: str, expected: str) -> None:
 
 
 def test_formula_like_imported_cell_stays_raw_text_and_not_typed() -> None:
-    """AC (5): imported ' =HYPERLINK(...)' stays raw text and never confirms as typed."""
+    """AC (5): imported ' =HYPERLINK(...)' and '  =1+1' in valid-looking columns stay raw text."""
     xlsx = _make_base_xlsx(
         [
             ["Switch", "Action", "Interface", "VLAN", "Description"],
             ["sw-acc-01", "trunk_vlan_add", "Gi1/0/48", "120", " =HYPERLINK(\"https://evil.example.com\")"],
+            ["sw-acc-01", "trunk_vlan_add", "Gi1/0/48", "120", "  =1+1"],
             [" =HYPERLINK(\"https://evil.example.com\")", "vlan_create", "", "120", "test"],
         ]
     )
     parsed = read_change_table_bytes(xlsx, "formula-text.xlsx")
-    assert len(parsed.rows) == 2
+    assert len(parsed.rows) == 3
     for row in parsed.rows:
         assert row.status in ("not_understood", "error")
         assert row.item is None
-        assert any("=HYPERLINK" in v for v in row.raw_cells.values())
+        assert any("=HYPERLINK" in v or "=1+1" in v for v in row.raw_cells.values())
+
+
+def test_non_finite_float_cell_refused_with_plain_error() -> None:
+    """AUDIT-T5-17: Excel numeric cells evaluating to inf/nan are refused cleanly."""
+    from gai.netchange.tables import TableImportError
+
+    base = _make_base_xlsx([["Switch", "Action", "VLAN", "VLAN Name"], ["sw-acc-01", "vlan_create", "120", "APP"]])
+    inf_sheet = (
+        b'<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        b'<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+        b"<sheetData>"
+        b'<row r="1">'
+        b'<c r="A1" t="inlineStr"><is><t>Switch</t></is></c>'
+        b'<c r="B1" t="inlineStr"><is><t>Action</t></is></c>'
+        b'<c r="C1" t="inlineStr"><is><t>VLAN</t></is></c>'
+        b'<c r="D1" t="inlineStr"><is><t>VLAN Name</t></is></c>'
+        b"</row>"
+        b'<row r="2">'
+        b'<c r="A2" t="inlineStr"><is><t>sw-acc-01</t></is></c>'
+        b'<c r="B2" t="inlineStr"><is><t>vlan_create</t></is></c>'
+        b'<c r="C2"><v>120</v></c>'
+        b'<c r="D2"><v>1e99999</v></c>'
+        b"</row>"
+        b"</sheetData>"
+        b"</worksheet>"
+    )
+    payload = _patch_zip(base, replace={"xl/worksheets/sheet1.xml": inf_sheet})
+    with pytest.raises(TableImportError, match="non-finite"):
+        read_change_table_bytes(payload, "inf.xlsx")
+
+
+def test_import_script_descriptor_cannot_escape_allowed_roots(tmp_path: Path) -> None:
+    """AUDIT-T5-14(c): JSON/YAML descriptor cannot point file outside allowed roots."""
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    xlsx = outside / "secret.xlsx"
+    xlsx.write_bytes(_make_base_xlsx())
+
+    root = tmp_path / "allowed"
+    root.mkdir()
+    desc = root / "desc.json"
+    desc.write_text(json.dumps({"file": str(xlsx)}), encoding="utf-8")
+
+    env = {"GAI_WORKER_ALLOWED_ROOTS": str(root)}
+    proc = subprocess.run(
+        [sys.executable, str(IMPORT_SCRIPT), "--input", str(desc), "--json", "--dry-run"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        env={**dict(__import__("os").environ), **env},
+        timeout=30,
+    )
+    assert proc.returncode == 1
+    assert "Traceback" not in proc.stderr
+    doc = json.loads(proc.stdout)
+    assert doc["results"][0]["status"] == "failed"
+    assert "allowed" in doc["results"][0]["error"].lower() or "outside" in doc["results"][0]["error"].lower()

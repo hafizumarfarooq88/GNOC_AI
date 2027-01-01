@@ -102,7 +102,6 @@ distance = [
   "distance",
   "admin distance",
   "ad",
-  "metric",
 ]
 route_tag = [
   "route tag",
