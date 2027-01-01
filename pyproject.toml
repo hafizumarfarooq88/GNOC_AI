@@ -35,6 +35,11 @@ dependencies = [
     "python-multipart==0.0.34",
     "olefile==0.47",
     "pypdf==7.2.0",
+    # Switch/router CLI parsing & Excel table import (WP-22 T4, worker-only): Apache-2.0, MIT, PSF
+    "textfsm==2.1.1",
+    "ntc-templates==9.4.0",
+    "openpyxl==3.1.5",
+    "defusedxml==0.7.1",
 ]
 
 [project.optional-dependencies]
