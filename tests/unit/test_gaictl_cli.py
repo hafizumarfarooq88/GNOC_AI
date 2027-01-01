@@ -394,3 +394,49 @@ def test_gaictl_ssh_keys_and_forget_roundtrip(tmp_path: pathlib.Path) -> None:
         assert "require_root" in line
 
 
+
+
+_FAKE_KC = r"""
+load_config() { :; }
+validate_gai_username() { :; }
+kc_token_or_die() { echo tok; }
+kc_user_id() { echo uid-1; }
+kc_fix_mfa_optional_flow() { :; }
+kc_password_check() { echo ok; }
+gen_policy_password() { echo 'Temp-Pass-123!'; }
+is_final_approver_role() { [[ "$1" == gai-senior ]]; }
+warn() { :; }
+die() { echo "DIE $*"; exit 1; }
+GAI_PORTAL_MFA=optional
+kc_api() {
+  echo "$2 $3 ${4:-}" >> "$CALLS"
+  case "$2 $3" in
+    "GET /admin/realms/gai/users/uid-1") echo '{"enabled": true}' ;;
+    "GET /admin/realms/gai/attack-detection/brute-force/users/uid-1") echo '{"disabled": false}' ;;
+    "GET /admin/realms/gai/users/uid-1/credentials") echo '[{"id":"pw","type":"password"},{"id":"otp-1","type":"otp"}]' ;;
+    "GET /admin/realms/gai/users/uid-1/groups") echo '[{"name":"gai-senior"}]' ;;
+    *) echo '{}' ;;
+  esac
+}
+"""
+
+
+@pytest.mark.parametrize("password_only", [False, True])
+def test_user_reset_password_only_keeps_the_authenticator(tmp_path: pathlib.Path, password_only: bool) -> None:
+    """--password-only resets the password but keeps a working authenticator (no new QR scan)."""
+    import re as _re
+
+    text = GAICTL.read_text(encoding="utf-8")
+    func = _re.search(r"^cmd_user_reset\(\) \{.*?^\}\n", text, _re.S | _re.M)
+    assert func
+    calls = tmp_path / "calls.log"
+    args = "gai-umar --password-only" if password_only else "gai-umar"
+    script = _FAKE_KC + func.group(0) + f"\ncmd_user_reset {args}\n"
+    res = subprocess.run(["bash", "-c", script], capture_output=True, text=True, check=False,
+                         env={**os.environ, "CALLS": str(calls)})
+    assert res.returncode == 0, res.stdout + res.stderr
+    log = calls.read_text()
+    deleted_otp = "DELETE /admin/realms/gai/users/uid-1/credentials/otp-1" in log
+    assert deleted_otp is (not password_only)
+    assert ("CONFIGURE_TOTP" in log) is (not password_only)
+    assert "reset-password" in log

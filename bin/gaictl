@@ -15,7 +15,8 @@
 #   gaictl user-add <user> --role <role> [--email <email>]  create portal user with one-time password
 #   gaictl user-list [--json]               list portal users, roles, MFA status
 #   gaictl user-disable <user>              disable portal user and end all active sessions
-#   gaictl user-reset <user>                reset password, clear enrolled MFA, end sessions
+#   gaictl user-reset <user> [--password-only]  reset password and end sessions; clears enrolled MFA
+#                                           too unless --password-only (keeps the authenticator)
 #   gaictl ldap-test [<username>]           test LDAPS TLS/bind/lookup without enabling AD federation
 #   gaictl support-bundle                   logs + versions + health, secrets removed, for troubleshooting
 #   gaictl audit-verify [--dry-run] [--json] verify the audit-log hash chain (the daily timer runs this)
@@ -32,7 +33,7 @@ set -Eeuo pipefail
 
 SERVICES=(openbao postgres valkey netbox netbox-worker batfish opa temporal temporal-ui keycloak api worker gai-recorder caddy prometheus blackbox-exporter alertmanager loki alloy grafana)
 
-usage() { sed -n '2,27p' "$(readlink -f "$0")"; exit "${1:-0}"; }
+usage() { sed -n '2,28p' "$(readlink -f "$0")"; exit "${1:-0}"; }
 
 kc_token_or_die() {
   bao_login_token
@@ -542,7 +543,9 @@ cmd_user_disable() {
 
 cmd_user_reset() {
   load_config
-  [[ $# -eq 1 ]] || die "Usage: gaictl user-reset <username>"
+  local keep_mfa=0
+  if [[ "${2:-}" == "--password-only" ]]; then keep_mfa=1; set -- "$1"; fi
+  [[ $# -eq 1 ]] || die "Usage: gaictl user-reset <username> [--password-only]"
   local username="$1" token uid creds cid cleared=0 user_groups is_fa=0 g req_actions pw pw_payload
   validate_gai_username "$username" || die "Invalid username '$username'."
   token="$(kc_token_or_die)"
@@ -566,17 +569,23 @@ cmd_user_reset() {
   kc_fix_mfa_optional_flow "$token" || die "Could not repair the Keycloak sign-in flow."
 
   creds="$(kc_api "$token" GET "/admin/realms/gai/users/${uid}/credentials")"
-  for cid in $(jq -r '.[] | select(.type == "otp" or .type == "webauthn" or .type == "webauthn-passwordless") | .id' <<<"$creds"); do
-    kc_api "$token" DELETE "/admin/realms/gai/users/${uid}/credentials/${cid}" >/dev/null
-    cleared=$((cleared + 1))
-  done
+  local has_mfa=0
+  jq -e '.[] | select(.type == "otp" or .type == "webauthn" or .type == "webauthn-passwordless")' \
+    <<<"$creds" >/dev/null && has_mfa=1
+  # --password-only: a forgotten password with a working authenticator keeps the authenticator.
+  if (( keep_mfa == 0 )); then
+    for cid in $(jq -r '.[] | select(.type == "otp" or .type == "webauthn" or .type == "webauthn-passwordless") | .id' <<<"$creds"); do
+      kc_api "$token" DELETE "/admin/realms/gai/users/${uid}/credentials/${cid}" >/dev/null
+      cleared=$((cleared + 1))
+    done
+  fi
 
   user_groups="$(kc_api "$token" GET "/admin/realms/gai/users/${uid}/groups" | jq -r '.[].name')"
   for g in $user_groups; do
     if is_final_approver_role "$g"; then is_fa=1; fi
   done
   req_actions='["UPDATE_PASSWORD"]'
-  if [[ "$GAI_PORTAL_MFA" == "required" || "$is_fa" -eq 1 ]]; then
+  if [[ "$GAI_PORTAL_MFA" == "required" || "$is_fa" -eq 1 ]] && ! (( keep_mfa == 1 && has_mfa == 1 )); then
     req_actions='["UPDATE_PASSWORD","CONFIGURE_TOTP"]'
   fi
 
