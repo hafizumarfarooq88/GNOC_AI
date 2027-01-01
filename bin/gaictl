@@ -8,6 +8,8 @@
 #   gaictl stop                             stop the whole stack (data is kept)
 #   gaictl unseal                           unseal OpenBao after a reboot (manual-unseal mode)
 #   gaictl secret <NAME>                    print one generated secret (e.g. NETBOX_ADMIN_PASSWORD)
+#   gaictl rotate-db-passwords              new passwords for the gai_api and gai_worker database
+#                                           accounts (then run install.sh --upgrade to apply them)
 #   gaictl cred-put <ref>                   store a device or NetBox credential in OpenBao (asks for it)
 #   gaictl cred-list                        list the stored credential references (names only)
 #   gaictl user-add <user> --role <role> [--email <email>]  create portal user with one-time password
@@ -30,7 +32,7 @@ set -Eeuo pipefail
 
 SERVICES=(openbao postgres valkey netbox netbox-worker batfish opa temporal temporal-ui keycloak api worker gai-recorder caddy prometheus blackbox-exporter alertmanager loki alloy grafana)
 
-usage() { sed -n '2,25p' "$(readlink -f "$0")"; exit "${1:-0}"; }
+usage() { sed -n '2,27p' "$(readlink -f "$0")"; exit "${1:-0}"; }
 
 kc_token_or_die() {
   bao_login_token
@@ -720,6 +722,16 @@ case "$cmd" in
   stop)           require_root; load_config; compose --profile tools down; ok "GAI stopped (data kept)" ;;
   unseal)         require_root; load_config; bao_unseal; render_stack_env ;;
   secret)         require_root; load_config; [[ $# -eq 1 ]] || usage 1; bao_login_token; secret_get "$1"; echo ;;
+  rotate-db-passwords)
+    # T12 lab gate D-2: installs before the fix wrote these two passwords into /var/log/gai. New
+    # values go into OpenBao only (never printed); install.sh --upgrade sets them on the database
+    # accounts and recreates the API and worker with them.
+    require_root; load_config; [[ $# -eq 0 ]] || usage 1; bao_login_token
+    for name in GAI_API_DB_PASSWORD GAI_WORKER_DB_PASSWORD; do
+      secret_put "$name" "$(gen_secret "$(secret_length "$name")")"
+    done
+    ok "New gai_api and gai_worker database passwords stored in OpenBao."
+    echo "Now apply them: sudo ./install.sh --upgrade (from the GAI folder)." ;;
   cred-put)       require_root; load_config; [[ $# -eq 1 ]] || usage 1; bao_login_token; cmd_cred_put "$1" ;;
   cred-list)      require_root; load_config; bao_login_token; cred_list ;;
   user-add)       require_root; cmd_user_add "$@" ;;

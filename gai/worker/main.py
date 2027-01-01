@@ -13,6 +13,7 @@ from prometheus_client import REGISTRY
 from temporalio.client import Client
 from temporalio.contrib.pydantic import pydantic_data_converter
 from temporalio.worker import Worker
+from temporalio.worker.workflow_sandbox import SandboxedWorkflowRunner, SandboxRestrictions
 
 import gai.steps as steps_mod
 import gai.worker.allowlist as allowlist_mod
@@ -59,6 +60,18 @@ def _touch_heartbeat(path: Path) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text("ok\n", encoding="utf-8")
 
+
+
+def workflow_runner() -> SandboxedWorkflowRunner:
+    """The Temporal workflow sandbox with GAI's own modules passed through.
+
+    T12 lab gate D-1: without this the sandbox loaded gai.backups.models a second time, so a
+    BackupTarget built inside the workflow was not an instance of the class the activity input
+    expected (pydantic ValidationError at FinalizeBackupJobInput) and every BackupJob from the
+    portal, Retry or a schedule crashed before contacting a device. GAI's modules are
+    deterministic models and helpers; the workflows themselves only call activities for I/O.
+    """
+    return SandboxedWorkflowRunner(restrictions=SandboxRestrictions.default.with_passthrough_modules("gai"))
 
 async def _heartbeat_file_loop(
     path: Path,
@@ -169,6 +182,7 @@ async def run_worker(
     worker = Worker(
         client,
         task_queue=cfg.task_queue,
+        workflow_runner=workflow_runner(),
         workflows=[ScriptRun, BackupJob, ReconcileBackupSchedules],
         activities=[
             run_script,
