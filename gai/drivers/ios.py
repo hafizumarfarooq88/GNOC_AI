@@ -50,7 +50,6 @@ _CONFIG_STRIP_PATTERNS: tuple[re.Pattern[str], ...] = (
     re.compile(r"^\s*!\s*NVRAM config last updated(?:\s+at)?\b.*$", re.IGNORECASE),
     re.compile(r"^\s*ntp\s+clock-period\b.*$", re.IGNORECASE),
     re.compile(r"^\s*Current configuration\s*:\s*\d+\s+bytes?\s*$", re.IGNORECASE),
-    re.compile(r"^\s*Using\s+\d+\s+out\s+of\s+\d+\s+bytes?(?:\s*,.*)?\s*$", re.IGNORECASE),
     re.compile(r"^\s*Building configuration\.\.\.\s*$", re.IGNORECASE),
 )
 
@@ -60,9 +59,33 @@ _VERSION_UPTIME_PATTERNS: tuple[re.Pattern[str], ...] = (
 )
 
 
+# T12 D-12: the startup header "Using N out of M bytes[, uncompressed size = K bytes]" changes with
+# every size change. It is removed only among the leading header lines (AUDIT-T12B-5: the same text
+# inside a banner is configuration and must still diff).
+_STARTUP_SIZE_HEADER = re.compile(
+    r"^\s*Using\s+\d+\s+out\s+of\s+\d+\s+bytes?(?:\s*,.*)?\s*$", re.IGNORECASE
+)
+_LEADING_HEADER = re.compile(
+    r"^\s*(?:!.*|Building configuration\.\.\.|Current configuration\s*:.*)?\s*$", re.IGNORECASE
+)
+
+
+def _drop_leading_size_header(text: str) -> str:
+    lines = text.splitlines(keepends=True)
+    for i, line in enumerate(lines):
+        if _STARTUP_SIZE_HEADER.match(line):
+            del lines[i]
+            break
+        if not _LEADING_HEADER.match(line):
+            break
+    return "".join(lines)
+
+
 def normalise_ios_config(text: str, *, prompt: str | None = None) -> str:
     """Normalise IOS / IOS-XE running or startup config for stable hashing and diffing."""
-    return normalise_lines(text, prompt=prompt, strip_patterns=_CONFIG_STRIP_PATTERNS)
+    return normalise_lines(
+        _drop_leading_size_header(text), prompt=prompt, strip_patterns=_CONFIG_STRIP_PATTERNS
+    )
 
 
 def normalise_ios_version(text: str, *, prompt: str | None = None) -> str:

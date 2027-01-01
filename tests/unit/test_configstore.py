@@ -15,7 +15,7 @@ from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
-from hypothesis import given, settings
+from hypothesis import assume, given, settings
 from hypothesis import strategies as st
 
 from gai.configstore.diff import diff_configs
@@ -181,6 +181,10 @@ def test_hypothesis_masking_twice_equals_masking_once(
     platform: str,
 ) -> None:
     """Property: mask_for_platform is idempotent across every CLI platform."""
+    # A generated "secret" that is also part of the fixed text (e.g. "commun" in "community") can
+    # never be absent from the output; such examples test the generator, not the masker.
+    fixed = f"hostname dev-{platform}-01 username admin secret snmp-server community RO interface Ethernet1/1 description server-uplink masked sha256"
+    assume(secret_a not in fixed and secret_b not in fixed)
     sample = (
         f"hostname dev-{platform}-01\n"
         f"username admin secret {secret_a}\n"

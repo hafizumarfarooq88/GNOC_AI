@@ -17,7 +17,12 @@ import psycopg
 from pydantic import BaseModel, ConfigDict, Field
 
 from gai.configstore.diff import diff_configs
-from gai.configstore.drift import RemarkMatcherFn, detect_drift_for_device, refresh_drift_metrics
+from gai.configstore.drift import (
+    RemarkMatcherFn,
+    detect_drift_for_device,
+    fmc_changed_entities,
+    refresh_drift_metrics,
+)
 from gai.db import audit
 from gai.device_names import normalise_platform_name, sanitise_dir_segment, sha256_hex
 from gai.drivers.asa import (
@@ -429,6 +434,12 @@ def store_config_artifact(
             changed_line_texts: list[str] = []
         else:
             prev_text = read_gzip_text(prev_path)
+            # AUDIT-T12B-2: clean the stored previous version with today's normaliser, so a rule
+            # added in an upgrade (e.g. the IOS startup size header) is not reported as drift.
+            try:
+                prev_text = normalise_for_platform(norm_plat, artifact.kind, prev_text)
+            except (ValueError, KeyError):
+                pass
             new_text = normalised_text
             since = mask_key_since()
             if since is not None and prev_collected_at < since:
@@ -444,6 +455,12 @@ def store_config_artifact(
             )
             changed_lines_count = diff_res.changed_lines
             changed_line_texts = [*diff_res.added_lines, *diff_res.removed_lines]
+            if changed_line_texts and (norm_plat == "fmc" or artifact.kind == "fmc_policy_export"):
+                # AUDIT-T12B-1: match FMC changes per rule/object, not per JSON line.
+                try:
+                    changed_line_texts = fmc_changed_entities(prev_text, new_text) or changed_line_texts
+                except (ValueError, TypeError):
+                    pass
         if changed_line_texts:
             drift_res = detect_drift_for_device(
                 conn,

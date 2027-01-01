@@ -352,7 +352,7 @@ ALLOWED_SCRIPTS: Mapping[str, AllowedScriptSpec] = MappingProxyType(
             filename="fmc-policy-config-backup.py",
             parser_factory=_fmc_policy_config_backup_parser,
             retry_safe=True,
-            blocked_flags=_NO_HELP_FLAGS,
+            blocked_flags=_NO_HELP_FLAGS | frozenset({"--insecure"}),  # AUDIT-T12B-6
             ref_flags=frozenset({"--token-ref", "--credential-ref", "--cred-ref"}),
             path_flags=frozenset({"--output", "--replay", "--inventory"}),
         ),
@@ -395,7 +395,9 @@ ALLOWED_SCRIPTS: Mapping[str, AllowedScriptSpec] = MappingProxyType(
             filename="device-backups-run.py",
             parser_factory=_device_backups_run_parser,
             retry_safe=True,
-            blocked_flags=frozenset({"-h", "--help", "--database-url"}),
+            # AUDIT-T12B-6: a portal or agent job cannot turn TLS checking off; operators use
+            # GAI_VERIFY_TLS / GAI_CA_BUNDLE on the VM.
+            blocked_flags=frozenset({"-h", "--help", "--database-url", "--insecure"}),
             path_flags=frozenset({"--replay", "--inventory", "--configs-dir", "--output", "--ca-bundle"}),
         ),
         "device-show-commands-run.py": AllowedScriptSpec(

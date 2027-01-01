@@ -395,3 +395,57 @@ def resolve_drift(
         resolved_by=actor,
         unresolved_count=total_unresolved,
     )
+
+
+# AUDIT-T12B-1: FMC exports are JSON. Matching changed JSON *lines* ("{", '"enabled": true,') against
+# FCRs never succeeds, so every FMC change GAI deployed showed as drift. FMC changes are compared per
+# entity instead: every object with an "id" (policy, rule, network object, ...) is one entity; a
+# changed, added or removed entity gives one line "<type> <name> (id <id>)", which the normal matcher
+# ties to an FCR by the name or id in its plan payload.
+_FMC_REF_KEYS = frozenset({"id", "name", "type", "overridable", "uuid", "links", "version"})
+
+
+def _fmc_is_reference(value: Any) -> bool:
+    return isinstance(value, dict) and "id" in value and set(value) <= _FMC_REF_KEYS
+
+
+def _fmc_entities(value: Any, out: dict[str, tuple[str, str, str]], path: str = "export") -> Any:
+    """Collect {entity id: (type, name, canonical own content)}; return the value with child
+    entities removed (kept as nothing) and references kept as "type:name:id" strings."""
+    if isinstance(value, list):
+        kept = [_fmc_entities(v, out, path) for v in value]
+        return [k for k in kept if k is not _FMC_CHILD]
+    if not isinstance(value, dict):
+        return value
+    if _fmc_is_reference(value):
+        return f"{value.get('type', '')}:{value.get('name', '')}:{value['id']}"
+    own = {k: _fmc_entities(v, out, f"{path}.{k}") for k, v in value.items()}
+    own = {k: v for k, v in own.items() if v is not _FMC_CHILD}
+    if "id" in value and isinstance(value["id"], str | int):
+        key = str(value["id"])
+        out[key] = (str(value.get("type") or path.rsplit(".", 1)[-1]), str(value.get("name") or ""),
+                    json.dumps(own, sort_keys=True, separators=(",", ":")))
+        return _FMC_CHILD
+    return own
+
+
+_FMC_CHILD = object()
+
+
+def fmc_changed_entities(previous_json: str, current_json: str) -> list[str]:
+    """One descriptor line per FMC entity that was added, removed or changed between two exports."""
+    prev: dict[str, tuple[str, str, str]] = {}
+    curr: dict[str, tuple[str, str, str]] = {}
+    prev_root = _fmc_entities(json.loads(previous_json), prev)
+    curr_root = _fmc_entities(json.loads(current_json), curr)
+    lines: list[str] = []
+    for key in sorted(set(prev) | set(curr)):
+        before, after = prev.get(key), curr.get(key)
+        if before is not None and after is not None and before[2] == after[2]:
+            continue
+        kind, name, _ = after or before  # type: ignore[misc]
+        state = "added" if before is None else "removed" if after is None else "changed"
+        lines.append(f"{kind} {name} (id {key}) {state}".replace("  ", " "))
+    if json.dumps(prev_root, sort_keys=True) != json.dumps(curr_root, sort_keys=True):
+        lines.append("export settings changed")
+    return lines
