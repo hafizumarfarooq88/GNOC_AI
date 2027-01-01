@@ -1446,3 +1446,55 @@ VM. If an upgrade replaced an image but a container was not recreated, the line 
   its version can no longer be checked.
 - **Fix it:** `sudo ./install.sh --upgrade` recreates the containers from the pinned images.
 - **Expected output afterwards:** `[ OK ] Every container runs an image that is still installed`.
+
+## Part Z: Fixes of 1 January 2027 (backup jobs and install logs)
+
+Two faults were found in the lab test of 1 January 2027. The upgrade fixes both, but one needs
+extra steps from you.
+
+### Z1. Backups from the portal, Retry or a schedule stayed "running"
+
+Before this fix, every backup job started from the portal, from **Retry** or from a schedule
+stopped inside the worker before it contacted any device. The job stayed `running` forever.
+Backups run by hand with `device-backups-run.py` were not affected.
+
+1. Upgrade: `sudo ./install.sh --upgrade` (from the GAI folder). It rebuilds the worker with the
+   fix. Expected last line: `Upgrade complete`.
+2. If you paused your backup schedules because of this fault, resume them: in the portal open
+   **Backups → Schedules** and click **Resume** on each one (needs the Senior, Principal or HOD
+   role).
+3. Check it works: click **Run now** on one schedule. Expected: the job reaches `succeeded` (or
+   `partial` if a device is unreachable) within a few minutes.
+4. **If the job still stays `running`:** run `sudo gaictl logs worker` and look for
+   `ValidationError`. If it is there, the worker was not rebuilt: run the upgrade again and send
+   the output of `sudo gaictl support-bundle` to the GAI team.
+
+### Z2. Two database passwords were written into the install logs
+
+Before this fix, `install.sh` wrote the passwords of the `gai_api` and `gai_worker` database
+accounts into `/var/log/gai/install-*.log`, a file every user on the VM can read. The fix stops
+new logs from containing them. Do these steps once, in this order, to replace the old passwords
+and remove the old logs.
+
+1. Upgrade first: `sudo ./install.sh --upgrade`. **Why:** the fixed installer must be in place
+   before it sets the new passwords, or they are written to a new log.
+2. Make new passwords: `sudo gaictl rotate-db-passwords`.
+   - **What it does:** creates two new random passwords and stores them in OpenBao, the GAI
+     password safe. It never prints them.
+   - **Expected output:** `[ OK ] New gai_api and gai_worker database passwords stored in OpenBao.`
+     and the line `Now apply them: sudo ./install.sh --upgrade (from the GAI folder).`
+   - **If it fails with "sealed":** run `sudo gaictl unseal`, then try again.
+3. Apply them: `sudo ./install.sh --upgrade`. **What it does:** sets the new passwords on the two
+   database accounts and restarts the API and the worker with them. Expected last line:
+   `Upgrade complete`.
+4. Check: `sudo gaictl doctor`. Expected: `All checks passed`. If the API or worker is reported
+   down, run `sudo gaictl logs api` and look for `password authentication failed`; if you see it,
+   run step 3 again.
+5. Delete the old logs that contain the old passwords:
+   - List them: `sudo ls -l /var/log/gai/install-*.log`.
+   - Delete every log older than step 3 (keep the newest one, written by step 3):
+     `sudo bash -c 'ls -t /var/log/gai/install-*.log | tail -n +2 | xargs -r rm -f'`.
+     **What it does:** sorts the logs newest first, skips the first (newest) and deletes the rest.
+   - Expected: `sudo ls /var/log/gai/install-*.log` now shows one file.
+6. Check the newest log has no password in it:
+   `sudo grep -c "set_config" /var/log/gai/install-*.log`. Expected: `0`.

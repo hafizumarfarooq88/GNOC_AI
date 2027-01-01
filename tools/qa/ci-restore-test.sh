@@ -163,14 +163,14 @@ SQL
 
 {
   printf '\\getenv _api_pw GAI_API_DB_PW\n'
-  printf "SELECT set_config('gai.api_db_pw', :'_api_pw', false);\n"
+  printf "SELECT set_config('gai.api_db_pw', :'_api_pw', false) \\g /dev/null\n"
   cat "$ROOT/db/ensure_gai_api_role.sql"
 } | GAI_API_DB_PW="$(secret_get GAI_API_DB_PASSWORD)" docker exec -i -e GAI_API_DB_PW gai-restore-postgres-1 \
       psql -v ON_ERROR_STOP=1 -U postgres -d gai -q
 
 {
   printf '\\getenv _worker_pw GAI_WORKER_DB_PW\n'
-  printf "SELECT set_config('gai.worker_db_pw', :'_worker_pw', false);\n"
+  printf "SELECT set_config('gai.worker_db_pw', :'_worker_pw', false) \\g /dev/null\n"
   cat "$ROOT/db/ensure_gai_worker_role.sql"
 } | GAI_WORKER_DB_PW="$(secret_get GAI_WORKER_DB_PASSWORD)" docker exec -i -e GAI_WORKER_DB_PW gai-restore-postgres-1 \
       psql -v ON_ERROR_STOP=1 -U postgres -d gai -q
