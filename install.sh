@@ -353,8 +353,8 @@ setup_keycloak() {
   done
   # A realm made before 2026-12 refuses every user with no second factor; repair its MFA step.
   kc_fix_mfa_optional_flow "$token" || die "Could not repair the Keycloak sign-in flow (see: sudo gaictl logs keycloak)."
-  # Label the password page "Step 1 of 2" and the code page "Step 2 of 2" (see kc_ensure_login_texts).
-  kc_ensure_login_texts "$token" || warn "Could not set the sign-in step labels (see: sudo gaictl logs keycloak)."
+  # Label the code page so it is not taken for the password page reloading (see kc_ensure_login_texts).
+  kc_ensure_login_texts "$token" || warn "Could not set the sign-in page labels (see: sudo gaictl logs keycloak)."
 
   # 5. Sync gai-portal redirect URIs / web origins and gai-api client secret from OpenBao.
   local portal_cid portal_json portal_patch api_cid api_secret api_json api_patch
