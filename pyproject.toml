@@ -67,6 +67,7 @@ where = ["."]
 include = ["gai*", "fwexpert*"]
 
 [tool.setuptools.package-data]
+"gai.netchange" = ["assets/*.xlsx", "table_headers.toml"]
 "gai.vendors.ios" = ["templates/*.textfsm"]
 "gai.vendors.nxos" = ["templates/*.textfsm"]
 
@@ -95,6 +96,8 @@ module = [
     "netmiko.*",
     "ntc_templates.*",
     "pynetbox.*",
+    "openpyxl.*",
+    "defusedxml.*",
     "textfsm.*",
 ]
 ignore_missing_imports = true

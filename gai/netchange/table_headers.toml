@@ -1,0 +1,140 @@
+# Canonical column role -> accepted header synonyms (matched case-insensitively after
+# collapsing whitespace and punctuation). See WP-22 Intake section.
+
+[headers]
+device = [
+  "switch",
+  "device",
+  "hostname",
+  "host",
+  "node",
+  "router",
+  "switch / device",
+  "switch / router",
+  "device name",
+  "switch name",
+  "router name",
+]
+device_ip = [
+  "ip",
+  "mgmt ip",
+  "management ip",
+  "device ip",
+]
+interface = [
+  "port",
+  "interface",
+  "intf",
+  "if",
+  "port / interface",
+  "switchport",
+  "link",
+]
+vlans = [
+  "vlan",
+  "vlans",
+  "tag",
+  "vlan id",
+  "vlan_id",
+  "vlan(s)",
+  "vlan / vlans",
+  "vlan / vlans / tag",
+  "access vlan",
+  "access_vlan",
+]
+vlan_name = [
+  "vlan name",
+  "vlan_name",
+  "name",
+]
+mode = [
+  "mode",
+  "port mode",
+  "switchport mode",
+]
+action = [
+  "action",
+  "change",
+  "change type",
+  "operation",
+  "kind",
+  "request type",
+  "type",
+]
+native_vlan = [
+  "native vlan",
+  "native_vlan",
+  "native",
+]
+voice_vlan = [
+  "voice vlan",
+  "voice_vlan",
+  "voice",
+]
+allowed_vlans = [
+  "allowed vlans",
+  "allowed_vlans",
+  "trunk vlans",
+]
+prefix = [
+  "destination",
+  "subnet",
+  "prefix",
+  "destination / subnet",
+  "network",
+  "cidr",
+  "route prefix",
+]
+next_hop = [
+  "next hop",
+  "next_hop",
+  "gateway",
+  "nexthop",
+  "next hop / gateway",
+  "via",
+]
+vrf = [
+  "vrf",
+  "vrf name",
+  "routing instance",
+]
+distance = [
+  "distance",
+  "admin distance",
+  "ad",
+]
+route_tag = [
+  "route tag",
+  "tag_id",
+]
+description = [
+  "description",
+  "desc",
+  "port description",
+]
+current_config = [
+  "current config",
+  "current_config",
+  "current state",
+  "existing config",
+]
+note = [
+  "note",
+  "notes",
+  "comment",
+  "comments",
+  "remark",
+  "remarks",
+]
+no_shutdown = [
+  "no shutdown",
+  "no_shutdown",
+  "admin up",
+  "unshut",
+]
+edge_protection = [
+  "edge protection",
+  "edge_protection",
+  "portfast",
+  "bpduguard",
+]

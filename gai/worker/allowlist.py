@@ -80,6 +80,10 @@ def _fcr_word_intent_import_parser() -> argparse.ArgumentParser:
     return _load_script_parser_factory("fcr-word-intent-import.py")()
 
 
+def _fcr_change_items_import_parser() -> argparse.ArgumentParser:
+    return _load_script_parser_factory("fcr-change-items-import.py")()
+
+
 def _fcr_intake_plan_parser() -> argparse.ArgumentParser:
     return _load_script_parser_factory("fcr-intake-plan.py")()
 
@@ -210,6 +214,13 @@ ALLOWED_SCRIPTS: Mapping[str, AllowedScriptSpec] = MappingProxyType(
             parser_factory=_fcr_word_intent_import_parser,
             retry_safe=True,
             blocked_flags=_NO_HELP_FLAGS,
+            path_flags=frozenset({"--input", "--output"}),
+        ),
+        "fcr-change-items-import.py": AllowedScriptSpec(
+            filename="fcr-change-items-import.py",
+            parser_factory=_fcr_change_items_import_parser,
+            retry_safe=True,
+            blocked_flags=frozenset({"-h", "--help", "--database-url", "--actor"}),
             path_flags=frozenset({"--input", "--output"}),
         ),
         "fcr-intake-plan.py": AllowedScriptSpec(
