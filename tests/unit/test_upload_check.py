@@ -281,3 +281,183 @@ def test_validate_docx_refuses_bad_xml_utf16_dtd_and_afchunk() -> None:
             ),
             "afchunk.docx",
         )
+
+
+def test_validate_docx_allows_safe_fields_and_refuses_unsafe_fields() -> None:
+    """AUDIT-T5R-2: allowlist safe fields + safe HYPERLINK schemes, refuse unlisted/nested."""
+    from docx import Document
+
+    doc = Document()
+    doc.add_paragraph("hello")
+    buf = io.BytesIO()
+    doc.save(buf)
+
+    def _with_body(body_xml: bytes) -> bytes:
+        out = io.BytesIO()
+        with zipfile.ZipFile(io.BytesIO(buf.getvalue()), "r") as zin, zipfile.ZipFile(out, "w") as zout:
+            for item in zin.infolist():
+                raw = zin.read(item.filename)
+                if item.filename == "word/document.xml":
+                    raw = raw.replace(b"</w:body>", body_xml + b"</w:body>", 1)
+                zout.writestr(item.filename, raw)
+        return out.getvalue()
+
+    def _complex(instr: bytes) -> bytes:
+        return (
+            b'<w:p><w:r><w:fldChar w:fldCharType="begin"/></w:r>'
+            b'<w:r><w:instrText xml:space="preserve">' + instr + b"</w:instrText></w:r>"
+            b'<w:r><w:fldChar w:fldCharType="separate"/></w:r>'
+            b"<w:r><w:t>x</w:t></w:r>"
+            b'<w:r><w:fldChar w:fldCharType="end"/></w:r></w:p>'
+        )
+
+    for safe in (
+        b" PAGE ",
+        b" NUMPAGES ",
+        b" DATE ",
+        b' TOC \\o "1-3" ',
+        b" REF dde \\h ",
+        b' HYPERLINK "https://wiki.example.net/link/fw" ',
+        b' HYPERLINK "http://198.51.100.20/import" ',
+        b' HYPERLINK "mailto:ops@example.com" ',
+        b' HYPERLINK \\l "_Toc12345" ',
+        b' HYPERLINK "#section1" ',
+        b" FORMTEXT ",
+        b" SEQ figure ",
+    ):
+        validate_docx_bytes(_with_body(_complex(safe)), "safe.docx")
+
+    for unsafe in (
+        b' DATABASE \\d "\\\\198.51.100.7\\s\\x.mdb" ',
+        b' QUOTE 68 68 69 ',
+        b' SET x "1" ',
+        b" =1+1 ",
+        b' HYPERLINK "file:///etc/passwd" ',
+        b' HYPERLINK "\\\\198.51.100.7\\share\\x.docx" ',
+        b' HYPERLINK "javascript:alert(1)" ',
+        b' HYPERLINK "" ',
+    ):
+        with pytest.raises(UploadValidationError, match="field"):
+            validate_docx_bytes(_with_body(_complex(unsafe)), "unsafe.docx")
+
+
+def test_validate_docx_all_existing_repo_fixtures_accepted() -> None:
+    """AUDIT-T5R-2: every existing .docx fixture/template in the repo still passes."""
+    from pathlib import Path
+
+    root = Path(__file__).resolve().parents[2]
+    docx_files = sorted(
+        p for d in ("tests", "docs", "gai") for p in (root / d).rglob("*.docx")
+    )
+    assert docx_files
+    for path in docx_files:
+        validate_docx_bytes(path.read_bytes(), path.name)
+
+
+def test_validate_docx_xml_detected_by_content_not_extension() -> None:
+    """AUDIT-T5R-10: XML parts without .xml extension are still DTD-checked."""
+    from docx import Document
+
+    doc = Document()
+    doc.add_paragraph("hello")
+    buf = io.BytesIO()
+    doc.save(buf)
+
+    def _with_extra(name: str, payload: bytes) -> bytes:
+        out = io.BytesIO()
+        with zipfile.ZipFile(io.BytesIO(buf.getvalue()), "r") as zin, zipfile.ZipFile(out, "w") as zout:
+            for item in zin.infolist():
+                zout.writestr(item.filename, zin.read(item.filename))
+            zout.writestr(name, payload)
+        return out.getvalue()
+
+    dtd_payload = b'<?xml version="1.0"?><!DOCTYPE r [<!ENTITY a "x">]><r/>'
+    with pytest.raises(UploadValidationError, match="entity"):
+        validate_docx_bytes(_with_extra("customXml/item9.dat", dtd_payload), "hidden-xml.docx")
+
+
+def test_validate_docx_deeply_nested_5000_elements_refused_without_recursion_error() -> None:
+    """AUDIT-T5R-4: ~5,000 nested elements raise UploadValidationError cleanly."""
+    from docx import Document
+
+    doc = Document()
+    doc.add_paragraph("hello")
+    buf = io.BytesIO()
+    doc.save(buf)
+    depth = 2500  # 5,000 nested elements (<w:sdt><w:sdtContent> pairs)
+    deep = b"<w:p>" + b"<w:sdt><w:sdtContent>" * depth + b"</w:sdtContent></w:sdt>" * depth + b"</w:p>"
+
+    out = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(buf.getvalue()), "r") as zin, zipfile.ZipFile(out, "w") as zout:
+        for item in zin.infolist():
+            raw = zin.read(item.filename)
+            if item.filename == "word/document.xml":
+                raw = raw.replace(b"</w:body>", deep + b"</w:body>", 1)
+            zout.writestr(item.filename, raw)
+
+    with pytest.raises(UploadValidationError):
+        validate_docx_bytes(out.getvalue(), "deep-5000.docx")
+
+
+def test_validate_docx_ambiguous_office_document_refused() -> None:
+    """AUDIT-T5R-1: ambiguous officeDocument relationships in _rels/.rels are refused."""
+    from docx import Document
+
+    doc = Document()
+    doc.add_paragraph("hello")
+    buf = io.BytesIO()
+    doc.save(buf)
+
+    out = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(buf.getvalue()), "r") as zin, zipfile.ZipFile(out, "w") as zout:
+        for item in zin.infolist():
+            raw = zin.read(item.filename)
+            if item.filename == "_rels/.rels":
+                extra_rel = (
+                    b'<Relationship Id="rId99" '
+                    b'Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" '
+                    b'Target="word/other.xml"/></Relationships>'
+                )
+                raw = raw.replace(b"</Relationships>", extra_rel)
+            zout.writestr(item.filename, raw)
+        zout.writestr(
+            "word/other.xml",
+            b'<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"/>',
+        )
+
+    with pytest.raises(UploadValidationError, match="ambiguous"):
+        validate_docx_bytes(out.getvalue(), "ambiguous.docx")
+
+
+def test_validate_xlsx_refuses_case_insensitive_duplicate_sheet_names_and_ambiguous_wb() -> None:
+    """AUDIT-T5R-5 & T5R-6: duplicate sheet names (case-insensitive) and decoy workbooks refused."""
+    base = _make_xlsx_bytes(
+        sheets=[
+            ("Changes", [["Switch", "Action", "VLAN"], ["sw-01", "vlan_create", "10"]]),
+            ("Other", [["Switch", "Action", "VLAN"], ["sw-02", "vlan_remove", "20"]]),
+        ]
+    )
+    out = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(base), "r") as zin, zipfile.ZipFile(out, "w") as zout:
+        for item in zin.infolist():
+            raw = zin.read(item.filename)
+            if item.filename == "xl/workbook.xml":
+                raw = raw.replace(b'name="Other"', b'name="changes"')
+            zout.writestr(item.filename, raw)
+
+    with pytest.raises(UploadValidationError, match="duplicate"):
+        validate_xlsx_bytes(out.getvalue(), "dup-ci.xlsx")
+
+    # Disagreement between _rels/.rels and [Content_Types].xml is ambiguous and refused.
+    single = _make_xlsx_bytes()
+    out2 = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(single), "r") as zin, zipfile.ZipFile(out2, "w") as zout:
+        for item in zin.infolist():
+            raw = zin.read(item.filename)
+            if item.filename == "_rels/.rels":
+                raw = raw.replace(b'Target="xl/workbook.xml"', b'Target="xl/wb2.xml"')
+            zout.writestr(item.filename, raw)
+        zout.writestr("xl/wb2.xml", b'<?xml version="1.0"?><workbook/>')
+
+    with pytest.raises(UploadValidationError, match=r"ambiguous|workbook"):
+        validate_xlsx_bytes(out2.getvalue(), "ambiguous-wb.xlsx")

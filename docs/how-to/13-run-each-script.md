@@ -1573,16 +1573,26 @@ read. File: the intent JSON.
 Excel (`.xlsx`) file into GAI's typed change-item format (`vlan_create`, `vlan_remove`,
 `trunk_vlan_add`, `trunk_vlan_remove`, `port_mode_set`, `static_route_add`, `static_route_remove`).
 Before opening any file, it checks magic bytes, file size (`<= 10 MB`), archive compression ratios
-(`<= 100`) and decompressed byte limits (`<= 50 MB`) for both `.xlsx` and `.docx`, refuses macros
-(`vbaProject.bin`, `.xlsm`), embedded OLE/ActiveX objects, `altChunk` parts, active Word field
-codes (including character-referenced or prefixed forms), external links/hyperlinks, XML entity
-declarations (XXE / billion laughs in any encoding and any XML part), unevaluated Excel formulas,
-and oversized sheets/rows/columns/cells (`<= 2,000` data rows excluding headers). Any unmapped
-action word, cached Excel formula, formula-like text (`=`, `+`, `-`, `@`, tab, carriage return),
-or row on a `veryHidden` sheet is kept as raw text in `not_understood` and never guessed. When
-`--fcr-id` is given (without `--dry-run`), it feeds `gai.change_items` idempotently (keyed on
-`file_sha256`) via `gai.api_add_change_items` (`gai_api`) or `gai.worker_import_change_items`
-(`gai_worker`). **Changes devices:** no.
+(`<= 100`) and decompressed byte limits (`<= 50 MB`) for both `.xlsx` and `.docx`, resolves the
+actual main document / workbook part from `_rels/.rels` and `[Content_Types].xml` (refusing
+ambiguous or decoy parts), refuses macros (`vbaProject.bin`, `.xlsm`), embedded OLE/ActiveX
+objects, `altChunk` parts, unlisted or nested Word field codes (only a strict allowlist of safe
+display fields such as `PAGE`, `TOC`, `REF`, and `http`/`https`/`mailto`/bookmark `HYPERLINK`s is
+accepted), external links/hyperlinks, XML entity declarations (XXE / billion laughs in any encoding
+and in any XML part detected by extension, content type, or XML content), excessive XML nesting
+(`> 200` levels), unevaluated Excel formulas, duplicate sheet names (case-insensitive), and
+oversized change-table sheets/rows/columns/cells (`<= 2,000` data rows excluding headers,
+`<= 50` columns, `<= 4,096` characters per cell). Any unmapped action word, cached Excel formula,
+formula-like text (`=`, `+`, `-`, `@`, tab, carriage return), or row on a `veryHidden` sheet is
+kept as raw text in `not_understood` and never guessed; hidden rows/columns (including `ht="0"`,
+`zeroHeight="1"`, and `width="0"`) are flagged in `source_ref` with a warning. When `--fcr-id` is
+given (without `--dry-run`), it feeds `gai.change_items` idempotently via
+`gai.api_add_change_items` (`gai_api`) or `gai.worker_import_change_items` (`gai_worker`).
+Idempotency is keyed on `(fcr_id, file_sha256)`: re-importing a file with the same SHA-256 into
+the same FCR returns the existing rows without adding duplicates (under `READ COMMITTED`; higher
+isolation levels catch `unique_violation` cleanly), and closed FCRs (`cancelled`, `completed`,
+`rejected`, `rolled_back`) or batches over `2,000` items / `16 MiB` are refused. **Changes
+devices:** no.
 
 **Before you start:** save the spreadsheet as `.xlsx` or the document as `.docx` (`.xls`,
 `.xlsm`, and `.doc` are refused). If passing `--fcr-id`, export `GAI_DATABASE_URL` (or pass
@@ -1623,9 +1633,9 @@ or row on a `veryHidden` sheet is kept as raw text in `not_understood` and never
 
 | Option | What it does |
 | --- | --- |
-| `--input FILE` | Required. Path to the `.xlsx`/`.docx` file (or a JSON/YAML descriptor with `file`, optional `fcr_id` and `actor`). |
+| `--input FILE` | Required. Path to the `.xlsx`/`.docx` file (or a JSON/YAML descriptor with `file`, optional `fcr_id` and `actor`). When using a descriptor, `file` must not contain `..` and must stay inside the descriptor's own directory (or inside the worker's allowed roots when run as a worker job). |
 | `--output FILE` | Optional JSON file path for the parsed rows and `api_items` payload. |
-| `--fcr-id ID` | Optional FCR ID to populate via `gai.api_add_change_items` (skipped under `--dry-run`). |
+| `--fcr-id ID` | Optional FCR ID to populate idempotently via `gai.api_add_change_items` (`gai_api`) or `gai.worker_import_change_items` (`gai_worker`); repeated runs with the same `file_sha256` add 0 new rows (skipped under `--dry-run`). |
 | `--actor NAME` | Actor name recorded in `gai.audit_log` when `--fcr-id` is set (default `import`). |
 | `--database-url URL` | Optional PostgreSQL connection URL (overrides `GAI_DATABASE_URL`). |
 
@@ -1642,6 +1652,10 @@ or row on a `veryHidden` sheet is kept as raw text in `not_understood` and never
 | `Excel .xlsx '...' contains a formula cell without a cached value` | Replace formulas with plain text values before uploading. |
 | `No change table rows found in '...'` | Ensure a table has recognised column headers (see `gai/netchange/table_headers.toml`). |
 | `Unrecognised action '...'; review raw cells.` | Row is kept as `not_understood` with raw text (exit `2` if other rows succeeded). |
+| `Ambiguous change table headers: ... Keep only one column per role.` | Two columns in the same table map to the same field (for example `Hostname` and `Switch`). Rename or remove the duplicate column. |
+| `Sheet '...' is hidden/veryHidden in Excel` / `Sheet '...' contains hidden rows or hidden columns...` | Hidden sheets, hidden rows/columns, or zero-size (`ht="0"`, `zeroHeight="1"`, `width="0"`) rows/columns were detected. Unhide them or verify the flagged rows before confirming. |
+| `Invalid YAML descriptor ...` / `Descriptor 'file' path must stay inside the descriptor directory` | Fix the YAML syntax or move the `.xlsx`/`.docx` file into the descriptor's directory (or allowed worker root). |
+| `Database error while importing change items: ...` | Check `GAI_DATABASE_URL`, that the FCR exists and is not closed (`cancelled`, `completed`, `rejected`, `rolled_back`), and that the DB role (`gai_worker` or `gai_api`) can connect. |
 
 ### `fcr-change-table-template-export.py`
 
@@ -1667,7 +1681,7 @@ JSON or YAML list of custom row objects via `--input`.
    - **Purpose (plain words):** verifies the template builds cleanly without writing a file.
    - **Expected output:**
      ```text
-     change-table-template.xlsx ok         would write output/change-table-template.xlsx (xlsx, 8 row(s), 6796 bytes) -
+     change-table-template.xlsx ok         would write output/change-table-template.xlsx (xlsx, 8 row(s), 6797 bytes) -
      ```
      Exit code `0`.
    - **If it fails:** see below.

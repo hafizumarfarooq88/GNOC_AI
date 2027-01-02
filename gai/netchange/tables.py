@@ -39,6 +39,7 @@ from gai.fcr.upload_check import (
     MAX_XLSX_DATA_ROWS,
     MAX_XLSX_SHEETS,
     UploadValidationError,
+    resolve_xlsx_workbook_part,
     validate_docx_bytes,
     validate_xlsx_bytes,
 )
@@ -680,15 +681,25 @@ def _parse_table_rows(
     return parsed, warnings
 
 
-def _resolve_xl_target(target: str) -> str:
+def _resolve_xl_target(target: str, *, base_dir: str = "xl") -> str:
     cleaned = target.replace("\\", "/").strip()
     if cleaned.startswith("/"):
         return posixpath.normpath(cleaned.lstrip("/"))
-    return posixpath.normpath(posixpath.join("xl", cleaned))
+    return posixpath.normpath(posixpath.join(base_dir, cleaned))
 
 
 def _is_xml_truthy(val: str | None) -> bool:
     return (val or "").strip().lower() in ("1", "true", "yes")
+
+
+def _parse_xml_float(raw: str, *, field_name: str, filename: str) -> float:
+    try:
+        val = float(raw.strip())
+    except ValueError as exc:
+        raise TableImportError(f"Excel .xlsx '{filename}' has an invalid {field_name} ({raw!r}).") from exc
+    if not math.isfinite(val):
+        raise TableImportError(f"Excel .xlsx '{filename}' has a non-finite {field_name} ({raw!r}).")
+    return val
 
 
 def _parse_xlsx_xml_part(raw_xml: bytes, filename: str) -> Any:
@@ -706,21 +717,24 @@ def _inspect_xlsx_xml(
 ) -> dict[str, tuple[list[tuple[int, int, int, int]], set[tuple[int, int]], set[int], set[int]]]:
     """Inspect workbook/worksheet XML via defusedxml for merges, formulas, and hidden rows/cols."""
     out: dict[str, tuple[list[tuple[int, int, int, int]], set[tuple[int, int]], set[int], set[int]]] = {}
+    wb_part, rels_path = resolve_xlsx_workbook_part(data, filename)
+    wb_dir = posixpath.dirname(wb_part)
     with zipfile.ZipFile(io.BytesIO(data), "r") as zf:
         names_exact = set(zf.namelist())
         names_lower = {n.lower(): n for n in names_exact}
-        wb_xml = zf.read("xl/workbook.xml")
+        actual_wb = wb_part if wb_part in names_exact else names_lower.get(wb_part.lower(), wb_part)
+        wb_xml = zf.read(actual_wb)
         wb_root = _parse_xlsx_xml_part(wb_xml, filename)
-        rels_path = "xl/_rels/workbook.xml.rels"
+        actual_rels = rels_path if rels_path in names_exact else names_lower.get(rels_path.lower(), "")
         rid_to_target: dict[str, str] = {}
-        if rels_path in names_exact:
-            rels_root = _parse_xlsx_xml_part(zf.read(rels_path), filename)
+        if actual_rels:
+            rels_root = _parse_xlsx_xml_part(zf.read(actual_rels), filename)
             for elem in rels_root.iter():
                 if elem.tag.rsplit("}", 1)[-1] == "Relationship":
                     rid = elem.attrib.get("Id")
                     target = elem.attrib.get("Target")
                     if rid and target:
-                        rid_to_target[rid] = _resolve_xl_target(target)
+                        rid_to_target[rid] = _resolve_xl_target(target, base_dir=wb_dir)
 
         sheet_targets: list[tuple[str, str]] = []
         for elem in wb_root.iter():
@@ -744,19 +758,33 @@ def _inspect_xlsx_xml(
             hidden_cols: set[int] = set()
             current_row = 0
 
+            sheet_zero_height = any(
+                _is_xml_truthy(el.attrib.get("zeroHeight"))
+                for el in ws_root.iter()
+                if el.tag.rsplit("}", 1)[-1] == "sheetFormatPr"
+            )
+
             for elem in ws_root.iter():
                 tag = elem.tag.rsplit("}", 1)[-1]
-                if tag == "col" and _is_xml_truthy(elem.attrib.get("hidden")):
-                    try:
-                        c_min = int(elem.attrib.get("min", "0"))
-                        c_max = int(elem.attrib.get("max", str(c_min)))
-                    except ValueError as exc:
-                        raise TableImportError(
-                            f"Excel .xlsx '{filename}' has an invalid column range."
-                        ) from exc
-                    if c_min >= 1 and c_max >= c_min:
-                        for c_idx in range(c_min, min(c_max, MAX_XLSX_COLS) + 1):
-                            hidden_cols.add(c_idx)
+                if tag == "col":
+                    col_hidden = _is_xml_truthy(elem.attrib.get("hidden"))
+                    if not col_hidden and "width" in elem.attrib:
+                        col_width = _parse_xml_float(
+                            elem.attrib["width"], field_name="column width", filename=filename
+                        )
+                        if col_width <= 0:
+                            col_hidden = True
+                    if col_hidden:
+                        try:
+                            c_min = int(elem.attrib.get("min", "0"))
+                            c_max = int(elem.attrib.get("max", str(c_min)))
+                        except ValueError as exc:
+                            raise TableImportError(
+                                f"Excel .xlsx '{filename}' has an invalid column range."
+                            ) from exc
+                        if c_min >= 1 and c_max >= c_min:
+                            for c_idx in range(c_min, min(c_max, MAX_XLSX_COLS) + 1):
+                                hidden_cols.add(c_idx)
                 elif tag == "mergeCell":
                     ref = elem.attrib.get("ref")
                     if ref:
@@ -780,7 +808,15 @@ def _inspect_xlsx_xml(
                             current_row += 1
                     else:
                         current_row += 1
-                    if _is_xml_truthy(elem.attrib.get("hidden")):
+                    row_hidden = _is_xml_truthy(elem.attrib.get("hidden"))
+                    ht_attr = elem.attrib.get("ht")
+                    if ht_attr is not None:
+                        ht_val = _parse_xml_float(ht_attr, field_name="row height", filename=filename)
+                        if ht_val <= 0:
+                            row_hidden = True
+                    elif sheet_zero_height:
+                        row_hidden = True
+                    if row_hidden:
                         hidden_rows.add(current_row)
 
                     current_col = 0
@@ -930,22 +966,22 @@ def _read_xlsx_change_tables(data: bytes, filename: str, sha256: str) -> ParsedC
 
 
 def _iter_docx_tables(doc: Any) -> Iterator[tuple[Table, bool]]:
-    """Yield every top-level and nested ``Table`` in document order with ``is_nested`` flag."""
+    """Yield every top-level and nested ``Table`` in document order iteratively."""
     seen: set[int] = set()
-
-    def _walk(tbl: Table, *, nested: bool) -> Iterator[tuple[Table, bool]]:
+    stack: list[tuple[Table, bool]] = [(tbl, False) for tbl in reversed(doc.tables)]
+    while stack:
+        tbl, nested = stack.pop()
         tbl_id = id(tbl._tbl)
         if tbl_id in seen:
-            return
+            continue
         seen.add(tbl_id)
         yield tbl, nested
+        children: list[Table] = []
         for row in tbl.rows:
             for cell in row.cells:
-                for child_tbl in cell.tables:
-                    yield from _walk(child_tbl, nested=True)
-
-    for top_tbl in doc.tables:
-        yield from _walk(top_tbl, nested=False)
+                children.extend(cell.tables)
+        for child_tbl in reversed(children):
+            stack.append((child_tbl, True))
 
 
 def _read_docx_table_grid(table: Table) -> list[list[str]]:
@@ -961,7 +997,7 @@ def _read_docx_table_grid(table: Table) -> list[list[str]]:
 
 
 def _read_docx_change_tables(data: bytes, filename: str, sha256: str) -> ParsedChangeTable:
-    validate_docx_bytes(data, filename)
+    validate_docx_bytes(data, filename, change_table_limits=True)
     doc = Document(io.BytesIO(data))
     all_rows: list[ChangeTableRow] = []
     all_warnings: list[str] = []
@@ -1087,7 +1123,10 @@ def load_custom_rows_input(path: str | Path) -> list[dict[str, Any]]:
         raise FileNotFoundError(f"Input file not found: {file_path}")
     raw_text = file_path.read_text(encoding="utf-8")
     if file_path.suffix.lower() in (".yml", ".yaml"):
-        loaded = yaml.safe_load(raw_text)
+        try:
+            loaded = yaml.safe_load(raw_text)
+        except yaml.YAMLError as exc:
+            raise ValueError(f"Invalid YAML input '{file_path.name}': {exc}") from exc
     else:
         loaded = json.loads(raw_text)
     if isinstance(loaded, dict) and isinstance(loaded.get("rows"), Sequence):

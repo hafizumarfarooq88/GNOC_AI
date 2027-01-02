@@ -4,11 +4,12 @@
 Validates the file for safety (size, magic bytes, zip bombs, XXE, macros, active content,
 external links, formula cells), parses change-table rows using deterministic header synonyms
 and action mappings, flags any unmapped or formula-like rows as ``not_understood`` with raw
-cells preserved, writes JSON output, and optionally feeds ``gai.change_items`` via the T2
-``gai.api_add_change_items`` function. No AI is used.
+cells preserved, writes JSON output, and optionally feeds ``gai.change_items`` idempotently via
+``gai.api_add_change_items`` (``gai_api``) or ``gai.worker_import_change_items`` (``gai_worker``).
+No AI is used.
 
 Changes firewalls: no (reads a Word or Excel file and writes JSON or GAI database rows only)
-Database locks: none
+Database locks: per-FCR advisory lock (gai.change_items.fcr:<id>) when --fcr-id is used
 
 Before running:
 - Save the change table as ``.xlsx`` or ``.docx`` (``.xlsm``, ``.xls``, and ``.doc`` are refused).
@@ -51,11 +52,15 @@ def _resolve_input(raw_input: Path) -> tuple[Path, int | None, str | None]:
     if raw_input.suffix.lower() in (".json", ".yaml", ".yml"):
         import yaml
 
-        data = (
-            yaml.safe_load(raw_input.read_text(encoding="utf-8"))
-            if raw_input.suffix.lower() != ".json"
-            else json.loads(raw_input.read_text(encoding="utf-8"))
-        )
+        raw_text = raw_input.read_text(encoding="utf-8")
+        try:
+            data = (
+                yaml.safe_load(raw_text)
+                if raw_input.suffix.lower() != ".json"
+                else json.loads(raw_text)
+            )
+        except yaml.YAMLError as exc:
+            raise ValueError(f"Invalid YAML descriptor '{raw_input.name}': {exc}") from exc
         if not isinstance(data, dict) or not data.get("file"):
             raise ValueError("JSON/YAML input descriptor must be an object with a 'file' path")
         raw_target = str(data["file"])
@@ -166,6 +171,8 @@ def main(args: argparse.Namespace) -> RunResult:
     worker_mode = bool(os.environ.get("GAI_WORKER_ARTIFACTS_FILE"))
     actor = "gai_worker" if worker_mode else (args.actor or desc_actor or "import")
     inserted: list[tuple[int, int, int]] | None = None
+    db_fn_used = "api_add_change_items"
+    existing_before = 0
 
     if fcr_id is not None and not args.dry_run:
         db_url = args.database_url or get_settings().gai_database_url
@@ -185,10 +192,18 @@ def main(args: argparse.Namespace) -> RunResult:
         clean_url = db_url.replace("postgresql+psycopg://", "postgresql://")
         try:
             with psycopg.connect(clean_url) as conn:
+                existing_row = conn.execute(
+                    "SELECT count(*) FROM gai.change_items "
+                    "WHERE fcr_id = %s AND source_ref->>'file_sha256' = %s",
+                    (fcr_id, parsed.file_sha256),
+                ).fetchone()
+                existing_before = int(existing_row[0]) if existing_row else 0
                 role_row = conn.execute("SELECT current_user").fetchone()
                 if role_row and str(role_row[0]) == "gai_worker":
+                    db_fn_used = "worker_import_change_items"
                     inserted = insert_change_items_as_worker(conn, fcr_id, parsed)
                 else:
+                    db_fn_used = "api_add_change_items"
                     inserted = insert_change_items_via_api(conn, fcr_id, parsed, actor=actor)
                 conn.commit()
         except psycopg.Error as exc:
@@ -217,9 +232,15 @@ def main(args: argparse.Namespace) -> RunResult:
             if r.status == "unconfirmed"
         ]
         if inserted is not None:
-            valid_changes.append(
-                f"inserted {len(inserted)} item(s) into FCR {fcr_id} via api_add_change_items"
-            )
+            if existing_before > 0:
+                valid_changes.append(
+                    f"0 new item(s) added; {len(inserted)} item(s) already present "
+                    f"in FCR {fcr_id} via {db_fn_used}"
+                )
+            else:
+                valid_changes.append(
+                    f"inserted {len(inserted)} item(s) into FCR {fcr_id} via {db_fn_used}"
+                )
         if args.output and not args.dry_run:
             valid_changes.append(f"saved {args.output}")
         results.append(DeviceResult(device=f"{target_path.name}:valid", status="ok", changes=valid_changes))
@@ -263,7 +284,10 @@ def make_parser() -> argparse.ArgumentParser:
         "--fcr-id",
         type=int,
         default=None,
-        help="Optional FCR id to populate via gai.api_add_change_items (skipped under --dry-run)",
+        help=(
+            "Optional FCR id to populate via gai.api_add_change_items or "
+            "gai.worker_import_change_items (skipped under --dry-run)"
+        ),
     )
     parser.add_argument(
         "--actor",

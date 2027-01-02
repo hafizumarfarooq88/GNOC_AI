@@ -5,6 +5,14 @@ granted to ``gai_worker`` only) and updates ``gai.api_add_change_items`` (still 
 ``gai_api`` only) so re-importing the same file SHA-256 into the same FCR is idempotent and
 never appends duplicate rows.
 
+Idempotency & isolation notes (AUDIT-T5R-8, T5R-9, T5R-12):
+- Both functions refuse closed FCRs (``cancelled``, ``completed``, ``rejected``, ``rolled_back``),
+  cap batches at 2,000 items and 16 MiB, and insert via a single set-based CTE with ``jsonb_agg``.
+- Re-importing the same ``file_sha256`` into the same FCR reuses/returns the existing rows keyed
+  by ``(fcr_id, source_ref->>'file_sha256')`` without creating duplicates. Under ``READ COMMITTED``
+  the per-FCR advisory lock serializes concurrent callers; under ``REPEATABLE READ`` or
+  ``SERIALIZABLE``, ``unique_violation`` is caught cleanly without raising an error.
+
 Revision ID: 0025
 Revises: 0024
 Create Date: 2027-01-01
@@ -30,34 +38,38 @@ SET search_path = pg_catalog, gai, public
 AS $$
 DECLARE
   v_sha256 text;
+  v_fcr_status text;
   v_item jsonb;
   v_kind text;
-  v_params jsonb;
-  v_schema_ver text;
   v_source text;
-  v_source_ref jsonb;
   v_status text;
-  v_raw_cells jsonb;
-  v_error text;
   v_next_item_no integer;
-  v_new gai.change_items%ROWTYPE;
-  v_after jsonb := '[]'::jsonb;
+  v_after jsonb;
 BEGIN
   IF p_fcr_id IS NULL THEN
     RAISE EXCEPTION 'fcr_id must not be null';
   END IF;
   v_sha256 := NULLIF(gai.trim_blank(COALESCE(p_file_sha256, '')), '');
-  IF v_sha256 IS NULL OR length(v_sha256) > 128 THEN
-    RAISE EXCEPTION 'file_sha256 must be a non-empty hash (<= 128 chars)';
-  END IF;
-
-  PERFORM 1 FROM gai.fcrs f WHERE f.id = p_fcr_id FOR SHARE;
-  IF NOT FOUND THEN
-    RAISE EXCEPTION 'fcr % does not exist', p_fcr_id;
+  IF v_sha256 IS NULL OR v_sha256 !~ '^[0-9a-f]{64}$' THEN
+    RAISE EXCEPTION 'file_sha256 must be a 64-character lowercase hex digest';
   END IF;
 
   IF p_items IS NULL OR jsonb_typeof(p_items) <> 'array' OR jsonb_array_length(p_items) = 0 THEN
     RAISE EXCEPTION 'items must be a non-empty JSON array';
+  END IF;
+  IF jsonb_array_length(p_items) > 2000 THEN
+    RAISE EXCEPTION 'items has more than 2000 entries';
+  END IF;
+  IF octet_length(p_items::text) > 16777216 THEN
+    RAISE EXCEPTION 'items exceeds 16 MiB limit';
+  END IF;
+
+  SELECT f.status INTO v_fcr_status FROM gai.fcrs f WHERE f.id = p_fcr_id FOR SHARE;
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'fcr % does not exist', p_fcr_id;
+  END IF;
+  IF v_fcr_status IN ('cancelled', 'completed', 'rejected', 'rolled_back') THEN
+    RAISE EXCEPTION 'fcr % is %; a closed FCR gets no new change items', p_fcr_id, v_fcr_status;
   END IF;
 
   PERFORM pg_advisory_xact_lock(hashtextextended('gai.change_items.fcr:' || p_fcr_id::text, 0));
@@ -77,10 +89,6 @@ BEGIN
      ORDER BY ci.item_no;
     RETURN;
   END IF;
-
-  SELECT COALESCE(MAX(ci.item_no), 0) + 1 INTO v_next_item_no
-    FROM gai.change_items ci
-   WHERE ci.fcr_id = p_fcr_id;
 
   FOR v_item IN SELECT value FROM jsonb_array_elements(p_items)
   LOOP
@@ -111,16 +119,9 @@ BEGIN
       RAISE EXCEPTION 'invalid change item kind: %', v_item->>'kind';
     END IF;
 
-    IF v_item ? 'params' AND v_item->'params' <> 'null'::jsonb THEN
-      IF jsonb_typeof(v_item->'params') <> 'object' THEN
-        RAISE EXCEPTION 'change item params must be a JSON object';
-      END IF;
-      v_params := v_item->'params';
-    ELSE
-      v_params := '{}'::jsonb;
+    IF v_item ? 'params' AND v_item->'params' <> 'null'::jsonb AND jsonb_typeof(v_item->'params') <> 'object' THEN
+      RAISE EXCEPTION 'change item params must be a JSON object';
     END IF;
-
-    v_schema_ver := COALESCE(NULLIF(btrim(COALESCE(v_item->>'params_schema_version', '')), ''), '1');
 
     IF v_item ? 'source' AND v_item->>'source' IS NOT NULL THEN
       v_source := NULLIF(btrim(v_item->>'source'), '');
@@ -131,40 +132,61 @@ BEGIN
       RAISE EXCEPTION 'invalid worker import change item source: %', v_item->>'source';
     END IF;
 
-    IF v_item ? 'source_ref' AND v_item->'source_ref' <> 'null'::jsonb THEN
-      IF jsonb_typeof(v_item->'source_ref') <> 'object' THEN
-        RAISE EXCEPTION 'change item source_ref must be a JSON object';
-      END IF;
-      v_source_ref := v_item->'source_ref' || jsonb_build_object('file_sha256', v_sha256);
-    ELSE
-      v_source_ref := jsonb_build_object('file_sha256', v_sha256);
+    IF v_item ? 'source_ref' AND v_item->'source_ref' <> 'null'::jsonb AND jsonb_typeof(v_item->'source_ref') <> 'object' THEN
+      RAISE EXCEPTION 'change item source_ref must be a JSON object';
     END IF;
-
-    IF v_item ? 'raw_cells' AND v_item->'raw_cells' <> 'null'::jsonb THEN
-      v_raw_cells := v_item->'raw_cells';
-    ELSE
-      v_raw_cells := NULL;
-    END IF;
-
-    v_error := v_item->>'error';
-
-    INSERT INTO gai.change_items (
-      fcr_id, item_no, kind, params, params_schema_version,
-      source, source_ref, status, raw_cells, error, created_by
-    ) VALUES (
-      p_fcr_id, v_next_item_no, v_kind, v_params, v_schema_ver,
-      v_source, v_source_ref, v_status, v_raw_cells, v_error, 'gai_worker'
-    )
-    RETURNING * INTO v_new;
-
-    v_after := v_after || jsonb_build_array(to_jsonb(v_new));
-    v_next_item_no := v_next_item_no + 1;
-
-    id := v_new.id;
-    item_no := v_new.item_no;
-    row_version := v_new.row_version;
-    RETURN NEXT;
   END LOOP;
+
+  SELECT COALESCE(MAX(ci.item_no), 0) + 1 INTO v_next_item_no
+    FROM gai.change_items ci
+   WHERE ci.fcr_id = p_fcr_id;
+
+  BEGIN
+    WITH ins AS (
+      INSERT INTO gai.change_items (
+        fcr_id, item_no, kind, params, params_schema_version,
+        source, source_ref, status, raw_cells, error, created_by
+      )
+      SELECT
+        p_fcr_id,
+        v_next_item_no + (elem.ord - 1)::integer,
+        NULLIF(btrim(COALESCE(elem.val->>'kind', '')), ''),
+        CASE
+          WHEN elem.val ? 'params' AND elem.val->'params' <> 'null'::jsonb
+          THEN elem.val->'params'
+          ELSE '{}'::jsonb
+        END,
+        COALESCE(NULLIF(btrim(COALESCE(elem.val->>'params_schema_version', '')), ''), '1'),
+        COALESCE(NULLIF(btrim(COALESCE(elem.val->>'source', '')), ''), 'excel_table'),
+        CASE
+          WHEN elem.val ? 'source_ref' AND elem.val->'source_ref' <> 'null'::jsonb
+          THEN elem.val->'source_ref' || jsonb_build_object('file_sha256', v_sha256)
+          ELSE jsonb_build_object('file_sha256', v_sha256)
+        END,
+        COALESCE(NULLIF(btrim(COALESCE(elem.val->>'status', '')), ''), 'unconfirmed'),
+        CASE
+          WHEN elem.val ? 'raw_cells' AND elem.val->'raw_cells' <> 'null'::jsonb
+          THEN elem.val->'raw_cells'
+          ELSE NULL
+        END,
+        elem.val->>'error',
+        'gai_worker'
+      FROM jsonb_array_elements(p_items) WITH ORDINALITY AS elem(val, ord)
+      RETURNING *
+    )
+    SELECT jsonb_agg(to_jsonb(ins) ORDER BY ins.item_no)
+      INTO v_after
+      FROM ins;
+  EXCEPTION
+    WHEN unique_violation THEN
+      RETURN QUERY
+      SELECT ci.id, ci.item_no, ci.row_version
+        FROM gai.change_items ci
+       WHERE ci.fcr_id = p_fcr_id
+         AND ci.source_ref->>'file_sha256' = v_sha256
+       ORDER BY ci.item_no;
+      RETURN;
+  END;
 
   INSERT INTO gai.audit_log (actor_type, actor, action, object_type, object_id, fcr_id, detail)
   VALUES (
@@ -174,8 +196,15 @@ BEGIN
     'fcr',
     p_fcr_id::text,
     p_fcr_id,
-    jsonb_build_object('before', NULL, 'after', v_after)
+    jsonb_build_object('before', NULL, 'after', COALESCE(v_after, '[]'::jsonb))
   );
+
+  RETURN QUERY
+  SELECT ci.id, ci.item_no, ci.row_version
+    FROM gai.change_items ci
+   WHERE ci.fcr_id = p_fcr_id
+     AND ci.item_no >= v_next_item_no
+   ORDER BY ci.item_no;
 END;
 $$;
 
@@ -194,18 +223,13 @@ SET search_path = pg_catalog, gai, public
 AS $$
 DECLARE
   v_actor text;
+  v_fcr_status text;
   v_item jsonb;
   v_kind text;
-  v_params jsonb;
-  v_schema_ver text;
   v_source text;
-  v_source_ref jsonb;
   v_status text;
-  v_raw_cells jsonb;
-  v_error text;
   v_next_item_no integer;
-  v_new gai.change_items%ROWTYPE;
-  v_after jsonb := '[]'::jsonb;
+  v_after jsonb;
   v_batch_sha text;
   v_item_sha text;
   v_all_table_same_sha boolean := true;
@@ -218,13 +242,22 @@ BEGIN
     RAISE EXCEPTION 'fcr_id must not be null';
   END IF;
 
-  PERFORM 1 FROM gai.fcrs f WHERE f.id = p_fcr_id FOR SHARE;
+  IF p_items IS NULL OR jsonb_typeof(p_items) <> 'array' OR jsonb_array_length(p_items) = 0 THEN
+    RAISE EXCEPTION 'items must be a non-empty JSON array';
+  END IF;
+  IF jsonb_array_length(p_items) > 2000 THEN
+    RAISE EXCEPTION 'items has more than 2000 entries';
+  END IF;
+  IF octet_length(p_items::text) > 16777216 THEN
+    RAISE EXCEPTION 'items exceeds 16 MiB limit';
+  END IF;
+
+  SELECT f.status INTO v_fcr_status FROM gai.fcrs f WHERE f.id = p_fcr_id FOR SHARE;
   IF NOT FOUND THEN
     RAISE EXCEPTION 'fcr % does not exist', p_fcr_id;
   END IF;
-
-  IF p_items IS NULL OR jsonb_typeof(p_items) <> 'array' OR jsonb_array_length(p_items) = 0 THEN
-    RAISE EXCEPTION 'items must be a non-empty JSON array';
+  IF v_fcr_status IN ('cancelled', 'completed', 'rejected', 'rolled_back') THEN
+    RAISE EXCEPTION 'fcr % is %; a closed FCR gets no new change items', p_fcr_id, v_fcr_status;
   END IF;
 
   PERFORM pg_advisory_xact_lock(hashtextextended('gai.change_items.fcr:' || p_fcr_id::text, 0));
@@ -237,7 +270,7 @@ BEGIN
     END IF;
     v_source := NULLIF(btrim(COALESCE(v_item->>'source', '')), '');
     v_item_sha := NULLIF(btrim(COALESCE(v_item->'source_ref'->>'file_sha256', '')), '');
-    IF v_source NOT IN ('word_table', 'excel_table') OR v_item_sha IS NULL THEN
+    IF v_source NOT IN ('word_table', 'excel_table') OR v_item_sha IS NULL OR v_item_sha !~ '^[0-9a-f]{64}$' THEN
       v_all_table_same_sha := false;
       EXIT;
     END IF;
@@ -264,10 +297,6 @@ BEGIN
     RETURN;
   END IF;
 
-  SELECT COALESCE(MAX(ci.item_no), 0) + 1 INTO v_next_item_no
-    FROM gai.change_items ci
-   WHERE ci.fcr_id = p_fcr_id;
-
   FOR v_item IN SELECT value FROM jsonb_array_elements(p_items)
   LOOP
     IF jsonb_typeof(v_item) <> 'object' THEN
@@ -297,16 +326,9 @@ BEGIN
       RAISE EXCEPTION 'invalid change item kind: %', v_item->>'kind';
     END IF;
 
-    IF v_item ? 'params' AND v_item->'params' <> 'null'::jsonb THEN
-      IF jsonb_typeof(v_item->'params') <> 'object' THEN
-        RAISE EXCEPTION 'change item params must be a JSON object';
-      END IF;
-      v_params := v_item->'params';
-    ELSE
-      v_params := '{}'::jsonb;
+    IF v_item ? 'params' AND v_item->'params' <> 'null'::jsonb AND jsonb_typeof(v_item->'params') <> 'object' THEN
+      RAISE EXCEPTION 'change item params must be a JSON object';
     END IF;
-
-    v_schema_ver := COALESCE(NULLIF(btrim(COALESCE(v_item->>'params_schema_version', '')), ''), '1');
 
     IF v_item ? 'source' AND v_item->>'source' IS NOT NULL THEN
       v_source := NULLIF(btrim(v_item->>'source'), '');
@@ -320,40 +342,63 @@ BEGIN
       RAISE EXCEPTION 'invalid change item source: %', v_item->>'source';
     END IF;
 
-    IF v_item ? 'source_ref' AND v_item->'source_ref' <> 'null'::jsonb THEN
-      IF jsonb_typeof(v_item->'source_ref') <> 'object' THEN
-        RAISE EXCEPTION 'change item source_ref must be a JSON object';
-      END IF;
-      v_source_ref := v_item->'source_ref';
-    ELSE
-      v_source_ref := '{}'::jsonb;
+    IF v_item ? 'source_ref' AND v_item->'source_ref' <> 'null'::jsonb AND jsonb_typeof(v_item->'source_ref') <> 'object' THEN
+      RAISE EXCEPTION 'change item source_ref must be a JSON object';
     END IF;
-
-    IF v_item ? 'raw_cells' AND v_item->'raw_cells' <> 'null'::jsonb THEN
-      v_raw_cells := v_item->'raw_cells';
-    ELSE
-      v_raw_cells := NULL;
-    END IF;
-
-    v_error := v_item->>'error';
-
-    INSERT INTO gai.change_items (
-      fcr_id, item_no, kind, params, params_schema_version,
-      source, source_ref, status, raw_cells, error, created_by
-    ) VALUES (
-      p_fcr_id, v_next_item_no, v_kind, v_params, v_schema_ver,
-      v_source, v_source_ref, v_status, v_raw_cells, v_error, v_actor
-    )
-    RETURNING * INTO v_new;
-
-    v_after := v_after || jsonb_build_array(to_jsonb(v_new));
-    v_next_item_no := v_next_item_no + 1;
-
-    id := v_new.id;
-    item_no := v_new.item_no;
-    row_version := v_new.row_version;
-    RETURN NEXT;
   END LOOP;
+
+  SELECT COALESCE(MAX(ci.item_no), 0) + 1 INTO v_next_item_no
+    FROM gai.change_items ci
+   WHERE ci.fcr_id = p_fcr_id;
+
+  BEGIN
+    WITH ins AS (
+      INSERT INTO gai.change_items (
+        fcr_id, item_no, kind, params, params_schema_version,
+        source, source_ref, status, raw_cells, error, created_by
+      )
+      SELECT
+        p_fcr_id,
+        v_next_item_no + (elem.ord - 1)::integer,
+        NULLIF(btrim(COALESCE(elem.val->>'kind', '')), ''),
+        CASE
+          WHEN elem.val ? 'params' AND elem.val->'params' <> 'null'::jsonb
+          THEN elem.val->'params'
+          ELSE '{}'::jsonb
+        END,
+        COALESCE(NULLIF(btrim(COALESCE(elem.val->>'params_schema_version', '')), ''), '1'),
+        COALESCE(NULLIF(btrim(COALESCE(elem.val->>'source', '')), ''), 'portal_form'),
+        CASE
+          WHEN elem.val ? 'source_ref' AND elem.val->'source_ref' <> 'null'::jsonb
+          THEN elem.val->'source_ref'
+          ELSE '{}'::jsonb
+        END,
+        COALESCE(NULLIF(btrim(COALESCE(elem.val->>'status', '')), ''), 'unconfirmed'),
+        CASE
+          WHEN elem.val ? 'raw_cells' AND elem.val->'raw_cells' <> 'null'::jsonb
+          THEN elem.val->'raw_cells'
+          ELSE NULL
+        END,
+        elem.val->>'error',
+        v_actor
+      FROM jsonb_array_elements(p_items) WITH ORDINALITY AS elem(val, ord)
+      RETURNING *
+    )
+    SELECT jsonb_agg(to_jsonb(ins) ORDER BY ins.item_no)
+      INTO v_after
+      FROM ins;
+  EXCEPTION
+    WHEN unique_violation THEN
+      IF v_all_table_same_sha AND v_batch_sha IS NOT NULL THEN
+        RETURN QUERY
+        SELECT ci.id, ci.item_no, ci.row_version
+          FROM gai.change_items ci
+         WHERE ci.fcr_id = p_fcr_id
+           AND ci.source_ref->>'file_sha256' = v_batch_sha
+         ORDER BY ci.item_no;
+      END IF;
+      RETURN;
+  END;
 
   INSERT INTO gai.audit_log (actor_type, actor, action, object_type, object_id, fcr_id, detail)
   VALUES (
@@ -363,8 +408,15 @@ BEGIN
     'fcr',
     p_fcr_id::text,
     p_fcr_id,
-    jsonb_build_object('before', NULL, 'after', v_after)
+    jsonb_build_object('before', NULL, 'after', COALESCE(v_after, '[]'::jsonb))
   );
+
+  RETURN QUERY
+  SELECT ci.id, ci.item_no, ci.row_version
+    FROM gai.change_items ci
+   WHERE ci.fcr_id = p_fcr_id
+     AND ci.item_no >= v_next_item_no
+   ORDER BY ci.item_no;
 END;
 $$;
 """

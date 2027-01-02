@@ -696,3 +696,98 @@ def test_evidence_zip_filename_is_ascii_safe_for_any_fcr_number(tmp_path: pathli
     disposition = resp.headers["content-disposition"]
     assert disposition.isascii()
     assert disposition == 'attachment; filename="FCR_801_ok_X_y-evidence.zip"'
+
+
+def test_word_fcr_upload_and_preview_accept_300_addresses_in_one_cell(tmp_path: pathlib.Path) -> None:
+    """AUDIT-T5R-3: firewall FCRs with > 4,096 chars (300 addresses) in one cell are accepted."""
+    from docx import Document
+
+    client, _store, _runner, kp, _audit = _build_env(tmp_path)
+    tok = kp.mint_token(username="alice.engineer", roles=["gai-engineer"])
+    headers = {"Authorization": f"Bearer {tok}"}
+
+    doc = Document()
+    doc.add_paragraph("FCR Number: FCR-8200")
+    doc.add_paragraph("Requested By: NetOps")
+    doc.add_paragraph("Purpose: Partner access")
+    table = doc.add_table(rows=2, cols=4)
+    for idx, heading in enumerate(["Source IP", "Destination IP", "Port", "Action"]):
+        table.rows[0].cells[idx].text = heading
+    table.rows[1].cells[0].text = ", ".join(f"198.51.100.{i % 254 + 1}/32" for i in range(300))
+    table.rows[1].cells[1].text = "203.0.113.10"
+    table.rows[1].cells[2].text = "tcp/443"
+    table.rows[1].cells[3].text = "permit"
+    buf = io.BytesIO()
+    doc.save(buf)
+    docx_bytes = buf.getvalue()
+    eml_bytes = b"From: hod@example.com\r\nSubject: Approved\r\nDate: Mon, 30 Nov 2026 09:00:00 +0000\r\n\r\nOK\r\n"
+
+    prev = client.post(
+        "/api/v1/fcrs/preview-word",
+        files={"word_file": ("FCR-8200.docx", docx_bytes, "application/octet-stream")},
+        headers=headers,
+    )
+    assert prev.status_code == 200, prev.text
+
+    resp = client.post(
+        "/api/v1/fcrs/upload",
+        data={
+            "sd_ticket": "SD-8200",
+            "email_subject": "Approved access",
+            "gcr_number": "GCR-8200",
+            "gnoc_cr_number": "GNOC-CR-8200",
+            "business_reason": "Partner access",
+            "rule_owner": "Owner",
+        },
+        files=[
+            ("word_file", ("FCR-8200.docx", docx_bytes, "application/octet-stream")),
+            ("approval_emails", ("hod.eml", eml_bytes, "message/rfc822")),
+        ],
+        headers=headers,
+    )
+    assert resp.status_code == 202, resp.text
+
+
+def test_word_fcr_upload_and_preview_return_4xx_on_5000_nested_elements(tmp_path: pathlib.Path) -> None:
+    """AUDIT-T5R-4: ~5,000 nested elements return 422 (4xx), never HTTP 500."""
+    client, _store, _runner, kp, _audit = _build_env(tmp_path)
+    tok = kp.mint_token(username="alice.engineer", roles=["gai-engineer"])
+    headers = {"Authorization": f"Bearer {tok}"}
+
+    base_docx = _make_docx()
+    depth = 2500
+    deep = b"<w:p>" + b"<w:sdt><w:sdtContent>" * depth + b"</w:sdtContent></w:sdt>" * depth + b"</w:p>"
+    out = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(base_docx), "r") as zin, zipfile.ZipFile(out, "w") as zout:
+        for item in zin.infolist():
+            raw = zin.read(item.filename)
+            if item.filename == "word/document.xml":
+                raw = raw.replace(b"</w:body>", deep + b"</w:body>", 1)
+            zout.writestr(item.filename, raw)
+    deep_docx = out.getvalue()
+    eml_bytes = b"From: hod@example.com\r\nSubject: Approved\r\nDate: Mon, 30 Nov 2026 09:00:00 +0000\r\n\r\nOK\r\n"
+
+    prev = client.post(
+        "/api/v1/fcrs/preview-word",
+        files={"word_file": ("deep.docx", deep_docx, "application/octet-stream")},
+        headers=headers,
+    )
+    assert prev.status_code == 422
+
+    up = client.post(
+        "/api/v1/fcrs/upload",
+        data={
+            "sd_ticket": "SD-8201",
+            "email_subject": "Approved access",
+            "gcr_number": "GCR-8201",
+            "gnoc_cr_number": "GNOC-CR-8201",
+            "business_reason": "Partner access",
+            "rule_owner": "Owner",
+        },
+        files=[
+            ("word_file", ("deep.docx", deep_docx, "application/octet-stream")),
+            ("approval_emails", ("hod.eml", eml_bytes, "message/rfc822")),
+        ],
+        headers=headers,
+    )
+    assert up.status_code == 422

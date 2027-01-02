@@ -14,6 +14,7 @@ import zipfile
 from datetime import date, datetime
 from functools import lru_cache
 from pathlib import Path
+from urllib.parse import urlsplit
 from xml.etree import ElementTree as ET
 
 from pydantic import BaseModel, ConfigDict
@@ -26,6 +27,7 @@ MAX_EMAIL_BYTES = 25 * 1024 * 1024  # 25 MB
 _MAX_ZIP_UNCOMPRESSED_BYTES = 50 * 1024 * 1024  # Zip-bomb guard (50 MB) for .xlsx and .docx
 _MAX_ZIP_COMPRESSION_RATIO = 100
 _MAX_XML_TEXT_NODE_BYTES = 9 * 1024 * 1024  # Guard against multi-MB XML text nodes crashing lxml
+_MAX_XML_DEPTH = 200  # Safely below libxml2's 256 limit and Python's recursion limit
 MAX_XLSX_SHEETS = 20
 MAX_XLSX_DATA_ROWS = 2000
 MAX_XLSX_COLS = 50
@@ -78,8 +80,44 @@ _WML_NAMESPACES = frozenset(
         "http://purl.oclc.org/ooxml/wordprocessingml/main",
     }
 )
-# Field codes that pull in outside files or run DDE commands when the document is opened.
-_ACTIVE_FIELD_RE = re.compile(r"\b(INCLUDETEXT|INCLUDEPICTURE|DDEAUTO|DDE|LINK|IMPORT)\b", re.I)
+_WML_MAIN_CONTENT_TYPE = (
+    "application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"
+)
+_XLSX_MAIN_CONTENT_TYPES = frozenset(
+    {
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml",
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.template.main+xml",
+    }
+)
+_XLSX_SHARED_STRINGS_CONTENT_TYPE = (
+    "application/vnd.openxmlformats-officedocument.spreadsheetml.sharedstrings+xml"
+)
+_XML_CONTENT_TYPE_MARKERS = ("+xml", "application/xml", "text/xml")
+# Strict allowlist of safe Word field names (all other field names and nested instructions refused).
+_SAFE_WORD_FIELD_NAMES = frozenset(
+    {
+        "PAGE",
+        "NUMPAGES",
+        "SECTIONPAGES",
+        "DATE",
+        "TIME",
+        "CREATEDATE",
+        "SAVEDATE",
+        "PRINTDATE",
+        "TOC",
+        "TC",
+        "REF",
+        "PAGEREF",
+        "NOTEREF",
+        "SEQ",
+        "STYLEREF",
+        "FORMTEXT",
+        "FORMCHECKBOX",
+        "FORMDROPDOWN",
+        "HYPERLINK",
+    }
+)
+_SAFE_HYPERLINK_SCHEMES = frozenset({"http", "https", "mailto"})
 _OWNER_LABEL_RE = re.compile(r"\b(rule\s+owner|owner|application\s+owner)\b", re.I)
 _UNTIL_LABEL_RE = re.compile(
     r"\b(access\s+(needed\s+)?until|expiry|expiration|valid\s+until|end\s+date|duration)\b",
@@ -172,9 +210,10 @@ def _count_table_data_rows(non_empty_rows: list[list[str]]) -> int:
 
 
 def _assert_safe_xml_bytes(raw_xml: bytes, member_name: str, *, kind_label: str) -> None:
-    """Parse raw XML with expat forbidding DTD/ENTITY in any encoding and bounding text nodes."""
+    """Parse raw XML with expat forbidding DTD/ENTITY in any encoding and bounding text/depth."""
     parser = xml.parsers.expat.ParserCreate()
     text_node_bytes = 0
+    depth = 0
 
     def _reject_dtd(*_args: object) -> None:
         raise UploadValidationError(
@@ -187,11 +226,17 @@ def _assert_safe_xml_bytes(raw_xml: bytes, member_name: str, *, kind_label: str)
         )
 
     def _on_start(*_args: object) -> None:
-        nonlocal text_node_bytes
+        nonlocal text_node_bytes, depth
+        depth += 1
+        if depth > _MAX_XML_DEPTH:
+            raise UploadValidationError(
+                f"{kind_label} '{member_name}' XML nesting exceeds safety limit ({_MAX_XML_DEPTH} levels)."
+            )
         text_node_bytes = 0
 
     def _on_end(*_args: object) -> None:
-        nonlocal text_node_bytes
+        nonlocal text_node_bytes, depth
+        depth -= 1
         text_node_bytes = 0
 
     def _on_chars(data: str) -> None:
@@ -216,6 +261,203 @@ def _assert_safe_xml_bytes(raw_xml: bytes, member_name: str, *, kind_label: str)
         raise
     except xml.parsers.expat.ExpatError as exc:
         raise UploadValidationError(f"{kind_label} contains invalid XML in '{member_name}'.") from exc
+
+
+def _looks_like_xml(raw: bytes) -> bool:
+    """Detect XML payloads by content across UTF-8, UTF-16, and UTF-32 encodings."""
+    if not raw:
+        return False
+    head = raw[:512]
+    encoding = "utf-8"
+    _xml_lead = (0x3C, 0x20, 0x09, 0x0A, 0x0D)
+    if head.startswith((b"\x00\x00\xfe\xff", b"\x00\x00\x00<")):
+        encoding = "utf-32-be"
+    elif head.startswith((b"\xff\xfe\x00\x00", b"<\x00\x00\x00")):
+        encoding = "utf-32-le"
+    elif head.startswith(b"\xfe\xff") or (len(head) >= 4 and head[0] == 0 and head[1] in _xml_lead):
+        encoding = "utf-16-be"
+    elif head.startswith(b"\xff\xfe") or (len(head) >= 4 and head[1] == 0 and head[0] in _xml_lead):
+        encoding = "utf-16-le"
+    elif head.startswith(b"\xef\xbb\xbf"):
+        encoding = "utf-8-sig"
+    sample = head.decode(encoding, errors="ignore").lstrip()
+    if sample.startswith(("<?xml", "<!")):
+        return True
+    return len(sample) >= 2 and sample[0] == "<" and (sample[1].isalpha() or sample[1] in "_:")
+
+
+def _is_xml_member(lower_name: str, raw: bytes, content_type: str | None) -> bool:
+    if lower_name.endswith((".xml", ".rels")):
+        return True
+    if content_type and any(marker in content_type for marker in _XML_CONTENT_TYPE_MARKERS):
+        return True
+    return _looks_like_xml(raw)
+
+
+def _rels_path_for(part_path: str) -> str:
+    clean = part_path.lstrip("/")
+    if not clean:
+        return "_rels/.rels"
+    folder, obj = posixpath.split(clean)
+    return posixpath.join(folder, "_rels", f"{obj}.rels")
+
+
+def _resolve_rel_target(source_part: str, target: str, *, kind_label: str) -> str:
+    cleaned = target.replace("\\", "/").strip()
+    if not cleaned:
+        raise UploadValidationError(f"{kind_label} contains an empty relationship target.")
+    if cleaned.startswith("/"):
+        norm = posixpath.normpath(cleaned.lstrip("/"))
+    else:
+        base_dir = posixpath.dirname(source_part.lstrip("/"))
+        norm = posixpath.normpath(posixpath.join(base_dir, cleaned))
+    if norm in ("", ".") or norm.startswith("../") or ".." in norm.split("/"):
+        raise UploadValidationError(
+            f"{kind_label} contains unsafe relationship target ({target}) and is refused."
+        )
+    return norm
+
+
+def _parse_content_types(
+    ct_raw: bytes,
+    ct_name: str,
+    *,
+    clean_name: str,
+    kind_label: str,
+) -> tuple[dict[str, str], dict[str, str], list[tuple[str, str]]]:
+    ct_root = _parse_safe_xml(ct_raw, ct_name, kind_label=kind_label)
+    overrides: dict[str, str] = {}
+    defaults: dict[str, str] = {}
+    override_list: list[tuple[str, str]] = []
+    for elem in ct_root.iter():
+        tag = _local_tag(elem.tag)
+        if tag == "Override":
+            part = (elem.attrib.get("PartName") or "").replace("\\", "/").strip().lstrip("/").lower()
+            ct = (elem.attrib.get("ContentType") or "").strip().lower()
+            if part and ct:
+                if part in overrides and overrides[part] != ct:
+                    raise UploadValidationError(
+                        f"{kind_label} '{clean_name}' has conflicting content types for '{part}'."
+                    )
+                overrides[part] = ct
+                override_list.append((part, ct))
+        elif tag == "Default":
+            ext = (elem.attrib.get("Extension") or "").strip().lstrip(".").lower()
+            ct = (elem.attrib.get("ContentType") or "").strip().lower()
+            if ext and ct:
+                if ext in defaults and defaults[ext] != ct:
+                    raise UploadValidationError(
+                        f"{kind_label} '{clean_name}' has conflicting default content types for '.{ext}'."
+                    )
+                defaults[ext] = ct
+    return overrides, defaults, override_list
+
+
+def _lookup_content_type(
+    part_path: str,
+    overrides: dict[str, str],
+    defaults: dict[str, str],
+) -> str | None:
+    norm = part_path.lstrip("/").lower()
+    if norm in overrides:
+        return overrides[norm]
+    ext = posixpath.splitext(norm)[1].lstrip(".")
+    return defaults.get(ext)
+
+
+def _index_zip_entries(
+    entries: list[tuple[zipfile.ZipInfo, str, bytes]],
+    *,
+    clean_name: str,
+    kind_label: str,
+) -> tuple[dict[str, tuple[str, bytes]], dict[str, list[tuple[str, bytes]]]]:
+    exact: dict[str, tuple[str, bytes]] = {}
+    lower_map: dict[str, list[tuple[str, bytes]]] = {}
+    for info, lower_name, raw in entries:
+        exact[info.filename] = (info.filename, raw)
+        lower_map.setdefault(lower_name, []).append((info.filename, raw))
+    for lower_name, items in lower_map.items():
+        if len({name for name, _ in items}) > 1:
+            raise UploadValidationError(
+                f"{kind_label} '{clean_name}' contains ambiguous archive entries for '{lower_name}'."
+            )
+    return exact, lower_map
+
+
+def _find_zip_member(
+    part_path: str,
+    exact: dict[str, tuple[str, bytes]],
+    lower_map: dict[str, list[tuple[str, bytes]]],
+) -> tuple[str, bytes] | None:
+    norm = part_path.lstrip("/")
+    if norm in exact:
+        return exact[norm]
+    matches = lower_map.get(norm.lower())
+    if matches:
+        return matches[-1]
+    return None
+
+
+def _resolve_office_document_part(
+    *,
+    exact: dict[str, tuple[str, bytes]],
+    lower_map: dict[str, list[tuple[str, bytes]]],
+    overrides: dict[str, str],
+    defaults: dict[str, str],
+    override_list: list[tuple[str, str]],
+    expected_main_types: frozenset[str],
+    clean_name: str,
+    kind_label: str,
+) -> tuple[str, bytes]:
+    rels_entry = _find_zip_member("_rels/.rels", exact, lower_map)
+    if rels_entry is None:
+        raise UploadValidationError(
+            f"File '{clean_name}' is missing required {kind_label} package relationships."
+        )
+    rels_name, rels_raw = rels_entry
+    rels_root = _parse_safe_xml(rels_raw, rels_name, kind_label=kind_label)
+    office_targets: list[str] = []
+    for elem in rels_root.iter():
+        if _local_tag(elem.tag) != "Relationship":
+            continue
+        rel_type = (elem.attrib.get("Type") or "").strip().lower()
+        if rel_type.endswith("/officedocument"):
+            target = elem.attrib.get("Target") or ""
+            office_targets.append(_resolve_rel_target("", target, kind_label=kind_label))
+
+    if not office_targets:
+        raise UploadValidationError(
+            f"File '{clean_name}' is missing an officeDocument relationship."
+        )
+    if len(office_targets) > 1:
+        raise UploadValidationError(
+            f"{kind_label} '{clean_name}' has ambiguous officeDocument relationships."
+        )
+
+    main_target = office_targets[0]
+    member = _find_zip_member(main_target, exact, lower_map)
+    if member is None:
+        raise UploadValidationError(
+            f"{kind_label} '{clean_name}' references missing main part ({main_target})."
+        )
+    main_name, main_raw = member
+
+    declared_mains = [part for part, ct in override_list if ct in expected_main_types]
+    if len(set(declared_mains)) > 1:
+        raise UploadValidationError(
+            f"{kind_label} '{clean_name}' declares ambiguous main document parts."
+        )
+    if declared_mains and declared_mains[0] != main_target.lower():
+        raise UploadValidationError(
+            f"{kind_label} '{clean_name}' has ambiguous main part ({main_target} vs {declared_mains[0]})."
+        )
+
+    resolved_ct = _lookup_content_type(main_target, overrides, defaults)
+    if resolved_ct not in expected_main_types:
+        raise UploadValidationError(
+            f"{kind_label} '{clean_name}' main part '{main_target}' has invalid content type ({resolved_ct})."
+        )
+    return main_name, main_raw
 
 
 def _parse_safe_xml(raw_xml: bytes, member_name: str, *, kind_label: str) -> ET.Element:
@@ -466,6 +708,31 @@ def _validate_xlsx_worksheet(
     return data_rows, len(non_empty_rows)
 
 
+def resolve_xlsx_workbook_part(data: bytes, filename: str = "upload.xlsx") -> tuple[str, str]:
+    """Return ``(workbook_part_name, workbook_rels_path)`` using OPC relationships."""
+    clean_name = Path(filename).name or "upload.xlsx"
+    with zipfile.ZipFile(io.BytesIO(data), "r") as zf:
+        entries = [(info, info.filename.replace("\\", "/").lower(), zf.read(info)) for info in zf.infolist()]
+    exact, lower_map = _index_zip_entries(entries, clean_name=clean_name, kind_label="Excel .xlsx")
+    ct_entry = _find_zip_member("[Content_Types].xml", exact, lower_map)
+    if ct_entry is None:
+        raise UploadValidationError(f"File '{clean_name}' is missing required Excel .xlsx structure.")
+    overrides, defaults, override_list = _parse_content_types(
+        ct_entry[1], ct_entry[0], clean_name=clean_name, kind_label="Excel .xlsx"
+    )
+    wb_name, _ = _resolve_office_document_part(
+        exact=exact,
+        lower_map=lower_map,
+        overrides=overrides,
+        defaults=defaults,
+        override_list=override_list,
+        expected_main_types=_XLSX_MAIN_CONTENT_TYPES,
+        clean_name=clean_name,
+        kind_label="Excel .xlsx",
+    )
+    return wb_name, _rels_path_for(wb_name)
+
+
 def validate_xlsx_bytes(data: bytes, filename: str = "upload.xlsx") -> None:
     """Validate an uploaded .xlsx: size <= 10 MB, magic bytes, zip bomb, macros, links, limits."""
     clean_name = Path(filename).name or "upload.xlsx"
@@ -493,38 +760,70 @@ def validate_xlsx_bytes(data: bytes, filename: str = "upload.xlsx") -> None:
         kind_label="Excel .xlsx",
         forbidden_parts=_XLSX_ACTIVE_CONTENT_PARTS + _XLSX_EXTERNAL_PARTS,
     )
-    by_lower = {lower: (info.filename, raw) for info, lower, raw in entries}
-    if "[content_types].xml" not in by_lower or "xl/workbook.xml" not in by_lower:
+    exact, lower_map = _index_zip_entries(entries, clean_name=clean_name, kind_label="Excel .xlsx")
+    ct_entry = _find_zip_member("[Content_Types].xml", exact, lower_map)
+    if ct_entry is None:
         raise UploadValidationError(
             f"File '{clean_name}' is missing required Excel .xlsx structure."
         )
 
-    for info, lower_name, raw in entries:
-        if lower_name.endswith(".rels"):
-            _check_xml_relationships(raw, info.filename, kind_label="Excel .xlsx")
-        elif lower_name.endswith(".xml"):
-            _assert_safe_xml_bytes(raw, info.filename, kind_label="Excel .xlsx")
-
-    worksheet_paths: set[str] = {
-        lower for _, lower, _ in entries if lower.startswith("xl/worksheets/") and lower.endswith(".xml")
-    }
-
-    ct_name, ct_raw = by_lower["[content_types].xml"]
-    ct_root = _parse_safe_xml(ct_raw, ct_name, kind_label="Excel .xlsx")
-    for elem in ct_root.iter():
-        ct = (elem.attrib.get("ContentType") or "").lower()
+    ct_name, ct_raw = ct_entry
+    overrides, defaults, override_list = _parse_content_types(
+        ct_raw, ct_name, clean_name=clean_name, kind_label="Excel .xlsx"
+    )
+    for _part, ct in override_list:
         if any(bad in ct for bad in _FORBIDDEN_XLSX_CONTENT_TYPES):
             raise UploadValidationError(
                 f"Excel .xlsx '{clean_name}' declares forbidden content type ({ct})."
             )
+    for ct in defaults.values():
+        if any(bad in ct for bad in _FORBIDDEN_XLSX_CONTENT_TYPES):
+            raise UploadValidationError(
+                f"Excel .xlsx '{clean_name}' declares forbidden content type ({ct})."
+            )
+
+    xml_roots: dict[str, ET.Element] = {}
+    for info, lower_name, raw in entries:
+        member_ct = _lookup_content_type(lower_name, overrides, defaults)
+        if lower_name.endswith(".rels"):
+            _check_xml_relationships(raw, info.filename, kind_label="Excel .xlsx")
+        elif _is_xml_member(lower_name, raw, member_ct):
+            xml_roots[lower_name] = _parse_safe_xml(raw, info.filename, kind_label="Excel .xlsx")
+
+    wb_name, wb_raw = _resolve_office_document_part(
+        exact=exact,
+        lower_map=lower_map,
+        overrides=overrides,
+        defaults=defaults,
+        override_list=override_list,
+        expected_main_types=_XLSX_MAIN_CONTENT_TYPES,
+        clean_name=clean_name,
+        kind_label="Excel .xlsx",
+    )
+    wb_lower = wb_name.replace("\\", "/").lower()
+    if wb_lower != "xl/workbook.xml" and "xl/workbook.xml" in lower_map:
+        raise UploadValidationError(
+            f"Excel .xlsx '{clean_name}' contains an unreferenced decoy workbook part (xl/workbook.xml)."
+        )
+    for lower_name, root in xml_roots.items():
+        if lower_name != wb_lower and _local_tag(root.tag) == "workbook":
+            raise UploadValidationError(
+                f"Excel .xlsx '{clean_name}' contains a decoy workbook part ({lower_name})."
+            )
+
+    worksheet_paths: set[str] = {
+        lower for _, lower, _ in entries if lower.startswith("xl/worksheets/") and lower.endswith(".xml")
+    }
+    for part, ct in override_list:
         if "spreadsheetml.worksheet" in ct:
-            part = (elem.attrib.get("PartName") or "").replace("\\", "/").lstrip("/").lower()
-            if part:
-                worksheet_paths.add(part)
+            worksheet_paths.add(part)
 
     wb_rels_targets: dict[str, str] = {}
-    if "xl/_rels/workbook.xml.rels" in by_lower:
-        rels_name, rels_raw = by_lower["xl/_rels/workbook.xml.rels"]
+    wb_rels_path = _rels_path_for(wb_name)
+    wb_rels_entry = _find_zip_member(wb_rels_path, exact, lower_map)
+    shared_strings_rel_targets: list[str] = []
+    if wb_rels_entry is not None:
+        rels_name, rels_raw = wb_rels_entry
         rels_root = _parse_safe_xml(rels_raw, rels_name, kind_label="Excel .xlsx")
         for elem in rels_root.iter():
             if _local_tag(elem.tag) == "Relationship":
@@ -532,17 +831,30 @@ def validate_xlsx_bytes(data: bytes, filename: str = "upload.xlsx") -> None:
                 target = elem.attrib.get("Target")
                 rel_type = (elem.attrib.get("Type") or "").lower()
                 if rid and target:
-                    resolved = _resolve_xl_target(target)
+                    resolved = _resolve_rel_target(wb_name, target, kind_label="Excel .xlsx").lower()
                     wb_rels_targets[rid] = resolved
                     if rel_type.endswith("/worksheet"):
                         worksheet_paths.add(resolved)
+                    elif rel_type.endswith("/sharedstrings"):
+                        shared_strings_rel_targets.append(resolved)
 
-    wb_name, wb_raw = by_lower["xl/workbook.xml"]
     wb_root = _parse_safe_xml(wb_raw, wb_name, kind_label="Excel .xlsx")
     sheet_count = 0
+    seen_sheet_names: set[str] = set()
     for elem in wb_root.iter():
         if _local_tag(elem.tag) == "sheet":
             sheet_count += 1
+            sheet_name = elem.attrib.get("name") or ""
+            norm_sheet_name = sheet_name.casefold()
+            if not sheet_name.strip():
+                raise UploadValidationError(
+                    f"Excel .xlsx '{clean_name}' contains a sheet with an empty name."
+                )
+            if norm_sheet_name in seen_sheet_names:
+                raise UploadValidationError(
+                    f"Excel .xlsx '{clean_name}' contains duplicate sheet name ({sheet_name!r})."
+                )
+            seen_sheet_names.add(norm_sheet_name)
             rid = next(
                 (v for k, v in elem.attrib.items() if k.endswith("}id") or k == "r:id"),
                 "",
@@ -554,9 +866,20 @@ def validate_xlsx_bytes(data: bytes, filename: str = "upload.xlsx") -> None:
             f"Excel .xlsx '{clean_name}' has {sheet_count} sheets (maximum {MAX_XLSX_SHEETS})."
         )
 
+    ss_parts = [part for part, ct in override_list if ct == _XLSX_SHARED_STRINGS_CONTENT_TYPE]
+    if len(set(ss_parts)) > 1:
+        raise UploadValidationError(
+            f"Excel .xlsx '{clean_name}' declares ambiguous sharedStrings parts."
+        )
+    ss_target = (
+        ss_parts[0]
+        if ss_parts
+        else (shared_strings_rel_targets[0] if shared_strings_rel_targets else "xl/sharedstrings.xml")
+    )
     shared_strings: list[str] = []
-    if "xl/sharedstrings.xml" in by_lower:
-        ss_name, ss_raw = by_lower["xl/sharedstrings.xml"]
+    ss_entry = _find_zip_member(ss_target, exact, lower_map)
+    if ss_entry is not None:
+        ss_name, ss_raw = ss_entry
         ss_root = _parse_safe_xml(ss_raw, ss_name, kind_label="Excel .xlsx")
         for elem in ss_root.iter():
             if _local_tag(elem.tag) == "si":
@@ -586,78 +909,255 @@ def validate_xlsx_bytes(data: bytes, filename: str = "upload.xlsx") -> None:
                 )
 
 
+def _tokenize_field_args(rest: str, member_name: str, clean_name: str) -> list[tuple[str, bool]]:
+    """Tokenize a Word field instruction argument list as ``(text, was_quoted)`` tuples."""
+    tokens: list[tuple[str, bool]] = []
+    i = 0
+    n = len(rest)
+    while i < n:
+        while i < n and rest[i].isspace():
+            i += 1
+        if i >= n:
+            break
+        if rest[i] == '"':
+            i += 1
+            buf: list[str] = []
+            closed = False
+            while i < n:
+                ch = rest[i]
+                if ch == "\\" and i + 1 < n and rest[i + 1] in ('"', "\\"):
+                    buf.append(rest[i + 1])
+                    i += 2
+                    continue
+                if ch == '"':
+                    i += 1
+                    closed = True
+                    break
+                buf.append(ch)
+                i += 1
+            if not closed:
+                raise UploadValidationError(
+                    f"Word .docx '{clean_name}' contains a malformed field instruction ({member_name})."
+                )
+            tokens.append(("".join(buf), True))
+        else:
+            start = i
+            while i < n and not rest[i].isspace():
+                i += 1
+            tokens.append((rest[start:i], False))
+    return tokens
+
+
+def _validate_hyperlink_args(rest: str, member_name: str, clean_name: str) -> None:
+    tokens = _tokenize_field_args(rest, member_name, clean_name)
+    targets: list[str] = []
+    has_bookmark = False
+    i = 0
+    while i < len(tokens):
+        tok, was_quoted = tokens[i]
+        if not was_quoted and tok in ("\\m", "\\n"):
+            i += 1
+            continue
+        if not was_quoted and tok == "\\l":
+            if i + 1 >= len(tokens) or not tokens[i + 1][0].strip():
+                raise UploadValidationError(
+                    f"Word .docx '{clean_name}' contains an invalid HYPERLINK bookmark field ({member_name})."
+                )
+            bookmark = tokens[i + 1][0].strip()
+            if any(bad in bookmark for bad in (":", "\\", "/")):
+                raise UploadValidationError(
+                    f"Word .docx '{clean_name}' contains an unsafe HYPERLINK bookmark field ({member_name})."
+                )
+            has_bookmark = True
+            i += 2
+            continue
+        if not was_quoted and tok in ("\\o", "\\t", "\\*"):
+            if i + 1 >= len(tokens):
+                raise UploadValidationError(
+                    f"Word .docx '{clean_name}' contains an incomplete HYPERLINK switch "
+                    f"field ({member_name})."
+                )
+            i += 2
+            continue
+        if not was_quoted and tok.startswith("\\"):
+            raise UploadValidationError(
+                f"Word .docx '{clean_name}' contains a disallowed HYPERLINK switch field ({member_name})."
+            )
+        targets.append(tok)
+        i += 1
+
+    if len(targets) > 1 or (not targets and not has_bookmark):
+        raise UploadValidationError(
+            f"Word .docx '{clean_name}' contains an unsafe or empty HYPERLINK field ({member_name})."
+        )
+    if targets:
+        target = targets[0]
+        if not target or any(ch.isspace() or ord(ch) < 32 for ch in target):
+            raise UploadValidationError(
+                f"Word .docx '{clean_name}' contains an unsafe HYPERLINK target field ({member_name})."
+            )
+        if target.startswith("#"):
+            if len(target) <= 1 or "://" in target or "\\" in target:
+                raise UploadValidationError(
+                    f"Word .docx '{clean_name}' contains an unsafe HYPERLINK target field ({member_name})."
+                )
+            return
+        parsed = urlsplit(target)
+        scheme = parsed.scheme.lower()
+        if scheme not in _SAFE_HYPERLINK_SCHEMES:
+            raise UploadValidationError(
+                f"Word .docx '{clean_name}' contains a field that opens another file or "
+                f"runs a command ({member_name}) and is refused."
+            )
+        if scheme in ("http", "https") and not parsed.netloc:
+            raise UploadValidationError(
+                f"Word .docx '{clean_name}' contains an invalid HYPERLINK URL field ({member_name})."
+            )
+        if scheme == "mailto" and not parsed.path:
+            raise UploadValidationError(
+                f"Word .docx '{clean_name}' contains an invalid mailto HYPERLINK field ({member_name})."
+            )
+
+
+def _validate_word_field_instruction(
+    instr: str,
+    member_name: str,
+    *,
+    clean_name: str,
+) -> None:
+    cleaned = instr.strip()
+    if not cleaned:
+        raise UploadValidationError(
+            f"Word .docx '{clean_name}' contains an empty or unlisted field ({member_name}) and is refused."
+        )
+    match = re.match(r"^([A-Za-z_][A-Za-z0-9_]*)(?=$|[\s\\\"])", cleaned)
+    if match is None:
+        raise UploadValidationError(
+            f"Word .docx '{clean_name}' contains a field that opens another file or "
+            f"runs a command ({member_name}) and is refused."
+        )
+    field_name = match.group(1).upper()
+    if field_name not in _SAFE_WORD_FIELD_NAMES:
+        raise UploadValidationError(
+            f"Word .docx '{clean_name}' contains a field that opens another file or "
+            f"runs a command ({member_name}) and is refused."
+        )
+    if field_name == "HYPERLINK":
+        _validate_hyperlink_args(cleaned[match.end() :], member_name, clean_name)
+
+
+def _elem_text_iterative(elem: ET.Element) -> str:
+    """Iterative equivalent of ``''.join(elem.itertext())`` (no recursion on untrusted XML)."""
+    parts: list[str] = []
+    stack: list[tuple[ET.Element, bool]] = [(elem, False)]
+    while stack:
+        node, exited = stack.pop()
+        if not exited:
+            if node.text:
+                parts.append(node.text)
+            if node is not elem and node.tail:
+                stack.append((node, True))
+            for child in reversed(list(node)):
+                stack.append((child, False))
+        else:
+            if node.tail:
+                parts.append(node.tail)
+    return "".join(parts)
+
+
 def _check_docx_active_fields_and_altchunk(
     root: ET.Element,
     member_name: str,
     *,
     clean_name: str,
 ) -> None:
-    """Refuse active Word field codes (any prefix/charref/quoting) and altChunk elements."""
-    field_buf: list[str] = []
-    in_field = False
-    para_buf: list[str] = []
-    in_para = False
+    """Iteratively validate Word fields against strict allowlist and refuse altChunk/nested instructions."""
+    # Each entry in field_stack is list[str] during the instruction phase, or None after separate.
+    field_stack: list[list[str] | None] = []
+    para_stack: list[list[str]] = []
+    orphan_buf: list[str] = []
 
-    def _check_text(txt: str) -> None:
-        if txt and _ACTIVE_FIELD_RE.search(txt):
-            raise UploadValidationError(
-                f"Word .docx '{clean_name}' contains a field that opens another file or "
-                f"runs a command ({member_name}) and is refused."
-            )
-
-    def _walk(elem: ET.Element) -> None:
-        nonlocal in_field, in_para
+    stack: list[tuple[ET.Element, bool]] = [(root, False)]
+    while stack:
+        elem, exited = stack.pop()
         ns, local = _split_tag(elem.tag)
         is_wml = ns in _WML_NAMESPACES or ns == ""
+        if exited:
+            if is_wml and local == "p" and para_stack:
+                p_buf = para_stack.pop()
+                if p_buf:
+                    _validate_word_field_instruction("".join(p_buf), member_name, clean_name=clean_name)
+            continue
+
         if is_wml and local == "altChunk":
             raise UploadValidationError(
                 f"Word .docx '{clean_name}' contains an altChunk external-content block "
                 f"({member_name}) and is refused."
             )
         if is_wml and local == "fldSimple":
-            for attr_k, attr_v in elem.attrib.items():
-                a_ns, a_local = _split_tag(attr_k)
-                if a_local == "instr" and (a_ns in _WML_NAMESPACES or a_ns == ""):
-                    _check_text(attr_v)
+            if field_stack and field_stack[-1] is not None:
+                raise UploadValidationError(
+                    f"Word .docx '{clean_name}' contains a nested field inside a field instruction "
+                    f"({member_name}) and is refused."
+                )
+            instr_val = next(
+                (
+                    attr_v
+                    for attr_k, attr_v in elem.attrib.items()
+                    if _split_tag(attr_k)[1] == "instr"
+                    and (_split_tag(attr_k)[0] in _WML_NAMESPACES or _split_tag(attr_k)[0] == "")
+                ),
+                "",
+            )
+            _validate_word_field_instruction(instr_val, member_name, clean_name=clean_name)
         if is_wml and local == "fldChar":
             for attr_k, attr_v in elem.attrib.items():
                 a_ns, a_local = _split_tag(attr_k)
                 if a_local == "fldCharType" and (a_ns in _WML_NAMESPACES or a_ns == ""):
                     ft = attr_v.strip().lower()
                     if ft == "begin":
-                        in_field = True
-                        field_buf.clear()
-                    elif ft in ("separate", "end"):
-                        if field_buf:
-                            _check_text("".join(field_buf))
-                            _check_text(" ".join(field_buf))
-                        field_buf.clear()
-                        in_field = False
+                        if field_stack and field_stack[-1] is not None:
+                            raise UploadValidationError(
+                                f"Word .docx '{clean_name}' contains a nested field inside a field "
+                                f"instruction ({member_name}) and is refused."
+                            )
+                        field_stack.append([])
+                    elif ft == "separate":
+                        if field_stack and field_stack[-1] is not None:
+                            buf = field_stack[-1]
+                            field_stack[-1] = None
+                            if buf:
+                                _validate_word_field_instruction(
+                                    "".join(buf), member_name, clean_name=clean_name
+                                )
+                    elif ft == "end":
+                        if field_stack:
+                            top = field_stack.pop()
+                            if top is not None and top:
+                                _validate_word_field_instruction(
+                                    "".join(top), member_name, clean_name=clean_name
+                                )
         if is_wml and local == "instrText":
-            txt = "".join(elem.itertext())
-            _check_text(txt)
-            if in_field:
-                field_buf.append(txt)
-            if in_para:
-                para_buf.append(txt)
+            txt = _elem_text_iterative(elem)
+            if field_stack and field_stack[-1] is not None:
+                field_stack[-1].append(txt)
+            elif para_stack:
+                para_stack[-1].append(txt)
+            else:
+                orphan_buf.append(txt)
 
-        started_para = is_wml and local == "p" and not in_para
-        if started_para:
-            in_para = True
-            para_buf.clear()
-        for child in elem:
-            _walk(child)
-        if started_para:
-            if para_buf:
-                _check_text("".join(para_buf))
-                _check_text(" ".join(para_buf))
-            para_buf.clear()
-            in_para = False
+        if is_wml and local == "p":
+            para_stack.append([])
+            stack.append((elem, True))
+        for child in reversed(list(elem)):
+            stack.append((child, False))
 
-    _walk(root)
-    if field_buf:
-        _check_text("".join(field_buf))
-        _check_text(" ".join(field_buf))
+    while field_stack:
+        top = field_stack.pop()
+        if top is not None and top:
+            _validate_word_field_instruction("".join(top), member_name, clean_name=clean_name)
+    if orphan_buf:
+        _validate_word_field_instruction("".join(orphan_buf), member_name, clean_name=clean_name)
 
 
 def _direct_tc_text(tc_elem: ET.Element) -> str:
@@ -712,8 +1212,46 @@ def _validate_docx_tables(doc_root: ET.Element, *, clean_name: str) -> None:
             )
 
 
-def validate_docx_bytes(data: bytes, filename: str = "upload.docx") -> None:
-    """Validate an uploaded .docx: size <= 10 MB, 50 MB / 100x zip bomb, XML/DTD, active fields."""
+def _collect_reachable_opc_parts(
+    start_part: str,
+    *,
+    exact: dict[str, tuple[str, bytes]],
+    lower_map: dict[str, list[tuple[str, bytes]]],
+    kind_label: str,
+) -> set[str]:
+    """Iteratively walk OPC relationships starting at ``start_part``."""
+    visited: set[str] = {start_part.lower()}
+    queue: list[str] = [start_part]
+    while queue:
+        current = queue.pop()
+        rels_entry = _find_zip_member(_rels_path_for(current), exact, lower_map)
+        if rels_entry is None:
+            continue
+        rels_name, rels_raw = rels_entry
+        rels_root = _parse_safe_xml(rels_raw, rels_name, kind_label=kind_label)
+        for elem in rels_root.iter():
+            if _local_tag(elem.tag) != "Relationship":
+                continue
+            mode = (elem.attrib.get("TargetMode") or "").strip().lower()
+            if mode == "external":
+                continue
+            target = elem.attrib.get("Target") or ""
+            if not target:
+                continue
+            resolved = _resolve_rel_target(current, target, kind_label=kind_label)
+            if resolved.lower() not in visited:
+                visited.add(resolved.lower())
+                queue.append(resolved)
+    return visited
+
+
+def validate_docx_bytes(
+    data: bytes,
+    filename: str = "upload.docx",
+    *,
+    change_table_limits: bool = False,
+) -> None:
+    """Validate an uploaded .docx: size <= 10 MB, 50 MB / 100x zip bomb, XML/DTD, safe fields."""
     clean_name = Path(filename).name or "upload.docx"
     if not clean_name.lower().endswith(".docx"):
         raise UploadValidationError(f"File '{clean_name}' must be a Word .docx file.")
@@ -735,21 +1273,55 @@ def validate_docx_bytes(data: bytes, filename: str = "upload.docx") -> None:
         kind_label="Word .docx",
         forbidden_parts=_ACTIVE_CONTENT_PARTS,
     )
-    by_lower = {lower: (info.filename, raw) for info, lower, raw in entries}
-    if "[content_types].xml" not in by_lower or "word/document.xml" not in by_lower:
+    exact, lower_map = _index_zip_entries(entries, clean_name=clean_name, kind_label="Word .docx")
+    ct_entry = _find_zip_member("[Content_Types].xml", exact, lower_map)
+    if ct_entry is None:
         raise UploadValidationError(
             f"File '{clean_name}' is missing required Word .docx structure."
         )
 
+    ct_name, ct_raw = ct_entry
+    overrides, defaults, override_list = _parse_content_types(
+        ct_raw, ct_name, clean_name=clean_name, kind_label="Word .docx"
+    )
+
+    xml_roots: list[tuple[str, str, str | None, ET.Element]] = []
     for info, lower_name, raw in entries:
+        ct = _lookup_content_type(lower_name, overrides, defaults)
         if lower_name.endswith(".rels"):
             _check_docx_relationships(raw, info.filename)
-        elif lower_name.endswith(".xml"):
+        elif _is_xml_member(lower_name, raw, ct):
             root = _parse_safe_xml(raw, info.filename, kind_label="Word .docx")
-            if lower_name.startswith("word/"):
-                _check_docx_active_fields_and_altchunk(root, info.filename, clean_name=clean_name)
-                if lower_name == "word/document.xml":
-                    _validate_docx_tables(root, clean_name=clean_name)
+            xml_roots.append((info.filename, lower_name, ct, root))
+
+    main_name, _main_raw = _resolve_office_document_part(
+        exact=exact,
+        lower_map=lower_map,
+        overrides=overrides,
+        defaults=defaults,
+        override_list=override_list,
+        expected_main_types=frozenset({_WML_MAIN_CONTENT_TYPE}),
+        clean_name=clean_name,
+        kind_label="Word .docx",
+    )
+    main_lower = main_name.replace("\\", "/").lower()
+    reachable_parts = _collect_reachable_opc_parts(
+        main_name, exact=exact, lower_map=lower_map, kind_label="Word .docx"
+    )
+
+    for orig_name, lower_name, ct, root in xml_roots:
+        root_ns = _split_tag(root.tag)[0]
+        is_wml_part = (
+            lower_name == main_lower
+            or lower_name in reachable_parts
+            or lower_name.startswith("word/")
+            or (ct is not None and "wordprocessingml" in ct)
+            or root_ns in _WML_NAMESPACES
+        )
+        if is_wml_part:
+            _check_docx_active_fields_and_altchunk(root, orig_name, clean_name=clean_name)
+        if change_table_limits and lower_name == main_lower:
+            _validate_docx_tables(root, clean_name=clean_name)
 
 
 def validate_email_bytes(data: bytes, filename: str) -> str:

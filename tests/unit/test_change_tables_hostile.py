@@ -316,3 +316,23 @@ def test_import_script_descriptor_cannot_escape_allowed_roots(tmp_path: Path) ->
     doc = json.loads(proc.stdout)
     assert doc["results"][0]["status"] == "failed"
     assert "allowed" in doc["results"][0]["error"].lower() or "outside" in doc["results"][0]["error"].lower()
+
+
+def test_import_script_bad_yaml_descriptor_gives_clean_error_no_traceback(tmp_path: Path) -> None:
+    """AUDIT-T5R-11(a): malformed YAML descriptor exits 1 with a clean message and no traceback."""
+    bad_yaml = tmp_path / "bad.yaml"
+    bad_yaml.write_text("file: [unclosed\n", encoding="utf-8")
+
+    proc = subprocess.run(
+        [sys.executable, str(IMPORT_SCRIPT), "--input", str(bad_yaml), "--json", "--dry-run"],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert proc.returncode == 1
+    assert "Traceback" not in proc.stderr
+    assert "Traceback" not in proc.stdout
+    doc = json.loads(proc.stdout)
+    assert doc["results"][0]["status"] == "failed"
+    assert "yaml" in doc["results"][0]["error"].lower()

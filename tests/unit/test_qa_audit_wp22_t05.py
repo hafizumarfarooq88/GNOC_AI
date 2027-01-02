@@ -403,11 +403,6 @@ def _relocated_main_part(new_name: str, payload_fn) -> bytes:  # type: ignore[no
 
 
 # --------------------------------------------------------------------------- AUDIT-T5R-1 (S2)
-@pytest.mark.xfail(
-    strict=True,
-    reason="AUDIT-T5R-1: field/DTD/table checks only look at word/*.xml; a main document part "
-    "relocated or renamed via _rels/.rels is loaded by python-docx (and Word) unchecked",
-)
 @pytest.mark.parametrize(
     ("new_name", "payload"),
     [
@@ -441,12 +436,6 @@ _DATABASE_UNC = (
 )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="AUDIT-T5R-2: field-code blocklist misses nested-field obfuscation (QUOTE char codes, "
-    "instruction split by a nested field) and DATABASE; use an allowlist of field names and refuse "
-    "nested fields inside an instruction",
-)
 @pytest.mark.parametrize(
     "para",
     [_NESTED_QUOTE_DDE, _SPLIT_BY_NESTED, _DATABASE_UNC],
@@ -460,12 +449,6 @@ def test_audit_t5r_2_obfuscated_or_unlisted_active_fields_refused(para: bytes) -
 
 
 # --------------------------------------------------------------------------- AUDIT-T5R-3 (S2)
-@pytest.mark.xfail(
-    strict=True,
-    reason="AUDIT-T5R-3: validate_docx_bytes (also used by /fcrs/upload and /fcrs/preview-word) now "
-    "applies change-table cell limits to every Word FCR; a firewall FCR with > 4096 chars in one cell "
-    "is refused (regression against main)",
-)
 def test_audit_t5r_3_word_fcr_upload_with_long_cell_not_refused() -> None:
     from docx import Document
 
@@ -484,11 +467,6 @@ def test_audit_t5r_3_word_fcr_upload_with_long_cell_not_refused() -> None:
 
 
 # --------------------------------------------------------------------------- AUDIT-T5R-4 (S3)
-@pytest.mark.xfail(
-    strict=True,
-    reason="AUDIT-T5R-4: recursive _walk in _check_docx_active_fields_and_altchunk raises "
-    "RecursionError on ~1,800 nested elements; the API routes catch only UploadValidationError (HTTP 500)",
-)
 def test_audit_t5r_4_deeply_nested_docx_gives_plain_refusal_or_passes() -> None:
     m = _members(DOCX_FIXTURE.read_bytes())
     depth = 900
@@ -519,11 +497,6 @@ def _two_sheet_formula_xlsx(second_sheet_name: bytes) -> bytes:
     return _zip(m)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="AUDIT-T5R-5: duplicate sheet names make the reader import the first sheet twice, drop the "
-    "second sheet and lose the cached-formula flag (metadata keyed by sheet name)",
-)
 def test_audit_t5r_5_duplicate_sheet_names_refused_or_read_correctly() -> None:
     data = _two_sheet_formula_xlsx(b"Changes")
     try:
@@ -536,11 +509,6 @@ def test_audit_t5r_5_duplicate_sheet_names_refused_or_read_correctly() -> None:
 
 
 # --------------------------------------------------------------------------- AUDIT-T5R-6 (S3)
-@pytest.mark.xfail(
-    strict=True,
-    reason="AUDIT-T5R-6: the checks read xl/workbook.xml by fixed name, openpyxl reads the part the "
-    "content types name as the workbook; a relocated workbook hides cached formulas (row typed)",
-)
 def test_audit_t5r_6_relocated_workbook_part_keeps_formula_flag() -> None:
     m = _members(_xlsx([GOOD]))
     m["xl/worksheets/sheet1.xml"] = _cached_formula(m["xl/worksheets/sheet1.xml"])
@@ -562,11 +530,6 @@ def test_audit_t5r_6_relocated_workbook_part_keeps_formula_flag() -> None:
 
 
 # --------------------------------------------------------------------------- AUDIT-T5R-7 (S3)
-@pytest.mark.xfail(
-    strict=True,
-    reason="AUDIT-T5R-7: rows with ht=0 customHeight=1, sheets with zeroHeight=1 and columns with "
-    "width=0 are invisible in Excel but not flagged hidden",
-)
 @pytest.mark.parametrize(
     "mutate",
     [
@@ -596,21 +559,11 @@ def _latest_function_sql(name: str) -> str:
     return body
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="AUDIT-T5R-8: gai.worker_import_change_items adds items to cancelled/completed/rejected/"
-    "rolled_back FCRs (worker_write_plan refuses closed FCRs, AUDIT-T3-7)",
-)
 def test_audit_t5r_8_worker_import_refuses_closed_fcr() -> None:
     body = _latest_function_sql("worker_import_change_items")
     assert re.search(r"'cancelled'.*'completed'.*'rejected'.*'rolled_back'", body, flags=re.S)
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="AUDIT-T5R-9: gai.worker_import_change_items has no item-count / payload-size limit and "
-    "builds the audit payload quadratically (5,000 items 39 s, 20,000 > 7 min under the FCR lock)",
-)
 def test_audit_t5r_9_worker_import_bounds_items() -> None:
     body = _latest_function_sql("worker_import_change_items")
     assert "jsonb_array_length(p_items) >" in body
