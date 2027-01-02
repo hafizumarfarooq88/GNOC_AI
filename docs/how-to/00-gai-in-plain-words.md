@@ -7,7 +7,7 @@ every job GAI can do today. No networking or programming background is needed to
 | --- | --- |
 | **For** | Anyone who runs GAI, or wants to understand what it does |
 | **Changes firewalls, switches or routers** | No. Nothing in GAI changes any device today. GAI only reads devices and prepares text for an engineer |
-| **Last updated** | 2026-12-31 |
+| **Last updated** | 2027-01-02 |
 | **Word copy** | `00-gai-in-plain-words.docx` in this folder. After editing this guide, rebuild it: `.venv/bin/python tools/docs/md_to_docx.py docs/how-to/00-gai-in-plain-words.md docs/how-to/00-gai-in-plain-words.docx` |
 | **Step by step** | [13 – Run each GAI script by hand](13-run-each-script.md) is the full manual for every script. Backups are in guides [10](10-add-devices-for-backup.md) and [11](11-device-backups.md) |
 
@@ -100,7 +100,11 @@ Four promises hold for every script:
 
 The **portal** is GAI's secure website (`portal.<domain>`). Instead of opening Linux servers or
 reading output folders by hand, GNOC staff sign in with **Keycloak** (password and 6-digit **MFA**
-authenticator code) over HTTPS (**Caddy**).
+authenticator code) over HTTPS (**Caddy**). When two-factor sign-in is set up, it takes two pages.
+The first asks for the username and password. The second still says **Sign In** and keeps the username
+filled in, but its box asks for the **6-digit code from your authenticator app (this is not your
+password)**; with a security key, it asks you to touch the key instead. The second page is not the
+password page reloading, so do not type the password there.
 
 In **Release 1**, the portal gives the team full visibility and read-only checks in one place:
 

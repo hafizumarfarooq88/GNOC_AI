@@ -9,7 +9,7 @@ words, with no prior Linux or Docker knowledge needed.
 | **Who does not sign in** | **Requesters do not sign in during Release 1.** Business approval happens by email first, and an engineer uploads the approved Word FCR and approval emails (or drops the Word FCR in the inbox folder). |
 | **Changes firewalls** | **No. No portal action changes a firewall in Release 1.** Every action in the portal is read-only on firewalls: it reads configurations, checks flows against them, updates NetBox, and prepares CLI commands that an engineer reviews and applies outside the portal. |
 | **Before you start** | Your portal admin has created your account (`sudo gaictl user-add ...`) and sent you your username and one-time password, and your browser trusts GAI's HTTPS certificate (see [01 – Deploy GAI on a new VM](01-deploy-gai-on-a-new-vm.md)). |
-| **Last updated** | 2026-12-03 |
+| **Last updated** | 2027-01-02 |
 
 ---
 
@@ -21,6 +21,13 @@ words, with no prior Linux or Docker knowledge needed.
 2. Click **Sign in with Keycloak**. Your browser redirects to GAI's Keycloak login page
    (`https://auth.<domain>/realms/gai/...`).
 3. Enter your **Username** and **Password**, then click **Sign In**.
+4. If you have two-factor sign-in set up, a second page follows. Its heading still reads
+   **Sign In** and your username is already filled in at the top, so it looks much like the first
+   page, but it is **not** the password page reloading: your password was accepted. The box on this
+   page is labelled **6-digit code from your authenticator app (this is not your password)**. Open
+   your authenticator app (Google Authenticator, Microsoft Authenticator or similar), type the current
+   6-digit code for **GAI Portal** and click **Sign In**. If you registered a security key instead,
+   this page is headed **Passkey login** and asks you to touch the key.
 
 ### First sign-in and two-factor authentication (MFA)
 
@@ -48,6 +55,7 @@ words, with no prior Linux or Docker knowledge needed.
 | --- | --- | --- |
 | **`Invalid username or password`** | Either the username or password is wrong, your one-time password was already changed at an earlier sign-in, or **5 wrong attempts** locked your account for up to **15 minutes** (Keycloak keeps showing the same message during a lockout). | Check Caps Lock and your username spelling. If pasting a one-time password, make sure there is no extra space or line break at the end (or type it by hand). Do not keep guessing past 4 tries — wait 15 minutes, or ask an admin to run `sudo gaictl user-reset <username>` (which clears the lock and prints a fresh one-time password). If your account is federated with Active Directory, reset your password in AD. |
 | **`Failed to fetch`** (or **`Unable to reach the GAI API`** / **`Authentication initialization failed`**) | Your browser reached the portal page, but a background HTTPS request to `auth.<domain>` (Keycloak) or `api.<domain>` (GAI API) failed. Most often, your laptop does not trust GAI's internal root CA yet (if you clicked past a browser certificate warning on `portal.<domain>`, background `fetch()` calls to `auth.` and `api.` are still blocked). It can also happen if DNS/`hosts` is missing `auth.` or `api.`, or if the VM/API/Keycloak service is down. | 1. If using `GAI_TLS_MODE=internal`, install `/etc/gai/caddy-root.crt` into your laptop's Trusted Root store (how-to 01, D3).<br>2. Confirm `portal.<domain>`, `auth.<domain>`, and `api.<domain>` all resolve to the GAI VM.<br>3. Ask an admin to run `sudo gaictl status` and `sudo gaictl doctor` on the VM, then click **Retry**. |
+| **The page seems to reload and ask for your password again, with no error**, and your username is already filled in at the top | This is not the password page. Your password was accepted and Keycloak is asking for the second step, the 6-digit code from your authenticator app (the box is labelled **6-digit code from your authenticator app (this is not your password)**). Typing your password into this box gives `Invalid authenticator code.` | Type the current 6-digit code from your authenticator app (the **GAI Portal** entry) into the box and click **Sign In**. If the code is refused, check that your phone sets its date and time automatically (Google Authenticator on Android: **Settings → Time correction for codes → Sync now**), and wait for a fresh code before trying again. |
 | **`Access denied` (`403`)** after sign-in | Your Keycloak account signed in, but it does not belong to any `gai-*` role group (ungrouped accounts get zero portal permissions). | Ask a portal admin to check `sudo gaictl user-list` and assign your account to the right role group. |
 
 ---

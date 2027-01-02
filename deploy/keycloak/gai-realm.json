@@ -1,4 +1,10 @@
 {
+  "localizationTexts": {
+    "en": {
+      "loginAccountTitle": "Sign in with your GAI username and password",
+      "loginOtpOneTime": "6-digit code from your authenticator app (this is not your password)"
+    }
+  },
   "realm": "gai",
   "enabled": true,
   "displayName": "GAI Portal",

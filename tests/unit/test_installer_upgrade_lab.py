@@ -217,3 +217,112 @@ def test_every_single_file_mount_from_etc_gai_jobs_exists_before_its_service_sta
     )
     worker = _compose()["services"]["worker"]
     assert any("devices.toml:/etc/gai-jobs/devices.toml" in str(v) for v in worker.get("volumes", []))
+
+
+
+def test_sign_in_code_page_is_labelled_on_new_and_existing_realms() -> None:
+    """2027-01-02: the code page looked like the password page reloading; label its box plainly."""
+    import json
+
+    realm = json.loads((ROOT / "deploy" / "keycloak" / "gai-realm.json").read_text(encoding="utf-8"))
+    texts = realm["localizationTexts"]["en"]
+    otp = texts["loginOtpOneTime"]
+    assert "6-digit code" in otp and "authenticator app" in otp and "not your password" in otp
+    # No step count: users without a second factor see one page, step-up shows more than two.
+    assert not any("of 2" in v for v in texts.values())
+    install = (ROOT / "install.sh").read_text(encoding="utf-8")
+    gaictl = (ROOT / "bin" / "gaictl").read_text(encoding="utf-8")
+    assert 'kc_ensure_login_texts "$token"' in install
+    reset = re.search(r"cmd_user_reset\(\) \{(.*?)\n\}", gaictl, re.S)
+    assert reset is not None and 'kc_ensure_login_texts "$token"' in reset.group(1)
+
+
+_LOGIN_TEXTS_HARNESS = r"""
+set -Eeuo pipefail
+source "$REPO/deploy/lib.sh" >/dev/null 2>&1 || true
+set -Eeuo pipefail
+GAI_ROOT="$TEST_ROOT"
+kc_admin_url() { echo http://kc.test; }
+kc_api() { echo "API $2 $3" >> "$LOG"; [[ "$2" == GET ]] && cat "$HAVE"; return 0; }
+kc_ensure_login_texts secret-token-123
+"""
+
+_FAKE_CURL = r"""#!/bin/bash
+body="$(cat)"
+hdr=""
+for a in "$@"; do [[ -r "$a" && "$a" == /dev/fd/* ]] && hdr="$(cat "$a")"; done
+printf 'CURL argv=%s\nCURL body=%s\nCURL hdr=%s\n' "$*" "$body" "$hdr" >> "$LOG"
+[[ -n "${CURL_FAIL:-}" ]] && exit 22
+exit 0
+"""
+
+
+def _run_login_texts(tmp_path: pathlib.Path, realm: str | None, have: str = "{}", curl_fail: bool = False):
+    import os
+
+    root = tmp_path / "root"
+    (root / "deploy" / "keycloak").mkdir(parents=True)
+    if realm is not None:
+        (root / "deploy" / "keycloak" / "gai-realm.json").write_text(realm, encoding="utf-8")
+    bindir = tmp_path / "bin"
+    bindir.mkdir()
+    curl = bindir / "curl"
+    curl.write_text(_FAKE_CURL, encoding="utf-8")
+    curl.chmod(0o755)
+    (tmp_path / "have.json").write_text(have, encoding="utf-8")
+    log = tmp_path / "log.txt"
+    log.write_text("", encoding="utf-8")
+    env = {
+        **os.environ,
+        "PATH": f"{bindir}:{os.environ['PATH']}",
+        "REPO": str(ROOT),
+        "TEST_ROOT": str(root),
+        "LOG": str(log),
+        "HAVE": str(tmp_path / "have.json"),
+    }
+    if curl_fail:
+        env["CURL_FAIL"] = "1"
+    proc = subprocess.run(
+        ["bash", "-c", _LOGIN_TEXTS_HARNESS],
+        env=env, capture_output=True, text=True, timeout=60, check=False,
+    )
+    return proc.returncode, log.read_text(encoding="utf-8")
+
+
+def test_kc_ensure_login_texts_sets_removes_and_keeps_special_characters(tmp_path: pathlib.Path) -> None:
+    import json
+
+    value = 'Tab\there "quoted" back\\slash'
+    realm = json.dumps({"localizationTexts": {"en": {"loginOtpOneTime": value}}})
+    have = json.dumps({"loginAccountTitle": "Step 1 of 2: old wording", "loginOtpOneTime": "old"})
+    rc, log = _run_login_texts(tmp_path, realm, have)
+    assert rc == 0, log
+    assert "API DELETE /admin/realms/gai/localization/en/loginAccountTitle" in log
+    assert "DELETE /admin/realms/gai/localization/en/loginOtpOneTime" not in log
+    assert "-X PUT" in log and "http://kc.test/admin/realms/gai/localization/en/loginOtpOneTime" in log
+    assert f"CURL body={value}" in log, log
+    argv_lines = [line for line in log.splitlines() if line.startswith("CURL argv=")]
+    assert argv_lines and all("secret-token-123" not in line for line in argv_lines), "token in argv"
+
+
+def test_kc_ensure_login_texts_fails_on_bad_realm_file_or_refused_put(tmp_path: pathlib.Path) -> None:
+    import json
+
+    rc, _ = _run_login_texts(tmp_path / "missing", None)
+    assert rc != 0, "a missing realm file must not look like success"
+    rc, _ = _run_login_texts(tmp_path / "corrupt", "{not json")
+    assert rc != 0
+    rc, _ = _run_login_texts(tmp_path / "bad-type", json.dumps({"localizationTexts": {"en": ["x"]}}))
+    assert rc != 0
+    realm = json.dumps({"localizationTexts": {"en": {"loginOtpOneTime": "x"}}})
+    rc, _ = _run_login_texts(tmp_path / "refused", realm, curl_fail=True)
+    assert rc != 0, "a refused PUT must be reported"
+
+
+def test_kc_ensure_login_texts_is_a_no_op_without_texts(tmp_path: pathlib.Path) -> None:
+    import json
+
+    rc, log = _run_login_texts(tmp_path, json.dumps({"realm": "gai"}), "{}")
+    assert rc == 0, log
+    assert "CURL" not in log and "DELETE" not in log
+

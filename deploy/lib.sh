@@ -757,6 +757,33 @@ kc_fix_mfa_optional_flow() {
   done
 }
 
+# After a correct password Keycloak shows a second page that still reads "Sign In", keeps the
+# username filled in and has one box labelled only "One-time code": users take it for the password
+# page reloading and type the password again (2027-01-02). GAI owns the realm's English text
+# overrides: make them exactly .localizationTexts.en of gai-realm.json. Keycloak imports that file
+# only when the realm is first made, so existing realms get the texts here. Setting a value that is
+# already there is a no-op, so this is safe on every install, upgrade and user reset. Returns 1 if the
+# realm file cannot be read or Keycloak refuses a change.
+kc_ensure_login_texts() {
+  local token="$1" realm_file="$GAI_ROOT/deploy/keycloak/gai-realm.json" url want have row key value
+  url="$(kc_admin_url)/admin/realms/gai/localization/en"
+  want="$(jq -ce '.localizationTexts.en // {} | if type == "object" then . else error("not an object") end' \
+    "$realm_file")" || return 1
+  have="$(kc_api "$token" GET "/admin/realms/gai/localization/en")" || return 1
+  # Remove overrides that the realm file no longer sets (an older release's wording).
+  for key in $(jq -r --argjson w "$want" 'keys[] | select(. as $k | $w | has($k) | not) | @uri' <<<"$have"); do
+    kc_api "$token" DELETE "/admin/realms/gai/localization/en/${key}" >/dev/null || return 1
+  done
+  # One base64 row per text keeps tabs, quotes, backslashes and newlines intact.
+  for row in $(jq -r 'to_entries[] | @base64' <<<"$want"); do
+    key="$(base64 -d <<<"$row" | jq -r '.key | @uri')" || return 1
+    value="$(base64 -d <<<"$row" | jq -r '.value')" || return 1
+    printf '%s' "$value" | curl -fsS -X PUT -H 'Content-Type: text/plain; charset=utf-8' \
+      -K <(printf 'header = "Authorization: Bearer %s"\n' "$token") --data-binary @- \
+      "${url}/${key}" >/dev/null || return 1
+  done
+}
+
 kc_user_id() {
   local token="$1" username="$2"
   kc_api "$token" GET "/admin/realms/gai/users?username=${username}&exact=true" \
