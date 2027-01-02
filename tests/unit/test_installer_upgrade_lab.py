@@ -217,3 +217,25 @@ def test_every_single_file_mount_from_etc_gai_jobs_exists_before_its_service_sta
     )
     worker = _compose()["services"]["worker"]
     assert any("devices.toml:/etc/gai-jobs/devices.toml" in str(v) for v in worker.get("volumes", []))
+
+
+def test_sign_in_steps_are_labelled_on_new_and_existing_realms() -> None:
+    """2027-01-02: the code page looked like the password page reloading; label both steps plainly."""
+    import json
+
+    realm = json.loads((ROOT / "deploy" / "keycloak" / "gai-realm.json").read_text(encoding="utf-8"))
+    texts = realm["localizationTexts"]["en"]
+    assert texts["loginAccountTitle"].startswith("Step 1 of 2")
+    assert texts["loginOtpOneTime"].startswith("Step 2 of 2")
+    assert "not your password" in texts["loginOtpOneTime"]
+    install = (ROOT / "install.sh").read_text(encoding="utf-8")
+    gaictl = (ROOT / "bin" / "gaictl").read_text(encoding="utf-8")
+    lib = (ROOT / "deploy" / "lib.sh").read_text(encoding="utf-8")
+    assert 'kc_ensure_login_texts "$token"' in install
+    reset = re.search(r"cmd_user_reset\(\) \{(.*?)\n\}", gaictl, re.S)
+    assert reset is not None and 'kc_ensure_login_texts "$token"' in reset.group(1)
+    fn = re.search(r"kc_ensure_login_texts\(\) \{(.*?)\n\}", lib, re.S)
+    assert fn is not None
+    body = fn.group(1)
+    assert "gai-realm.json" in body and "localizationTexts.en" in body, "texts come from the realm file"
+    assert "-K <(" in body, "bearer token must not appear in ps output"

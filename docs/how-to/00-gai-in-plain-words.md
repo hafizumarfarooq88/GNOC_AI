@@ -100,7 +100,10 @@ Four promises hold for every script:
 
 The **portal** is GAI's secure website (`portal.<domain>`). Instead of opening Linux servers or
 reading output folders by hand, GNOC staff sign in with **Keycloak** (password and 6-digit **MFA**
-authenticator code) over HTTPS (**Caddy**).
+authenticator code) over HTTPS (**Caddy**). Sign-in takes two pages: **Step 1 of 2** asks for the
+username and password; **Step 2 of 2** keeps the username filled in and asks only for the 6-digit code
+from the phone app. The second page is not the password page reloading, so do not type the password
+there.
 
 In **Release 1**, the portal gives the team full visibility and read-only checks in one place:
 

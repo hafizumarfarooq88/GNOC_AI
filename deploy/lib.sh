@@ -757,6 +757,22 @@ kc_fix_mfa_optional_flow() {
   done
 }
 
+# After a correct password Keycloak shows a second page that still reads "Sign In", keeps the
+# username filled in and has one box labelled only "One-time code": users take it for the password
+# page reloading and type the password again (2027-01-02). Label both steps plainly. Keycloak imports
+# gai-realm.json only when the realm is first made, so existing realms get the texts here; a PUT of
+# the same value is a no-op, so this is safe on every install, upgrade and user reset.
+kc_ensure_login_texts() {
+  local token="$1" key value
+  while IFS=$'\t' read -r key value; do
+    [[ -n "$key" ]] || continue
+    printf '%s' "$value" | curl -fsS -X PUT -H 'Content-Type: text/plain' \
+      -K <(printf 'header = "Authorization: Bearer %s"\n' "$token") --data-binary @- \
+      "$(kc_admin_url)/admin/realms/gai/localization/en/${key}" >/dev/null || return 1
+  done < <(jq -r '.localizationTexts.en // {} | to_entries[] | [.key, .value] | @tsv' \
+    "$GAI_ROOT/deploy/keycloak/gai-realm.json")
+}
+
 kc_user_id() {
   local token="$1" username="$2"
   kc_api "$token" GET "/admin/realms/gai/users?username=${username}&exact=true" \

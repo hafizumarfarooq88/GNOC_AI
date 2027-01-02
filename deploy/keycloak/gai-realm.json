@@ -1,4 +1,10 @@
 {
+  "localizationTexts": {
+    "en": {
+      "loginAccountTitle": "Step 1 of 2: your GAI username and password",
+      "loginOtpOneTime": "Step 2 of 2: the 6-digit code from Google Authenticator (not your password)"
+    }
+  },
   "realm": "gai",
   "enabled": true,
   "displayName": "GAI Portal",

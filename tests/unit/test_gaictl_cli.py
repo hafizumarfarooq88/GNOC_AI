@@ -402,6 +402,7 @@ validate_gai_username() { :; }
 kc_token_or_die() { echo tok; }
 kc_user_id() { echo uid-1; }
 kc_fix_mfa_optional_flow() { :; }
+kc_ensure_login_texts() { :; }
 kc_password_check() { echo ok; }
 gen_policy_password() { echo 'Temp-Pass-123!'; }
 is_final_approver_role() { [[ "$1" == gai-senior ]]; }
