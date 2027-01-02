@@ -324,6 +324,10 @@ def test_validate_docx_allows_safe_fields_and_refuses_unsafe_fields() -> None:
         b' HYPERLINK "#section1" ',
         b" FORMTEXT ",
         b" SEQ figure ",
+        b' DOCPROPERTY "Change ID" \\* MERGEFORMAT ',
+        b" FILENAME ",
+        b" AUTHOR ",
+        b' SYMBOL 168 \\f "Wingdings" ',
     ):
         validate_docx_bytes(_with_body(_complex(safe)), "safe.docx")
 
